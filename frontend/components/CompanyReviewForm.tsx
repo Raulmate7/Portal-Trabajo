@@ -106,7 +106,7 @@ export default function CompanyReviewForm({ companySlug }: Props) {
 
       {/* Comentario */}
       <div>
-        <label htmlFor="review-text-input" className="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1.5">
+        <label htmlFor="review-text-input" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
           Tu Opinión *
         </label>
         <textarea
@@ -116,13 +116,13 @@ export default function CompanyReviewForm({ companySlug }: Props) {
           value={reviewText}
           onChange={(e) => setReviewText(e.target.value)}
           placeholder="¿Cómo es el ambiente laboral, los salarios, el teletrabajo o la entrevista? Sé constructivo..."
-          className="w-full text-sm p-3.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-gray-50/50"
+          className="w-full text-[16px] p-3.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-primary)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
         />
       </div>
 
       {/* Rol / Puesto */}
       <div>
-        <label htmlFor="role-input" className="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1.5">
+        <label htmlFor="role-input" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
           Tu Puesto (opcional)
         </label>
         <input
@@ -131,44 +131,44 @@ export default function CompanyReviewForm({ companySlug }: Props) {
           value={role}
           onChange={(e) => setRole(e.target.value)}
           placeholder="Ej: Desarrollador Backend Node.js, Frontend..."
-          className="w-full text-sm p-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-gray-50/50"
+          className="w-full min-h-[48px] text-[16px] px-3.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-primary)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
         />
       </div>
 
       {/* Normas de la comunidad, DSA y RGPD */}
-      <div className="p-3.5 bg-amber-50/70 border border-amber-200/70 rounded-xl space-y-2.5">
-        <p className="text-[11px] text-amber-900 leading-tight">
-          ⚖️ <strong>Normas de publicación, responsabilidad y DSA:</strong> El usuario es el único responsable civil y penal de la veracidad y legalidad de las opiniones que emita (Arts. 205 y 208 Código Penal). Se prohíben insultos personales, calumnias, imputaciones delictivas sin sentencia firme, secretos empresariales (Ley 1/2019) y la inclusión de datos personales de terceros (RGPD). Las empresas afectadas cuentan con un canal de notificación y retirada inmediata (*Notice & Action* conforme al Art. 16 DSA).
+      <div className="p-4 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] space-y-2.5">
+        <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
+          <strong>Normas de publicación, responsabilidad y DSA:</strong> El usuario es el único responsable civil y penal de la veracidad y legalidad de las opiniones que emita (Arts. 205 y 208 Código Penal). Se prohíben insultos personales, calumnias, imputaciones delictivas sin sentencia firme, secretos empresariales (Ley 1/2019) y la inclusión de datos personales de terceros (RGPD). Las empresas afectadas cuentan con un canal de notificación y retirada inmediata (*Notice & Action* conforme al Art. 16 DSA).
         </p>
-        <div className="flex items-start gap-2 pt-0.5">
+        <div className="flex items-start gap-2.5 pt-0.5">
           <input
             type="checkbox"
             id="guidelines-accepted-checkbox"
             required
             checked={guidelinesAccepted}
             onChange={(e) => setGuidelinesAccepted(e.target.checked)}
-            className="mt-0.5 h-3.5 w-3.5 rounded border-amber-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
+            className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)] cursor-pointer shrink-0"
           />
-          <label htmlFor="guidelines-accepted-checkbox" className="text-[11px] text-amber-950 font-medium cursor-pointer leading-tight">
+          <label htmlFor="guidelines-accepted-checkbox" className="text-[13px] text-[var(--text-primary)] font-medium cursor-pointer leading-snug">
             Confirmo que esta valoración refleja mi experiencia laboral real, cumple las normas de la comunidad y acepto la{' '}
-            <Link href="/privacy" target="_blank" className="text-indigo-600 underline hover:text-indigo-800">
+            <Link href="/privacy" target="_blank" className="text-[var(--accent-primary)] underline">
               Política de Privacidad
             </Link>. *
           </label>
         </div>
         {/* Primera capa informativa AEPD */}
-        <div className="pt-2 border-t border-amber-200/60 text-[10px] text-amber-900/80 leading-normal space-y-0.5">
+        <div className="pt-2 border-t border-[var(--border-subtle)] text-[13px] text-[var(--text-muted)] leading-normal space-y-0.5">
           <p><strong>Información básica de protección de datos:</strong></p>
-          <p><em>Responsable:</em> Portal Trabajo IT · <em>Finalidad:</em> Publicación de opiniones y experiencias laborales · <em>Legitimación:</em> Consentimiento (Art. 6.1.a RGPD) · <em>Destinatarios:</em> No se ceden datos a terceros · <em>Derechos:</em> Acceso y supresión de la reseña en <a href="mailto:contacto@portalempleoit.com" className="text-indigo-600 underline">contacto@portalempleoit.com</a> (+ info en <Link href="/privacy" className="text-indigo-600 underline">Política de Privacidad</Link>).</p>
+          <p><em>Responsable:</em> Portal Trabajo IT · <em>Finalidad:</em> Publicación de opiniones y experiencias laborales · <em>Legitimación:</em> Consentimiento (Art. 6.1.a RGPD) · <em>Destinatarios:</em> No se ceden datos a terceros · <em>Derechos:</em> Acceso y supresión de la reseña en <a href="mailto:contacto@portalempleoit.com" className="text-[var(--accent-primary)] underline">contacto@portalempleoit.com</a> (+ info en <Link href="/privacy" className="text-[var(--accent-primary)] underline">Política de Privacidad</Link>).</p>
         </div>
       </div>
 
       {message && (
         <div
-          className={`p-4 rounded-xl text-sm border font-medium ${
+          className={`p-4 rounded-[var(--r-md)] text-[14px] border font-medium ${
             message.success
-              ? 'bg-emerald-50 border-emerald-100 text-emerald-900'
-              : 'bg-rose-50 border-rose-100 text-rose-900'
+              ? 'bg-[var(--status-emerald-tint)] border-[var(--border-featured)] text-[var(--status-emerald)]'
+              : 'bg-[var(--status-danger-tint)] border-[var(--border-subtle)] text-[var(--status-danger)]'
           }`}
         >
           {message.text}
@@ -178,7 +178,7 @@ export default function CompanyReviewForm({ companySlug }: Props) {
       <button
         type="submit"
         disabled={loading}
-        className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-bold rounded-xl shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 flex justify-center items-center"
+        className="btn-primary w-full min-h-[48px] text-[15px] flex justify-center items-center disabled:opacity-50"
       >
         {loading ? (
           <span className="flex items-center gap-2">

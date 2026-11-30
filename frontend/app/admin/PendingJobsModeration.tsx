@@ -79,13 +79,13 @@ export default function PendingJobsModeration({
   };
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-amber-300/70 dark:border-amber-700/50 shadow-sm overflow-hidden">
-      <div className="p-5 border-b border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="ledger-card border-[var(--border-featured)] overflow-hidden">
+      <div className="p-5 border-b border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <span>🛡️</span> Ofertas Pendientes de Validación ({total})
+          <h2 className="text-lg font-medium text-[var(--text-primary)]">
+            Ofertas Pendientes de Validación ({total})
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
             Las ofertas enviadas desde /publicar-oferta permanecen ocultas hasta que las apruebes.
           </p>
         </div>
@@ -101,12 +101,12 @@ export default function PendingJobsModeration({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar título o empresa..."
-            className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+            className="min-h-[44px] px-3.5 text-[14px] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
           />
           <button
             type="submit"
             disabled={loadingList}
-            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+            className="btn-primary min-h-[44px] px-4 text-[13px] disabled:opacity-50 cursor-pointer"
           >
             {loadingList ? '...' : 'Buscar'}
           </button>
@@ -114,49 +114,49 @@ export default function PendingJobsModeration({
       </div>
 
       {error && (
-        <div className="m-4 p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs font-medium">
+        <div role="alert" className="m-4 p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[var(--status-danger)] text-[13px] font-medium">
           {error}
         </div>
       )}
 
       {jobs.length === 0 ? (
-        <div className="p-8 text-center text-slate-400 text-sm italic">
+        <div className="p-8 text-center text-[var(--text-muted)] text-[14px] italic">
           No hay ofertas pendientes de moderación en este momento.
         </div>
       ) : (
-        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="divide-y divide-[var(--border-subtle)]">
           {jobs.map((job) => {
             const isBusy = busyId === job.id;
             return (
               <div
                 key={job.id}
-                className="p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:bg-slate-50/50 dark:hover:bg-slate-850/20 transition-colors"
+                className="p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:bg-[var(--bg-canvas)] transition-colors"
               >
                 <div className="space-y-1.5 max-w-3xl">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold text-slate-900 dark:text-white text-base">
+                    <span className="font-medium text-[var(--text-primary)] text-base">
                       {job.title}
                     </span>
-                    <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60">
+                    <span className="font-mono text-[13px] font-medium px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--border-subtle)]">
                       {job.company}
                     </span>
                     {job.location && (
-                      <span className="text-xs text-slate-500 dark:text-slate-400">
-                        📍 {job.location}
+                      <span className="text-[13px] text-[var(--text-secondary)]">
+                        {job.location}
                       </span>
                     )}
                     {job.salary && (
-                      <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                        💶 {job.salary}
+                      <span className="font-mono tabular-nums text-[13px] font-medium text-[var(--status-emerald)]">
+                        {job.salary}
                       </span>
                     )}
                   </div>
                   {job.description_snippet && (
-                    <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
+                    <p className="text-[13px] text-[var(--text-secondary)] line-clamp-2">
                       {job.description_snippet}
                     </p>
                   )}
-                  <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-400">
+                  <div className="flex flex-wrap items-center gap-4 text-[13px] text-[var(--text-muted)] font-mono">
                     <span>
                       Enviada: {new Date(job.created_at).toLocaleString('es-ES')}
                     </span>
@@ -165,7 +165,7 @@ export default function PendingJobsModeration({
                         href={job.url_source}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium truncate max-w-xs"
+                        className="text-[var(--accent-primary)] hover:underline font-medium truncate max-w-xs"
                       >
                         Ver enlace de candidatura ↗
                       </a>
@@ -178,7 +178,7 @@ export default function PendingJobsModeration({
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleAction(job, 'approve')}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
+                    className="min-h-[44px] px-4 rounded-[var(--r-btn)] bg-[var(--status-emerald)] hover:opacity-90 text-white text-[13px] font-medium transition-opacity disabled:opacity-50 cursor-pointer"
                   >
                     {isBusy ? 'Procesando...' : '✓ Aprobar y Publicar'}
                   </button>
@@ -186,7 +186,7 @@ export default function PendingJobsModeration({
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleAction(job, 'reject')}
-                    className="px-4 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
+                    className="min-h-[44px] px-4 rounded-[var(--r-btn)] bg-[var(--status-danger-tint)] hover:opacity-90 text-[var(--status-danger)] border border-[var(--border-subtle)] text-[13px] font-medium transition-opacity disabled:opacity-50 cursor-pointer"
                   >
                     ✕ Rechazar
                   </button>
@@ -197,8 +197,8 @@ export default function PendingJobsModeration({
         </div>
       )}
       {totalPages > 1 && (
-        <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs">
-          <span className="text-slate-500">
+        <div className="p-4 border-t border-[var(--border-subtle)] flex items-center justify-between text-[13px]">
+          <span className="font-mono tabular-nums text-[var(--text-muted)]">
             Página {page} de {totalPages} ({total} resultados)
           </span>
           <div className="flex items-center gap-2">
@@ -206,7 +206,7 @@ export default function PendingJobsModeration({
               type="button"
               disabled={loadingList || page <= 1}
               onClick={() => fetchPage(page - 1, searchQuery)}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 cursor-pointer"
+              className="btn-secondary min-h-[44px] px-3.5 text-[13px] disabled:opacity-40 cursor-pointer"
             >
               ← Anterior
             </button>
@@ -214,7 +214,7 @@ export default function PendingJobsModeration({
               type="button"
               disabled={loadingList || page >= totalPages}
               onClick={() => fetchPage(page + 1, searchQuery)}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 cursor-pointer"
+              className="btn-secondary min-h-[44px] px-3.5 text-[13px] disabled:opacity-40 cursor-pointer"
             >
               Siguiente →
             </button>

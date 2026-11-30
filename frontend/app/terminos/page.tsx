@@ -25,15 +25,15 @@ export default function TerminosPage() {
       <div className="max-w-4xl mx-auto">
         <Breadcrumbs items={breadcrumbItems} />
 
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 sm:p-10 space-y-6 text-gray-700 text-sm leading-relaxed mt-4">
-          <header className="border-b border-gray-100 pb-5">
-            <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight mb-2">
-              📋 Términos y Condiciones Generales de Contratación
+        <div className="ledger-card p-6 sm:p-10 space-y-6 text-[var(--text-secondary)] text-[15px] leading-[1.7] mt-4">
+          <header className="border-b border-[var(--border-subtle)] pb-5">
+            <h1 className="text-3xl font-medium text-[var(--text-primary)] tracking-[-0.025em] mb-2">
+              Términos y Condiciones Generales de Contratación
             </h1>
-            <p className="text-xs text-gray-500">
+            <p className="text-[14px] text-[var(--text-muted)]">
               Regulación aplicable a los servicios digitales, metabuscador, suscripciones de candidatos y contratación de publicaciones empresariales en Portal Trabajo IT (TRLGDCU, LSSI-CE y Ley 15/2022).
             </p>
-            <p className="text-xs text-indigo-650 font-semibold mt-1">
+            <p className="font-mono text-[13px] text-[var(--accent-primary)] font-medium mt-1.5">
               Última actualización: Noviembre de 2026.
             </p>
           </header>
@@ -83,7 +83,7 @@ export default function TerminosPage() {
             <h2 className="text-lg font-bold text-gray-900">5. Resolución de Litigios y Jurisdicción</h2>
             <p>
               Para consultar el clausulado completo de intermediación neutral, protocolo de retirada DSA o propiedad intelectual, puedes remitirte a nuestro{" "}
-              <Link href="/aviso-legal" className="text-indigo-650 font-bold underline">
+              <Link href="/aviso-legal" className="text-[var(--accent-primary)] font-medium underline">
                 Aviso Legal
               </Link>.
             </p>

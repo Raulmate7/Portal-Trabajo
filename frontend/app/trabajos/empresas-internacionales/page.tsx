@@ -198,115 +198,106 @@ export default async function EmpresasInternacionalesPage() {
       <Breadcrumbs items={breadcrumbItems} />
 
       {/* Hero Header */}
-      <div className="bg-gradient-to-r from-indigo-900 via-indigo-950 to-blue-900 text-white rounded-2xl p-8 md:p-12 mb-10 shadow-lg relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_60%)]" />
-        <div className="relative z-10 max-w-3xl">
-          <span className="inline-block px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-xs font-semibold mb-4">
-            🌎 Remoto Global
-          </span>
-          <h1 className="text-3xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
-            Trabajar para Empresas Internacionales desde España
-          </h1>
-          <p className="text-gray-305 text-sm md:text-lg leading-relaxed">
-            Consigue salarios competitivos en dólares o euros trabajando desde casa. Guía de fiscalidad, modelos de contratación y ofertas de empleo activas.
-          </p>
-        </div>
+      <div className="ledger-card p-8 md:p-10 mb-8 space-y-3">
+        <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+          REMOTO GLOBAL · EMPRESAS INTERNACIONALES
+        </span>
+        <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+          Trabajar para empresas internacionales desde España
+        </h1>
+        <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0 max-w-3xl">
+          Guía de fiscalidad, modelos de contratación (Contractor / EOR) y ofertas de empleo activas en remoto global.
+        </p>
       </div>
 
       {/* Editorial Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-12">
         <div className="lg:col-span-2 space-y-8">
-          
           {/* Section 1: Contratación */}
-          <section className="bg-white p-6 md:p-8 rounded-2xl border border-gray-100 shadow-sm space-y-4">
-            <h2 className="text-2xl font-bold text-gray-900">
-              💼 Opciones de Contratación: Contractor vs. EOR
+          <section className="ledger-card p-6 md:p-8 space-y-4">
+            <h2 className="text-[20px] font-medium text-[var(--text-primary)] m-0">
+              Opciones de contratación: Contractor vs. EOR
             </h2>
-            <p className="text-gray-700 text-sm leading-relaxed">
-              Trabajar para un cliente extranjero desde España requiere formalizar tu relación jurídica. Las empresas de EE.UU. o de países de la Unión Europea que no tienen sede legal en España utilizan principalmente dos vías para incorporarte a sus equipos de desarrollo:
+            <p className="text-[var(--text-secondary)] text-[15px] leading-relaxed m-0">
+              Trabajar para un cliente extranjero desde España requiere formalizar tu relación jurídica. Las empresas de EE.UU. o de la Unión Europea sin sede legal en España utilizan principalmente dos vías:
             </p>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">
-              <div className="p-5 rounded-xl bg-slate-50 border border-slate-100 flex flex-col justify-between">
-                <div>
-                  <h3 className="font-bold text-gray-950 text-base mb-2">1. Modelo Contractor (Autónomo)</h3>
-                  <p className="text-gray-650 text-xs leading-relaxed">
-                    Te das de alta en el régimen especial de trabajadores autónomos (RETA) en España y les emites facturas mensuales de servicios como profesional independiente.
-                  </p>
-                  <ul className="text-xs text-gray-650 space-y-1 mt-3 list-disc list-inside">
-                    <li>Mayor flexibilidad de negociación.</li>
-                    <li>Sueles recibir el sueldo íntegro sin retención en origen.</li>
-                    <li>Debes gestionar tus propios impuestos trimestrales.</li>
-                  </ul>
-                </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+              <div className="p-5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                <h3 className="font-medium text-[var(--text-primary)] text-[16px] mb-2 mt-0">1. Modelo Contractor (Autónomo)</h3>
+                <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed m-0">
+                  Te das de alta en el régimen de autónomos (RETA) en España y emites facturas mensuales como profesional independiente.
+                </p>
+                <ul className="text-[13px] text-[var(--text-secondary)] space-y-1 mt-3 list-disc list-inside m-0">
+                  <li>Mayor flexibilidad de negociación.</li>
+                  <li>Recibes el importe íntegro sin retención en origen.</li>
+                  <li>Gestión propia de impuestos trimestrales.</li>
+                </ul>
               </div>
 
-              <div className="p-5 rounded-xl bg-indigo-50/50 border border-indigo-100/55 flex flex-col justify-between">
-                <div>
-                  <h3 className="font-bold text-indigo-950 text-base mb-2">2. Modelo EOR (Employer of Record)</h3>
-                  <p className="text-gray-650 text-xs leading-relaxed">
-                    La empresa extranjera utiliza plataformas como Deel, Remote, Oyster o Boundless para contratarte formalmente en España.
-                  </p>
-                  <ul className="text-xs text-gray-650 space-y-1 mt-3 list-disc list-inside">
-                    <li>Contrato laboral indefinido 100% español.</li>
-                    <li>Nómina regular con cotización a la Seguridad Social.</li>
-                    <li>Derechos de desempleo y baja médica cubiertos.</li>
-                  </ul>
-                </div>
+              <div className="p-5 rounded-[var(--r-md)] bg-[var(--accent-tint)] border border-[var(--border-accent)]">
+                <h3 className="font-medium text-[var(--text-primary)] text-[16px] mb-2 mt-0">2. Modelo EOR (Employer of Record)</h3>
+                <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed m-0">
+                  La empresa extranjera utiliza plataformas como Deel, Remote u Oyster para contratarte formalmente en España.
+                </p>
+                <ul className="text-[13px] text-[var(--text-secondary)] space-y-1 mt-3 list-disc list-inside m-0">
+                  <li>Contrato laboral indefinido español.</li>
+                  <li>Nómina regular con cotización a Seguridad Social.</li>
+                  <li>Cobertura por desempleo y baja médica.</li>
+                </ul>
               </div>
             </div>
           </section>
 
           {/* Section 2: Fiscalidad */}
-          <section className="bg-white p-6 md:p-8 rounded-2xl border border-gray-100 shadow-sm space-y-4">
-            <h2 className="text-2xl font-bold text-gray-900">
-              📊 Fiscalidad: ¿Cómo tributan mis ingresos en España?
+          <section className="ledger-card p-6 md:p-8 space-y-4">
+            <h2 className="text-[20px] font-medium text-[var(--text-primary)] m-0">
+              Fiscalidad: cómo tributan tus ingresos en España
             </h2>
-            <p className="text-gray-700 text-sm leading-relaxed">
+            <p className="text-[var(--text-secondary)] text-[15px] leading-relaxed m-0">
               La forma de declarar tus ingresos dependerá de la modalidad contractual seleccionada:
             </p>
             <div className="space-y-4">
-              <div className="border-l-4 border-indigo-600 pl-4 py-1">
-                <h3 className="font-semibold text-gray-950 text-sm">Tributación como Empleado (EOR)</h3>
-                <p className="text-gray-600 text-xs leading-relaxed mt-1">
-                  Funciona igual que cualquier empresa española. En tu nómina se te retiene una parte para el pago a cuenta del IRPF (basado en tus ingresos) y se te descuenta tu aportación a la Seguridad Social. Solo tendrás que confirmar tu borrador en la Campaña de la Renta anual.
+              <div className="border-l-[3px] border-[var(--accent-primary)] pl-4 py-1">
+                <h3 className="font-medium text-[var(--text-primary)] text-[15px] m-0">Tributación como Empleado (EOR)</h3>
+                <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed mt-1 mb-0">
+                  Funciona igual que cualquier empresa española: retención mensual de IRPF y cotización a la Seguridad Social en nómina.
                 </p>
               </div>
-              
-              <div className="border-l-4 border-amber-500 pl-4 py-1">
-                <h3 className="font-semibold text-gray-950 text-sm">Tributación como Contractor (Autónomo)</h3>
-                <p className="text-gray-600 text-xs leading-relaxed mt-1">
-                  Debes presentar el **modelo 036 o 037** de alta censal y darte de alta en la Seguridad Social. Presentarás trimestralmente el **modelo 130** (pago fraccionado del 20% del rendimiento neto) y la declaración anual. Si facturas a una empresa en la UE, debes registrarte en el VIES para emitir facturas exentas con IVA intracomunitario. Si facturas a EE.UU., debes rellenar el formulario **W-8BEN** para evitar retenciones de impuestos en EE.UU.
+
+              <div className="border-l-[3px] border-[var(--status-amber)] pl-4 py-1">
+                <h3 className="font-medium text-[var(--text-primary)] text-[15px] m-0">Tributación como Contractor (Autónomo)</h3>
+                <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed mt-1 mb-0">
+                  Alta censal (modelo 036/037) y pagos fraccionados trimestrales (modelo 130). Para clientes UE aplica registro VIES; para EE.UU., formulario W-8BEN.
                 </p>
               </div>
             </div>
           </section>
 
           {/* Jobs List */}
-          <section className="space-y-6">
+          <section className="space-y-5">
             <div className="flex justify-between items-center">
-              <h2 className="text-2xl font-extrabold text-gray-900">
-                💼 Ofertas de Empleo Internacional Activas
+              <h2 className="text-[20px] font-medium text-[var(--text-primary)] m-0">
+                Ofertas de empleo internacional activas
               </h2>
-              <span className="text-xs bg-indigo-100 text-indigo-850 px-2.5 py-1 rounded-full font-bold">
+              <span className="font-mono tabular-nums text-[13px] bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--border-accent)] px-2.5 py-1 rounded-[var(--r-sm)] font-medium">
                 {jobs.length} ofertas
               </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {jobs.length > 0 ? (
                 jobs.map((job, index) => (
                   <JobCard key={job.id} job={job as any} lang="es" prefetch={index < 5} />
                 ))
               ) : (
-                <div className="col-span-full text-center py-16 bg-gray-50 rounded-2xl border border-dashed border-gray-300">
-                  <p className="text-gray-500 font-medium">No se han encontrado ofertas en este momento.</p>
-                  <p className="text-xs text-gray-400 mt-1">Vuelve a consultar más tarde para nuevas ofertas.</p>
+                <div className="col-span-full ledger-card text-center py-16 px-6">
+                  <p className="text-[var(--text-secondary)] font-medium m-0">No se han encontrado ofertas en este momento.</p>
+                  <p className="text-[13px] text-[var(--text-muted)] mt-1 mb-0">Vuelve a consultar más tarde para nuevas ofertas.</p>
                 </div>
               )}
             </div>
           </section>
-
         </div>
 
         {/* Sidebar Info & FAQ */}
@@ -314,16 +305,15 @@ export default async function EmpresasInternacionalesPage() {
           <SubscribeForm location="internacional" />
           <PushSubscribe />
 
-          {/* Visual FAQ Block */}
-          <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-4">
-            <h3 className="font-bold text-gray-950 text-base flex items-center gap-2">
-              <span>❓</span> Preguntas Frecuentes
+          <div className="ledger-card p-6 space-y-4">
+            <h3 className="font-medium text-[var(--text-primary)] text-[17px] m-0">
+              Preguntas frecuentes
             </h3>
-            <div className="space-y-4 divide-y divide-gray-100 text-xs">
+            <div className="space-y-4 divide-y divide-[var(--border-subtle)] text-[14px]">
               {faqItems.map((item, idx) => (
                 <div key={idx} className="pt-3 first:pt-0">
-                  <h4 className="font-bold text-indigo-950 mb-1">{item.question}</h4>
-                  <p className="text-gray-650 leading-relaxed">{item.answer}</p>
+                  <h4 className="font-medium text-[var(--text-primary)] mb-1 mt-0">{item.question}</h4>
+                  <p className="text-[var(--text-secondary)] leading-relaxed m-0">{item.answer}</p>
                 </div>
               ))}
             </div>

@@ -157,104 +157,98 @@ function InformeMercadoContent() {
   }
 
   return (
-    <main className="min-h-screen bg-gray-950 text-white flex flex-col justify-between">
-      {/* Hero / Header */}
-      <section className="relative overflow-hidden pt-20 pb-12">
-        <div className="absolute inset-0 bg-gradient-to-br from-indigo-900/40 via-gray-950 to-purple-900/30" />
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[350px] bg-indigo-500/10 rounded-full blur-3xl" />
-
-        <div className="relative max-w-5xl mx-auto px-4 text-center">
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
+      {/* Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-10">
+        <div className="wrap">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-gray-400 hover:text-white transition-colors mb-8 text-sm"
+            className="inline-flex items-center gap-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors mb-6 text-[14px] min-h-[44px]"
           >
             ← Volver al buscador
           </Link>
 
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/30 text-amber-300 text-xs font-semibold mb-6 uppercase tracking-wider">
-            📊 INFORME DE MERCADO IT 2026
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-[var(--status-amber)] font-mono text-[13px] font-medium mb-4 uppercase tracking-wider">
+            Informe de Mercado IT 2026
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-6 leading-tight">
-            Salarios y Tendencias de Contratación<br />
-            <span className="bg-gradient-to-r from-indigo-400 to-purple-400 bg-clip-text text-transparent">
-              Tech en España
-            </span>
+          <h1 className="text-3xl md:text-5xl font-medium text-[var(--text-primary)] mb-4 leading-tight tracking-tight max-w-3xl">
+            Salarios y Tendencias de Contratación Tech en España
           </h1>
-          <p className="text-base md:text-lg text-gray-405 max-w-2xl mx-auto leading-relaxed">
+          <p className="text-[16px] text-[var(--text-secondary)] max-w-2xl leading-relaxed">
             Analizamos datos agregados de más de 12.000 ofertas de empleo tecnológicas en España para ofrecerte un mapa detallado del sector: salarios reales, demanda de stacks, teletrabajo y hubs de contratación.
           </p>
         </div>
-      </section>
+      </header>
 
       {/* Qué contiene el informe */}
-      <section className="max-w-5xl mx-auto px-4 py-8 w-full">
-        <div className="grid md:grid-cols-3 gap-8">
-          <div className="bg-gray-900/40 border border-gray-850 rounded-2xl p-6">
-            <span className="text-3xl block mb-4">💰</span>
-            <h3 className="font-bold text-white mb-2">Salarios Reales</h3>
-            <p className="text-xs text-gray-400 leading-relaxed">Comparativa detallada de sueldos brutos por tecnología (React, Node, Python, Java...) y experiencia (Junior, Mid, Senior).</p>
+      <section className="wrap py-10">
+        <div className="grid md:grid-cols-3 gap-6">
+          <div className="ledger-card p-6">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block mb-3">01 · COMPENSACIÓN</span>
+            <h3 className="font-medium text-lg text-[var(--text-primary)] mb-2">Salarios Reales</h3>
+            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">Comparativa detallada de sueldos brutos por tecnología (React, Node, Python, Java...) y experiencia (Junior, Mid, Senior).</p>
           </div>
-          <div className="bg-gray-900/40 border border-gray-850 rounded-2xl p-6">
-            <span className="text-3xl block mb-4">📍</span>
-            <h3 className="font-bold text-white mb-2">Geografía y Remoto</h3>
-            <p className="text-xs text-gray-400 leading-relaxed">¿Dónde se contrata más? Análisis de Madrid, Barcelona, Valencia, hubs emergentes y el porcentaje real de teletrabajo 100%.</p>
+          <div className="ledger-card p-6">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block mb-3">02 · UBICACIÓN</span>
+            <h3 className="font-medium text-lg text-[var(--text-primary)] mb-2">Geografía y Remoto</h3>
+            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">¿Dónde se contrata más? Análisis de Madrid, Barcelona, Valencia, hubs emergentes y el porcentaje real de teletrabajo 100%.</p>
           </div>
-          <div className="bg-gray-900/40 border border-gray-850 rounded-2xl p-6">
-            <span className="text-3xl block mb-4">⚙️</span>
-            <h3 className="font-bold text-white mb-2">Tecnologías en Alza</h3>
-            <p className="text-xs text-gray-400 leading-relaxed">Los frameworks y lenguajes que más aumentan su sueldo y demanda este año, y cuáles están perdiendo cuota de mercado.</p>
+          <div className="ledger-card p-6">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block mb-3">03 · STACKS</span>
+            <h3 className="font-medium text-lg text-[var(--text-primary)] mb-2">Tecnologías en Alza</h3>
+            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">Los frameworks y lenguajes que más aumentan su sueldo y demanda este año, y cuáles están perdiendo cuota de mercado.</p>
           </div>
         </div>
       </section>
 
       {/* Opciones de descarga */}
-      <section className="max-w-5xl mx-auto px-4 py-12 w-full grid md:grid-cols-2 gap-8 items-stretch">
+      <section className="wrap py-6 grid md:grid-cols-2 gap-8 items-stretch">
         
         {/* Opción 1: Reporte Básico (Lead Magnet - Suscripción) */}
-        <div className="bg-gray-900/60 border border-gray-800 rounded-3xl p-8 flex flex-col justify-between">
+        <div className="ledger-card p-6 md:p-8 flex flex-col justify-between bg-[var(--bg-surface)]">
           <div className="space-y-4">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-semibold uppercase tracking-wider">
+            <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[var(--status-emerald)] font-mono text-[13px] font-medium uppercase tracking-wider">
               Gratis
             </span>
-            <h3 className="text-xl font-bold text-white">Informe Resumido 2026</h3>
-            <p className="text-xs text-gray-400 leading-relaxed">
+            <h3 className="text-xl font-medium text-[var(--text-primary)]">Informe Resumido 2026</h3>
+            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
               Consigue el resumen ejecutivo del informe IT de forma gratuita a cambio de suscribirte a nuestra newsletter semanal. Recibirás el PDF al instante en tu bandeja de entrada.
             </p>
             
-            <ul className="text-xs text-gray-500 space-y-2 list-disc list-inside pt-4">
+            <ul className="text-[13px] text-[var(--text-secondary)] space-y-2 list-disc list-inside pt-2">
               <li>Salarios medios nacionales de los 5 stacks clave</li>
               <li>Mediana general de teletrabajo en España</li>
               <li>Actualizaciones del portal 1 vez por mes</li>
             </ul>
           </div>
 
-          <div className="pt-8 border-t border-gray-800/80 mt-8">
+          <div className="pt-6 border-t border-[var(--border-subtle)] mt-6">
             {freeSuccess ? (
-              <div className="p-4 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 rounded-2xl text-center text-xs font-bold">
-                🎉 ¡Suscrito con éxito! Revisa tu bandeja de entrada para descargar el informe básico.
+              <div className="p-4 bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[var(--status-emerald)] rounded-[var(--r-md)] text-center text-[14px] font-medium">
+                Suscrito con éxito. Revisa tu bandeja de entrada para descargar el informe básico.
               </div>
             ) : (
-              <form onSubmit={handleFreeSubmit} className="space-y-3">
+              <form onSubmit={handleFreeSubmit} className="space-y-3.5">
                 <input
                   type="email"
                   required
                   placeholder="tu@email.com"
                   value={freeEmail}
                   onChange={(e) => setFreeEmail(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl bg-gray-950 border border-gray-800 text-white placeholder-gray-550 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all text-xs"
+                  className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors text-[16px]"
                 />
 
-                <label className="flex items-start gap-2 text-xs text-gray-400 cursor-pointer text-left">
+                <label className="flex items-start gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer text-left min-h-[44px]">
                   <input
                     type="checkbox"
                     required
                     checked={freePrivacyAccepted}
                     onChange={(e) => setFreePrivacyAccepted(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-gray-700 bg-gray-950 text-emerald-500 focus:ring-emerald-400"
+                    className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] bg-[var(--bg-surface)] accent-[var(--status-emerald)] shrink-0"
                   />
-                  <span>
+                  <span className="leading-snug">
                     He leído y acepto la{' '}
-                    <Link href="/privacy" target="_blank" className="text-emerald-400 underline">
+                    <Link href="/privacy" target="_blank" className="text-[var(--accent-primary)] underline">
                       Política de Privacidad
                     </Link>{' '}
                     y consiento recibir el informe básico y novedades por email.*
@@ -262,42 +256,42 @@ function InformeMercadoContent() {
                 </label>
 
                 {/* Primera capa informativa AEPD (RGPD Art. 13) */}
-                <div className="p-2.5 bg-gray-950/80 border border-gray-800 rounded-xl text-[10px] text-gray-400 text-left space-y-0.5">
+                <div className="p-3.5 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-[13px] text-[var(--text-muted)] text-left space-y-1">
                   <p><strong>Responsable:</strong> Portal Trabajo IT.</p>
                   <p><strong>Finalidad:</strong> Envío del informe de mercado y boletín de novedades.</p>
                   <p><strong>Legitimación:</strong> Consentimiento expreso (Art. 6.1.a RGPD).</p>
                   <p><strong>Destinatarios:</strong> Plataforma de envío (Resend). No se ceden datos a terceros.</p>
-                  <p><strong>Derechos:</strong> Baja inmediata en cada email o en <a href="mailto:contacto@portalempleoit.com" className="text-emerald-400 underline">contacto@portalempleoit.com</a> (+ info en <Link href="/privacy" className="text-emerald-400 underline">Política de Privacidad</Link>).</p>
+                  <p><strong>Derechos:</strong> Baja inmediata en cada email o en <a href="mailto:contacto@portalempleoit.com" className="text-[var(--accent-primary)] underline">contacto@portalempleoit.com</a> (+ info en <Link href="/privacy" className="text-[var(--accent-primary)] underline">Política de Privacidad</Link>).</p>
                 </div>
 
                 <button
                   type="submit"
                   disabled={freeLoading}
-                  className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition-colors text-xs disabled:opacity-60 cursor-pointer"
+                  className="w-full min-h-[48px] bg-[var(--status-emerald)] hover:opacity-90 text-white font-medium rounded-[var(--r-btn)] transition-opacity text-[14px] disabled:opacity-60 cursor-pointer"
                 >
                   {freeLoading ? 'Enviando...' : 'Obtener Informe Básico Gratis →'}
                 </button>
               </form>
             )}
-            {freeError && <p className="text-red-400 text-xs text-center mt-3 font-medium">{freeError}</p>}
+            {freeError && <p className="text-[var(--status-danger)] text-[13px] text-center mt-3 font-medium">{freeError}</p>}
           </div>
         </div>
 
-        {/* Opción 2: Reporte Completo / Enterprise (Pago Stripe) */}
-        <div className="bg-gray-900/60 border border-purple-500/30 rounded-3xl p-8 flex flex-col justify-between">
+        {/* Opción 2: Reporte Completo / Enterprise */}
+        <div className="ledger-card p-6 md:p-8 flex flex-col justify-between bg-[var(--bg-surface)] border-2 border-[var(--accent-primary)]">
           <div className="space-y-4">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/20 border border-purple-400/30 text-purple-300 text-xs font-semibold uppercase tracking-wider">
+            <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider">
               Premium
             </span>
             
-            <div className="flex gap-4 mb-4">
+            <div className="flex gap-2 mb-4">
               <button
                 type="button"
                 onClick={() => setReportType('full')}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
+                className={`flex-1 min-h-[44px] px-3 rounded-[var(--r-md)] text-[13px] font-medium transition-colors border cursor-pointer ${
                   reportType === 'full' 
-                    ? 'bg-purple-650 text-white border-purple-500' 
-                    : 'bg-gray-950 text-gray-400 border-gray-800 hover:text-white'
+                    ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]' 
+                    : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Completo (9,99€ IVA incl.)
@@ -305,56 +299,56 @@ function InformeMercadoContent() {
               <button
                 type="button"
                 onClick={() => setReportType('enterprise')}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
+                className={`flex-1 min-h-[44px] px-3 rounded-[var(--r-md)] text-[13px] font-medium transition-colors border cursor-pointer ${
                   reportType === 'enterprise' 
-                    ? 'bg-purple-650 text-white border-purple-500' 
-                    : 'bg-gray-950 text-gray-400 border-gray-800 hover:text-white'
+                    ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]' 
+                    : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Empresa (49€ + IVA)
               </button>
             </div>
 
-            <h3 className="text-xl font-bold text-white">
+            <h3 className="text-xl font-medium text-[var(--text-primary)]">
               {reportType === 'full' ? 'Informe de Mercado IT Completo' : 'Informe Custom / Empresas'}
             </h3>
             
-            <p className="text-xs text-gray-400 leading-relaxed">
+            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
               {reportType === 'full' 
                 ? 'Accede al dossier completo con datos pormenorizados de más de 20 tecnologías en España, segmentación por 7 ciudades, tablas de negociación laboral y consejos de contratación.'
                 : 'Diseñado para departamentos de RRHH y reclutadores. Incluye el dataset completo en CSV con el histórico de salarios brutos de ofertas IT en España de los últimos 12 meses.'}
             </p>
           </div>
 
-          <div className="pt-8 border-t border-gray-800/80 mt-8">
+          <div className="pt-6 border-t border-[var(--border-subtle)] mt-6">
             {verifyingPayment ? (
-              <div className="p-6 bg-purple-950/40 border border-purple-500/30 rounded-2xl text-center space-y-3">
-                <div className="w-8 h-8 border-2 border-purple-400 border-t-transparent rounded-full animate-spin mx-auto" />
-                <p className="text-xs text-purple-200">Verificando compra segura con Stripe...</p>
+              <div className="p-6 bg-[var(--accent-tint)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-center space-y-3">
+                <div className="w-8 h-8 border-2 border-[var(--accent-primary)] border-t-transparent rounded-full animate-spin mx-auto" />
+                <p className="text-[13px] text-[var(--accent-primary)]">Verificando compra segura con Stripe...</p>
               </div>
             ) : checkoutVerified ? (
-              <div className="p-6 bg-purple-950/70 border border-purple-500/50 rounded-2xl text-center space-y-4 animate-in fade-in duration-300">
-                <div className="w-12 h-12 bg-purple-500/20 text-purple-300 rounded-full flex items-center justify-center mx-auto text-2xl font-black">
-                  ✓
-                </div>
-                <h4 className="text-base font-bold text-white">¡Pago verificado con éxito!</h4>
-                <p className="text-xs text-gray-300 leading-relaxed">
+              <div className="p-6 bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] rounded-[var(--r-md)] text-center space-y-4">
+                <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--bg-surface)] text-[var(--status-emerald)] font-mono text-[13px] font-medium">
+                  ✓ Verificado
+                </span>
+                <h4 className="text-base font-medium text-[var(--text-primary)]">Pago verificado con éxito</h4>
+                <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
                   Hemos verificado tu compra en Stripe del <strong>Informe de Mercado IT ({checkoutPlan === 'enterprise' ? 'Empresa' : 'Completo'})</strong>.
                   {checkoutEmail && <> Se ha emitido la licencia a nombre de <strong>{checkoutEmail}</strong>.</>}
                 </p>
                 <div className="pt-2">
                   <a
                     href={downloadUrl}
-                    className="inline-block px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold rounded-xl text-xs transition-all shadow-lg"
+                    className="btn-primary inline-flex items-center justify-center min-h-[44px] px-5 text-[14px]"
                   >
-                    📥 Descargar Informe Completo (Dataset Verificado) →
+                    Descargar Informe Completo (Dataset Verificado) →
                   </a>
                 </div>
               </div>
             ) : (
-              <form onSubmit={handlePaidCheckout} className="space-y-3">
+              <form onSubmit={handlePaidCheckout} className="space-y-3.5">
                 {verifyError && (
-                  <div className="p-3 bg-red-950/60 border border-red-500/50 text-red-200 rounded-xl text-xs text-center mb-2">
+                  <div role="alert" className="p-3 bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[var(--status-danger)] rounded-[var(--r-md)] text-[13px] text-center mb-2">
                     {verifyError}
                   </div>
                 )}
@@ -364,82 +358,67 @@ function InformeMercadoContent() {
                   placeholder="tu@email.com"
                   value={paidEmail}
                   onChange={(e) => setPaidEmail(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl bg-gray-950 border border-gray-800 text-white placeholder-gray-550 focus:outline-none focus:ring-2 focus:ring-purple-500 transition-all text-xs"
+                  className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors text-[16px]"
                 />
 
                 {/* Cláusula y renuncia al desistimiento conforme al Art. 103.m TRLGDCU */}
-                <div className="flex items-start gap-2.5 pt-1 text-left bg-purple-950/40 p-3 rounded-xl border border-purple-800/50">
+                <div className="flex items-start gap-2.5 text-left bg-[var(--bg-canvas)] p-3.5 rounded-[var(--r-md)] border border-[var(--border-subtle)]">
                   <input
                     type="checkbox"
                     id="waiver-report"
                     required
                     checked={waiverAccepted}
                     onChange={(e) => setWaiverAccepted(e.target.checked)}
-                    className="mt-0.5 h-3.5 w-3.5 rounded border-purple-700 bg-gray-950 text-purple-600 focus:ring-purple-500 cursor-pointer shrink-0"
+                    className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] bg-[var(--bg-surface)] accent-[var(--accent-primary)] cursor-pointer shrink-0"
                   />
-                  <label htmlFor="waiver-report" className="text-[11px] text-gray-300 leading-tight cursor-pointer">
-                    Solicito la entrega y descarga inmediata del informe digital en PDF y <strong className="text-white">renuncio expresamente a mi derecho de desistimiento de 14 días</strong> al iniciar la descarga (Art. 103.m TRLGDCU). Acepto las <Link href="/aviso-legal" target="_blank" className="text-purple-300 underline">Condiciones de Contratación</Link> y la <Link href="/privacy" target="_blank" className="text-purple-300 underline">Política de Privacidad</Link>. Precios finales con IVA incluido.
+                  <label htmlFor="waiver-report" className="text-[13px] text-[var(--text-secondary)] leading-snug cursor-pointer">
+                    Solicito la entrega y descarga inmediata del informe digital en PDF y <strong className="text-[var(--text-primary)] font-medium">renuncio expresamente a mi derecho de desistimiento de 14 días</strong> al iniciar la descarga (Art. 103.m TRLGDCU). Acepto las <Link href="/aviso-legal" target="_blank" className="text-[var(--accent-primary)] underline">Condiciones de Contratación</Link> y la <Link href="/privacy" target="_blank" className="text-[var(--accent-primary)] underline">Política de Privacidad</Link>. Precios finales con IVA incluido.
                   </label>
                 </div>
 
                 <button
                   type="submit"
                   disabled={paidLoading}
-                  className="w-full py-3 bg-[#0070ba] hover:bg-[#003087] text-white font-bold rounded-xl transition-all text-xs disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-blue-900/30"
+                  className="w-full min-h-[48px] bg-[#0070ba] hover:bg-[#003087] text-white font-medium rounded-[var(--r-btn)] transition-colors text-[14px] disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2"
                 >
-                  <span className="text-sm font-black text-white">🅿️</span>
                   {paidLoading ? 'Redirigiendo a PayPal...' : `Pagar con PayPal (${reportType === 'full' ? '9,99€ IVA incl.' : '49€ + IVA'}) →`}
                 </button>
               </form>
             )}
-            {paidError && <p className="text-red-400 text-xs text-center mt-3 font-medium">{paidError}</p>}
+            {paidError && <p className="text-[var(--status-danger)] text-[13px] text-center mt-3 font-medium">{paidError}</p>}
           </div>
         </div>
 
       </section>
 
       {/* Recursos de Navegación y Herramientas SEO */}
-      <section className="max-w-5xl mx-auto px-4 py-8 w-full">
-        <div className="bg-gray-900/60 border border-gray-800 rounded-3xl p-8 space-y-4">
-          <h3 className="text-sm font-extrabold text-indigo-400 uppercase tracking-wider flex items-center gap-2">
-            <span>🔗</span> Explora el Mercado IT en Tiempo Real
+      <section className="wrap py-8">
+        <div className="ledger-card p-6 md:p-8 space-y-4 bg-[var(--bg-surface)]">
+          <h3 className="font-mono text-[13px] font-medium text-[var(--accent-primary)] uppercase tracking-wider">
+            Explora el Mercado IT en Tiempo Real
           </h3>
-          <p className="text-xs text-gray-400">
+          <p className="text-[14px] text-[var(--text-secondary)]">
             Complementa este informe de mercado utilizando nuestras herramientas interactivas de análisis salarial y empleo:
           </p>
-          <div className="flex flex-wrap gap-3 text-xs font-semibold pt-2">
-            <Link href="/salarios" className="px-3.5 py-2 bg-gray-950 border border-gray-800 text-indigo-300 rounded-xl hover:bg-indigo-900/40 hover:text-white transition-all">
-              💰 Calculadora Salarial General
+          <div className="flex flex-wrap gap-3 text-[13px] font-medium pt-2">
+            <Link href="/salarios" className="btn-secondary min-h-[44px] inline-flex items-center px-4">
+              Calculadora Salarial General →
             </Link>
-            <Link href="/recursos/guia-salarios-it" className="px-3.5 py-2 bg-gray-950 border border-gray-800 text-indigo-300 rounded-xl hover:bg-indigo-900/40 hover:text-white transition-all">
-              📘 Guía Completa de Salarios IT
+            <Link href="/recursos/guia-salarios-it" className="btn-secondary min-h-[44px] inline-flex items-center px-4">
+              Guía Completa de Salarios IT →
             </Link>
-            <Link href="/empresas-remotas" className="px-3.5 py-2 bg-gray-950 border border-gray-800 text-emerald-300 rounded-xl hover:bg-emerald-900/40 hover:text-white transition-all">
-              🏠 Ranking de Empresas en Remoto
+            <Link href="/empresas-remotas" className="btn-secondary min-h-[44px] inline-flex items-center px-4">
+              Ranking de Empresas en Remoto →
             </Link>
-            <Link href="/comparar/madrid-vs-barcelona" className="px-3.5 py-2 bg-gray-950 border border-gray-800 text-purple-300 rounded-xl hover:bg-purple-900/40 hover:text-white transition-all">
-              ⚖️ Comparativa Madrid vs Barcelona
+            <Link href="/comparar/madrid-vs-barcelona" className="btn-secondary min-h-[44px] inline-flex items-center px-4">
+              Comparativa Madrid vs Barcelona →
             </Link>
-            <Link href="/glosario" className="px-3.5 py-2 bg-gray-950 border border-gray-800 text-gray-300 rounded-xl hover:bg-gray-800 hover:text-white transition-all">
-              📖 Glosario de Términos IT
+            <Link href="/glosario" className="btn-secondary min-h-[44px] inline-flex items-center px-4">
+              Glosario de Términos IT →
             </Link>
           </div>
         </div>
       </section>
-
-      {/* Footer mínimo */}
-      <footer className="border-t border-gray-900 py-10 text-center text-gray-505 text-sm bg-gray-950/80">
-        <p className="mb-2">
-          © {new Date().getFullYear()} Portal Trabajo IT · Todos los derechos reservados.
-        </p>
-        <div className="flex justify-center gap-4 text-xs text-gray-400">
-          <Link href="/" className="hover:text-white transition-colors">Volver al buscador</Link>
-          <span>·</span>
-          <Link href="/privacy" className="hover:text-white transition-colors">Privacidad</Link>
-          <span>·</span>
-          <Link href="/publicar-oferta" className="hover:text-white transition-colors">Publicar Oferta</Link>
-        </div>
-      </footer>
     </main>
   );
 }
@@ -447,8 +426,8 @@ function InformeMercadoContent() {
 export default function InformeMercadoPage() {
   return (
     <Suspense fallback={
-      <main className="min-h-screen bg-gray-950 flex items-center justify-center text-gray-400">
-        <div className="w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+      <main className="min-h-screen bg-[var(--bg-canvas)] flex items-center justify-center text-[var(--text-muted)]">
+        <div className="w-8 h-8 border-4 border-[var(--accent-primary)] border-t-transparent rounded-full animate-spin" />
       </main>
     }>
       <InformeMercadoContent />

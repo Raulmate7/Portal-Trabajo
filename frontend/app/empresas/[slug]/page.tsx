@@ -554,90 +554,89 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           </h1>
           <ShareButton title={isEnglish ? `Jobs at ${companyName}` : `Empleo en ${companyName}`} company={companyName} />
         </div>
-        <Link href={isEnglish ? '/?lang=en' : '/'} className="text-indigo-600 hover:underline text-sm font-medium">
+        <Link href={isEnglish ? '/?lang=en' : '/'} className="link-arrow text-[var(--accent-primary)] text-[14px]">
           {isEnglish ? '← Search other offers' : '← Buscar otras ofertas'}
         </Link>
       </div>
-      
-      {/* Tarjeta de Estadísticas de la Empresa (Rediseño 4 columnas con Valoración Editorial) */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 items-stretch mb-8 bg-white p-6 rounded-xl border border-gray-100 shadow-sm">
+
+      {/* Tarjeta de Estadísticas de la Empresa (4 columnas) */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-stretch mb-8 ledger-card p-6">
         <div className="md:col-span-1 flex flex-col justify-center">
-          <p className="text-gray-700 leading-relaxed m-0 text-sm">
+          <p className="text-[var(--text-secondary)] leading-relaxed m-0 text-[14px]">
             {isEnglish ? (
-              <>Complete list of technology vacancies to join <strong>{companyName}</strong>. We currently have <strong>{allJobs.length} active offers</strong> collected on the web.</>
+              <>Complete list of technology vacancies to join <strong className="font-medium text-[var(--text-primary)]">{companyName}</strong>. Currently <strong className="font-mono tabular-nums font-medium text-[var(--text-primary)]">{allJobs.length} active offers</strong>.</>
             ) : (
-              <>Listado completo de vacantes tecnológicas para incorporarte a <strong>{companyName}</strong>. Actualmente contamos con <strong>{allJobs.length} ofertas activas</strong> recopiladas en la web.</>
+              <>Listado completo de vacantes tecnológicas en <strong className="font-medium text-[var(--text-primary)]">{companyName}</strong>. Actualmente <strong className="font-mono tabular-nums font-medium text-[var(--text-primary)]">{allJobs.length} ofertas activas</strong>.</>
             )}
           </p>
         </div>
 
-        <div className="bg-amber-50/70 p-5 rounded-xl border border-amber-100 flex flex-col justify-center items-center text-center">
-          <h3 className="text-xs font-bold text-amber-900 uppercase tracking-wider m-0 mb-1.5">{isEnglish ? 'Employee Rating' : 'Valoración Empleados'}</h3>
+        <div className="bg-[var(--status-amber-tint)] p-5 rounded-[var(--r-md)] border border-[var(--border-featured)] flex flex-col justify-center items-center text-center">
+          <h3 className="font-mono text-[13px] font-medium text-[var(--status-amber)] m-0 mb-1.5">{isEnglish ? 'Employee rating' : 'Valoración empleados'}</h3>
           {ratingValue && reviewCount > 0 ? (
             <>
               <div className="flex items-center gap-0.5 mb-1.5 justify-center">
-                <span className="text-2xl font-extrabold text-amber-700 mr-1.5">{ratingValue}</span>
+                <span className="font-mono tabular-nums text-[24px] font-medium text-[var(--text-primary)] mr-1.5">{ratingValue}</span>
                 {[1, 2, 3, 4, 5].map((star) => (
-                  <span 
-                    key={star} 
-                    className={star <= Math.round(parseFloat(ratingValue)) ? "text-amber-500 text-lg" : "text-gray-200 text-lg"}
+                  <span
+                    key={star}
+                    className={star <= Math.round(parseFloat(ratingValue)) ? "text-[var(--status-amber)] text-[18px]" : "text-[var(--border-strong)] text-[18px]"}
                   >
                     ★
                   </span>
                 ))}
               </div>
-              <span className="text-[10px] text-gray-500">
-                {isEnglish ? `Based on ${reviewCount} verified review(s)` : `Basado en ${reviewCount} ${reviewCount === 1 ? 'opinión moderada' : 'opiniones moderadas'}`}
+              <span className="text-[13px] text-[var(--text-secondary)]">
+                {isEnglish ? `Based on ${reviewCount} review(s)` : `Basado en ${reviewCount} ${reviewCount === 1 ? 'opinión' : 'opiniones'}`}
               </span>
             </>
           ) : (
-            <div className="text-xs text-amber-800 font-medium py-1">
+            <div className="text-[13px] text-[var(--status-amber)] font-medium py-1">
               {isEnglish ? 'No reviews registered yet' : 'Sin valoraciones aún'}
             </div>
           )}
         </div>
-        
-        <div className="bg-indigo-50/70 p-5 rounded-xl border border-indigo-100 flex flex-col justify-center items-center text-center">
-          <h3 className="text-xs font-bold text-indigo-900 uppercase tracking-wider m-0 mb-1">{isEnglish ? 'Estimated Average Salary' : 'Salario Medio Estimado'}</h3>
-          <p className="text-3xl font-extrabold text-indigo-700 m-0">
-            {stats.averageSalary ? `${stats.averageSalary.toLocaleString('es-ES')}€` : 'N/A'}
+
+        <div className="bg-[var(--bg-canvas)] p-5 rounded-[var(--r-md)] border border-[var(--border-subtle)] flex flex-col justify-center items-center text-center">
+          <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0 mb-1">{isEnglish ? 'Estimated avg salary' : 'Salario medio estimado'}</h3>
+          <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--status-emerald)] m-0">
+            {stats.averageSalary ? `${stats.averageSalary.toLocaleString('es-ES')}€` : 'N/D'}
           </p>
-          <span className="text-[10px] text-gray-500 mt-1">{isEnglish ? 'Based on job offers with visible salary' : 'Basado en las ofertas publicadas con sueldo'}</span>
+          <span className="text-[13px] text-[var(--text-muted)] mt-1">{isEnglish ? 'Offers with visible salary' : 'Ofertas con sueldo visible'}</span>
         </div>
 
-        <div className="bg-purple-50/70 p-5 rounded-xl border border-purple-100 flex flex-col justify-center items-center text-center">
-          <h3 className="text-xs font-bold text-purple-900 uppercase tracking-wider m-0 mb-1">{isEnglish ? 'Remote Work Rate' : 'Tasa de Teletrabajo'}</h3>
-          <p className="text-3xl font-extrabold text-purple-700 m-0">
+        <div className="bg-[var(--bg-canvas)] p-5 rounded-[var(--r-md)] border border-[var(--border-subtle)] flex flex-col justify-center items-center text-center">
+          <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0 mb-1">{isEnglish ? 'Remote work rate' : 'Tasa de teletrabajo'}</h3>
+          <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--accent-primary)] m-0">
             {stats.remoteRatio}%
           </p>
-          <span className="text-[10px] text-gray-500 mt-1">{isEnglish ? 'Percentage of 100% remote offers' : 'Porcentaje de ofertas 100% en remoto'}</span>
+          <span className="text-[13px] text-[var(--text-muted)] mt-1">{isEnglish ? '100% remote offers' : 'Ofertas 100% en remoto'}</span>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
         <div className="lg:col-span-3">
-          
-          {/* Sección Editorial Dinámica (Oportunidad 2.4) */}
-          <div className="bg-white rounded-xl border border-gray-150 shadow-sm p-6 mb-8">
-            <h2 className="text-xl font-bold text-gray-900 mb-4 flex items-center gap-2">
-              <span>📝</span> {isEnglish ? `About Recruitment at ${companyName}` : `Sobre el Reclutamiento en ${companyName}`}
+          {/* Sección Editorial Dinámica */}
+          <div className="ledger-card p-6 mb-8">
+            <h2 className="text-[20px] font-medium text-[var(--text-primary)] mb-3 mt-0">
+              {isEnglish ? `About recruitment at ${companyName}` : `Sobre el reclutamiento en ${companyName}`}
             </h2>
-            <p className="text-sm text-gray-650 leading-relaxed mb-6">
+            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed mb-6 mt-0">
               {editorialText}
             </p>
             {techStack.length > 0 && (
               <div className="mb-6">
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2.5">
-                  {isEnglish ? 'Most demanded technologies in their offers:' : 'Tecnologías más demandadas en sus ofertas:'}
+                <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] mb-2.5 mt-0">
+                  {isEnglish ? 'Most demanded technologies:' : 'Tecnologías más demandadas:'}
                 </h3>
                 <div className="flex flex-wrap gap-2">
                   {techStack.map((tech) => {
                     const slug = techSlugMap[tech] || 'informatica-tecnologia';
                     return (
-                      <Link 
-                        key={tech} 
+                      <Link
+                        key={tech}
                         href={`/trabajos/${slug}${queryParam}`}
-                        className="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold px-3 py-1.5 rounded-lg border border-indigo-100/50 transition-colors"
+                        className="font-mono text-[13px] bg-[var(--bg-subtle)] hover:bg-[var(--accent-tint)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] font-medium px-3 py-1.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] hover:border-[var(--border-accent)] transition-colors"
                       >
                         {tech}
                       </Link>
@@ -648,18 +647,18 @@ export default async function CompanyPage({ params, searchParams }: Props) {
             )}
 
             {Object.keys(categoryCounts).length > 0 && (
-              <div className="border-t border-gray-100 pt-4 mt-4">
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2.5">
+              <div className="border-t border-[var(--border-subtle)] pt-4 mt-4">
+                <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] mb-2.5 mt-0">
                   {isEnglish ? 'Browse jobs by department:' : 'Filtrar ofertas por departamento:'}
                 </h3>
                 <div className="flex flex-wrap gap-2">
                   {Object.entries(categoryCounts).map(([catSlug, count]) => {
                     const label = isEnglish ? categoryNamesEn[catSlug] : categoryNamesEs[catSlug];
                     return (
-                      <Link 
-                        key={catSlug} 
+                      <Link
+                        key={catSlug}
                         href={`/empresas/${slug}/${catSlug}${queryParam}`}
-                        className="text-xs bg-indigo-50/50 hover:bg-indigo-150 text-indigo-800 font-bold px-3 py-1.5 rounded-lg border border-indigo-100/40 transition-colors"
+                        className="text-[13px] bg-[var(--accent-tint)] hover:bg-[var(--accent-primary)] hover:text-[var(--p-action-ink)] text-[var(--accent-primary)] font-medium px-3 py-1.5 rounded-[var(--r-sm)] border border-[var(--border-accent)] transition-colors"
                       >
                         {label} ({count})
                       </Link>
@@ -670,18 +669,18 @@ export default async function CompanyPage({ params, searchParams }: Props) {
             )}
 
             {crossLinks.length > 0 && (
-              <div className="border-t border-gray-100 pt-4 mt-4">
-                <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">
-                  {isEnglish ? 'View related offers in your area:' : 'Ver ofertas relacionadas en tu zona:'}
+              <div className="border-t border-[var(--border-subtle)] pt-4 mt-4">
+                <h4 className="font-mono text-[13px] font-medium text-[var(--text-muted)] mb-2 mt-0">
+                  {isEnglish ? 'Related offers in your area:' : 'Ofertas relacionadas en tu zona:'}
                 </h4>
                 <div className="flex flex-wrap gap-3">
                   {crossLinks.map((link, idx) => (
                     <Link
                       key={idx}
                       href={link.href}
-                      className="text-xs text-indigo-650 hover:text-indigo-850 hover:underline font-semibold flex items-center gap-1"
+                      className="text-[13px] text-[var(--accent-primary)] hover:underline font-medium"
                     >
-                      🔍 {link.label}
+                      {link.label} →
                     </Link>
                   ))}
                 </div>
@@ -736,17 +735,17 @@ export default async function CompanyPage({ params, searchParams }: Props) {
                 <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
                   <span>💬</span> {isEnglish ? `Employee Reviews at ${companyName}` : `Opiniones de Empleados en ${companyName}`}
                 </h2>
-                <span className="text-[11px] text-gray-500 bg-gray-100 px-2.5 py-1 rounded-full border border-gray-200 self-start sm:self-auto">
-                  {isEnglish ? '⚖️ Unverified UGC (EU Omnibus Directive)' : '⚖️ Opiniones no verificadas (Directiva Omnibus UE)'}
+                <span className="text-[13px] font-mono text-[var(--text-secondary)] bg-[var(--bg-subtle)] px-2.5 py-1 rounded-[var(--r-sm)] border border-[var(--border-subtle)] self-start sm:self-auto">
+                  {isEnglish ? 'Unverified UGC (EU Omnibus Directive)' : 'Opiniones no verificadas (Directiva Omnibus UE)'}
                 </span>
               </div>
 
               {/* Aviso de Transparencia de Reseñas (Directiva Omnibus UE 2019/2161 / Art. 28.ter LCD) */}
-              <div className="mb-6 p-3.5 bg-blue-50/70 border border-blue-200/70 rounded-xl text-xs text-blue-950 space-y-1">
-                <p className="font-semibold text-blue-900 flex items-center gap-1.5">
-                  <span>ℹ️</span> {isEnglish ? 'Review Transparency & Moderation Policy (Directive EU 2019/2161):' : 'Transparencia sobre las opiniones y política de moderación (Directiva Omnibus UE 2019/2161):'}
+              <div className="mb-6 p-4 bg-[var(--accent-tint)] border border-[var(--border-accent)] rounded-[var(--r-md)] text-[13px] text-[var(--text-primary)] space-y-1">
+                <p className="font-medium m-0">
+                  {isEnglish ? 'Review transparency & moderation policy (Directive EU 2019/2161):' : 'Transparencia sobre las opiniones y política de moderación (Directiva Omnibus UE 2019/2161):'}
                 </p>
-                <p className="text-[11px] text-blue-900/80 leading-relaxed">
+                <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed m-0">
                   {isEnglish
                     ? 'Reviews are submitted freely and anonymously by job candidates and professionals. Portal Trabajo IT does not verify contractual employment or work relationships with the company, nor are incentives or remuneration provided in exchange for reviews. If you are an employer or affected party and wish to report an inaccurate or defamatory review, use the "Report" button next to each review (Notice & Action, Art. 16 DSA).'
                     : 'Las opiniones son aportadas libremente por candidatos y profesionales de forma voluntaria. Portal Trabajo IT no comprueba fehacientemente la vinculación laboral contractual de cada usuario con la empresa, ni se ofrecen incentivos ni remuneración a cambio de reseñas. Si eres la empresa evaluada o un tercero afectado y consideras que una opinión es ilícita o difamatoria, utiliza el botón "Reportar" junto a cada reseña (procedimiento Notice & Action, Art. 16 DSA).'}

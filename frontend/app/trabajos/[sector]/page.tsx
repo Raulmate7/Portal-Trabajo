@@ -845,58 +845,58 @@ function getEditorialIntro(categoria: string, ciudad: string, totalCount: number
   
   if (isEnglish) {
     const p2Text = (
-      <strong className="text-indigo-900">{categoria}</strong>
+      <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong>
     );
     let p2Full = null;
     let p3Full = null;
 
     if (experiencia === 'junior' || experiencia === 'sin-experiencia') {
       p2Full = (
-        <p key="p2" className="text-gray-700 leading-relaxed text-sm md:text-base mb-4">
-          For Junior and entry-level professionals without prior experience in <strong className="text-indigo-900">{categoria}</strong>, the job market offers various entry-level opportunities focused on practical training and adopting development methodologies. Employers prioritize a proactive attitude, fast learning capabilities, and teamwork. Having a solid portfolio of personal projects on GitHub or completing specialized certifications can be the key differentiator to stand out.
+        <p key="p2" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
+          For Junior and entry-level professionals without prior experience in <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong>, the job market offers various entry-level opportunities focused on practical training and adopting development methodologies. Employers prioritize a proactive attitude, fast learning capabilities, and teamwork. Having a solid portfolio of personal projects on GitHub or completing specialized certifications can be the key differentiator to stand out.
         </p>
       );
       p3Full = (
-        <p key="p3" className="text-gray-700 leading-relaxed text-sm md:text-base m-0">
-          Additionally, we recommend exploring certified training programs (available below and in the sidebar) to speed up your job search. With dedication, your first step into the <strong className="text-indigo-900">{categoria}</strong> ecosystem is within reach.
+        <p key="p3" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] m-0">
+          Additionally, we recommend exploring certified training programs (available below and in the sidebar) to speed up your job search. With dedication, your first step into the <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> ecosystem is within reach.
         </p>
       );
     } else if (experiencia === 'senior') {
       p2Full = (
-        <p key="p2" className="text-gray-700 leading-relaxed text-sm md:text-base mb-4">
-          For Senior professionals in <strong className="text-indigo-900">{categoria}</strong>, demand is exceptionally high, and companies compete intensely to attract top talent. At this level, beyond writing code, organizations value expertise in System Design, clean and scalable software architecture, and team leadership. Salary packages reflect this high value, commanding the top ranges in the tech industry.
+        <p key="p2" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
+          For Senior professionals in <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong>, demand is exceptionally high, and companies compete intensely to attract top talent. At this level, beyond writing code, organizations value expertise in System Design, clean and scalable software architecture, and team leadership. Salary packages reflect this high value, commanding the top ranges in the tech industry.
         </p>
       );
       p3Full = (
-        <p key="p3" className="text-gray-700 leading-relaxed text-sm md:text-base m-0">
+        <p key="p3" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] m-0">
           To maximize your career potential, we encourage you to review our detailed salary reports and focus your interview preparation on advanced architecture and system design patterns.
         </p>
       );
     } else {
       p2Full = (
-        <p key="p2" className="text-gray-700 leading-relaxed text-sm md:text-base mb-4">
-          <strong className="text-indigo-900">{categoria}</strong> has become a cornerstone of modern software development, corporate IT systems, and digital product creation. Companies ranging from high-growth startups to Fortune 500 corporations and software factories are constantly seeking talented developers, engineers, and analysts to build, maintain, and scale applications in this ecosystem.{' '}
+        <p key="p2" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
+          <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> has become a cornerstone of modern software development, corporate IT systems, and digital product creation. Companies ranging from high-growth startups to Fortune 500 corporations and software factories are constantly seeking talented developers, engineers, and analysts to build, maintain, and scale applications in this ecosystem.{' '}
           {averageSalary ? (
             <>
-              Regarding compensation, the average annual salary for a <strong className="text-indigo-900">{categoria}</strong> professional {ciudadLabel} is estimated at <strong className="text-indigo-900">{averageSalary.toLocaleString('es-ES')}€ gross</strong>. This figure is dynamically updated based on the listings published on our portal that transparently declare their budget, providing you with a reliable market reference.
+              Regarding compensation, the average annual salary for a <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> professional {ciudadLabel} is estimated at <strong className="text-[var(--text-primary)] font-medium">{averageSalary.toLocaleString('es-ES')}€ gross</strong>. This figure is dynamically updated based on the listings published on our portal that transparently declare their budget, providing you with a reliable market reference.
             </>
           ) : (
             <>
-              Salary packages for this role are highly competitive. Although they depend heavily on seniority levels (Junior, Mid, Senior) and company funding, mastering <strong className="text-indigo-900">{categoria}</strong> remains a high-value skill that commands excellent compensation rates in the modern job market.
+              Salary packages for this role are highly competitive. Although they depend heavily on seniority levels (Junior, Mid, Senior) and company funding, mastering <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> remains a high-value skill that commands excellent compensation rates in the modern job market.
             </>
           )}
         </p>
       );
       p3Full = (
-        <p key="p3" className="text-gray-700 leading-relaxed text-sm md:text-base m-0">
+        <p key="p3" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] m-0">
           Whether you prefer the freedom of working from home, a hybrid schedule, or an on-site position, our platform curates and updates listings every 6 hours from dozens of reliable industry sources. We encourage you to browse the job cards below, analyze active salaries, and submit your application to boost your technical career.
         </p>
       );
     }
 
     return [
-      <p key="p1" className="text-gray-700 leading-relaxed text-sm md:text-base mb-4">
-        Looking for active job openings specialized in <strong className="text-indigo-900">{categoria}</strong> {ciudadLabel}? You have arrived at the ideal destination. Currently, Portal Trabajo aggregates and indexes <strong className="text-indigo-900">{totalCount} active job vacancies</strong> for this specific tech profile, ensuring you can access the latest hiring opportunities and avoid expired listings.
+      <p key="p1" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
+        Looking for active job openings specialized in <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> {ciudadLabel}? You have arrived at the ideal destination. Currently, Portal Trabajo aggregates and indexes <strong className="text-[var(--text-primary)] font-medium">{totalCount} active job vacancies</strong> for this specific tech profile, ensuring you can access the latest hiring opportunities and avoid expired listings.
       </p>,
       p2Full,
       p3Full
@@ -909,51 +909,51 @@ function getEditorialIntro(categoria: string, ciudad: string, totalCount: number
 
   if (experiencia === 'junior' || experiencia === 'sin-experiencia') {
     p2Full = (
-      <p key="p2" className="text-gray-700 leading-relaxed text-sm md:text-base mb-4">
-        Para los perfiles Junior y profesionales sin experiencia previa en <strong className="text-indigo-900">{categoria}</strong>, el mercado laboral {ciudadLabel} ofrece múltiples oportunidades de entrada enfocadas en la formación práctica y asimilación de buenas prácticas. Las empresas valoran de forma prioritaria la actitud proactiva, la capacidad de aprendizaje rápido y el trabajo en equipo. Tener un portfolio de proyectos personales en GitHub o haber completado cursos especializados puede ser el factor determinante para destacar frente a otros candidatos.
+      <p key="p2" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
+        Para los perfiles Junior y profesionales sin experiencia previa en <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong>, el mercado laboral {ciudadLabel} ofrece múltiples oportunidades de entrada enfocadas en la formación práctica y asimilación de buenas prácticas. Las empresas valoran de forma prioritaria la actitud proactiva, la capacidad de aprendizaje rápido y el trabajo en equipo. Tener un portfolio de proyectos personales en GitHub o haber completado cursos especializados puede ser el factor determinante para destacar frente a otros candidatos.
       </p>
     );
     p3Full = (
-      <p key="p3" className="text-gray-700 leading-relaxed text-sm md:text-base m-0">
-        Adicionalmente, te recomendamos explorar cursos certificados (disponibles abajo y en la barra lateral) para acelerar tu preparación. Con paciencia y dedicación, tu primera oportunidad en el ecosistema de <strong className="text-indigo-900">{categoria}</strong> está a un paso.
+      <p key="p3" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] m-0">
+        Adicionalmente, te recomendamos explorar cursos certificados (disponibles abajo y en la barra lateral) para acelerar tu preparación. Con paciencia y dedicación, tu primera oportunidad en el ecosistema de <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> está a un paso.
       </p>
     );
   } else if (experiencia === 'senior') {
     p2Full = (
-      <p key="p2" className="text-gray-700 leading-relaxed text-sm md:text-base mb-4">
-        Para los perfiles Senior en <strong className="text-indigo-900">{categoria}</strong>, la demanda es extremadamente alta y las empresas compiten activamente por captar el mejor talento. En este nivel, además de la destreza técnica de codificación, se valoran competencias de diseño de sistemas (System Design), arquitectura de software limpia y escalable y el liderazgo de equipos. Las horquillas salariales son de las más elevadas del sector tech.
+      <p key="p2" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
+        Para los perfiles Senior en <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong>, la demanda es extremadamente alta y las empresas compiten activamente por captar el mejor talento. En este nivel, además de la destreza técnica de codificación, se valoran competencias de diseño de sistemas (System Design), arquitectura de software limpia y escalable y el liderazgo de equipos. Las horquillas salariales son de las más elevadas del sector tech.
       </p>
     );
     p3Full = (
-      <p key="p3" className="text-gray-700 leading-relaxed text-sm md:text-base m-0">
+      <p key="p3" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] m-0">
         Si quieres optimizar tu negociación salarial, te recomendamos revisar el desglose detallado de percentiles en nuestro apartado de salarios y preparar tus entrevistas enfocándote en diseño de sistemas y patrones avanzados.
       </p>
     );
   } else {
     p2Full = (
-      <p key="p2" className="text-gray-700 leading-relaxed text-sm md:text-base mb-4">
-        El dominio de <strong className="text-indigo-900">{categoria}</strong> se ha convertido en un pilar fundamental para el desarrollo de software moderno, la infraestructura en la nube y el análisis de datos empresariales. Empresas de todos los sectores, desde startups tecnológicas en plena expansión hasta grandes corporaciones del IBEX 35 y consultoras internacionales, demandan de forma constante profesionales cualificados en esta disciplina.{' '}
+      <p key="p2" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
+        El dominio de <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> se ha convertido en un pilar fundamental para el desarrollo de software moderno, la infraestructura en la nube y el análisis de datos empresariales. Empresas de todos los sectores, desde startups tecnológicas en plena expansión hasta grandes corporaciones del IBEX 35 y consultoras internacionales, demandan de forma constante profesionales cualificados en esta disciplina.{' '}
         {averageSalary ? (
           <>
-            En cuanto a la retribución económica, el salario medio anual estimado para profesionales de <strong className="text-indigo-900">{categoria}</strong> {ciudadLabel} se sitúa en torno a los <strong className="text-indigo-900">{averageSalary.toLocaleString('es-ES')}€ brutos anuales</strong>. Esta cifra se calcula de forma dinámica basándonos en las vacantes activas de nuestro portal que especifican rango salarial, ofreciéndote una referencia real del mercado.
+            En cuanto a la retribución económica, el salario medio anual estimado para profesionales de <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> {ciudadLabel} se sitúa en torno a los <strong className="text-[var(--text-primary)] font-medium">{averageSalary.toLocaleString('es-ES')}€ brutos anuales</strong>. Esta cifra se calcula de forma dinámica basándonos en las vacantes activas de nuestro portal que especifican rango salarial, ofreciéndote una referencia real del mercado.
           </>
         ) : (
           <>
-            Las bandas salariales para esta especialidad varían sensiblemente según el nivel de experiencia (junior, mid o senior) y el tamaño de la empresa contratante. No obstante, las habilidades relacionadas con <strong className="text-indigo-900">{categoria}</strong> sigue estando entre las mejor pagadas dentro del convenio de consultoría e ingeniería de software de nuestro país.
+            Las bandas salariales para esta especialidad varían sensiblemente según el nivel de experiencia (junior, mid o senior) y el tamaño de la empresa contratante. No obstante, las habilidades relacionadas con <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> sigue estando entre las mejor pagadas dentro del convenio de consultoría e ingeniería de software de nuestro país.
           </>
         )}
       </p>
     );
     p3Full = (
-      <p key="p3" className="text-gray-700 leading-relaxed text-sm md:text-base m-0">
+      <p key="p3" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] m-0">
         Tanto si buscas la flexibilidad del teletrabajo desde casa, un modelo de asistencia híbrida o un puesto presencial de oficina tradicional, nuestra plataforma actualiza y depura sus ofertas cada 6 horas para ofrecerte la máxima frescura en el contenido. Te invitamos a explorar las opciones detalladas abajo, contrastar salarios medios y postularte hoy mismo para impulsar tu trayectoria en el sector tecnológico.
       </p>
     );
   }
 
   return [
-    <p key="p1" className="text-gray-700 leading-relaxed text-sm md:text-base mb-4">
-      ¿Estás buscando ofertas de empleo activas especializadas en <strong className="text-indigo-900">{categoria}</strong> {ciudadLabel}? Has llegado al lugar indicado. Actualmente, Portal Trabajo recopila e indexa un total de <strong className="text-indigo-900">{totalCount} vacantes de trabajo activas</strong> para este perfil tecnológico en particular, facilitando tu búsqueda de empleo y ahorrándote tiempo al evitar listados obsoletos o duplicados.
+    <p key="p1" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
+      ¿Estás buscando ofertas de empleo activas especializadas en <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> {ciudadLabel}? Has llegado al lugar indicado. Actualmente, Portal Trabajo recopila e indexa un total de <strong className="text-[var(--text-primary)] font-medium">{totalCount} vacantes de trabajo activas</strong> para este perfil tecnológico en particular, facilitando tu búsqueda de empleo y ahorrándote tiempo al evitar listados obsoletos o duplicados.
     </p>,
     p2Full,
     p3Full
@@ -1218,250 +1218,250 @@ export default async function SectorPage({
   const nextUrl = hasNextPage ? `${BASE_URL}/trabajos/${sectorSlug}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}` : null;
 
   return (
-    <div className="container mx-auto px-4 py-8">
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
       {prevUrl && <link rel="prev" href={prevUrl} />}
       {nextUrl && <link rel="next" href={nextUrl} />}
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }}
       />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }}
       />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(occupationSchema) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(occupationSchema) }}
       />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }}
       />
 
-      <Breadcrumbs items={breadcrumbItems} />
-      
-      <h1 className="text-3xl font-bold mb-2 capitalize text-gray-900">
-        {isEnglish ? `${tituloMostrado} Job Openings` : `Ofertas de ${tituloMostrado}`}
-      </h1>
+      {/* Cabecera Operativa Compacta */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-5">
+          <Breadcrumbs items={breadcrumbItems} />
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 mb-6 border-b border-gray-100 pb-3">
-        <span className="inline-flex items-center gap-1">
-          <span>📅</span>
-          {isEnglish ? 'Updated: Today' : 'Actualizado: Hoy'}, {new Date().toLocaleDateString(isEnglish ? 'en-US' : 'es-ES', { day: 'numeric', month: 'long', year: 'numeric' })}
-        </span>
-        <span className="text-gray-300">|</span>
-        <span className="inline-flex items-center gap-1">
-          <span>👤</span>
-          {isEnglish ? 'Supervised by' : 'Supervisado por'}: <Link href="/sobre-nosotros" className="font-semibold text-indigo-650 hover:underline">Raúl M.</Link>
-        </span>
-        <span className="text-gray-300">|</span>
-        <span className="inline-flex items-center gap-1">
-          <span>💼</span>
-          {isEnglish ? `${totalCount} active offers` : `${totalCount} ofertas activas`}
-        </span>
-      </div>
-      
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch mb-8 bg-white p-6 rounded-xl border border-gray-100 shadow-sm">
-        <div className="md:col-span-2 flex flex-col justify-center">
-          {getEditorialIntro(categoriaBonita, ciudad, totalCount, stats.averageSalary, isEnglish, experiencia)}
-        </div>
-        <div className="bg-indigo-50/70 p-5 rounded-xl border border-indigo-100 flex flex-col justify-center items-center text-center">
-          <h3 className="text-xs font-bold text-indigo-900 uppercase tracking-wider m-0 mb-1">
-            {isEnglish ? 'Category Stats' : 'Estadísticas de la categoría'}
-          </h3>
-          <p className="text-3xl font-extrabold text-indigo-700 m-0">
-            {stats.averageSalary ? `${stats.averageSalary.toLocaleString('es-ES')}€` : 'N/A'}
-          </p>
-          <span className="text-xs text-gray-500 mt-1">
-            {isEnglish ? 'Estimated average annual salary' : 'Salario medio anual estimado'}
-          </span>
-          <span className="text-[10px] text-gray-400 mt-2">
-            {isEnglish ? 'Based on active offers with visible salary' : 'Basado en ofertas actuales con sueldo visible'}
-          </span>
-          <div className="flex flex-col gap-2 mt-3">
-            <Link
-              href={
-                ['react', 'node', 'python', 'java', 'typescript', 'aws', 'docker', 'flutter', 'csharp', 'php', 'sql'].includes(tec.toLowerCase()) 
-                  ? `/salarios/${tec.toLowerCase()}` 
-                  : '/salarios'
-              }
-              className="text-[11px] font-extrabold text-indigo-650 hover:text-indigo-800 hover:underline"
-            >
-              {isEnglish ? 'View detailed report →' : 'Ver informe de salarios →'}
-            </Link>
-            <Link
-              href={`/trabajos/${sectorSlug}/empresas${queryParam}`}
-              className="text-[11px] font-extrabold text-indigo-650 hover:text-indigo-800 hover:underline"
-            >
-              {isEnglish ? 'View hiring companies →' : 'Ver empresas contratantes →'}
-            </Link>
-            <Link
-              href={
-                ['react', 'node', 'python', 'java', 'typescript', 'aws', 'docker', 'angular', 'vue', 'php', 'go', 'sql', 'csharp'].includes(tec.toLowerCase()) 
-                  ? `/entrevistas/${tec.toLowerCase()}` 
-                  : '/entrevistas'
-              }
-              className="text-[11px] font-extrabold text-purple-600 hover:text-purple-800 hover:underline"
-            >
-              {isEnglish ? 'Prepare technical interview →' : '🎯 Prepara tu entrevista técnica →'}
-            </Link>
+          <div className="space-y-2">
+            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] capitalize text-[var(--text-primary)] m-0">
+              {isEnglish ? `${tituloMostrado} job openings` : `Ofertas de ${tituloMostrado}`}
+            </h1>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[13px] text-[var(--text-muted)]">
+              <span>
+                {isEnglish ? 'Updated: Today' : 'Actualizado: Hoy'}, {new Date().toLocaleDateString(isEnglish ? 'en-US' : 'es-ES', { day: 'numeric', month: 'long', year: 'numeric' })}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {isEnglish ? 'Supervised by' : 'Supervisado por'}:{' '}
+                <Link href="/sobre-nosotros" className="font-medium text-[var(--accent-primary)] hover:underline">Raúl M.</Link>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums text-[var(--text-primary)] font-medium">
+                {isEnglish ? `${totalCount} active offers` : `${totalCount} ofertas activas`}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            <div className="lg:col-span-8 ledger-card bg-[var(--bg-canvas)] p-5 md:p-6 flex flex-col justify-center text-[15px] text-[var(--text-secondary)] leading-relaxed">
+              {getEditorialIntro(categoriaBonita, ciudad, totalCount, stats.averageSalary, isEnglish, experiencia)}
+            </div>
+            <div className="lg:col-span-4 ledger-card bg-[var(--bg-canvas)] p-5 md:p-6 flex flex-col justify-between gap-3">
+              <div>
+                <span className="font-mono text-[13px] text-[var(--text-muted)] block">
+                  {isEnglish ? 'Category stats' : 'Estadísticas de la categoría'}
+                </span>
+                <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--status-emerald)] mt-1 mb-0 leading-none">
+                  {stats.averageSalary ? `${stats.averageSalary.toLocaleString('es-ES')}€` : 'N/D'}
+                </p>
+                <span className="block text-[13px] text-[var(--text-secondary)] mt-1.5">
+                  {isEnglish ? 'Estimated average annual salary' : 'Salario medio anual estimado'}
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-1.5 pt-3 border-t border-[var(--border-subtle)] text-[13px] font-medium">
+                <Link
+                  href={
+                    ['react', 'node', 'python', 'java', 'typescript', 'aws', 'docker', 'flutter', 'csharp', 'php', 'sql'].includes(tec.toLowerCase())
+                      ? `/salarios/${tec.toLowerCase()}`
+                      : '/salarios'
+                  }
+                  className="text-[var(--accent-primary)] hover:underline"
+                >
+                  {isEnglish ? 'View detailed salary report →' : 'Ver informe de salarios →'}
+                </Link>
+                <Link
+                  href={`/trabajos/${sectorSlug}/empresas${queryParam}`}
+                  className="text-[var(--accent-primary)] hover:underline"
+                >
+                  {isEnglish ? 'View hiring companies →' : 'Ver empresas contratantes →'}
+                </Link>
+                <Link
+                  href={
+                    ['react', 'node', 'python', 'java', 'typescript', 'aws', 'docker', 'angular', 'vue', 'php', 'go', 'sql', 'csharp'].includes(tec.toLowerCase())
+                      ? `/entrevistas/${tec.toLowerCase()}`
+                      : '/entrevistas'
+                  }
+                  className="text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline"
+                >
+                  {isEnglish ? 'Prepare technical interview →' : 'Preparar entrevista técnica →'}
+                </Link>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
+      </header>
 
-      {/* Leaderboard Banner */}
-      <div className="mb-6">
+      <div className="wrap py-8 space-y-8">
         <AdBanner variant="leaderboard" />
-      </div>
 
-      {ad && !ciudad && (
-        <div className="mb-8 p-6 bg-gradient-to-r from-indigo-50 to-blue-50 border border-indigo-100 rounded-xl">
-          <h3 className="text-lg font-bold text-indigo-900">{ad.title}</h3>
-          <p className="text-indigo-700 mb-3">{ad.text}</p>
-          <a href={ad.link} target="_blank" rel="noopener noreferrer" className="inline-block bg-indigo-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-indigo-700 transition">
-            {isEnglish ? 'View Recommended Course →' : 'Ver Curso Recomendado →'}
-          </a>
-        </div>
-      )}
+        {ad && !ciudad && (
+          <div className="relative ledger-card border-[var(--border-featured)] p-6 pl-7 overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-[var(--status-amber)]" />
+            <div>
+              <span className="font-mono text-[13px] text-[var(--status-amber)] block mb-1">Patrocinado · Formación</span>
+              <h3 className="text-[18px] font-medium text-[var(--text-primary)] m-0">{ad.title}</h3>
+              <p className="text-[14px] text-[var(--text-secondary)] mt-1 mb-0">{ad.text}</p>
+            </div>
+            <a href={ad.link} target="_blank" rel="noopener noreferrer sponsored" className="btn-secondary shrink-0 text-[14px]">
+              {isEnglish ? 'View recommended course →' : 'Ver curso recomendado →'}
+            </a>
+          </div>
+        )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-        <div className="lg:col-span-3">
-          {isFallback && (
-            <div className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm flex items-start gap-3 shadow-sm">
-              <span className="text-xl">⚠️</span>
-              <div>
-                <p className="font-semibold m-0">
-                  {isEnglish 
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-8 space-y-6">
+            {isFallback && (
+              <div className="p-4 rounded-[var(--r-md)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-[14px] space-y-1">
+                <p className="font-medium text-[var(--text-primary)] m-0">
+                  {isEnglish
                     ? `No vacancies found for ${categoriaBonita} in ${ciudad === 'remoto' ? 'remote' : ciudad.charAt(0).toUpperCase() + ciudad.slice(1)}.`
                     : `No encontramos ofertas de ${categoriaBonita} en ${ciudad === 'remoto' ? 'remoto' : ciudad.charAt(0).toUpperCase() + ciudad.slice(1)}.`}
                 </p>
-                <p className="text-amber-800 text-xs mt-1 mb-0 leading-relaxed">
-                  {fallbackType === 'remote' && (isEnglish ? 'Showing 100% remote job offers instead:' : 'Te mostramos ofertas 100% en remoto como alternativa:')}
-                  {fallbackType === 'national' && (isEnglish ? 'Showing job offers in other cities in Spain:' : 'Te mostramos ofertas en otras ciudades de España:')}
-                  {fallbackType === 'general' && (isEnglish ? 'No active offers in this category. Here are general recent IT jobs:' : 'No hay ofertas activas de esta categoría. Te sugerimos las ofertas de empleo IT generales más recientes:')}
-                </p>
-              </div>
-            </div>
-          )}
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-            {jobs && jobs.length > 0 ? (
-              <>
-                {jobs.flatMap((job: Job, index: number) => {
-                  const card = <JobCard key={job.id} job={job as Job} lang={lang} prefetch={index < 5} />;
-                  if (index === 3) {
-                    return [
-                      <div key={`ad-infeed-1-${job.id}`} className="my-2">
-                        <AdBanner variant="infeed" />
-                      </div>,
-                      card
-                    ];
-                  }
-                  if (index === 9) {
-                    return [
-                      <div key={`ad-infeed-2-${job.id}`} className="my-2 hidden md:block">
-                        <AdBanner variant="infeed" />
-                      </div>,
-                      card
-                    ];
-                  }
-                  return [card];
-                })}
-
-                {/* Banner Multiplex de publicidad antes de la paginación */}
-                {jobs && jobs.length > 0 && (
-                  <div className="col-span-full mt-6">
-                    <AdBanner variant="multiplex" />
-                  </div>
-                )}
-                
-                <div className="col-span-full flex justify-between items-center pt-6">
-                  {validPage > 1 ? (
-                    <Link
-                      href={`/trabajos/${sector}?page=${validPage - 1}${queryParam ? `&lang=en` : ''}`}
-                      className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
-                    >
-                      {isEnglish ? '← Previous' : '← Anterior'}
-                    </Link>
-                  ) : (
-                    <div />
-                  )}
-                  <span className="text-sm text-gray-600">
-                    {isEnglish ? `Page ${validPage}` : `Página ${validPage}`}
-                  </span>
-                  {jobs.length === 20 ? (
-                    <Link
-                      href={`/trabajos/${sector}?page=${validPage + 1}${queryParam ? `&lang=en` : ''}`}
-                      className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
-                    >
-                      {isEnglish ? 'Next →' : 'Siguiente →'}
-                    </Link>
-                  ) : (
-                    <div />
-                  )}
-                </div>
-              </>
-            ) : (
-              <div className="col-span-full text-center py-20 bg-gray-50 rounded-xl border border-dashed border-gray-300">
-                <p className="text-gray-500">
-                  {isEnglish ? `No offers for ${tituloMostrado} right now.` : `No hay ofertas de ${tituloMostrado} ahora mismo.`}
-                </p>
-                <p className="text-sm text-gray-400 mt-2">
-                  {isEnglish ? 'Check back tomorrow at 08:00.' : 'Vuelve mañana a las 08:00.'}
+                <p className="text-[var(--text-secondary)] text-[13px] m-0">
+                  {fallbackType === 'remote' && (isEnglish ? 'Showing 100% remote job offers instead:' : 'Mostramos ofertas 100% en remoto como alternativa:')}
+                  {fallbackType === 'national' && (isEnglish ? 'Showing job offers in other cities in Spain:' : 'Mostramos ofertas en otras ciudades de España:')}
+                  {fallbackType === 'general' && (isEnglish ? 'No active offers in this category. Here are general recent IT jobs:' : 'Mostramos las ofertas IT generales más recientes:')}
                 </p>
               </div>
             )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {jobs && jobs.length > 0 ? (
+                <>
+                  {jobs.flatMap((job: Job, index: number) => {
+                    const card = <JobCard key={job.id} job={job as Job} lang={lang} prefetch={index < 5} />;
+                    if (index === 3) {
+                      return [
+                        <div key={`ad-infeed-1-${job.id}`} className="col-span-full my-2">
+                          <AdBanner variant="infeed" />
+                        </div>,
+                        card
+                      ];
+                    }
+                    if (index === 9) {
+                      return [
+                        <div key={`ad-infeed-2-${job.id}`} className="col-span-full my-2 hidden md:block">
+                          <AdBanner variant="infeed" />
+                        </div>,
+                        card
+                      ];
+                    }
+                    return [card];
+                  })}
+
+                  <div className="col-span-full mt-4">
+                    <AdBanner variant="multiplex" />
+                  </div>
+
+                  <div className="col-span-full flex justify-between items-center pt-6 border-t border-[var(--border-subtle)]">
+                    {validPage > 1 ? (
+                      <Link
+                        href={`/trabajos/${sector}?page=${validPage - 1}${queryParam ? `&lang=en` : ''}`}
+                        className="btn-secondary text-[14px]"
+                      >
+                        {isEnglish ? '← Previous' : '← Anterior'}
+                      </Link>
+                    ) : (
+                      <div />
+                    )}
+                    <span className="font-mono tabular-nums text-[13px] text-[var(--text-muted)]">
+                      {isEnglish ? `Page ${validPage}` : `Página ${validPage}`}
+                    </span>
+                    {jobs.length === 20 ? (
+                      <Link
+                        href={`/trabajos/${sector}?page=${validPage + 1}${queryParam ? `&lang=en` : ''}`}
+                        className="btn-secondary text-[14px]"
+                      >
+                        {isEnglish ? 'Next →' : 'Siguiente →'}
+                      </Link>
+                    ) : (
+                      <div />
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="col-span-full ledger-card text-center py-16 px-6">
+                  <p className="text-[17px] font-medium text-[var(--text-primary)] m-0">
+                    {isEnglish ? `No offers for ${tituloMostrado} right now.` : `No hay ofertas de ${tituloMostrado} ahora mismo.`}
+                  </p>
+                  <p className="text-[14px] text-[var(--text-muted)] mt-2 mb-0">
+                    {isEnglish ? 'Check back tomorrow at 08:00.' : 'Vuelve mañana a las 08:00.'}
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-        
-        <div className="lg:col-span-1 space-y-6">
-          <SubscribeForm location={ciudad ? ciudad : tec} />
-          <PushSubscribe />
-          <ReferralWidget lang={lang} />
-          <div className="lg:sticky lg:top-24">
+
+          <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-[88px]">
+            <SubscribeForm location={ciudad ? ciudad : tec} />
+            <PushSubscribe />
+            <ReferralWidget lang={lang} />
             <AdBanner variant="sidebar" enableRefresh={true} />
-          </div>
+          </aside>
         </div>
+
+        {/* FAQ Visual */}
+        {faqItems.length > 0 && (
+          <section className="ledger-card p-6 md:p-8 max-w-4xl space-y-5">
+            <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+              {isEnglish ? `FAQ about ${tituloMostrado} jobs` : `Preguntas frecuentes sobre empleo de ${tituloMostrado}`}
+            </h2>
+            <div className="space-y-4 divide-y divide-[var(--border-subtle)]">
+              {faqItems.map((item, idx) => (
+                <div key={idx} className={idx > 0 ? 'pt-4' : ''}>
+                  <h3 className="text-[16px] font-medium text-[var(--text-primary)] mb-1.5 mt-0">{item.question}</h3>
+                  <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed m-0">{item.answer}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {relatedLinks.length > 0 && (
+          <section className="pt-8 border-t border-[var(--border-subtle)] space-y-4">
+            <h2 className="text-[18px] font-medium text-[var(--text-primary)] m-0">
+              {isEnglish ? 'Popular related searches' : 'Búsquedas populares relacionadas'}
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+              {relatedLinks.map((link, idx) => (
+                <Link
+                  key={idx}
+                  href={link.href}
+                  className="ledger-card ledger-card-interactive text-[14px] text-[var(--text-primary)] hover:text-[var(--accent-primary)] p-3.5 min-h-[48px] font-medium flex items-center justify-between gap-2"
+                >
+                  <span className="truncate">{link.label}</span>
+                  <span aria-hidden="true" className="text-[var(--text-muted)]">→</span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
 
-      {/* FAQ Visual para SEO y E-E-A-T (Oportunidad 1.6) */}
-      {faqItems.length > 0 && (
-        <div className="mt-12 bg-white p-6 rounded-xl border border-gray-100 shadow-sm max-w-4xl">
-          <h2 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-            <span>❓</span> {isEnglish ? `FAQ about ${tituloMostrado} Jobs` : `Preguntas Frecuentes sobre Empleo de ${tituloMostrado}`}
-          </h2>
-          <div className="space-y-6 divide-y divide-gray-100">
-            {faqItems.map((item, idx) => (
-              <div key={idx} className={idx > 0 ? "pt-4" : ""}>
-                <h3 className="text-base font-bold text-gray-800 mb-2">{item.question}</h3>
-                <p className="text-sm text-gray-600 leading-relaxed m-0">{item.answer}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {relatedLinks.length > 0 && (
-        <div className="mt-12 pt-8 border-t border-gray-200">
-          <h2 className="text-lg font-bold text-gray-800 mb-4">
-            {isEnglish ? 'Popular Related Searches' : 'Búsquedas populares relacionadas'}
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-            {relatedLinks.map((link, idx) => (
-              <Link 
-                key={idx}
-                href={link.href}
-                className="text-sm bg-white hover:bg-indigo-50/50 hover:text-indigo-600 hover:border-indigo-300 text-gray-700 p-3.5 rounded-xl font-medium transition-all border border-gray-200 shadow-sm flex items-center gap-2.5"
-              >
-                <span className="text-indigo-500">🔍</span>
-                <span className="truncate">{link.label}</span>
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
-
       <StickyDesktopAd />
-    </div>
+    </main>
   );
 }
 

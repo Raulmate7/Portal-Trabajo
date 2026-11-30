@@ -81,14 +81,14 @@ export default function AmazonBooksWidget({
   const books = selectBooks(contextTitle);
 
   return (
-    <div className="ui-card rounded-xl p-5">
+    <div className="relative ledger-card p-5 overflow-hidden">
+      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />
       <div className="flex items-center justify-between gap-2 mb-3">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-          <span aria-hidden="true">📚</span>
+        <span className="text-[14px] font-medium text-[var(--text-primary)]">
           {isEnglish ? 'Recommended Tech Books' : 'Lecturas recomendadas'}
         </span>
-        <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-          Amazon
+        <span className="font-mono text-[13px] uppercase tracking-wider text-[var(--status-amber)]">
+          [LIBRO] · Amazon
         </span>
       </div>
 
@@ -101,18 +101,18 @@ export default function AmazonBooksWidget({
               href={href}
               target="_blank"
               rel="sponsored noopener noreferrer"
-              className="group block p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] hover:border-[var(--border-accent)] transition-colors"
+              className="group block p-3.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)] transition-colors min-h-[44px]"
             >
               <div className="flex items-start justify-between gap-2">
-                <p className="text-xs font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors leading-snug">
+                <p className="text-[14px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors leading-snug">
                   {book.title}
                 </p>
-                <span className="text-[10px] font-mono text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] shrink-0">
+                <span className="text-[13px] font-mono text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] shrink-0">
                   ↗
                 </span>
               </div>
-              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{book.author}</p>
-              <p className="text-[11px] text-[var(--text-secondary)] mt-1 leading-snug">
+              <p className="text-[13px] text-[var(--text-muted)] mt-0.5">{book.author}</p>
+              <p className="text-[13px] text-[var(--text-secondary)] mt-1 leading-snug">
                 {book.reason}
               </p>
             </a>

@@ -254,30 +254,29 @@ export default async function CityTechLandingPage({ params, searchParams }: Prop
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 
       />
 
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-14 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            📍 {isEnglish ? `Jobs in ${cityName}` : `Ofertas en ${cityName}`} · 💻 {techName}
+      {/* Operate Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+            {isEnglish ? `Jobs in ${cityName}` : `Ofertas en ${cityName}`} · {techName}
           </span>
-          <h1 className="text-3xl md:text-5xl font-black mb-4 tracking-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight">
             {isEnglish ? `${techName} Jobs in ${cityName}` : `Empleo de ${techName} en ${cityName}`}
           </h1>
-          <p className="text-gray-300 text-base md:text-lg max-w-xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
             {isEnglish 
               ? `Find active ${techName} vacancies in ${cityName}. Connect with top software development teams.`
               : `Encuentra ofertas de empleo activas para desarrolladores y especialistas en ${techName} en ${cityName}.`
             }
           </p>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={breadcrumbItems} />
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 py-6">
+      <div className="wrap py-6">
         
         {/* AdBanner */}
         <div className="mb-8">
@@ -294,19 +293,18 @@ export default async function CityTechLandingPage({ params, searchParams }: Prop
                 ))}
               </div>
             ) : (
-              <div className="bg-white p-12 text-center rounded-2xl border border-gray-200">
-                <span className="text-4xl block mb-3">🔍</span>
-                <h3 className="text-lg font-bold text-gray-900">
+              <div className="ledger-card p-10 text-center">
+                <h3 className="text-lg font-medium text-[var(--text-primary)]">
                   {isEnglish ? `No active ${techName} offers in ${cityName} right now` : `No hay ofertas activas de ${techName} en ${cityName} en este momento`}
                 </h3>
-                <p className="text-xs text-gray-500 mt-2 mb-6">
+                <p className="text-[14px] text-[var(--text-secondary)] mt-2 mb-6">
                   {isEnglish ? 'Explore other related technologies or cities below:' : 'Explora otras tecnologías o ciudades relacionadas:'}
                 </p>
-                <div className="flex flex-wrap gap-2 justify-center">
-                  <Link href={`/trabajos/${tech}${queryParam}`} className="text-xs bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg font-semibold hover:bg-indigo-100">
+                <div className="flex flex-wrap gap-3 justify-center">
+                  <Link href={`/trabajos/${tech}${queryParam}`} className="btn-secondary min-h-[44px] px-4 flex items-center text-[13px]">
                     Todas las ofertas de {techName} →
                   </Link>
-                  <Link href={`/trabajo-${ciudad}${queryParam}`} className="text-xs bg-gray-100 text-gray-700 px-3 py-1.5 rounded-lg font-semibold hover:bg-gray-200">
+                  <Link href={`/trabajo-${ciudad}${queryParam}`} className="btn-secondary min-h-[44px] px-4 flex items-center text-[13px]">
                     Todas las ofertas en {cityName} →
                   </Link>
                 </div>
@@ -314,22 +312,22 @@ export default async function CityTechLandingPage({ params, searchParams }: Prop
             )}
 
             {/* Enlaces de Interlinking de SEO */}
-            <div className="mt-8 bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-3">
-              <h3 className="text-sm font-extrabold text-indigo-950 uppercase tracking-wider">
-                🔗 Navegación Relacionada
+            <div className="mt-8 ledger-card p-6 space-y-3">
+              <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider">
+                Navegación Relacionada
               </h3>
-              <div className="flex flex-wrap gap-2 text-xs font-semibold">
-                <Link href={`/trabajos/${tech}${queryParam}`} className="px-3 py-1.5 bg-indigo-50 text-indigo-700 rounded-lg border border-indigo-100">
-                  💻 Empleo de {techName} (Nacional)
+              <div className="flex flex-wrap gap-2.5 text-[13px] font-medium">
+                <Link href={`/trabajos/${tech}${queryParam}`} className="min-h-[44px] flex items-center px-3.5 bg-[var(--accent-tint)] text-[var(--accent-primary)] rounded-[var(--r-md)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition-colors">
+                  Empleo de {techName} (Nacional)
                 </Link>
-                <Link href={`/salarios/${tech}${queryParam}`} className="px-3 py-1.5 bg-indigo-50 text-indigo-700 rounded-lg border border-indigo-100">
-                  💰 Salario de {techName}
+                <Link href={`/salarios/${tech}${queryParam}`} className="min-h-[44px] flex items-center px-3.5 bg-[var(--accent-tint)] text-[var(--accent-primary)] rounded-[var(--r-md)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition-colors">
+                  Salario de {techName}
                 </Link>
-                <Link href={`/glosario/${tech}${queryParam}`} className="px-3 py-1.5 bg-indigo-50 text-indigo-700 rounded-lg border border-indigo-100">
-                  📖 Qué es {techName} (Glosario)
+                <Link href={`/glosario/${tech}${queryParam}`} className="min-h-[44px] flex items-center px-3.5 bg-[var(--accent-tint)] text-[var(--accent-primary)] rounded-[var(--r-md)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition-colors">
+                  Qué es {techName} (Glosario)
                 </Link>
-                <Link href={`/trabajo-${ciudad}${queryParam}`} className="px-3 py-1.5 bg-gray-100 text-gray-700 rounded-lg border border-gray-200">
-                  📍 Todo el Empleo en {cityName}
+                <Link href={`/trabajo-${ciudad}${queryParam}`} className="min-h-[44px] flex items-center px-3.5 bg-[var(--bg-subtle)] text-[var(--text-primary)] rounded-[var(--r-md)] border border-[var(--border-subtle)] hover:border-[var(--text-muted)] transition-colors">
+                  Todo el Empleo en {cityName}
                 </Link>
               </div>
             </div>

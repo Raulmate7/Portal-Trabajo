@@ -6,7 +6,7 @@ interface Props {
 }
 
 export default function VerifiedBadge({ className = '', size = 'sm' }: Props) {
-  const sizeClasses = size === 'sm' ? 'text-[10px] px-2 py-0.5' : 'text-xs px-2.5 py-1';
+  const sizeClasses = size === 'sm' ? 'text-[13px] px-2 py-0.5' : 'text-[13px] px-2.5 py-1';
   return (
     <span className={`inline-flex items-center gap-1 bg-blue-50 text-blue-700 border border-blue-200 font-bold rounded-md ${sizeClasses} ${className}`} title="Empresa Verificada por Portal Trabajo IT">
       <svg className="w-3 h-3 text-blue-600 fill-current" viewBox="0 0 20 20">

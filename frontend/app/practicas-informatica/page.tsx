@@ -161,22 +161,22 @@ export default async function PracticasInformaticaPage() {
           </div>
 
           {/* Recursos para Impulsar tu Carrera */}
-          <div className="mt-8 bg-gradient-to-br from-indigo-950 to-slate-900 text-white p-6 rounded-2xl shadow-sm space-y-4">
-            <h3 className="text-base font-bold text-indigo-200 flex items-center gap-2">
-              <span>🎓</span> ¿Buscas dar el salto a tu primer puesto Junior?
+          <div className="mt-8 bg-[var(--bg-inverse)] text-[var(--p-inv-ink)] p-6 rounded-[var(--r-lg)] border border-[var(--border-strong)] space-y-4">
+            <h3 className="text-[18px] font-medium text-[var(--p-inv-ink)] m-0">
+              ¿Buscas dar el salto a tu primer puesto Junior?
             </h3>
-            <p className="text-xs text-indigo-100/80 leading-relaxed">
-              Prepara tus entrevistas técnicas, orienta tu aprendizaje según la hoja de ruta del mercado y consulta salarios reales en España:
+            <p className="text-[14px] text-[var(--p-inv-muted)] leading-relaxed m-0">
+              Prepara tus entrevistas técnicas, orienta tu aprendizaje según el mercado y consulta salarios reales en España:
             </p>
-            <div className="flex flex-wrap gap-2 pt-2 text-xs font-semibold">
-              <Link href="/convertirse-en/fullstack" className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl transition">
-                🗺️ Guías de Carrera IT
+            <div className="flex flex-wrap gap-2.5 pt-1 text-[14px] font-medium">
+              <Link href="/convertirse-en/fullstack" className="btn-primary text-[14px]">
+                Guías de carrera IT
               </Link>
-              <Link href="/entrevistas" className="px-3.5 py-2 bg-indigo-900 border border-indigo-700 hover:bg-indigo-800 text-white rounded-xl transition">
-                🎯 Preguntas de Entrevista
+              <Link href="/entrevistas" className="btn-secondary text-[14px]">
+                Preguntas de entrevista
               </Link>
-              <Link href="/salarios" className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black rounded-xl transition">
-                💰 Calculadora de Salarios
+              <Link href="/salarios" className="btn-secondary text-[14px]">
+                Calculadora de salarios
               </Link>
             </div>
           </div>

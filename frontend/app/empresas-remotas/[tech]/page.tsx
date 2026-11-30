@@ -91,12 +91,12 @@ export default async function EmpresasRemotasTechPage({ params }: Props) {
                 <Link
                   key={comp.name}
                   href={`/empresas/${slugify(comp.name)}`}
-                  className="p-4 rounded-xl border border-slate-200 hover:border-indigo-400 hover:shadow-sm transition bg-slate-50/60"
+                  className="ledger-card ledger-card-interactive p-4 bg-[var(--bg-canvas)]"
                 >
-                  <div className="font-bold text-slate-900">{comp.name}</div>
-                  <div className="text-sm text-indigo-700 font-semibold mt-1">{comp.count} ofertas remotas</div>
+                  <div className="font-medium text-[var(--text-primary)]">{comp.name}</div>
+                  <div className="font-mono tabular-nums text-[14px] text-[var(--accent-primary)] font-medium mt-1">{comp.count} ofertas remotas</div>
                   {comp.avgSalary && (
-                    <div className="text-xs text-slate-500 mt-1">Media: {comp.avgSalary.toLocaleString('es-ES')}€/año</div>
+                    <div className="font-mono tabular-nums text-[13px] text-[var(--text-secondary)] mt-1">Media: {comp.avgSalary.toLocaleString('es-ES')}€/año</div>
                   )}
                 </Link>
               ))}

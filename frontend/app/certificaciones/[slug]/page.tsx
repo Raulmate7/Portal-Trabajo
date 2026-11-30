@@ -93,7 +93,7 @@ export default async function CertificationDetailPage({ params }: Props) {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 pb-16">
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(courseJsonLd) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} />
       <script
@@ -111,22 +111,22 @@ export default async function CertificationDetailPage({ params }: Props) {
         }}
       />
 
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950 text-white py-14 px-4 relative overflow-hidden">
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-1.5 bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-xs font-black px-3.5 py-1.5 rounded-full mb-4 uppercase tracking-widest">
-            {cert.badgeEmoji} {cert.provider} · {cert.category}
+      {/* Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[var(--status-emerald)] font-mono text-[13px] font-medium px-3 py-1 rounded-[var(--r-sm)] mb-4 uppercase tracking-wider">
+            {cert.provider} · {cert.category}
           </span>
-          <h1 className="text-3xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
             {cert.title}
           </h1>
-          <p className="text-gray-300 text-base md:text-lg leading-relaxed max-w-2xl mx-auto">
+          <p className="text-[var(--text-secondary)] text-[16px] leading-relaxed max-w-2xl">
             {cert.description}
           </p>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-6xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Certificaciones IT', href: '/certificaciones' },
@@ -134,54 +134,54 @@ export default async function CertificationDetailPage({ params }: Props) {
         ]} />
       </div>
 
-      <div className="max-w-6xl mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         
         {/* Main Column */}
-        <div className="lg:col-span-2 space-y-8">
+        <div className="lg:col-span-8 space-y-6">
           <AdBanner variant="inline" />
 
           {/* Ficha técnica del examen */}
-          <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-4">
-            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-              <span>📋</span> Detalle Oficial del Examen
+          <div className="ledger-card p-6 space-y-4">
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">
+              Detalle Oficial del Examen
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-xs">
-              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
-                <span className="text-gray-400 font-bold block mb-0.5">Precio Examen</span>
-                <strong className="text-sm font-extrabold text-gray-900">{cert.examDetails.price}</strong>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-[13px]">
+              <div className="p-3.5 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)]">
+                <span className="font-mono text-[var(--text-muted)] font-medium block mb-0.5">Precio Examen</span>
+                <strong className="text-[15px] font-mono tabular-nums font-medium text-[var(--text-primary)]">{cert.examDetails.price}</strong>
               </div>
-              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
-                <span className="text-gray-400 font-bold block mb-0.5">Duración</span>
-                <strong className="text-sm font-extrabold text-gray-900">{cert.examDetails.duration}</strong>
+              <div className="p-3.5 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)]">
+                <span className="font-mono text-[var(--text-muted)] font-medium block mb-0.5">Duración</span>
+                <strong className="text-[15px] font-mono tabular-nums font-medium text-[var(--text-primary)]">{cert.examDetails.duration}</strong>
               </div>
-              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
-                <span className="text-gray-400 font-bold block mb-0.5">Nota Aprobado</span>
-                <strong className="text-sm font-extrabold text-gray-900">{cert.examDetails.passingScore}</strong>
+              <div className="p-3.5 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)]">
+                <span className="font-mono text-[var(--text-muted)] font-medium block mb-0.5">Nota Aprobado</span>
+                <strong className="text-[15px] font-mono tabular-nums font-medium text-[var(--text-primary)]">{cert.examDetails.passingScore}</strong>
               </div>
-              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
-                <span className="text-gray-400 font-bold block mb-0.5">Validez</span>
-                <strong className="text-sm font-extrabold text-gray-900">{cert.examDetails.validity}</strong>
+              <div className="p-3.5 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)]">
+                <span className="font-mono text-[var(--text-muted)] font-medium block mb-0.5">Validez</span>
+                <strong className="text-[15px] font-mono font-medium text-[var(--text-primary)]">{cert.examDetails.validity}</strong>
               </div>
-              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-100 col-span-1 sm:col-span-2">
-                <span className="text-emerald-800 font-bold block mb-0.5">Sueldo Estimado con Certificación</span>
-                <strong className="text-sm font-extrabold text-emerald-950">{cert.salaryImpact.averageSalaryWithCert} ({cert.salaryImpact.salaryBoostPercentage})</strong>
+              <div className="p-3.5 bg-[var(--status-emerald-tint)] rounded-[var(--r-md)] border border-[var(--border-featured)] col-span-1 sm:col-span-2">
+                <span className="font-mono text-[var(--status-emerald)] font-medium block mb-0.5">Sueldo Estimado con Certificación</span>
+                <strong className="text-[15px] font-mono tabular-nums font-medium text-[var(--status-emerald)]">{cert.salaryImpact.averageSalaryWithCert} ({cert.salaryImpact.salaryBoostPercentage})</strong>
               </div>
             </div>
           </div>
 
           {/* Temario del Examen */}
-          <div className="bg-white p-6 md:p-8 rounded-2xl border border-gray-150 shadow-sm space-y-6">
-            <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-              <span>📚</span> Temario y Peso por Dominios
+          <div className="ledger-card p-6 md:p-8 space-y-5 bg-[var(--bg-surface)]">
+            <h2 className="text-xl font-medium text-[var(--text-primary)]">
+              Temario y Peso por Dominios
             </h2>
-            <div className="space-y-4">
+            <div className="space-y-3">
               {cert.syllabus.map((domain, idx) => (
-                <div key={idx} className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-1">
-                  <div className="flex justify-between items-center text-sm font-bold text-gray-900">
+                <div key={idx} className="p-4 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)] space-y-1">
+                  <div className="flex justify-between items-center gap-2 text-[14px] font-medium text-[var(--text-primary)]">
                     <span>{domain.domain}</span>
-                    <span className="text-xs bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded">{domain.weight}</span>
+                    <span className="font-mono text-[13px] bg-[var(--accent-tint)] text-[var(--accent-primary)] px-2.5 py-0.5 rounded-[var(--r-sm)] shrink-0 tabular-nums">{domain.weight}</span>
                   </div>
-                  <p className="text-xs text-gray-600 leading-relaxed">{domain.description}</p>
+                  <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">{domain.description}</p>
                 </div>
               ))}
             </div>
@@ -189,32 +189,36 @@ export default async function CertificationDetailPage({ params }: Props) {
 
           {/* FAQs */}
           {cert.faq.length > 0 && (
-            <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-4">
-              <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                <span>❓</span> Preguntas Frecuentes del Examen
+            <div className="ledger-card p-6 space-y-4">
+              <h2 className="text-lg font-medium text-[var(--text-primary)]">
+                Preguntas Frecuentes del Examen
               </h2>
-              <div className="space-y-4 divide-y divide-gray-100">
+              <div className="space-y-4 divide-y divide-[var(--border-subtle)]">
                 {cert.faq.map((item, idx) => (
                   <div key={idx} className={idx > 0 ? "pt-3" : ""}>
-                    <h3 className="text-sm font-bold text-gray-800 mb-1">{item.question}</h3>
-                    <p className="text-xs text-gray-600 leading-relaxed">{item.answer}</p>
+                    <h3 className="text-[15px] font-medium text-[var(--text-primary)] mb-1">{item.question}</h3>
+                    <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">{item.answer}</p>
                   </div>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Cursos afiliados de Udemy */}
-          <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-6 shadow-sm">
-            <h3 className="text-lg font-bold text-amber-900 mb-2">🎓 Curso de Preparación en Udemy</h3>
-            <p className="text-amber-800 text-xs leading-relaxed mb-4">
+          {/* Cursos afiliados de Udemy (Native Technical Ledger Card) */}
+          <div className="relative ledger-card p-6 overflow-hidden">
+            <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />
+            <span className="inline-block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--status-amber)] bg-[var(--status-amber-tint)] px-2.5 py-0.5 rounded-[var(--r-sm)] mb-2">
+              [CERTIFICACIÓN] · Patrocinado · Udemy
+            </span>
+            <h3 className="text-lg font-medium text-[var(--text-primary)] mb-1.5">Curso de Preparación en Udemy</h3>
+            <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed mb-4">
               Prepara este examen de certificación oficial con cursos prácticos y simulacros de test en Udemy.
             </p>
             <a 
               href={`https://trk.udemy.com/9VMAEj?ulp=https%3A%2F%2Fwww.udemy.com%2Fcourses%2Fsearch%2F%3Fq%3D${encodeURIComponent(cert.udemySearchQuery)}`}
               target="_blank" 
-              rel="noopener noreferrer" 
-              className="inline-block bg-amber-600 hover:bg-amber-700 text-white font-bold px-5 py-2.5 rounded-xl text-xs transition shadow-sm"
+              rel="noopener noreferrer sponsored" 
+              className="btn-secondary min-h-[44px] inline-flex items-center px-5 text-[14px] font-medium"
             >
               Ver Cursos de Preparación en Udemy &rarr;
             </a>
@@ -224,20 +228,20 @@ export default async function CertificationDetailPage({ params }: Props) {
         </div>
 
         {/* Sidebar */}
-        <aside className="lg:col-span-1 space-y-6">
+        <aside className="lg:col-span-4 space-y-6">
           <SubscribeForm location={cert.title} />
 
           {/* Jobs related */}
           {relatedJobs.length > 0 && (
-            <div className="bg-white p-5 rounded-2xl border border-gray-150 shadow-sm space-y-3">
-              <h3 className="text-sm font-bold text-gray-900">💼 Ofertas que Valoran esta Tecnología</h3>
+            <div className="ledger-card p-5 space-y-3">
+              <h3 className="text-[14px] font-medium text-[var(--text-primary)]">Ofertas que Valoran esta Tecnología</h3>
               <div className="space-y-2.5">
                 {relatedJobs.map((j: any) => (
-                  <div key={j.id} className="text-xs p-3 rounded-xl bg-gray-50 border border-gray-100">
-                    <Link href={`/job/${j.id}`} className="font-bold text-indigo-900 hover:underline block leading-snug">
+                  <div key={j.id} className="text-[13px] p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                    <Link href={`/job/${j.id}`} className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline block leading-snug">
                       {j.title}
                     </Link>
-                    <span className="text-gray-500 mt-1 block">{j.company} • {j.location}</span>
+                    <span className="text-[var(--text-secondary)] mt-1 block">{j.company} · {j.location}</span>
                   </div>
                 ))}
               </div>

@@ -89,15 +89,15 @@ export default async function FreelanceRolePage({ params }: Props) {
               <div className="text-xs font-semibold text-slate-500 uppercase">Proyectos activos</div>
               <div className="text-2xl font-extrabold text-slate-900 mt-1">{data.totalCount}</div>
             </div>
-            <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
-              <div className="text-xs font-semibold text-slate-500 uppercase">Compensación media</div>
-              <div className="text-2xl font-extrabold text-indigo-700 mt-1">
+            <div className="bg-[var(--bg-canvas)] rounded-[var(--r-md)] p-4 border border-[var(--border-subtle)]">
+              <div className="font-mono text-[13px] text-[var(--text-muted)]">Compensación media</div>
+              <div className="font-mono tabular-nums text-[24px] font-medium text-[var(--accent-primary)] mt-1">
                 {data.avgSalary ? `${data.avgSalary.toLocaleString('es-ES')}€/año eq.` : 'Según tarifa/día'}
               </div>
             </div>
-            <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
-              <div className="text-xs font-semibold text-slate-500 uppercase">Modalidad remota</div>
-              <div className="text-2xl font-extrabold text-emerald-700 mt-1">{data.remotePct}%</div>
+            <div className="bg-[var(--bg-canvas)] rounded-[var(--r-md)] p-4 border border-[var(--border-subtle)]">
+              <div className="font-mono text-[13px] text-[var(--text-muted)]">Modalidad remota</div>
+              <div className="font-mono tabular-nums text-[24px] font-medium text-[var(--status-emerald)] mt-1">{data.remotePct}%</div>
             </div>
           </div>
         </header>
@@ -105,8 +105,8 @@ export default async function FreelanceRolePage({ params }: Props) {
         <AdBanner slot="freelance-role-top" />
 
         <section className="space-y-4">
-          <h2 className="text-xl font-bold text-slate-900">
-            Contratos Freelance de {data.role.label} abiertos
+          <h2 className="text-[20px] font-medium text-[var(--text-primary)] m-0">
+            Contratos freelance de {data.role.label} abiertos
           </h2>
           {data.jobs.length > 0 ? (
             <div className="grid grid-cols-1 gap-4">
@@ -115,9 +115,9 @@ export default async function FreelanceRolePage({ params }: Props) {
               ))}
             </div>
           ) : (
-            <div className="bg-white border border-slate-200 rounded-xl p-6 text-slate-600">
+            <div className="ledger-card p-6 text-[var(--text-secondary)] text-[14px]">
               No hay contratos freelance específicos publicados hoy para {data.role.label}. Puedes consultar todas las vacantes en{' '}
-              <Link href={`/trabajos/${data.slug}-remoto`} className="text-indigo-600 font-semibold underline">
+              <Link href={`/trabajos/${data.slug}-remoto`} className="text-[var(--accent-primary)] font-medium underline">
                 {data.role.label} en remoto
               </Link>
               .

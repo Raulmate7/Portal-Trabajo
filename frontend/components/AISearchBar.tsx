@@ -130,40 +130,46 @@ export default function AISearchBar() {
 
   return (
     <form ref={formRef} onSubmit={(e) => handleSearch(e)} className="w-full max-w-2xl mx-auto my-4 relative">
-      <div className="relative flex items-center bg-white rounded-2xl shadow-lg border border-indigo-100 p-2 focus-within:ring-2 focus-within:ring-indigo-500 transition-all z-20">
-        <span className="pl-3 text-xl">✨</span>
+      <div className="relative flex items-center bg-[var(--bg-surface)] rounded-[var(--r-md)] border border-[var(--border-strong)] p-1.5 focus-within:border-[var(--accent-primary)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--accent-primary)] focus-within:outline-offset-1 z-20 gap-2">
+        <span className="pl-2.5 text-[var(--text-muted)] pointer-events-none" aria-hidden="true">
+          <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
+          </svg>
+        </span>
+        <label htmlFor="ai-search-bar-input" className="sr-only">
+          Buscar empleo por tecnología, ciudad o salario
+        </label>
         <input
+          id="ai-search-bar-input"
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => setIsFocused(true)}
-          placeholder="Búsqueda rápida asistida: ej. 'React en Madrid con más de 40k'..."
+          placeholder="Ej. React en Madrid con más de 40k"
           aria-label="Buscar empleo por tecnología, ciudad o salario"
-          title="Filtrado semántico y directo de tecnologías, ciudades y rangos salariales"
-          className="w-full px-3 py-2 text-sm text-gray-900 focus:outline-none bg-transparent placeholder-gray-400 font-medium"
+          className="w-full min-h-[44px] px-2 py-2 text-[16px] text-[var(--text-primary)] focus:outline-none bg-transparent placeholder:text-[var(--text-muted)]"
         />
         <button
           type="submit"
           disabled={isPending}
-          title="Ejecutar filtrado asistido de ofertas"
-          className="bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-bold px-5 py-2.5 rounded-xl text-xs transition-all shadow-md flex items-center gap-1.5 whitespace-nowrap"
+          className="btn-primary text-[15px] px-5 shrink-0 whitespace-nowrap"
         >
-          {isPending ? 'Buscando...' : 'Búsqueda Rápida →'}
+          {isPending ? 'Buscando...' : 'Buscar →'}
         </button>
       </div>
-      <div className="flex justify-between items-center px-3 pt-1 text-[10px] text-gray-400">
-        <span>✨ Detección automática de tecnología, ubicación y rango salarial por filtrado directo.</span>
+      <div className="flex justify-between items-center px-1 pt-1.5 text-[13px] text-[var(--text-muted)]">
+        <span>Detección directa de tecnología, ciudad y rango salarial.</span>
       </div>
 
       {/* Dropdown de Búsquedas Recientes */}
       {isFocused && recentSearches.length > 0 && (
-        <div className="absolute top-full mt-2 w-full bg-white rounded-xl shadow-xl border border-gray-100 z-10 animate-fade-in overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-2 bg-gray-50 border-b border-gray-100">
-            <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Búsquedas Recientes</span>
+        <div className="absolute top-full mt-1.5 w-full bg-[var(--bg-surface)] rounded-[var(--r-lg)] shadow-[var(--shadow-overlay)] border border-[var(--border-strong)] z-10 overflow-hidden">
+          <div className="flex items-center justify-between px-4 py-2.5 bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)]">
+            <span className="text-[13px] font-mono font-medium text-[var(--text-secondary)]">Búsquedas recientes</span>
             <button
               type="button"
               onClick={clearHistory}
-              className="text-xs text-indigo-500 hover:text-indigo-700 font-medium"
+              className="text-[13px] text-[var(--accent-primary)] hover:underline font-medium min-h-[36px] px-2 cursor-pointer"
             >
               Borrar
             </button>
@@ -173,14 +179,16 @@ export default function AISearchBar() {
               <li key={idx}>
                 <button
                   type="button"
-                  className="w-full text-left px-4 py-2.5 hover:bg-indigo-50 text-sm text-gray-700 flex items-center gap-2 transition-colors"
+                  className="w-full text-left px-4 min-h-[44px] hover:bg-[var(--bg-subtle)] text-[14px] text-[var(--text-primary)] flex items-center gap-2.5 cursor-pointer"
                   onClick={(e) => {
                     setQuery(s);
                     handleSearch(e, s);
                   }}
                 >
-                  <span className="text-gray-400">🕒</span>
-                  {s}
+                  <svg className="w-4 h-4 text-[var(--text-muted)] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <span>{s}</span>
                 </button>
               </li>
             ))}

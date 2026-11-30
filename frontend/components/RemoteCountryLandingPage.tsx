@@ -157,73 +157,70 @@ export default async function RemoteCountryLandingPage({
   const nextUrl = hasNextPage ? `/trabajo-remoto-${countryKey}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}` : null;
 
   return (
-    <div className="min-h-screen bg-gray-50 font-sans">
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {prevUrl && <link rel="prev" href={`${BASE_URL}${prevUrl}`} />}
       {nextUrl && <link rel="next" href={`${BASE_URL}${nextUrl}`} />}
 
-      {/* Hero Section */}
-      <section className="relative bg-slate-900 text-white overflow-hidden py-16 px-4 sm:px-6 lg:px-8 shadow-inner">
-        <div className="absolute inset-0 bg-gradient-to-br from-indigo-900 via-slate-950 to-violet-950 z-0" />
-        <div className="absolute inset-0 opacity-35 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-indigo-500/35 via-transparent to-transparent z-0" />
-        
-        <div className="relative max-w-5xl mx-auto text-center z-10">
-          <span className="inline-flex items-center gap-1.5 text-xs text-indigo-300 font-bold bg-indigo-500/10 border border-indigo-500/20 px-3.5 py-1.5 rounded-full mb-6 uppercase tracking-wider">
-            🌍 {isEnglish ? 'International Remote Work' : 'Teletrabajo Internacional'}
-          </span>
-          <h2 className="text-4xl sm:text-5xl font-black tracking-tight text-white mb-6 leading-tight">
-            {isEnglish ? (
-              <>Remote Tech Jobs in <span className="bg-gradient-to-r from-indigo-400 via-purple-300 to-pink-400 bg-clip-text text-transparent">{countryNameEn}</span></>
-            ) : (
-              <>Trabajo Remoto IT en <span className="bg-gradient-to-r from-indigo-400 via-purple-300 to-pink-400 bg-clip-text text-transparent">{countryName}</span></>
-            )}
-          </h2>
-          <p className="text-lg sm:text-xl text-indigo-100 max-w-3xl mx-auto leading-relaxed mb-8">
-            {isEnglish
-              ? `Find developer and tech vacancies to work 100% remotely for companies located in ${countryNameEn}. Earn in foreign currency or work for top startups.`
-              : `Encuentra ofertas de empleo tecnológico en remoto para incorporarte a empresas de ${countryName}. Trabaja desde España para proyectos internacionales de primer nivel.`}
-          </p>
+      {/* Cabecera Operativa Compacta */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-5">
+          <div className="max-w-3xl space-y-2.5">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+              {isEnglish ? 'INTERNATIONAL REMOTE WORK' : 'TELETRABAJO INTERNACIONAL'}
+            </span>
+            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+              {isEnglish ? `Remote tech jobs in ${countryNameEn}` : `Trabajo remoto IT en ${countryName}`}
+            </h1>
+            <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
+              {isEnglish
+                ? `Developer and tech vacancies 100% remote for companies in ${countryNameEn}.`
+                : `Ofertas de empleo tecnológico en remoto para empresas de ${countryName}.`}
+            </p>
+          </div>
 
-          {/* Stats */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-3xl mx-auto mt-12">
-            <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-sm hover:border-white/20 transition-colors">
-              <p className="text-3xl font-extrabold text-white">{stats.total}</p>
-              <p className="text-xs text-indigo-200 mt-1.5 font-medium uppercase tracking-wider">
-                {isEnglish ? 'Active Openings' : 'Vacantes Activas'}
-              </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 border border-[var(--border-subtle)] rounded-[var(--r-md)] bg-[var(--bg-canvas)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)]">
+            <div className="p-4">
+              <span className="block font-mono text-[13px] text-[var(--text-muted)]">
+                {isEnglish ? 'Active openings' : 'Vacantes activas'}
+              </span>
+              <span className="font-mono tabular-nums text-[22px] font-medium text-[var(--text-primary)]">
+                {stats.total.toLocaleString('es-ES')}
+              </span>
             </div>
-            <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-sm hover:border-white/20 transition-colors">
-              <p className="text-3xl font-extrabold text-white">
+            <div className="p-4">
+              <span className="block font-mono text-[13px] text-[var(--text-muted)]">
+                {isEnglish ? 'Estimated avg salary' : 'Salario medio estimado'}
+              </span>
+              <span className="font-mono tabular-nums text-[22px] font-medium text-[var(--status-emerald)]">
                 {stats.avgSalary ? `${stats.avgSalary.toLocaleString('es-ES')}€` : '48.000€'}
-              </p>
-              <p className="text-xs text-indigo-200 mt-1.5 font-medium uppercase tracking-wider">
-                {isEnglish ? 'Estimated Avg Salary' : 'Salario Medio Estimado'}
-              </p>
+              </span>
             </div>
-            <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-sm hover:border-white/20 transition-colors">
-              <p className="text-3xl font-extrabold text-white">Cada 6h</p>
-              <p className="text-xs text-indigo-200 mt-1.5 font-medium uppercase tracking-wider">
-                {isEnglish ? 'Updates frequency' : 'Actualización de ofertas'}
-              </p>
+            <div className="p-4">
+              <span className="block font-mono text-[13px] text-[var(--text-muted)]">
+                {isEnglish ? 'Update cadence' : 'Actualización'}
+              </span>
+              <span className="font-mono tabular-nums text-[22px] font-medium text-[var(--text-primary)]">
+                &lt; 6h
+              </span>
             </div>
           </div>
         </div>
-      </section>
+      </header>
 
       {/* Main Content Layout */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-          
+      <div className="wrap py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Resultados de Ofertas */}
-          <div className="lg:col-span-3 space-y-4">
-            <div className="flex justify-between items-center mb-6">
-              <h3 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-                <span>💼</span> {isEnglish ? `Active openings from ${countryNameEn}` : `Ofertas de empleo activas en ${countryName}`}
-              </h3>
-              <Link href={isEnglish ? '/trabajo-remoto?lang=en' : '/trabajo-remoto'} className="text-xs font-bold text-indigo-650 hover:underline">
-                {isEnglish ? '← View all remote jobs' : '← Ver todo el trabajo remoto'}
+          <div className="lg:col-span-8 space-y-5">
+            <div className="flex flex-wrap justify-between items-center gap-3">
+              <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                {isEnglish ? `Active openings from ${countryNameEn}` : `Ofertas activas en ${countryName}`}
+              </h2>
+              <Link href={isEnglish ? '/trabajo-remoto?lang=en' : '/trabajo-remoto'} className="link-arrow text-[14px] text-[var(--accent-primary)]">
+                {isEnglish ? '← All remote jobs' : '← Ver todo el trabajo remoto'}
               </Link>
             </div>
-            
+
             {jobs && jobs.length > 0 ? (
               <>
                 <div className="space-y-4">
@@ -233,22 +230,22 @@ export default async function RemoteCountryLandingPage({
                 </div>
 
                 {/* Controles de Paginación */}
-                <div className="flex justify-between items-center pt-8">
+                <div className="flex justify-between items-center pt-6 border-t border-[var(--border-subtle)]">
                   {isPaged ? (
                     <Link
                       href={`/trabajo-remoto-${countryKey}?page=${validPage - 1}${isEnglish ? '&lang=en' : ''}`}
-                      className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors shadow-sm"
+                      className="btn-secondary text-[14px]"
                     >
                       ← {isEnglish ? 'Previous' : 'Anterior'}
                     </Link>
                   ) : (
                     <div />
                   )}
-                  <span className="text-sm text-gray-500 font-medium font-sans">Página {validPage}</span>
+                  <span className="font-mono tabular-nums text-[13px] text-[var(--text-muted)]">Página {validPage}</span>
                   {hasNextPage ? (
                     <Link
                       href={`/trabajo-remoto-${countryKey}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}`}
-                      className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors shadow-sm"
+                      className="btn-secondary text-[14px]"
                     >
                       {isEnglish ? 'Next →' : 'Siguiente →'}
                     </Link>
@@ -258,17 +255,16 @@ export default async function RemoteCountryLandingPage({
                 </div>
               </>
             ) : (
-              <div className="text-center py-20 bg-white rounded-2xl border border-gray-200 border-dashed">
-                <span className="text-4xl">🤷‍♂️</span>
-                <h3 className="text-lg font-bold text-gray-900 mt-4">
+              <div className="ledger-card text-center py-16 px-6">
+                <h3 className="text-[18px] font-medium text-[var(--text-primary)] m-0">
                   {isEnglish ? 'No vacancies available' : 'No hay ofertas disponibles'}
                 </h3>
-                <p className="text-xs text-gray-500 mt-1">
-                  {isEnglish 
+                <p className="text-[14px] text-[var(--text-secondary)] mt-1.5 mb-0">
+                  {isEnglish
                     ? 'Check back later for new updates or check general remote opportunities.'
-                    : 'Prueba a buscar en el listado general de teletrabajo.'}
+                    : 'Prueba a consultar el listado general de teletrabajo.'}
                 </p>
-                <Link href={isEnglish ? '/trabajo-remoto?lang=en' : '/trabajo-remoto'} className="inline-block mt-6 text-sm font-semibold text-indigo-650 hover:underline">
+                <Link href={isEnglish ? '/trabajo-remoto?lang=en' : '/trabajo-remoto'} className="link-arrow inline-flex mt-5 text-[14px] text-[var(--accent-primary)]">
                   {isEnglish ? 'View general remote jobs →' : 'Ver ofertas generales de remoto →'}
                 </Link>
               </div>
@@ -276,14 +272,11 @@ export default async function RemoteCountryLandingPage({
           </div>
 
           {/* Sidebar */}
-          <aside className="lg:col-span-1 space-y-6">
+          <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-[88px]">
             <SubscribeForm location={`${isEnglish ? countryNameEn : countryName} Remoto`} defaultLocation="remoto" />
             <PushSubscribe />
-            <div className="space-y-6">
-              <AdBanner variant="sidebar" />
-            </div>
+            <AdBanner variant="sidebar" />
           </aside>
-
         </div>
       </div>
     </div>

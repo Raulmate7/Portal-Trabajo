@@ -58,9 +58,9 @@ const LEVEL_LABEL: Record<string, string> = {
 };
 
 const LEVEL_COLOR: Record<string, string> = {
-  junior: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  mid: 'bg-blue-50 text-blue-700 border-blue-200',
-  senior: 'bg-purple-50 text-purple-700 border-purple-200',
+  junior: 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--border-featured)]',
+  mid: 'bg-[var(--accent-tint)] text-[var(--accent-primary)] border-[var(--border-subtle)]',
+  senior: 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border-[var(--border-subtle)]',
 };
 
 export default async function InterviewTechPage({ params }: Props) {
@@ -106,7 +106,7 @@ export default async function InterviewTechPage({ params }: Props) {
   const howtoSchema = generateHowToSteps(item);
 
   return (
-    <main className="min-h-screen bg-gray-50">
+    <main className="min-h-screen bg-[var(--bg-canvas)]">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(articleSchema) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(howtoSchema) }} />
@@ -125,35 +125,31 @@ export default async function InterviewTechPage({ params }: Props) {
         }}
       />
 
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto relative z-10 text-center">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            {item.emoji} {item.category} · {item.questions.length} preguntas con respuesta
+      {/* Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+            {item.category} · {item.questions.length} preguntas con respuesta
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
-            Preguntas de Entrevista<br />
-            <span className="bg-clip-text text-transparent bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500">
-              {item.name} [2026]
-            </span>
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
+            Preguntas de Entrevista: {item.name} [2026]
           </h1>
-          <p className="text-indigo-200 text-base md:text-lg max-w-2xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[16px] max-w-2xl leading-relaxed">
             {item.description}
           </p>
 
           {/* Quick stats */}
-          <div className="flex flex-wrap items-center justify-center gap-5 mt-8 text-sm text-indigo-300">
-            {juniorQs.length > 0 && <span className="flex items-center gap-1.5">🟢 <strong className="text-white">{juniorQs.length}</strong> Junior</span>}
-            {midQs.length > 0 && <span className="text-indigo-600">·</span>}
-            {midQs.length > 0 && <span className="flex items-center gap-1.5">🔵 <strong className="text-white">{midQs.length}</strong> Mid</span>}
-            {seniorQs.length > 0 && <span className="text-indigo-600">·</span>}
-            {seniorQs.length > 0 && <span className="flex items-center gap-1.5">🟣 <strong className="text-white">{seniorQs.length}</strong> Senior</span>}
+          <div className="flex flex-wrap items-center gap-4 mt-5 font-mono text-[13px] text-[var(--text-muted)]">
+            {juniorQs.length > 0 && <span><strong className="text-[var(--status-emerald)] font-medium">{juniorQs.length}</strong> Junior</span>}
+            {midQs.length > 0 && <span>·</span>}
+            {midQs.length > 0 && <span><strong className="text-[var(--accent-primary)] font-medium">{midQs.length}</strong> Mid</span>}
+            {seniorQs.length > 0 && <span>·</span>}
+            {seniorQs.length > 0 && <span><strong className="text-[var(--status-amber)] font-medium">{seniorQs.length}</strong> Senior</span>}
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Preguntas de Entrevista', href: '/entrevistas' },
@@ -161,10 +157,10 @@ export default async function InterviewTechPage({ params }: Props) {
         ]} />
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
 
         {/* Main content — questions */}
-        <div className="lg:col-span-2 space-y-4">
+        <div className="lg:col-span-8 space-y-4">
 
           {/* Ad inline top */}
           <AdBanner variant="inline" />
@@ -179,31 +175,31 @@ export default async function InterviewTechPage({ params }: Props) {
               )}
               <details
                 id={`q-${q.id}`}
-                className="bg-white border border-gray-150 rounded-2xl shadow-sm overflow-hidden group open:shadow-md transition-shadow"
+                className="ledger-card overflow-hidden group"
               >
-                <summary className="flex items-start gap-4 p-5 cursor-pointer list-none select-none hover:bg-gray-50/80 transition-colors">
-                  <span className="flex-shrink-0 w-7 h-7 rounded-full bg-indigo-50 border border-indigo-100 text-indigo-700 font-black text-xs flex items-center justify-center mt-0.5">
+                <summary className="flex items-start gap-4 p-5 cursor-pointer list-none select-none hover:bg-[var(--bg-canvas)] transition-colors min-h-[44px]">
+                  <span className="flex-shrink-0 w-7 h-7 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono font-medium text-[13px] flex items-center justify-center mt-0.5 tabular-nums">
                     {idx + 1}
                   </span>
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                      <span className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md border ${LEVEL_COLOR[q.level]}`}>
+                      <span className={`font-mono text-[13px] font-medium uppercase tracking-wider px-2 py-0.5 rounded-[var(--r-sm)] border ${LEVEL_COLOR[q.level]}`}>
                         {LEVEL_LABEL[q.level]}
                       </span>
                     </div>
-                    <p className="font-bold text-gray-900 text-sm md:text-base leading-snug">{q.question}</p>
+                    <p className="font-medium text-[var(--text-primary)] text-[15px] md:text-base leading-snug">{q.question}</p>
                   </div>
-                  <span className="flex-shrink-0 text-gray-400 group-open:rotate-180 transition-transform text-lg mt-0.5">▾</span>
+                  <span className="flex-shrink-0 text-[var(--text-muted)] group-open:rotate-180 transition-transform text-lg mt-0.5">▾</span>
                 </summary>
 
-                <div className="px-5 pb-6 pt-2 border-t border-gray-100">
-                  <div className="text-gray-700 text-sm leading-relaxed space-y-2 prose prose-sm max-w-none prose-strong:text-gray-900 prose-code:bg-gray-100 prose-code:px-1 prose-code:rounded prose-code:text-indigo-700 prose-code:text-xs">
+                <div className="px-5 pb-6 pt-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                  <div className="measure text-[var(--text-primary)] text-[15px] leading-[1.7] space-y-2.5 max-w-none">
                     {q.answer.split('\n').map((line, i) => (
                       <p key={i} dangerouslySetInnerHTML={{
                         __html: line
                           .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-                          .replace(/`([^`]+)`/g, '<code class="bg-gray-100 px-1.5 py-0.5 rounded text-indigo-700 text-xs font-mono">$1</code>')
-                          .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" class="text-indigo-600 hover:underline">$1</a>')
+                          .replace(/`([^`]+)`/g, '<code class="bg-[var(--bg-subtle)] px-1.5 py-0.5 rounded text-[var(--accent-primary)] text-[14px] font-mono">$1</code>')
+                          .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" class="text-[var(--accent-primary)] hover:underline">$1</a>')
                       }} />
                     ))}
                   </div>
@@ -222,58 +218,59 @@ export default async function InterviewTechPage({ params }: Props) {
         </div>
 
         {/* Sidebar */}
-        <div className="lg:col-span-1 space-y-6">
+        <div className="lg:col-span-4 space-y-6">
 
           {/* Links rápidos por nivel */}
-          <div className="bg-white border border-gray-150 rounded-2xl p-5 shadow-sm">
-            <h3 className="font-bold text-gray-900 mb-3 text-sm">Navegar por nivel</h3>
-            <div className="space-y-2">
+          <div className="ledger-card p-5">
+            <h3 className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-3">Navegar por nivel</h3>
+            <div className="space-y-2 text-[14px] font-medium">
               {juniorQs.length > 0 && (
-                <a href={`#q-${juniorQs[0].id}`} className="flex items-center gap-2 text-sm text-emerald-700 hover:underline font-semibold">
-                  🟢 Junior ({juniorQs.length})
+                <a href={`#q-${juniorQs[0].id}`} className="flex items-center gap-2 text-[var(--status-emerald)] hover:underline min-h-[36px]">
+                  Junior ({juniorQs.length})
                 </a>
               )}
               {midQs.length > 0 && (
-                <a href={`#q-${midQs[0].id}`} className="flex items-center gap-2 text-sm text-blue-700 hover:underline font-semibold">
-                  🔵 Mid ({midQs.length})
+                <a href={`#q-${midQs[0].id}`} className="flex items-center gap-2 text-[var(--accent-primary)] hover:underline min-h-[36px]">
+                  Mid ({midQs.length})
                 </a>
               )}
               {seniorQs.length > 0 && (
-                <a href={`#q-${seniorQs[0].id}`} className="flex items-center gap-2 text-sm text-purple-700 hover:underline font-semibold">
-                  🟣 Senior ({seniorQs.length})
+                <a href={`#q-${seniorQs[0].id}`} className="flex items-center gap-2 text-[var(--status-amber)] hover:underline min-h-[36px]">
+                  Senior ({seniorQs.length})
                 </a>
               )}
             </div>
           </div>
 
           {/* CTA jobs */}
-          <div className="bg-indigo-50 border border-indigo-100 rounded-2xl p-5 shadow-sm">
-            <h3 className="font-bold text-indigo-900 mb-1 text-sm">💼 Ofertas de {item.name}</h3>
-            <p className="text-xs text-indigo-700 mb-3 leading-relaxed">Aplica a las mejores ofertas de {item.name} en España con salario transparente.</p>
-            <Link href={`/trabajos/${item.jobsSlug}`} className="block w-full text-center py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs transition-colors shadow-sm">
+          <div className="ledger-card p-5 space-y-3">
+            <h3 className="font-medium text-[var(--text-primary)] text-[15px]">Ofertas de {item.name}</h3>
+            <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">Aplica a las mejores ofertas de {item.name} en España con salario transparente.</p>
+            <Link href={`/trabajos/${item.jobsSlug}`} className="btn-primary min-h-[44px] flex items-center justify-center w-full text-[13px]">
               Ver ofertas de {item.name} →
             </Link>
             {item.salariesSlug && (
-              <Link href={`/salarios/${item.salariesSlug}`} className="block w-full text-center py-2 px-4 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold rounded-xl text-xs transition-colors mt-2 border border-indigo-200">
+              <Link href={`/salarios/${item.salariesSlug}`} className="btn-secondary min-h-[44px] flex items-center justify-center w-full text-[13px]">
                 Ver salarios de {item.name}
               </Link>
             )}
           </div>
 
           {/* Otras tecnologías */}
-          <div className="bg-white border border-gray-150 rounded-2xl p-5 shadow-sm">
-            <h3 className="font-bold text-gray-900 mb-3 text-sm">Otras entrevistas</h3>
-            <div className="space-y-2">
+          <div className="ledger-card p-5">
+            <h3 className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-3">Otras entrevistas</h3>
+            <div className="space-y-1.5">
               {otherTechs.map((t) => (
                 <Link
                   key={t.slug}
                   href={`/entrevistas/${t.slug}`}
-                  className="flex items-center gap-2 text-sm text-gray-700 hover:text-indigo-700 hover:underline font-medium py-1"
+                  className="flex items-center justify-between text-[14px] text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline font-medium py-1.5 min-h-[36px]"
                 >
-                  <span>{t.emoji}</span> {t.name}
+                  <span>{t.name}</span>
+                  <span className="text-[var(--text-muted)]">→</span>
                 </Link>
               ))}
-              <Link href="/entrevistas" className="text-xs text-indigo-600 hover:underline block mt-2 font-bold">
+              <Link href="/entrevistas" className="link-arrow text-[13px] block pt-2 font-medium">
                 Ver todas las entrevistas →
               </Link>
             </div>

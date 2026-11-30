@@ -64,18 +64,20 @@ export default function StickyDesktopAd() {
   if (!isVisible || !adsenseClientId) return null;
 
   return (
-    <div className="fixed right-4 top-24 z-40 hidden xl:flex flex-col items-center w-[160px] bg-white border border-gray-150 shadow-lg rounded-xl p-2 transition-opacity duration-300">
+    <div className="fixed right-4 top-24 z-40 hidden xl:flex flex-col items-center w-[176px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-lg rounded-[var(--r-lg)] p-2 transition-opacity duration-300">
       {/* Botón de cerrar */}
       <button
         onClick={() => setIsVisible(false)}
-        className="absolute -top-3 -right-3 w-6 h-6 bg-gray-150 hover:bg-gray-200 text-gray-700 hover:scale-105 transition-all rounded-full flex items-center justify-center text-[10px] font-black border border-gray-300/40 cursor-pointer shadow-sm"
+        className="absolute -top-4 -right-4 w-11 h-11 bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] text-[var(--text-primary)] transition-colors rounded-full flex items-center justify-center text-[14px] font-medium border border-[var(--border-subtle)] cursor-pointer shadow-sm"
         aria-label="Cerrar Anuncio"
       >
         ✕
       </button>
 
       {/* Etiqueta de patrocinado */}
-      <span className="text-[8px] font-bold text-gray-400 uppercase tracking-widest block text-center mb-1.5">Anuncio</span>
+      <span className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider block text-center mb-1.5">
+        Anuncio
+      </span>
 
       {/* Contenedor de Anuncio en formato Sidebar */}
       <div className="w-full h-[600px] overflow-hidden flex justify-center items-center">

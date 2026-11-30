@@ -108,16 +108,16 @@ function RegisterContent() {
   }
 
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950 py-12 px-4 sm:px-6 lg:px-8 flex items-center justify-center">
-      <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl shadow-xl border border-gray-200 dark:border-slate-800 p-6 sm:p-8 space-y-6">
-        <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-2xl">
-            🚀
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-12 px-4 sm:px-6 lg:px-8 flex items-center justify-center">
+      <div className="ledger-card w-full max-w-lg bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
+        <div className="space-y-2">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider">
+            Registro
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-medium text-[var(--text-primary)] tracking-tight">
             {isEnglish ? 'Create your account' : 'Crear cuenta en Portal Trabajo IT'}
           </h1>
-          <p className="text-sm text-gray-500 dark:text-slate-400">
+          <p className="text-[14px] text-[var(--text-secondary)]">
             {isEnglish
               ? 'Save jobs in the cloud, sync your streak and manage email alerts.'
               : 'Guarda ofertas en la nube, sincroniza tu actividad y controla si quieres recibir correos.'}
@@ -126,7 +126,7 @@ function RegisterContent() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-slate-400 mb-1.5">
+            <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
               {isEnglish ? 'Full name' : 'Nombre completo'}
             </label>
             <input
@@ -137,12 +137,12 @@ function RegisterContent() {
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder={isEnglish ? 'Laura García' : 'Laura García'}
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
+              className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] text-[16px]"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-slate-400 mb-1.5">
+            <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
               {isEnglish ? 'Email address' : 'Correo electrónico'}
             </label>
             <input
@@ -152,12 +152,12 @@ function RegisterContent() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="tu@email.com"
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
+              className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] text-[16px]"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-slate-400 mb-1.5">
+            <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
               {isEnglish ? 'Password' : 'Contraseña'}
             </label>
             <div className="relative">
@@ -169,12 +169,12 @@ function RegisterContent() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full px-4 py-3 pr-20 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
+                className="w-full min-h-[48px] px-4 pr-20 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] text-[16px]"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[40px] px-2 text-[13px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
               >
                 {showPassword ? (isEnglish ? 'Hide' : 'Ocultar') : isEnglish ? 'Show' : 'Mostrar'}
               </button>
@@ -188,16 +188,16 @@ function RegisterContent() {
                       className={`h-1.5 flex-1 rounded-full transition-colors ${
                         strengthScore >= step
                           ? strengthScore === 3
-                            ? 'bg-emerald-500'
+                            ? 'bg-[var(--status-emerald)]'
                             : strengthScore === 2
-                            ? 'bg-amber-500'
-                            : 'bg-red-500'
-                          : 'bg-gray-200 dark:bg-slate-700'
+                            ? 'bg-[var(--status-amber)]'
+                            : 'bg-[var(--status-danger)]'
+                          : 'bg-[var(--border-subtle)]'
                       }`}
                     />
                   ))}
                 </div>
-                <p className="text-[11px] text-gray-500 dark:text-slate-400">
+                <p className="text-[13px] text-[var(--text-muted)]">
                   {isEnglish
                     ? 'Minimum 8 characters, including letters and numbers.'
                     : 'Mínimo 8 caracteres, incluyendo letras y números.'}
@@ -207,7 +207,7 @@ function RegisterContent() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-slate-400 mb-1.5">
+            <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
               {isEnglish ? 'Account profile' : 'Tipo de perfil'}
             </label>
             <div className="grid grid-cols-3 gap-2">
@@ -220,10 +220,10 @@ function RegisterContent() {
                   key={opt.id}
                   type="button"
                   onClick={() => setRole(opt.id as 'candidate' | 'company' | 'recruiter')}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  className={`min-h-[44px] px-3 rounded-[var(--r-md)] text-[13px] font-medium border transition-colors cursor-pointer ${
                     role === opt.id
-                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                      : 'bg-gray-50 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border-gray-200 dark:border-slate-700 hover:border-indigo-300'
+                      ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                      : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--text-muted)]'
                   }`}
                 >
                   {opt.label}
@@ -233,21 +233,21 @@ function RegisterContent() {
           </div>
 
           {/* Opción marcable por el usuario para recibir o no correos electrónicos */}
-          <div className="rounded-2xl border border-indigo-100 dark:border-indigo-900/50 bg-indigo-50/60 dark:bg-indigo-950/20 p-4 space-y-3">
-            <label className="flex items-start gap-3 cursor-pointer">
+          <div className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--accent-tint)] p-4 space-y-3">
+            <label className="flex items-start gap-3 cursor-pointer min-h-[44px]">
               <input
                 type="checkbox"
                 checked={wantsEmails}
                 onChange={(e) => setWantsEmails(e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 shrink-0 cursor-pointer"
+                className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)] shrink-0 cursor-pointer"
               />
-              <span className="text-xs sm:text-sm text-gray-800 dark:text-slate-200 leading-snug">
-                <strong className="font-bold">
+              <span className="text-[14px] text-[var(--text-primary)] leading-snug">
+                <strong className="font-medium">
                   {isEnglish
                     ? 'I want to receive emails with IT job alerts, weekly digest and updates (optional)'
                     : 'Quiero recibir correos electrónicos con alertas de empleo IT, boletín semanal y novedades (opcional)'}
                 </strong>
-                <span className="block text-[11px] text-gray-500 dark:text-slate-400 mt-0.5">
+                <span className="block text-[13px] text-[var(--text-secondary)] mt-0.5">
                   {isEnglish
                     ? 'Leave unchecked if you only want an account without emails. You can change this anytime in your profile.'
                     : 'Déjala desmarcada si solo quieres crear tu cuenta sin recibir correos. Podrás activarlo o desactivarlo cuando quieras desde tu perfil.'}
@@ -256,9 +256,9 @@ function RegisterContent() {
             </label>
 
             {wantsEmails && (
-              <div className="pt-2 border-t border-indigo-100 dark:border-indigo-900/40 space-y-3">
+              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
                 <div>
-                  <p className="text-[11px] font-bold text-indigo-900 dark:text-indigo-300 mb-1.5">
+                  <p className="text-[13px] font-medium text-[var(--text-primary)] mb-1.5">
                     {isEnglish ? 'Technologies of interest (optional):' : 'Tecnologías de interés (opcional):'}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
@@ -269,10 +269,10 @@ function RegisterContent() {
                           key={tech}
                           type="button"
                           onClick={() => toggleTech(tech)}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                          className={`px-3 py-1.5 min-h-[36px] rounded-[var(--r-sm)] text-[13px] font-medium border transition-colors cursor-pointer ${
                             active
-                              ? 'bg-indigo-600 text-white border-indigo-600'
-                              : 'bg-white dark:bg-slate-800 text-gray-600 dark:text-slate-300 border-gray-200 dark:border-slate-700'
+                              ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                              : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                           }`}
                         >
                           {tech}
@@ -282,27 +282,27 @@ function RegisterContent() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold text-gray-700 dark:text-slate-300">
+                    <span className="font-medium text-[var(--text-primary)]">
                       {isEnglish ? 'Frequency:' : 'Frecuencia:'}
                     </span>
                     <select
                       value={frequency}
                       onChange={(e) => setFrequency(e.target.value as 'weekly' | 'daily')}
-                      className="px-2.5 py-1 rounded-lg border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-800 dark:text-slate-200 text-xs font-semibold"
+                      className="min-h-[40px] px-3 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-[13px] font-medium"
                     >
                       <option value="weekly">{isEnglish ? 'Weekly' : 'Semanal'}</option>
                       <option value="daily">{isEnglish ? 'Daily' : 'Diaria'}</option>
                     </select>
                   </div>
 
-                  <label className="flex items-center gap-1.5 cursor-pointer text-gray-700 dark:text-slate-300 font-medium">
+                  <label className="flex items-center gap-2 cursor-pointer text-[var(--text-primary)] font-medium min-h-[40px]">
                     <input
                       type="checkbox"
                       checked={remoteOnly}
                       onChange={(e) => setRemoteOnly(e.target.checked)}
-                      className="h-3.5 w-3.5 rounded text-indigo-600"
+                      className="h-4 w-4 rounded accent-[var(--accent-primary)]"
                     />
                     {isEnglish ? 'Remote only' : 'Solo remoto'}
                   </label>
@@ -312,21 +312,21 @@ function RegisterContent() {
           </div>
 
           {/* Casilla obligatoria de Privacidad y Términos */}
-          <label className="flex items-start gap-2.5 text-xs text-gray-700 dark:text-slate-300 cursor-pointer pt-1">
+          <label className="flex items-start gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer pt-1 min-h-[44px]">
             <input
               type="checkbox"
               required
               checked={privacyAccepted}
               onChange={(e) => setPrivacyAccepted(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 shrink-0 cursor-pointer"
+              className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)] shrink-0 cursor-pointer"
             />
             <span className="leading-snug">
               {isEnglish ? 'I have read and accept the ' : 'He leído y acepto la '}
-              <Link href="/privacy" target="_blank" className="text-indigo-600 dark:text-indigo-400 underline font-semibold">
+              <Link href="/privacy" target="_blank" className="text-[var(--accent-primary)] underline font-medium">
                 {isEnglish ? 'Privacy Policy' : 'Política de Privacidad'}
               </Link>
               {isEnglish ? ' and ' : ' y los '}
-              <Link href="/terminos" target="_blank" className="text-indigo-600 dark:text-indigo-400 underline font-semibold">
+              <Link href="/terminos" target="_blank" className="text-[var(--accent-primary)] underline font-medium">
                 {isEnglish ? 'Terms of Use' : 'Términos de Uso'}
               </Link>
               . *
@@ -334,7 +334,7 @@ function RegisterContent() {
           </label>
 
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 text-xs font-semibold text-red-700 dark:text-red-300">
+            <div role="alert" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)]">
               {errorMsg}
             </div>
           )}
@@ -342,7 +342,7 @@ function RegisterContent() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3.5 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-black text-sm shadow-lg shadow-indigo-500/20 transition-all cursor-pointer"
+            className="btn-primary w-full min-h-[48px] px-6 text-[15px] disabled:opacity-60 cursor-pointer"
           >
             {loading
               ? isEnglish
@@ -354,16 +354,16 @@ function RegisterContent() {
           </button>
         </form>
 
-        <div className="p-3 rounded-xl bg-gray-50 dark:bg-slate-800/60 border border-gray-200 dark:border-slate-700/60 text-[10px] text-gray-500 dark:text-slate-400 leading-relaxed">
+        <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-muted)] leading-relaxed">
           <p>
             <strong>Responsable:</strong> {LEGAL_CONFIG.owner} ({LEGAL_CONFIG.email}).{' '}
             <strong>Finalidad:</strong> Gestión de tu cuenta de usuario (Art. 6.1.b RGPD) y, únicamente si marcas la casilla opcional, envío de alertas y boletín IT (Art. 6.1.a RGPD).
           </p>
         </div>
 
-        <p className="text-center text-sm text-gray-600 dark:text-slate-400">
+        <p className="text-center text-[14px] text-[var(--text-secondary)]">
           {isEnglish ? 'Already have an account? ' : '¿Ya tienes cuenta? '}
-          <Link href={`/login${queryParam}`} className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline">
+          <Link href={`/login${queryParam}`} className="font-medium text-[var(--accent-primary)] hover:underline">
             {isEnglish ? 'Sign in' : 'Iniciar sesión'}
           </Link>
         </p>
@@ -376,8 +376,8 @@ export default function RegistroPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-gray-50 dark:bg-slate-950 flex items-center justify-center">
-          <div className="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
+        <div className="min-h-screen bg-[var(--bg-canvas)] flex items-center justify-center">
+          <div className="w-10 h-10 border-4 border-[var(--border-subtle)] border-t-[var(--accent-primary)] rounded-full animate-spin" />
         </div>
       }
     >

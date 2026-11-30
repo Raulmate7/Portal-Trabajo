@@ -74,10 +74,10 @@ export default function OfertasGuardadasPage() {
 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
           <div>
-            <h1 className="text-3xl font-extrabold tracking-tight">
-              💼 Mis Ofertas Guardadas
+            <h1 className="text-3xl font-medium tracking-tight text-[var(--text-primary)]">
+              Mis Ofertas Guardadas
             </h1>
-            <p className="text-[var(--text-secondary)] text-sm mt-1">
+            <p className="text-[var(--text-secondary)] text-[14px] mt-1">
               Vacantes de empleo IT sincronizadas con tu cuenta. Las ofertas expiradas se conservan 10 días extra antes de eliminarse.
             </p>
           </div>
@@ -88,29 +88,27 @@ export default function OfertasGuardadasPage() {
             <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[var(--accent-primary)]"></div>
           </div>
         ) : !isAuthenticated ? (
-          <div className="ui-card rounded-2xl p-12 text-center max-w-xl mx-auto">
-            <span className="text-5xl block mb-4">🔐</span>
-            <h3 className="text-lg font-bold mb-2">Inicia sesión para ver tus ofertas guardadas</h3>
-            <p className="text-[var(--text-secondary)] text-sm leading-relaxed mb-6">
+          <div className="ledger-card p-10 text-center max-w-xl mx-auto">
+            <h3 className="text-lg font-medium mb-2 text-[var(--text-primary)]">Inicia sesión para ver tus ofertas guardadas</h3>
+            <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed mb-6">
               Únete o inicia sesión para guardar vacantes en la nube y conservar acceso 10 días extra si alguna expira.
             </p>
             <Link
               href="/login"
-              className="inline-block bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white px-6 py-2.5 rounded-lg font-bold text-sm transition"
+              className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px]"
             >
               Unirse / Iniciar sesión
             </Link>
           </div>
         ) : savedJobs.length === 0 ? (
-          <div className="ui-card rounded-2xl p-12 text-center max-w-xl mx-auto">
-            <span className="text-5xl block mb-4">⭐</span>
-            <h3 className="text-lg font-bold mb-2">No tienes ofertas guardadas</h3>
-            <p className="text-[var(--text-secondary)] text-sm leading-relaxed mb-6">
+          <div className="ledger-card p-10 text-center max-w-xl mx-auto">
+            <h3 className="text-lg font-medium mb-2 text-[var(--text-primary)]">No tienes ofertas guardadas</h3>
+            <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed mb-6">
               Navega por nuestro catálogo de empleo técnico, haz clic en la estrella de cualquier oferta de tu interés y aparecerá aquí automáticamente.
             </p>
             <Link
               href="/trabajos/informatica-tecnologia"
-              className="inline-block bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white px-6 py-2.5 rounded-lg font-bold text-sm transition"
+              className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px]"
             >
               Explorar Ofertas IT
             </Link>
@@ -124,25 +122,25 @@ export default function OfertasGuardadasPage() {
               return (
                 <div
                   key={String(job.job_id)}
-                  className="ui-card rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  className="ledger-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
                         href={`/job/${slug}`}
-                        className="font-semibold text-base text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors"
+                        className="font-medium text-base text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors"
                       >
                         {title}
                       </Link>
                       {job.isExpired && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] font-mono text-[13px] font-medium bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-featured)]">
                           {job.daysRemaining && job.daysRemaining > 0
                             ? `Expirada · se eliminará en ${job.daysRemaining}d`
                             : 'Expirada · se eliminará hoy'}
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-[var(--text-secondary)]">
+                    <p className="text-[13px] text-[var(--text-secondary)]">
                       {company} · {job.location || 'Remoto'}
                       {job.salary ? ` · ${job.salary}` : ''}
                     </p>
@@ -151,13 +149,13 @@ export default function OfertasGuardadasPage() {
                   <div className="flex items-center gap-2 shrink-0">
                     <Link
                       href={`/job/${slug}`}
-                      className="ui-btn-press px-3.5 py-2 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium transition-colors"
+                      className="btn-primary min-h-[44px] inline-flex items-center justify-center px-4 text-[13px] font-medium"
                     >
                       Ver oferta
                     </Link>
                     <button
                       onClick={() => handleRemove(job.job_id)}
-                      className="px-3 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--status-danger)] text-xs font-medium transition-colors cursor-pointer"
+                      className="btn-secondary min-h-[44px] px-4 text-[13px] font-medium hover:text-[var(--status-danger)] cursor-pointer"
                       title="Quitar de guardadas"
                     >
                       Quitar

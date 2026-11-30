@@ -159,41 +159,41 @@ export default function OrientacionQuizPage() {
   ];
 
   return (
-    <main className="min-h-screen bg-gray-50 py-8">
-      <div className="container mx-auto px-4 max-w-2xl">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-8">
+      <div className="wrap max-w-2xl">
         <Breadcrumbs items={breadcrumbItems} />
 
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-xl overflow-hidden p-6 md:p-10">
+        <div className="ledger-card bg-[var(--bg-surface)] p-6 md:p-10 mt-4">
           {!quizFinished ? (
             <div>
               {/* Progreso */}
               <div className="mb-6">
-                <div className="flex justify-between text-xs text-gray-400 font-bold mb-1.5 uppercase">
+                <div className="flex justify-between font-mono text-[13px] text-[var(--text-muted)] font-medium mb-2 uppercase tabular-nums">
                   <span>Pregunta {currentStep + 1} de {QUESTIONS.length}</span>
                   <span>{Math.round(((currentStep) / QUESTIONS.length) * 100)}% Completado</span>
                 </div>
-                <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
+                <div className="w-full bg-[var(--bg-subtle)] h-2 rounded-full overflow-hidden">
                   <div 
-                    className="bg-indigo-600 h-full transition-all duration-300"
+                    className="bg-[var(--accent-primary)] h-full transition-all duration-300"
                     style={{ width: `${((currentStep + 1) / QUESTIONS.length) * 100}%` }}
                   />
                 </div>
               </div>
 
               {/* Pregunta */}
-              <h2 className="text-xl md:text-2xl font-extrabold text-gray-900 mb-6 leading-tight">
+              <h2 className="text-xl md:text-2xl font-medium text-[var(--text-primary)] mb-6 leading-tight">
                 {QUESTIONS[currentStep].title}
               </h2>
 
               {/* Opciones */}
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {QUESTIONS[currentStep].options.map((option, idx) => (
                   <button
                     key={idx}
                     onClick={() => handleAnswer(option.points)}
-                    className="w-full text-left p-4 rounded-xl border border-gray-200 hover:border-indigo-500 hover:bg-indigo-50/20 transition-all font-medium text-sm text-gray-700 hover:text-indigo-950 flex gap-3 group"
+                    className="w-full text-left min-h-[48px] p-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)] hover:bg-[var(--accent-tint)] transition-colors font-medium text-[14px] text-[var(--text-primary)] flex items-center gap-3 group cursor-pointer"
                   >
-                    <span className="flex-shrink-0 flex items-center justify-center w-6 h-6 rounded-full bg-gray-100 group-hover:bg-indigo-600 group-hover:text-white font-bold text-xs transition-colors">
+                    <span className="flex-shrink-0 flex items-center justify-center w-7 h-7 rounded-[var(--r-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] group-hover:bg-[var(--accent-primary)] group-hover:text-white font-mono font-medium text-[13px] transition-colors">
                       {String.fromCharCode(65 + idx)}
                     </span>
                     <span>{option.text}</span>
@@ -203,49 +203,51 @@ export default function OrientacionQuizPage() {
             </div>
           ) : (
             <div className="text-center space-y-6">
-              <span className="text-6xl block">🏆</span>
-              <h2 className="text-2xl md:text-3xl font-black text-gray-900 leading-tight">
-                ¡Tu perfil recomendado es!
+              <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] font-mono text-[13px] font-medium uppercase tracking-wider">
+                Resultado del test
+              </span>
+              <h2 className="text-2xl md:text-3xl font-medium text-[var(--text-primary)] leading-tight">
+                Tu perfil recomendado
               </h2>
               
-              <div className="bg-indigo-50/50 rounded-2xl border border-indigo-100 p-6 max-w-lg mx-auto">
-                <h3 className="text-lg md:text-xl font-bold text-indigo-950 mb-1">
+              <div className="bg-[var(--bg-canvas)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] p-6 max-w-lg mx-auto">
+                <h3 className="text-lg md:text-xl font-medium text-[var(--text-primary)] mb-1">
                   {result?.title}
                 </h3>
-                <p className="text-2xl font-extrabold text-indigo-600">
+                <p className="text-2xl font-medium font-mono tabular-nums text-[var(--accent-primary)]">
                   Sueldo medio: {result?.avgSalary} /año
                 </p>
-                <p className="text-xs text-gray-500 mt-0.5">
+                <p className="text-[13px] text-[var(--text-muted)] mt-1">
                   Estimado en base a ofertas activas en España
                 </p>
-                <p className="text-sm text-gray-700 leading-relaxed mt-4">
+                <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed mt-4">
                   {result?.description}
                 </p>
               </div>
 
               <div className="space-y-4">
-                <h4 className="font-bold text-gray-900 text-sm">💡 ¿Qué puedes hacer ahora?</h4>
+                <h4 className="font-medium text-[var(--text-primary)] text-[14px]">¿Qué puedes hacer ahora?</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-lg mx-auto text-left">
                   <Link 
                     href={`/trabajos/${result?.slug}`}
-                    className="p-4 rounded-xl border border-gray-150 bg-gray-50 hover:bg-gray-100/50 flex flex-col justify-between"
+                    className="ledger-card ledger-card-interactive p-4 flex flex-col justify-between"
                   >
                     <div>
-                      <span className="font-bold text-xs text-indigo-950 block">💼 Buscar Ofertas</span>
-                      <span className="text-[11px] text-gray-500 mt-0.5 block leading-tight">Ver vacantes de empleo activas para este perfil</span>
+                      <span className="font-medium text-[14px] text-[var(--text-primary)] block">Buscar Ofertas</span>
+                      <span className="text-[13px] text-[var(--text-secondary)] mt-0.5 block leading-snug">Ver vacantes de empleo activas para este perfil</span>
                     </div>
-                    <span className="text-xs font-semibold text-indigo-600 mt-2 block">Ver Empleo →</span>
+                    <span className="link-arrow text-[13px] font-medium mt-3 block">Ver Empleo →</span>
                   </Link>
 
                   <Link 
                     href={`/salarios/${result?.relatedTechs[0] || 'react'}`}
-                    className="p-4 rounded-xl border border-gray-150 bg-gray-50 hover:bg-gray-100/50 flex flex-col justify-between"
+                    className="ledger-card ledger-card-interactive p-4 flex flex-col justify-between"
                   >
                     <div>
-                      <span className="font-bold text-xs text-indigo-950 block">🧮 Comparar Sueldos</span>
-                      <span className="text-[11px] text-gray-500 mt-0.5 block leading-tight">Ver estadísticas y percentiles salariales detallados</span>
+                      <span className="font-medium text-[14px] text-[var(--text-primary)] block">Comparar Sueldos</span>
+                      <span className="text-[13px] text-[var(--text-secondary)] mt-0.5 block leading-snug">Ver estadísticas y percentiles salariales detallados</span>
                     </div>
-                    <span className="text-xs font-semibold text-indigo-600 mt-2 block">Calculadora Salarios →</span>
+                    <span className="link-arrow text-[13px] font-medium mt-3 block">Calculadora Salarios →</span>
                   </Link>
                 </div>
               </div>
@@ -258,13 +260,13 @@ export default function OrientacionQuizPage() {
               <div className="pt-4 flex flex-col sm:flex-row gap-3 justify-center">
                 <button
                   onClick={resetQuiz}
-                  className="px-6 py-2.5 bg-gray-100 text-gray-700 font-bold rounded-lg text-sm hover:bg-gray-200 transition"
+                  className="btn-secondary min-h-[44px] px-6 text-[14px] cursor-pointer"
                 >
-                  🔄 Repetir Test
+                  Repetir Test
                 </button>
                 <Link
                   href="/"
-                  className="px-6 py-2.5 bg-indigo-650 hover:bg-indigo-750 text-white font-bold rounded-lg text-sm transition"
+                  className="btn-primary min-h-[44px] inline-flex items-center justify-center px-6 text-[14px]"
                 >
                   Volver al Inicio
                 </Link>

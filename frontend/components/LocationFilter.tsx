@@ -46,7 +46,7 @@ export default function LocationFilter() {
         <input
           ref={inputRef}
           id="location-input"
-          className="block w-full rounded-md border border-gray-300 py-2 pl-9 text-sm placeholder:text-gray-400 focus:border-indigo-500 focus:ring-indigo-500"
+          className="block w-full min-h-[44px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] py-2 pl-9 text-[16px] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary)] outline-none"
           placeholder="Ciudad (ej: Sevilla)..."
           onChange={(e) => handleSearch(e.target.value)}
           defaultValue={searchParams.get('ubicacion')?.toString()}
@@ -70,7 +70,7 @@ export default function LocationFilter() {
         ))}
         <button 
            onClick={() => handleQuickClick('')}
-           className="text-xs text-gray-500 hover:text-indigo-600 underline px-1"
+           className="text-[13px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] underline px-2 min-h-[44px]"
         >
           Limpiar
         </button>

@@ -85,26 +85,26 @@ export default function AffiliateCourseCard({ technology }: { technology: string
     : 'Certificar mi stack (Udemy) →';
 
   return (
-    <div className="relative ui-card ui-card-interactive rounded-xl border-[var(--border-accent)] p-5 sm:p-6 my-8 overflow-hidden">
-      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--accent-primary)]" />
+    <div className="relative ledger-card p-5 sm:p-6 my-8 overflow-hidden">
+      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />
 
       <div className="flex items-center gap-2 mb-2.5">
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[var(--accent-primary)]">
-          Recurso Formativo Verificado
+        <span className="font-mono text-[13px] font-medium uppercase tracking-wider px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-amber-tint)] border border-[var(--border-subtle)] text-[var(--status-amber)]">
+          [CURSO] · Patrocinado · Udemy
         </span>
       </div>
 
-      <h3 className="font-semibold text-base sm:text-lg tracking-tight text-[var(--text-primary)] mb-1.5 leading-snug">
+      <h3 className="font-medium text-base sm:text-lg tracking-tight text-[var(--text-primary)] mb-1.5 leading-snug">
         {course.title}
       </h3>
 
-      <p className="text-[var(--text-secondary)] text-xs sm:text-sm mb-4 leading-relaxed">
+      <p className="text-[var(--text-secondary)] text-[14px] mb-4 leading-relaxed">
         {course.desc}
       </p>
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3.5 border-t border-[var(--border-subtle)]">
-        <div className="flex items-center gap-2 font-mono tabular-nums text-[11px] text-[var(--text-muted)]">
-          <span className="text-[var(--status-amber)] font-semibold">4.7/5</span>
+        <div className="flex items-center gap-2 font-mono tabular-nums text-[13px] text-[var(--text-muted)]">
+          <span className="text-[var(--status-amber)] font-medium">4.7/5</span>
           <span aria-hidden="true">·</span>
           <span>Garantía 30 días (Udemy)</span>
         </div>
@@ -112,9 +112,9 @@ export default function AffiliateCourseCard({ technology }: { technology: string
         <a
           href={course.url}
           target="_blank"
-          rel="noopener noreferrer nofollow"
+          rel="noopener noreferrer sponsored nofollow"
           onClick={handleCtaClick}
-          className="ui-btn-press w-full sm:w-auto bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white font-medium text-xs sm:text-sm py-2 px-4 rounded-lg transition-colors text-center"
+          className="btn-secondary min-h-[44px] px-4 flex items-center justify-center w-full sm:w-auto text-[14px] font-medium"
         >
           {buttonText}
         </a>

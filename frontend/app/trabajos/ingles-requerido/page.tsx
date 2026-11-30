@@ -201,101 +201,96 @@ export default async function InglesRequeridoPage() {
       <Breadcrumbs items={breadcrumbItems} />
 
       {/* Hero Header */}
-      <div className="bg-gradient-to-r from-blue-900 via-indigo-950 to-indigo-900 text-white rounded-2xl p-8 md:p-12 mb-10 shadow-lg relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_60%)]" />
-        <div className="relative z-10 max-w-3xl">
-          <span className="inline-block px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-300 text-xs font-semibold mb-4">
-            🗣️ English Required
-          </span>
-          <h1 className="text-3xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
-            Empleo IT con Inglés Requerido en España
-          </h1>
-          <p className="text-gray-305 text-sm md:text-lg leading-relaxed">
-            Accede a mejores salarios y proyectos globales. Encuentra vacantes activas y prepárate con nuestra guía para redactar tu CV y superar entrevistas técnicas.
-          </p>
-        </div>
+      <div className="ledger-card p-8 md:p-10 mb-8 space-y-3">
+        <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+          ENGLISH REQUIRED · PROYECTOS INTERNACIONALES
+        </span>
+        <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+          Empleo IT con inglés requerido en España
+        </h1>
+        <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0 max-w-3xl">
+          Accede a mejores salarios y proyectos globales. Vacantes activas y guía práctica para CV y entrevistas técnicas en inglés.
+        </p>
       </div>
 
       {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-12">
         <div className="lg:col-span-2 space-y-8">
-          
           {/* Section 1: CV tips */}
-          <section className="bg-white p-6 md:p-8 rounded-2xl border border-gray-100 shadow-sm space-y-4">
-            <h2 className="text-2xl font-bold text-gray-900">
-              📝 Consejos para Redactar tu Currículum en Inglés
+          <section className="ledger-card p-6 md:p-8 space-y-4">
+            <h2 className="text-[20px] font-medium text-[var(--text-primary)] m-0">
+              Consejos para redactar tu currículum en inglés
             </h2>
-            <p className="text-gray-700 text-sm leading-relaxed">
-              Un currículum en inglés no es simplemente una traducción literal de tu CV en español. Para captar la atención de reclutadores internacionales, sigue estas recomendaciones:
+            <p className="text-[var(--text-secondary)] text-[15px] leading-relaxed m-0">
+              Un currículum en inglés no es una traducción literal de tu CV en español. Para captar la atención de reclutadores internacionales:
             </p>
-            <div className="space-y-4 text-sm text-gray-700">
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-100">
-                <span className="font-bold text-indigo-900 text-xs uppercase tracking-wider block mb-1">Evita Traductores Literales</span>
-                <p className="text-gray-600 text-xs leading-relaxed">
-                  Redacta las descripciones directamente en inglés. Usa verbos de acción específicos como *developed, migrated, architected, spearheaded, decreased, scaled* en lugar del genérico *did* o *was responsible for*.
+            <div className="space-y-3 text-[14px]">
+              <div className="p-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                <span className="font-mono font-medium text-[var(--accent-primary)] text-[13px] block mb-1">Evita traductores literales</span>
+                <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed m-0">
+                  Redacta directamente en inglés usando verbos de acción específicos (*developed, migrated, architected, scaled*).
                 </p>
               </div>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-100">
-                <span className="font-bold text-indigo-900 text-xs uppercase tracking-wider block mb-1">Muestra tus logros cuantitativos</span>
-                <p className="text-gray-650 text-xs leading-relaxed">
-                  En la cultura anglosajona se valora el impacto real. Usa la estructura *Acción + Resultado*, por ejemplo: *“Refactored the core legacy API using Node.js, reducing query response times by 40% and increasing concurrent user support.”*
+              <div className="p-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                <span className="font-mono font-medium text-[var(--accent-primary)] text-[13px] block mb-1">Muestra logros cuantitativos</span>
+                <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed m-0">
+                  Usa la estructura Acción + Resultado: por ejemplo, reducción de latencia, mejora de conversión o ahorro de costes cloud.
                 </p>
               </div>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-100">
-                <span className="font-bold text-indigo-900 text-xs uppercase tracking-wider block mb-1">Define tu nivel de forma práctica</span>
-                <p className="text-gray-650 text-xs leading-relaxed">
-                  Utiliza términos estandarizados para describir tu nivel de conversación. Ejemplos correctos: *Full Professional Proficiency* (puedes trabajar 100% en ese idioma) o *Professional Working Proficiency* (suficiente para reuniones y tareas cotidianas).
+              <div className="p-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                <span className="font-mono font-medium text-[var(--accent-primary)] text-[13px] block mb-1">Define tu nivel de forma práctica</span>
+                <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed m-0">
+                  Utiliza términos estandarizados como *Full Professional Proficiency* o *Professional Working Proficiency*.
                 </p>
               </div>
             </div>
           </section>
 
           {/* Section 2: Technical interview */}
-          <section className="bg-white p-6 md:p-8 rounded-2xl border border-gray-100 shadow-sm space-y-4">
-            <h2 className="text-2xl font-bold text-gray-900">
-              🎤 Cómo Superar una Entrevista Técnica en Inglés
+          <section className="ledger-card p-6 md:p-8 space-y-4">
+            <h2 className="text-[20px] font-medium text-[var(--text-primary)] m-0">
+              Cómo superar una entrevista técnica en inglés
             </h2>
-            <p className="text-gray-700 text-sm leading-relaxed">
-              La entrevista técnica pone a prueba no solo tus conocimientos de código sino tu habilidad para comunicar tus ideas de forma lógica en inglés:
+            <p className="text-[var(--text-secondary)] text-[15px] leading-relaxed m-0">
+              La entrevista técnica evalúa tanto tu criterio de ingeniería como la claridad al comunicar decisiones en inglés:
             </p>
-            <div className="space-y-3 text-xs text-gray-650">
-              <p>
-                <strong>1. Think out loud (Piensa en voz alta):</strong> Durante las pruebas de live coding o system design, explica paso a paso lo que estás haciendo en inglés. Los entrevistadores valoran tu proceso de resolución de problemas incluso si cometes un pequeño error gramatical.
+            <div className="space-y-3 text-[14px] text-[var(--text-secondary)]">
+              <p className="m-0">
+                <strong className="font-medium text-[var(--text-primary)]">1. Think out loud:</strong> Durante las pruebas de live coding o system design, explica paso a paso tu razonamiento.
               </p>
-              <p>
-                <strong>2. Prepara tu Elevator Pitch:</strong> Ten lista una presentación de 2 o 3 minutos sobre tu trayectoria, tus tecnologías principales y los proyectos más retadores en los que has trabajado recientemente. Practícala hablando en voz alta frente al espejo.
+              <p className="m-0">
+                <strong className="font-medium text-[var(--text-primary)]">2. Prepara tu Elevator Pitch:</strong> Ten lista una presentación de 2–3 minutos sobre tu trayectoria y proyectos recientes.
               </p>
-              <p>
-                <strong>3. No temas pedir aclaraciones:</strong> Si no entiendes una pregunta debido al acento o velocidad del entrevistador, es perfectamente aceptable decir: *“Could you please rephrase that question?”* o *“If I understand correctly, you are asking about... is that right?”*.
+              <p className="m-0">
+                <strong className="font-medium text-[var(--text-primary)]">3. Pide aclaraciones con naturalidad:</strong> Di “Could you please rephrase that question?” si necesitas confirmar un requisito.
               </p>
             </div>
           </section>
 
           {/* Jobs List */}
-          <section className="space-y-6">
+          <section className="space-y-5">
             <div className="flex justify-between items-center">
-              <h2 className="text-2xl font-extrabold text-gray-900">
-                💼 Ofertas Activas con Inglés Requerido
+              <h2 className="text-[20px] font-medium text-[var(--text-primary)] m-0">
+                Ofertas activas con inglés requerido
               </h2>
-              <span className="text-xs bg-indigo-100 text-indigo-850 px-2.5 py-1 rounded-full font-bold">
+              <span className="font-mono tabular-nums text-[13px] bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--border-accent)] px-2.5 py-1 rounded-[var(--r-sm)] font-medium">
                 {jobs.length} ofertas
               </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {jobs.length > 0 ? (
                 jobs.map((job, index) => (
                   <JobCard key={job.id} job={job as any} lang="es" prefetch={index < 5} />
                 ))
               ) : (
-                <div className="col-span-full text-center py-16 bg-gray-50 rounded-2xl border border-dashed border-gray-300">
-                  <p className="text-gray-500 font-medium">No se han encontrado ofertas en este momento.</p>
-                  <p className="text-xs text-gray-400 mt-1">Vuelve a consultar más tarde para nuevas ofertas.</p>
+                <div className="col-span-full ledger-card text-center py-16 px-6">
+                  <p className="text-[var(--text-secondary)] font-medium m-0">No se han encontrado ofertas en este momento.</p>
+                  <p className="text-[13px] text-[var(--text-muted)] mt-1 mb-0">Vuelve a consultar más tarde para nuevas ofertas.</p>
                 </div>
               )}
             </div>
           </section>
-
         </div>
 
         {/* Sidebar Info & FAQ */}
@@ -303,16 +298,15 @@ export default async function InglesRequeridoPage() {
           <SubscribeForm location="ingles" />
           <PushSubscribe />
 
-          {/* Visual FAQ Block */}
-          <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-4">
-            <h3 className="font-bold text-gray-950 text-base flex items-center gap-2">
-              <span>❓</span> Preguntas Frecuentes
+          <div className="ledger-card p-6 space-y-4">
+            <h3 className="font-medium text-[var(--text-primary)] text-[17px] m-0">
+              Preguntas frecuentes
             </h3>
-            <div className="space-y-4 divide-y divide-gray-100 text-xs">
+            <div className="space-y-4 divide-y divide-[var(--border-subtle)] text-[14px]">
               {faqItems.map((item, idx) => (
                 <div key={idx} className="pt-3 first:pt-0">
-                  <h4 className="font-bold text-indigo-950 mb-1">{item.question}</h4>
-                  <p className="text-gray-650 leading-relaxed">{item.answer}</p>
+                  <h4 className="font-medium text-[var(--text-primary)] mb-1 mt-0">{item.question}</h4>
+                  <p className="text-[var(--text-secondary)] leading-relaxed m-0">{item.answer}</p>
                 </div>
               ))}
             </div>

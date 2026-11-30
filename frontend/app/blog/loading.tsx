@@ -33,7 +33,7 @@ export default function Loading() {
               <div className="h-4 w-full bg-gray-200 dark:bg-slate-800 rounded animate-pulse" />
               <div className="h-4 w-5/6 bg-gray-200 dark:bg-slate-800 rounded animate-pulse" />
             </div>
-            <div className="h-5 w-28 bg-indigo-100/50 dark:bg-indigo-950/20 rounded animate-pulse pt-2" />
+            <div className="h-5 w-28 bg-[var(--accent-tint)] rounded animate-pulse pt-2" />
           </div>
         ))}
       </div>

@@ -167,113 +167,107 @@ export default async function RemoteCompaniesPage() {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }}
       />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }}
       />
 
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            🏠 100% Teletrabajo & Remoto
-          </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight">
-            Empresas que Contratan en Remoto
-          </h1>
-          <p className="text-gray-300 text-base md:text-lg max-w-xl mx-auto leading-relaxed">
-            Directorio con las organizaciones tecnológicas que apuestan por la flexibilidad laboral y trabajo desde cualquier lugar.
-          </p>
+      {/* Cabecera Operativa */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={breadcrumbs} />
+          <div className="max-w-3xl space-y-2">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+              100% TELETRABAJO &amp; REMOTO
+            </span>
+            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+              Empresas que contratan en remoto
+            </h1>
+            <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
+              Directorio con las organizaciones tecnológicas que ofrecen puestos 100% remotos en España.
+            </p>
+          </div>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
-        <Breadcrumbs items={breadcrumbs} />
-      </div>
-
-      <div className="max-w-5xl mx-auto px-4 py-6">
-        
-        {/* Banner ad */}
-        <div className="mb-8">
-          <AdBanner variant="inline" />
-        </div>
+      <div className="wrap py-8 space-y-8">
+        <AdBanner variant="inline" />
 
         {/* Resumen de Métricas */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
-          <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm text-center">
-            <span className="text-xs font-bold text-gray-400 uppercase tracking-wider block mb-1">Empresas en Remoto</span>
-            <p className="text-3xl font-black text-indigo-900">{companies.length}</p>
-            <span className="text-xs text-gray-500 mt-1 block">Empresas analizadas activas</span>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="ledger-card p-6 text-center">
+            <span className="font-mono text-[13px] text-[var(--text-muted)] block mb-1">Empresas en remoto</span>
+            <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--text-primary)] m-0">{companies.length}</p>
+            <span className="text-[13px] text-[var(--text-secondary)] mt-1 block">Empresas analizadas activas</span>
           </div>
-          <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm text-center">
-            <span className="text-xs font-bold text-gray-400 uppercase tracking-wider block mb-1">Ofertas 100% Remoto</span>
-            <p className="text-3xl font-black text-emerald-600">{totalRemoteOffers}</p>
-            <span className="text-xs text-gray-500 mt-1 block">Vacantes disponibles en tiempo real</span>
+          <div className="ledger-card p-6 text-center">
+            <span className="font-mono text-[13px] text-[var(--text-muted)] block mb-1">Ofertas 100% remoto</span>
+            <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--status-emerald)] m-0">{totalRemoteOffers}</p>
+            <span className="text-[13px] text-[var(--text-secondary)] mt-1 block">Vacantes disponibles en tiempo real</span>
           </div>
-          <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm text-center">
-            <span className="text-xs font-bold text-gray-400 uppercase tracking-wider block mb-1">Salario Medio Estimado</span>
-            <p className="text-3xl font-black text-purple-700">44.500 €</p>
-            <span className="text-xs text-gray-500 mt-1 block">Promedio para perfiles en remoto</span>
+          <div className="ledger-card p-6 text-center">
+            <span className="font-mono text-[13px] text-[var(--text-muted)] block mb-1">Salario medio estimado</span>
+            <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--accent-primary)] m-0">44.500 €</p>
+            <span className="text-[13px] text-[var(--text-secondary)] mt-1 block">Promedio para perfiles en remoto</span>
           </div>
         </div>
 
         {/* Lista de Empresas */}
         <div className="space-y-4">
-          <h2 className="text-2xl font-black text-gray-900 mb-6 flex items-center gap-2">
-            <span>🏆</span> Ranking de Contratación Teletrabajo
+          <h2 className="text-[22px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+            Ranking de contratación en teletrabajo
           </h2>
 
           <div className="grid grid-cols-1 gap-4">
             {companies.map((company, index) => (
-              <div 
+              <div
                 key={company.slug}
-                className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm hover:shadow-md transition-all flex flex-col md:flex-row md:items-center justify-between gap-6"
+                className="ledger-card ledger-card-interactive p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4"
               >
                 <div className="flex items-center gap-4">
-                  <span className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center font-black text-indigo-700 text-sm shrink-0">
+                  <span className="w-10 h-10 rounded-[var(--r-md)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-center font-mono tabular-nums font-medium text-[var(--text-primary)] text-[14px] shrink-0">
                     #{index + 1}
                   </span>
                   <div>
-                    <h3 className="text-lg font-bold text-gray-950">
-                      <Link href={`/empresas/${company.slug}`} className="hover:text-indigo-600 transition-colors">
+                    <h3 className="text-[18px] font-medium text-[var(--text-primary)] m-0">
+                      <Link href={`/empresas/${company.slug}`} className="hover:text-[var(--accent-primary)] transition-colors">
                         {company.name}
                       </Link>
                     </h3>
                     <div className="flex flex-wrap gap-2 items-center mt-2">
-                      <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-100/50">
+                      <span className="font-mono tabular-nums text-[13px] font-medium text-[var(--status-emerald)] bg-[var(--status-emerald-tint)] px-2.5 py-0.5 rounded-[var(--r-sm)] border border-[var(--status-emerald)]/25">
                         {company.remoteCount} {company.remoteCount === 1 ? 'oferta en remoto' : 'ofertas en remoto'}
                       </span>
                       {company.averageSalary && (
-                        <span className="text-xs font-semibold text-gray-600 bg-gray-100 px-2.5 py-1 rounded-md">
-                          💰 ~{company.averageSalary.toLocaleString('es-ES')} €/año
+                        <span className="font-mono tabular-nums text-[13px] font-medium text-[var(--text-secondary)] bg-[var(--bg-subtle)] px-2.5 py-0.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)]">
+                          ~{company.averageSalary.toLocaleString('es-ES')} €/año
                         </span>
                       )}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 border-t md:border-t-0 pt-4 md:pt-0 border-gray-100">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 border-t md:border-t-0 pt-4 md:pt-0 border-[var(--border-subtle)]">
                   {company.topTechs.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {company.topTechs.map(tech => (
-                        <span key={tech} className="text-[11px] font-semibold bg-indigo-50/70 text-indigo-700 px-2 py-0.5 rounded border border-indigo-100/40">
+                        <span key={tech} className="font-mono text-[13px] font-medium bg-[var(--bg-subtle)] text-[var(--text-secondary)] px-2.5 py-0.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)]">
                           {tech}
                         </span>
                       ))}
                     </div>
                   )}
 
-                  <Link 
+                  <Link
                     href={`/empresas/${company.slug}`}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm shrink-0 text-center w-full sm:w-auto"
+                    className="btn-primary text-[14px] shrink-0 w-full sm:w-auto"
                   >
-                    Ver Ofertas →
+                    Ver ofertas →
                   </Link>
                 </div>
               </div>
@@ -281,11 +275,7 @@ export default async function RemoteCompaniesPage() {
           </div>
         </div>
 
-        {/* AdBanner inferior */}
-        <div className="mt-12">
-          <AdBanner variant="inline" />
-        </div>
-
+        <AdBanner variant="inline" />
       </div>
       <StickyDesktopAd />
     </main>

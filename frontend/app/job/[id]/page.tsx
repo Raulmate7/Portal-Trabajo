@@ -19,6 +19,10 @@ import ReactionButton from '@/components/ReactionButton';
 import { getJobReactions } from '@/app/actions';
 import ApplyButton from '@/components/ApplyButton';
 import CompanyLogo from '@/components/CompanyLogo';
+import CompareJobButton from '@/components/CompareJobButton';
+import SalaryPercentileBar from '@/components/SalaryPercentileBar';
+import { formatSalaryEur } from '@/lib/salary';
+import { TECH_DETAILS } from '@/lib/salarios';
 import Image from 'next/image';
 import { RecentlyViewedTracker } from '@/components/RecentlyViewed';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
@@ -127,7 +131,7 @@ function autoLinkDescription(desc: string | null | undefined, isEnglish: boolean
   for (const kw of sortedKeywords) {
     const regexPlaceholder = new RegExp(`___LINK_${kw.slug}_START___(.*?)___LINK_${kw.slug}_END___`, 'g');
     const queryParam = isEnglish ? '?lang=en' : '';
-    escaped = escaped.replace(regexPlaceholder, `<a href="/trabajos/${kw.slug}${queryParam}" class="text-indigo-600 hover:text-indigo-800 font-bold hover:underline">$1</a>`);
+    escaped = escaped.replace(regexPlaceholder, `<a href="/trabajos/${kw.slug}${queryParam}" class="text-[var(--accent-primary)] font-medium border-b border-[var(--border-accent)] hover:border-[var(--accent-primary)] transition-colors">$1</a>`);
   }
 
   return escaped;
@@ -803,8 +807,39 @@ export default async function JobPage({ params, searchParams }: Props) {
   // VideoObject schema disabled due to lack of actual video ID in database (avoiding Google penalty for mock URLs)
   const videoJsonLd: any = null;
 
+  const { text: displaySalary, isKnown: hasKnownSalary } = formatSalaryEur(job, { isEnglish, includePeriod: true });
+  const benchmarkP50 = (detectedTec && TECH_DETAILS[detectedTec]?.baseAvg) || 42000;
+  const benchmarkP25 = Math.round(benchmarkP50 * 0.72);
+  const benchmarkP75 = Math.round(benchmarkP50 * 1.38);
+  const parsedMinSal = job.salary_min ? Number(job.salary_min) : null;
+  const parsedMaxSal = job.salary_max ? Number(job.salary_max) : null;
+  const jobMidSalary =
+    parsedMinSal && parsedMaxSal
+      ? Math.round((parsedMinSal + parsedMaxSal) / 2)
+      : parsedMinSal || parsedMaxSal || null;
+
+  const modalityLabel = isEnglish
+    ? isRemote
+      ? '100% Remote'
+      : textForInference.includes('híbrido') || textForInference.includes('hybrid')
+        ? 'Hybrid'
+        : 'On-site'
+    : isRemote
+      ? '100% Remoto'
+      : textForInference.includes('híbrido') || textForInference.includes('hybrid')
+        ? 'Híbrido'
+        : 'Presencial';
+
+  const contractLabel = employmentTypes.includes('CONTRACTOR')
+    ? 'Freelance / B2B'
+    : employmentTypes.includes('INTERNSHIP')
+      ? isEnglish ? 'Internship' : 'Prácticas'
+      : employmentTypes.includes('PART_TIME')
+        ? isEnglish ? 'Part-time' : 'Media jornada'
+        : isEnglish ? 'Full-time' : 'Indefinido / Completa';
+
   return (
-    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] py-8 md:py-12 px-4 md:px-8">
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pt-[calc(var(--nav)+24px)] pb-24 sm:pb-[var(--padb)]">
       <RecentlyViewedTracker job={{ id: job.id, title: displayTitle, company: job.company, location: job.location, salary: job.salary }} />
       {shouldEmitJobPostingSchema && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(jsonLd) }} />
@@ -815,334 +850,79 @@ export default async function JobPage({ params, searchParams }: Props) {
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(videoJsonLd) }} />
       )}
 
-      <div className="max-w-5xl mx-auto">
+      <div className="wrap space-y-6">
         <Breadcrumbs items={breadcrumbItems} />
 
-        <div className="flex justify-between items-center mb-6">
-          <Link href={isEnglish ? '/?lang=en' : '/'} className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 transition-colors">
+        <div className="flex flex-wrap justify-between items-center gap-3">
+          <Link href={isEnglish ? '/?lang=en' : '/'} className="link-arrow text-[14px] text-[var(--text-secondary)] min-h-[44px]">
             {isEnglish ? '← Back to search' : '← Volver al buscador'}
           </Link>
 
           <ShareButton title={displayTitle} company={job.company} />
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Main Content */}
-          <div className="lg:col-span-2">
-            {isExpired && (
-              <div className="mb-6 space-y-5">
-                <div className="p-4 sm:p-5 rounded-xl border border-[var(--border-featured)] bg-[var(--status-amber-tint)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-start gap-3.5">
-                    <svg className="w-5 h-5 text-[var(--status-amber)] shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                    </svg>
-                    <div>
-                      <h2 className="font-semibold text-sm text-[var(--text-primary)]">
-                        {isEnglish
-                          ? `This ${displayTitle} offer at ${hiringOrgName} has closed`
-                          : `Esta oferta de ${displayTitle} en ${hiringOrgName} ya se ha cerrado`}
-                      </h2>
-                      <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                        {isEnglish
-                          ? 'Below you can apply to similar active vacancies available today.'
-                          : 'A continuación tienes vacantes activas similares disponibles hoy para postularte.'}
-                      </p>
-                    </div>
-                  </div>
-                  {(sectorLocationUrl || sectorUrl) && (
-                    <Link
-                      href={sectorLocationUrl || sectorUrl || '/'}
-                      className="shrink-0 ui-btn-press px-4 py-2 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold rounded-lg text-center transition-colors"
-                    >
-                      {isEnglish
-                        ? `See active ${tecLabel || 'IT'} jobs →`
-                        : `Ver ofertas activas de ${tecLabel || 'IT'} →`}
-                    </Link>
-                  )}
-                </div>
-
-                {similarJobs && similarJobs.length > 0 && (
-                  <div className="space-y-3">
-                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                      {isEnglish ? 'Active similar positions available today' : 'Ofertas activas similares disponibles hoy'}
-                    </h3>
-                    <div className="grid grid-cols-1 gap-3">
-                      {similarJobs.map((simJob: any) => {
-                        const simSlug = getJobSlug(simJob);
-                        const simUrl = `/job/${simSlug}${queryParam}`;
-                        const displaySimTitle = isEnglish ? simJob.title : (simJob.title_es || simJob.title);
-                        return (
-                          <div key={`expired-top-${simJob.id}`} className="relative group ui-card ui-card-interactive p-4 rounded-xl flex flex-col sm:flex-row justify-between sm:items-center gap-3">
-                            <div className="min-w-0 flex-1">
-                              <Link href={simUrl} className="after:absolute after:inset-0 font-semibold text-sm text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors line-clamp-1">
-                                {displaySimTitle}
-                              </Link>
-                              <p className="text-xs text-[var(--text-secondary)] mt-0.5 flex flex-wrap items-center gap-x-2">
-                                <span className="font-medium">{simJob.company}</span>
-                                <span aria-hidden="true">·</span>
-                                <span>{simJob.location}</span>
-                                {simJob.salary && simJob.salary !== 'Consultar' && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span className="font-mono tabular-nums text-[var(--status-emerald)]">{simJob.salary}</span>
-                                  </>
-                                )}
-                              </p>
-                            </div>
-                            <span aria-hidden="true" className="shrink-0 text-xs font-medium text-[var(--accent-primary)]">
-                              {isEnglish ? 'Apply →' : 'Ver oferta →'}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="ui-card rounded-xl overflow-hidden">
-              <div className="bg-[#090C10] text-white p-6 md:p-8 border-b border-white/[0.08] flex flex-col md:flex-row gap-5 md:items-center">
-                <CompanyLogo company={job.company} size={14} />
-                <div className="flex-1 min-w-0">
-                  <h1 className="text-xl md:text-2xl font-bold mb-3 leading-snug tracking-tight text-white flex flex-wrap items-center gap-2">
-                    {displayTitle}
-                    {hasTranslation && (
-                      <span className="inline-flex items-center font-mono text-[10px] bg-white/[0.08] text-slate-300 px-2 py-0.5 rounded border border-white/[0.12] font-medium uppercase tracking-wider" title={`Título original: ${job.title}`}>
-                        Traducido
-                      </span>
-                    )}
-                  </h1>
-                  <div className="flex flex-wrap gap-2 text-xs font-mono">
-                    {job.company && job.company !== 'Desconocida' ? (
-                      <Link href={`/empresas/${slugify(job.company)}`} className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-slate-200 px-2.5 py-1 rounded-md transition-colors" title={`Ver todas las ofertas de ${job.company}`}>
-                        {job.company}
-                      </Link>
-                    ) : (
-                      <span className="bg-white/[0.06] border border-white/[0.1] text-slate-200 px-2.5 py-1 rounded-md">
-                        {job.company || 'Desconocida'}
-                      </span>
-                    )}
-                    <span className="bg-white/[0.06] border border-white/[0.1] text-slate-300 px-2.5 py-1 rounded-md">
-                      {job.location}
-                    </span>
-                    <span className="bg-white/[0.06] border border-white/[0.1] text-slate-400 tabular-nums px-2.5 py-1 rounded-md">
-                      {new Date(job.created_at).toLocaleDateString()}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-6 md:p-8">
-                <h2 className="text-lg font-semibold tracking-tight text-[var(--text-primary)] mb-4">
-                  {isEnglish ? 'Job Description' : 'Descripción del puesto'}
-                </h2>
-                <div className="prose max-w-none text-[var(--text-secondary)] dark:prose-invert mb-8 leading-relaxed job-description text-sm sm:text-base">
-                  {displayDesc ? (
-                    <p className="whitespace-pre-line" dangerouslySetInnerHTML={{ __html: autoLinkDescription(displayDesc, isEnglish) }} />
-                  ) : (
-                    <p className="whitespace-pre-line">
-                      {isEnglish ? 'View details on original website.' : 'Ver detalles en la web original.'}
-                    </p>
-                  )}
-                  {hasTranslation && (
-                    <p className="text-xs text-[var(--text-muted)] italic mt-6 border-t border-[var(--border-subtle)] pt-3 flex items-center gap-1.5">
-                      <span>Oferta traducida automáticamente al español.</span>
-                      <a href={job.url_source} target="_blank" rel={job.is_featured ? 'sponsored noopener noreferrer' : 'noopener noreferrer'} className="text-[var(--accent-primary)] hover:underline font-medium">
-                        Ver original
-                      </a>
-                    </p>
-                  )}
-                </div>
-
-                {/* Banner publicitario inline de alta visibilidad */}
-                <div className="mb-8">
-                  <AdBanner variant="inline" />
-                </div>
-
-                {relatedBlogPost && (
-                  <div className="mb-8 p-5 bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-xl flex flex-col md:flex-row items-center gap-5 group">
-                    <div className="relative w-full md:w-44 h-32 md:h-28 rounded-lg overflow-hidden shrink-0 bg-[#090C10] border border-[var(--border-subtle)]">
-                      <Image
-                        src={`/blog/${relatedBlogPost.slug}/opengraph-image`}
-                        alt={relatedBlogPost.title}
-                        fill
-                        className="object-cover"
-                        sizes="(max-width: 768px) 100vw, 176px"
-                      />
-                    </div>
-                    <div className="flex-1 text-left">
-                      <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-primary)] block mb-1">
-                        {isEnglish ? 'BEFORE YOU APPLY, READ THIS' : 'GUÍA RECOMENDADA'}
-                      </span>
-                      <h4 className="text-base font-semibold text-[var(--text-primary)] leading-snug mb-1">
-                        {relatedBlogPost.title}
-                      </h4>
-                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed mb-3 line-clamp-2">
-                        {relatedBlogPost.excerpt}
-                      </p>
-                      <Link
-                        href={`/blog/${relatedBlogPost.slug}${queryParam}`}
-                        className="ui-btn-press inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] transition-colors text-xs font-medium text-white rounded-lg cursor-pointer"
-                      >
-                        {isEnglish ? 'Read practical guide →' : 'Leer guía práctica →'}
-                      </Link>
-                    </div>
-                  </div>
-                )}
-
-                {/* Enlaces de Interlinking Contextual de SEO */}
-                <div className="mt-6 p-5 bg-[var(--bg-subtle)] rounded-xl border border-[var(--border-subtle)] text-sm leading-relaxed mb-8">
-                  <span className="font-mono text-[11px] font-semibold text-[var(--text-muted)] block mb-3 uppercase tracking-wider">
-                    {isEnglish ? 'Related Navigation & Resources' : 'Recursos Relacionados'}
-                  </span>
-                  <div className="flex flex-wrap gap-2 text-xs font-medium">
-                    {job.company && job.company !== 'Desconocida' && (
-                      <Link
-                        href={`/empresas/${slugify(job.company)}${queryParam}`}
-                        className="px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-md text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
-                      >
-                        {isEnglish ? `All ${job.company} jobs` : `Ofertas de ${job.company}`}
-                      </Link>
-                    )}
-                    {detectedTec && tecLabel && (
-                      <>
-                        <Link
-                          href={sectorUrl!}
-                          className="px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-md text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
-                        >
-                          {isEnglish ? `Jobs for ${tecLabel}` : `Ofertas de ${tecLabel}`}
-                        </Link>
-                        {sectorLocationUrl && (
-                          <Link
-                            href={sectorLocationUrl}
-                            className="px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-md text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
-                          >
-                            {tecLabel} {isRemoteLoc ? (isEnglish ? 'remote' : 'en remoto') : (isEnglish ? `in ${job.location}` : `en ${job.location}`)}
-                          </Link>
-                        )}
-                        <Link
-                          href={`/salarios/${detectedTec}${queryParam}`}
-                          className="px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-md text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
-                        >
-                          {isEnglish ? `${tecLabel} Salaries` : `Salarios de ${tecLabel}`}
-                        </Link>
-                        <Link
-                          href={`/entrevistas/${detectedTec}${queryParam}`}
-                          className="px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-md text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
-                        >
-                          {isEnglish ? `${tecLabel} Interview Questions` : `Entrevistas ${tecLabel}`}
-                        </Link>
-                        <Link
-                          href={`/trabajos/${detectedTec}-mid${queryParam}`}
-                          className="px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-md text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
-                        >
-                          {isEnglish ? `${tecLabel} Mid-Level` : `${tecLabel} Mid-Level`}
-                        </Link>
-                        <Link
-                          href={`/glosario/${detectedTec}${queryParam}`}
-                          className="px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-md text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
-                        >
-                          {isEnglish ? `${tecLabel} Glossary` : `Glosario ${tecLabel}`}
-                        </Link>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <CourseAffiliate title={job.title} />
-                <div className="mt-5">
-                  <AmazonBooksWidget contextTitle={job.title} lang={lang} />
-                </div>
-
-                <div className="p-6 rounded-xl border border-[var(--border-accent)] bg-[var(--accent-tint)] text-center mt-8">
-                  <p className="text-[var(--text-primary)] mb-1 text-sm font-semibold">
-                    {isEnglish ? (
-                      <>Job opportunity indexed from <strong>{sourceLabel}</strong></>
-                    ) : (
-                      <>Oportunidad laboral indexada desde <strong>{sourceLabel}</strong></>
-                    )}
-                  </p>
-                  <p className="text-xs text-[var(--text-secondary)] mb-4 max-w-md mx-auto">
+        {isExpired && (
+          <div className="space-y-4">
+            <div className="p-5 rounded-[var(--r-lg)] border border-[var(--border-featured)] bg-[var(--status-amber-tint)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5">
+                <svg className="w-5 h-5 text-[var(--status-amber)] shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+                <div>
+                  <h2 className="font-medium text-[16px] text-[var(--text-primary)] m-0">
                     {isEnglish
-                      ? 'Portal Trabajo IT functions as a search aggregator. Applications are processed directly on the official source site.'
-                      : 'Portal Trabajo IT actúa como motor de búsqueda y agregación de enlaces. La postulación se realiza directamente en la plataforma oficial de origen.'}
+                      ? `This ${displayTitle} offer at ${hiringOrgName} has closed`
+                      : `Esta oferta de ${displayTitle} en ${hiringOrgName} ya se ha cerrado`}
+                  </h2>
+                  <p className="text-[14px] text-[var(--text-secondary)] mt-1 leading-relaxed m-0">
+                    {isEnglish
+                      ? 'Below you can apply to similar active vacancies available today.'
+                      : 'A continuación tienes vacantes activas similares disponibles hoy para postularte.'}
                   </p>
-                  <div className="flex flex-col sm:flex-row gap-3 justify-center items-center">
-                    <ApplyButton url={job.url_source} company={job.company} title={displayTitle} lang={lang} jobId={job.id} />
-                    <div className="flex flex-wrap gap-2 w-full sm:w-auto justify-center">
-                      <SaveJobButton job={job} variant="detail" />
-                      <ReactionButton jobId={job.id} initialLikes={reactions.likes} initialDislikes={reactions.dislikes} />
-                    </div>
-                  </div>
-                  <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] text-center">
-                    <a
-                      href={`mailto:contacto@portalempleoit.com?subject=${encodeURIComponent(`[Retirada de oferta verificada] ID: ${job.id} - ${job.company}`)}&body=${encodeURIComponent(`Hola equipo legal de Portal Trabajo IT,\n\nSolicito la desindexación / actualización de la siguiente oferta de empleo:\n\nTítulo: ${job.title}\nEmpresa: ${job.company}\nURL: ${BASE_URL}/job/${correctSlug}\n\nDATOS DE ACREDITACIÓN OBLIGATORIOS (Reglamento UE 2022/2065 - DSA):\n- Nombre y apellidos del solicitante:\n- Cargo o relación con la empresa / portal fuente:\n- Correo corporativo del dominio oficial de la empresa (obligatorio; no se tramitan solicitudes desde cuentas gratuitas como gmail/hotmail):\n- Motivo de la solicitud (ej. puesto cubierto, error en datos, exclusión de agregador):\n\nDeclaro bajo mi responsabilidad que ostento la representación legítima de la entidad indicada. Las solicitudes fraudulentas o realizadas de mala fe podrán ser puestas en conocimiento de las autoridades competentes.`)}`}
-                      className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] underline transition-colors"
-                      title="Canal de exclusión y retirada inmediata para empleadores y portales titulares"
-                    >
-                      {isEnglish ? 'Are you the employer or source platform? Request verified removal or update' : '¿Eres el empleador o la plataforma de origen? Solicitar retirada o actualización verificada'}
-                    </a>
-                  </div>
                 </div>
-
-                <AdBanner variant="multiplex" />
               </div>
+              {(sectorLocationUrl || sectorUrl) && (
+                <Link
+                  href={sectorLocationUrl || sectorUrl || '/'}
+                  className="btn-primary shrink-0 text-[14px]"
+                >
+                  {isEnglish
+                    ? `See active ${tecLabel || 'IT'} jobs →`
+                    : `Ver ofertas activas de ${tecLabel || 'IT'} →`}
+                </Link>
+              )}
             </div>
 
-            {/* Sección Visual de Preguntas Frecuentes (FAQ) */}
-            <div className="mt-8 ui-card p-6 rounded-xl space-y-4">
-              <h3 className="text-lg font-semibold text-[var(--text-primary)]">
-                {isEnglish ? `Frequently Asked Questions about this position` : `Preguntas Frecuentes sobre esta Vacante`}
-              </h3>
-              <div className="space-y-3 pt-1">
-                {faqJsonLd.mainEntity.map((faq: any, idx: number) => (
-                  <div key={idx} className="p-4 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-                    <h4 className="text-sm font-semibold text-[var(--text-primary)] mb-1.5 flex items-start gap-2">
-                      <span className="font-mono text-[var(--accent-primary)]">Q.</span> {faq.name}
-                    </h4>
-                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed pl-6">
-                      {faq.acceptedAnswer.text}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Ofertas Recomendadas */}
             {similarJobs && similarJobs.length > 0 && (
-              <div className="mt-8 space-y-4">
-                <h3 className="text-lg font-semibold text-[var(--text-primary)]">
-                  {isEnglish ? 'Recommended similar job offers' : 'Ofertas de empleo similares recomendadas'}
+              <div className="space-y-3">
+                <h3 className="text-[16px] font-medium text-[var(--text-primary)] m-0">
+                  {isEnglish ? 'Active similar positions available today' : 'Ofertas activas similares disponibles hoy'}
                 </h3>
-                <div className="grid grid-cols-1 gap-3.5">
-                  {similarJobs.map((simJob: any) => {
+                <div className="grid grid-cols-1 gap-3">
+                  {similarJobs.slice(0, 3).map((simJob: any) => {
                     const simSlug = getJobSlug(simJob);
                     const simUrl = `/job/${simSlug}${queryParam}`;
                     const displaySimTitle = isEnglish ? simJob.title : (simJob.title_es || simJob.title);
                     return (
-                      <div key={simJob.id} className="relative group ui-card ui-card-interactive p-4 sm:p-5 rounded-xl flex flex-col sm:flex-row justify-between sm:items-center gap-4">
+                      <div key={`expired-top-${simJob.id}`} className="relative group ledger-card ledger-card-interactive p-4 flex flex-col sm:flex-row justify-between sm:items-center gap-3">
                         <div className="min-w-0 flex-1">
-                          <Link href={simUrl} className="after:absolute after:inset-0 font-semibold text-sm sm:text-base text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors line-clamp-1">
+                          <Link href={simUrl} className="after:absolute after:inset-0 font-medium text-[15px] text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors line-clamp-1">
                             {displaySimTitle}
                           </Link>
-                          <p className="text-xs text-[var(--text-secondary)] mt-1 flex flex-wrap items-center gap-x-2">
-                            <span className="font-medium">{simJob.company}</span>
-                            <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+                          <p className="text-[14px] text-[var(--text-secondary)] mt-0.5 flex flex-wrap items-center gap-x-2 m-0">
+                            <span className="font-medium text-[var(--text-primary)]">{simJob.company}</span>
+                            <span aria-hidden="true">·</span>
                             <span>{simJob.location}</span>
                             {simJob.salary && simJob.salary !== 'Consultar' && (
                               <>
-                                <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
-                                <span className="font-mono tabular-nums text-[var(--status-emerald)]">{simJob.salary}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono tabular-nums text-[13px] text-[var(--status-emerald)]">{simJob.salary}</span>
                               </>
                             )}
                           </p>
                         </div>
-                        <span
-                          aria-hidden="true"
-                          className="shrink-0 text-xs font-medium text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] transition-colors"
-                        >
-                          {isEnglish ? 'View offer →' : 'Ver oferta →'}
+                        <span aria-hidden="true" className="shrink-0 text-[14px] font-medium text-[var(--accent-primary)]">
+                          {isEnglish ? 'View role →' : 'Ver oferta →'}
                         </span>
                       </div>
                     );
@@ -1151,31 +931,366 @@ export default async function JobPage({ params, searchParams }: Props) {
               </div>
             )}
           </div>
+        )}
 
-          {/* Sidebar */}
-          <div className="lg:col-span-1 space-y-6">
-            <div className="lg:sticky lg:top-20 space-y-5">
-              <SubscribeForm
-                location={job.location || 'España'}
-                defaultTech={detectedTec || undefined}
-                defaultLocation={isRemote ? 'remoto' : undefined}
-              />
-              <PushSubscribe />
-              <ReferralWidget lang={lang} />
-              <AdBanner variant="sidebar" enableRefresh={true} />
-            </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* COL 1–8: Cuerpo Principal del Expediente */}
+          <div className="lg:col-span-8 space-y-6">
+            {/* Cabecera del Expediente */}
+            <header className="ledger-card p-6 md:p-8 space-y-5">
+              <div className="flex items-start gap-4">
+                <CompanyLogo company={job.company} size={16} />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {hasTranslation && (
+                      <span
+                        className="inline-flex items-center font-mono text-[13px] bg-[var(--bg-subtle)] text-[var(--text-secondary)] px-2.5 py-0.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] font-medium"
+                        title={`Título original: ${job.title}`}
+                      >
+                        Traducido
+                      </span>
+                    )}
+                    {job.is_featured && (
+                      <span className="inline-flex items-center font-mono text-[13px] bg-[var(--status-amber-tint)] text-[var(--status-amber)] px-2.5 py-0.5 rounded-[var(--r-sm)] border border-[var(--border-featured)] font-medium">
+                        {isEnglish ? 'Featured' : 'Destacada'}
+                      </span>
+                    )}
+                  </div>
+
+                  <h1 className="text-[26px] md:text-[32px] font-medium leading-[1.15] tracking-[-0.025em] text-[var(--text-primary)] [overflow-wrap:anywhere] m-0">
+                    {displayTitle}
+                  </h1>
+
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px] text-[var(--text-secondary)]">
+                    {job.company && job.company !== 'Desconocida' ? (
+                      <Link
+                        href={`/empresas/${slugify(job.company)}${queryParam}`}
+                        className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] underline-offset-2 hover:underline"
+                        title={`Ver todas las ofertas de ${job.company}`}
+                      >
+                        {job.company}
+                      </Link>
+                    ) : (
+                      <span className="font-medium text-[var(--text-primary)]">{job.company || 'Desconocida'}</span>
+                    )}
+                    {companyRating && (
+                      <span className="font-mono tabular-nums text-[13px] text-[var(--status-amber)]">
+                        · {companyRating.ratingValue}/5 ({companyRating.reviewCount})
+                      </span>
+                    )}
+                    <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+                    <span>{job.location}</span>
+                    <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums text-[13px] text-[var(--text-muted)]">
+                      {new Date(job.created_at).toLocaleDateString(isEnglish ? 'en-GB' : 'es-ES')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Signature Move: Salary Context Bar */}
+              <div className="pt-5 border-t border-[var(--border-subtle)]">
+                <SalaryPercentileBar
+                  p25={benchmarkP25}
+                  p50={benchmarkP50}
+                  p75={benchmarkP75}
+                  jobSalary={jobMidSalary}
+                  label={
+                    tecLabel
+                      ? isEnglish
+                        ? `Salary context · ${tecLabel} in Spain`
+                        : `Contexto salarial · ${tecLabel} en España`
+                      : isEnglish
+                        ? 'Salary context · IT Market in Spain'
+                        : 'Contexto salarial · Mercado IT en España'
+                  }
+                  isEnglish={isEnglish}
+                />
+              </div>
+            </header>
+
+            {/* Descripción técnica */}
+            <article className="ledger-card p-6 md:p-8 space-y-6">
+              <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                {isEnglish ? 'Job description' : 'Descripción del puesto'}
+              </h2>
+
+              <div className="measure text-[16px] leading-[1.65] text-[var(--text-secondary)]">
+                {displayDesc ? (
+                  <p className="whitespace-pre-line m-0" dangerouslySetInnerHTML={{ __html: autoLinkDescription(displayDesc, isEnglish) }} />
+                ) : (
+                  <p className="whitespace-pre-line m-0">
+                    {isEnglish ? 'View details on original website.' : 'Ver detalles en la web original.'}
+                  </p>
+                )}
+                {hasTranslation && (
+                  <p className="text-[13px] text-[var(--text-muted)] mt-6 border-t border-[var(--border-subtle)] pt-3 flex flex-wrap items-center gap-2">
+                    <span>Oferta traducida automáticamente al español.</span>
+                    <a
+                      href={job.url_source}
+                      target="_blank"
+                      rel={job.is_featured ? 'sponsored noopener noreferrer' : 'noopener noreferrer'}
+                      className="text-[var(--accent-primary)] hover:underline font-medium"
+                    >
+                      Ver original →
+                    </a>
+                  </p>
+                )}
+              </div>
+
+              <AdBanner variant="inline" />
+
+              {relatedBlogPost && (
+                <div className="p-5 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-lg)] flex flex-col md:flex-row items-center gap-5">
+                  <div className="relative w-full md:w-44 h-32 md:h-28 rounded-[var(--r-md)] overflow-hidden shrink-0 bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+                    <Image
+                      src={`/blog/${relatedBlogPost.slug}/opengraph-image`}
+                      alt={relatedBlogPost.title}
+                      fill
+                      className="object-cover"
+                      sizes="(max-width: 768px) 100vw, 176px"
+                    />
+                  </div>
+                  <div className="flex-1 text-left">
+                    <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block mb-1">
+                      {isEnglish ? 'Recommended guide' : 'Guía recomendada'}
+                    </span>
+                    <h3 className="text-[17px] font-medium text-[var(--text-primary)] leading-snug mb-1 m-0">
+                      {relatedBlogPost.title}
+                    </h3>
+                    <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed mb-3 line-clamp-2 m-0">
+                      {relatedBlogPost.excerpt}
+                    </p>
+                    <Link
+                      href={`/blog/${relatedBlogPost.slug}${queryParam}`}
+                      className="link-arrow text-[14px] text-[var(--accent-primary)]"
+                    >
+                      {isEnglish ? 'Read practical guide →' : 'Leer guía práctica →'}
+                    </Link>
+                  </div>
+                </div>
+              )}
+
+              {/* Recursos relacionados */}
+              <div className="p-5 bg-[var(--bg-canvas)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] space-y-3">
+                <span className="font-mono text-[13px] font-medium text-[var(--text-muted)] block">
+                  {isEnglish ? 'Related resources' : 'Recursos relacionados'}
+                </span>
+                <div className="flex flex-wrap gap-2 text-[13px] font-medium">
+                  {job.company && job.company !== 'Desconocida' && (
+                    <Link
+                      href={`/empresas/${slugify(job.company)}${queryParam}`}
+                      className="min-h-[36px] inline-flex items-center px-3 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                    >
+                      {isEnglish ? `All ${job.company} jobs` : `Ofertas de ${job.company}`}
+                    </Link>
+                  )}
+                  {detectedTec && tecLabel && (
+                    <>
+                      <Link
+                        href={sectorUrl!}
+                        className="min-h-[36px] inline-flex items-center px-3 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                      >
+                        {isEnglish ? `Jobs for ${tecLabel}` : `Ofertas de ${tecLabel}`}
+                      </Link>
+                      {sectorLocationUrl && (
+                        <Link
+                          href={sectorLocationUrl}
+                          className="min-h-[36px] inline-flex items-center px-3 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                        >
+                          {tecLabel} {isRemoteLoc ? (isEnglish ? 'remote' : 'en remoto') : (isEnglish ? `in ${job.location}` : `en ${job.location}`)}
+                        </Link>
+                      )}
+                      <Link
+                        href={`/salarios/${detectedTec}${queryParam}`}
+                        className="min-h-[36px] inline-flex items-center px-3 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                      >
+                        {isEnglish ? `${tecLabel} Salaries` : `Salarios de ${tecLabel}`}
+                      </Link>
+                      <Link
+                        href={`/entrevistas/${detectedTec}${queryParam}`}
+                        className="min-h-[36px] inline-flex items-center px-3 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                      >
+                        {isEnglish ? `${tecLabel} Interviews` : `Entrevistas ${tecLabel}`}
+                      </Link>
+                      <Link
+                        href={`/glosario/${detectedTec}${queryParam}`}
+                        className="min-h-[36px] inline-flex items-center px-3 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                      >
+                        {isEnglish ? `${tecLabel} Glossary` : `Glosario ${tecLabel}`}
+                      </Link>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <CourseAffiliate title={job.title} />
+              <AmazonBooksWidget contextTitle={job.title} lang={lang} />
+
+              {/* Bloque de fuente y canal DSA */}
+              <div className="p-5 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-3">
+                <p className="text-[14px] text-[var(--text-primary)] font-medium m-0">
+                  {isEnglish ? (
+                    <>Indexed from <strong>{sourceLabel}</strong></>
+                  ) : (
+                    <>Oferta indexada desde <strong>{sourceLabel}</strong></>
+                  )}
+                </p>
+                <p className="text-[13px] text-[var(--text-secondary)] m-0">
+                  {isEnglish
+                    ? 'Portal Trabajo IT aggregates verified tech roles. Applications are completed on the official source platform.'
+                    : 'Portal Trabajo IT actúa como agregador técnico. La candidatura se formaliza directamente en la plataforma oficial de origen.'}
+                </p>
+                <div className="pt-2 border-t border-[var(--border-subtle)]">
+                  <a
+                    href={`mailto:contacto@portalempleoit.com?subject=${encodeURIComponent(`[Retirada de oferta verificada] ID: ${job.id} - ${job.company}`)}&body=${encodeURIComponent(`Hola equipo legal de Portal Trabajo IT,\n\nSolicito la desindexación / actualización de la siguiente oferta de empleo:\n\nTítulo: ${job.title}\nEmpresa: ${job.company}\nURL: ${BASE_URL}/job/${correctSlug}\n\nDATOS DE ACREDITACIÓN OBLIGATORIOS (Reglamento UE 2022/2065 - DSA):\n- Nombre y apellidos del solicitante:\n- Cargo o relación con la empresa / portal fuente:\n- Correo corporativo del dominio oficial de la empresa (obligatorio; no se tramitan solicitudes desde cuentas gratuitas como gmail/hotmail):\n- Motivo de la solicitud (ej. puesto cubierto, error en datos, exclusión de agregador):\n\nDeclaro bajo mi responsabilidad que ostento la representación legítima de la entidad indicada. Las solicitudes fraudulentas o realizadas de mala fe podrán ser puestas en conocimiento de las autoridades competentes.`)}`}
+                    className="text-[13px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] underline transition-colors"
+                  >
+                    {isEnglish ? 'Employer or source platform? Request verified removal or update' : '¿Eres el empleador o la fuente? Solicitar retirada o actualización verificada'}
+                  </a>
+                </div>
+              </div>
+
+              <AdBanner variant="multiplex" />
+            </article>
+
+            {/* Preguntas frecuentes abiertas (sin acordeón, JSON-LD FAQPage intacto) */}
+            <section className="ledger-card p-6 md:p-8 space-y-4">
+              <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                {isEnglish ? 'Frequently asked questions' : 'Preguntas frecuentes sobre esta vacante'}
+              </h2>
+              <div className="space-y-3">
+                {faqJsonLd.mainEntity.map((faq: any, idx: number) => (
+                  <div key={idx} className="p-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                    <h3 className="text-[15px] font-medium text-[var(--text-primary)] mb-1.5 flex items-start gap-2 m-0">
+                      <span className="font-mono text-[var(--accent-primary)]">Q.</span>
+                      <span>{faq.name}</span>
+                    </h3>
+                    <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed pl-6 m-0">
+                      {faq.acceptedAnswer.text}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* Ofertas similares */}
+            {similarJobs && similarJobs.length > 0 && (
+              <section className="space-y-4">
+                <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                  {isEnglish ? 'Similar open roles' : 'Vacantes similares abiertas'}
+                </h2>
+                <div className="grid grid-cols-1 gap-3.5">
+                  {similarJobs.map((simJob: any) => {
+                    const simSlug = getJobSlug(simJob);
+                    const simUrl = `/job/${simSlug}${queryParam}`;
+                    const displaySimTitle = isEnglish ? simJob.title : (simJob.title_es || simJob.title);
+                    return (
+                      <div key={simJob.id} className="relative group ledger-card ledger-card-interactive p-5 flex flex-col sm:flex-row justify-between sm:items-center gap-4">
+                        <div className="min-w-0 flex-1">
+                          <Link href={simUrl} className="after:absolute after:inset-0 font-medium text-[16px] text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors line-clamp-1">
+                            {displaySimTitle}
+                          </Link>
+                          <p className="text-[14px] text-[var(--text-secondary)] mt-1 flex flex-wrap items-center gap-x-2 m-0">
+                            <span className="font-medium text-[var(--text-primary)]">{simJob.company}</span>
+                            <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+                            <span>{simJob.location}</span>
+                            {simJob.salary && simJob.salary !== 'Consultar' && (
+                              <>
+                                <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+                                <span className="font-mono tabular-nums text-[13px] text-[var(--status-emerald)]">{simJob.salary}</span>
+                              </>
+                            )}
+                          </p>
+                        </div>
+                        <span
+                          aria-hidden="true"
+                          className="shrink-0 text-[14px] font-medium text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] transition-colors"
+                        >
+                          {isEnglish ? 'View role →' : 'Ver oferta →'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
           </div>
+
+          {/* COL 9–12: Rail Sticky de Candidatura */}
+          <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-[88px]">
+            <div className="ledger-card p-6 space-y-5">
+              <div>
+                <span className="block font-mono text-[13px] text-[var(--text-muted)] mb-1">
+                  {isEnglish ? 'Offered compensation' : 'Salario ofertado'}
+                </span>
+                <p
+                  className={`font-mono tabular-nums text-[20px] font-medium m-0 ${
+                    hasKnownSalary ? 'text-[var(--status-emerald)]' : 'text-[var(--text-primary)]'
+                  }`}
+                >
+                  {hasKnownSalary ? displaySalary : (isEnglish ? 'Negotiable with company' : 'Consultar con la empresa')}
+                </p>
+              </div>
+
+              <ApplyButton url={job.url_source} company={job.company} title={displayTitle} lang={lang} jobId={job.id} />
+
+              <div className="flex flex-wrap items-center gap-2">
+                <SaveJobButton job={job} variant="detail" />
+                <CompareJobButton job={job} />
+              </div>
+
+              <ReactionButton jobId={job.id} initialLikes={reactions.likes} initialDislikes={reactions.dislikes} />
+
+              {/* Ficha técnica (<dl>) */}
+              <dl className="pt-4 border-t border-[var(--border-subtle)] space-y-2.5 text-[14px] m-0">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-[var(--text-muted)]">{isEnglish ? 'Modality' : 'Modalidad'}</dt>
+                  <dd className="font-medium text-[var(--text-primary)] m-0 text-right">{modalityLabel}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-[var(--text-muted)]">{isEnglish ? 'Contract' : 'Contrato'}</dt>
+                  <dd className="font-medium text-[var(--text-primary)] m-0 text-right">{contractLabel}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-[var(--text-muted)]">{isEnglish ? 'Location' : 'Ubicación'}</dt>
+                  <dd className="font-medium text-[var(--text-primary)] m-0 text-right truncate max-w-[180px]" title={job.location}>
+                    {job.location}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-[var(--text-muted)]">{isEnglish ? 'Source' : 'Fuente'}</dt>
+                  <dd className="font-mono text-[13px] text-[var(--text-primary)] m-0 text-right">{sourceLabel}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-[var(--text-muted)]">{isEnglish ? 'Published' : 'Publicado'}</dt>
+                  <dd className="font-mono tabular-nums text-[13px] text-[var(--text-primary)] m-0 text-right">
+                    {new Date(job.created_at).toLocaleDateString(isEnglish ? 'en-GB' : 'es-ES')}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <SubscribeForm
+              location={job.location || 'España'}
+              defaultTech={detectedTec || undefined}
+              defaultLocation={isRemote ? 'remoto' : undefined}
+            />
+            <PushSubscribe />
+            <ReferralWidget lang={lang} />
+            <AdBanner variant="sidebar" enableRefresh={true} />
+          </aside>
         </div>
 
         {/* Enlaces de Interlinking Popular */}
-        <div className="mt-12 pt-8 border-t border-[var(--border-subtle)]">
-          <h3 className="font-mono text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-4">
-            {isEnglish ? 'Most Searched IT Jobs' : 'Empleos IT más buscados'}
+        <section className="pt-8 border-t border-[var(--border-subtle)] space-y-4">
+          <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0">
+            {isEnglish ? 'Most searched IT jobs' : 'Empleos IT más buscados'}
           </h3>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-xs text-[var(--text-secondary)]">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-[14px] text-[var(--text-secondary)]">
             <div>
-              <h4 className="font-semibold text-[var(--text-primary)] mb-2">{isEnglish ? 'Core Technologies' : 'Tecnologías Principales'}</h4>
-              <ul className="space-y-2">
+              <h4 className="font-medium text-[var(--text-primary)] mb-2 text-[14px]">{isEnglish ? 'Core Technologies' : 'Tecnologías principales'}</h4>
+              <ul className="space-y-2 list-none p-0 m-0">
                 <li><Link href={`/trabajos/react${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'React Jobs' : 'Ofertas de React'}</Link></li>
                 <li><Link href={`/trabajos/node${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Node.js Jobs' : 'Ofertas de Node.js'}</Link></li>
                 <li><Link href={`/trabajos/python${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Python Jobs' : 'Ofertas de Python'}</Link></li>
@@ -1183,37 +1298,48 @@ export default async function JobPage({ params, searchParams }: Props) {
               </ul>
             </div>
             <div>
-              <h4 className="font-semibold text-[var(--text-primary)] mb-2">{isEnglish ? 'Infrastructure & DevOps' : 'Infraestructura y DevOps'}</h4>
-              <ul className="space-y-2">
+              <h4 className="font-medium text-[var(--text-primary)] mb-2 text-[14px]">{isEnglish ? 'Infrastructure & DevOps' : 'Infraestructura y DevOps'}</h4>
+              <ul className="space-y-2 list-none p-0 m-0">
                 <li><Link href={`/trabajos/aws${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'AWS Jobs' : 'Ofertas de AWS'}</Link></li>
                 <li><Link href={`/trabajos/docker${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Docker Jobs' : 'Ofertas de Docker'}</Link></li>
                 <li><Link href={`/trabajos/kubernetes${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Kubernetes Jobs' : 'Ofertas de Kubernetes'}</Link></li>
-                <li><Link href={`/trabajos/cloud${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Cloud Jobs' : 'Ofertas de Cloud Computing'}</Link></li>
+                <li><Link href={`/trabajos/cloud${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Cloud Jobs' : 'Ofertas de Cloud'}</Link></li>
               </ul>
             </div>
             <div>
-              <h4 className="font-semibold text-[var(--text-primary)] mb-2">{isEnglish ? 'Jobs by Location' : 'Empleos por Ubicación'}</h4>
-              <ul className="space-y-2">
-                <li><Link href={`/trabajo-remoto${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? '100% Remote Jobs' : 'Trabajo 100% Remoto'}</Link></li>
+              <h4 className="font-medium text-[var(--text-primary)] mb-2 text-[14px]">{isEnglish ? 'Jobs by Location' : 'Empleos por ubicación'}</h4>
+              <ul className="space-y-2 list-none p-0 m-0">
+                <li><Link href={`/trabajo-remoto${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? '100% Remote Jobs' : 'Trabajo 100% remoto'}</Link></li>
                 <li><Link href={`/trabajo-madrid${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Jobs in Madrid' : 'Trabajo en Madrid'}</Link></li>
                 <li><Link href={`/trabajo-barcelona${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Jobs in Barcelona' : 'Trabajo en Barcelona'}</Link></li>
                 <li><Link href={`/trabajo-valencia${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Jobs in Valencia' : 'Trabajo en Valencia'}</Link></li>
               </ul>
             </div>
             <div>
-              <h4 className="font-semibold text-[var(--text-primary)] mb-2">{isEnglish ? 'Other Links' : 'Otros Enlaces de Interés'}</h4>
-              <ul className="space-y-2">
-                <li><Link href={`/salarios${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline font-medium text-[var(--accent-primary)]">{isEnglish ? 'IT Salary Calculator' : 'Calculadora de Salarios IT'}</Link></li>
-                <li><Link href={`/empresas${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Company Directory' : 'Directorio de Empresas'}</Link></li>
-                <li><Link href={`/blog${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Career Advice (Blog)' : 'Consejos de Empleo (Blog)'}</Link></li>
-                <li><Link href={`/login${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Register as Candidate' : 'Registrarme como Candidato'}</Link></li>
+              <h4 className="font-medium text-[var(--text-primary)] mb-2 text-[14px]">{isEnglish ? 'Other Links' : 'Otros enlaces'}</h4>
+              <ul className="space-y-2 list-none p-0 m-0">
+                <li><Link href={`/salarios${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline font-medium text-[var(--accent-primary)]">{isEnglish ? 'IT Salary Calculator' : 'Calculadora de salarios IT'}</Link></li>
+                <li><Link href={`/empresas${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Company Directory' : 'Directorio de empresas'}</Link></li>
+                <li><Link href={`/blog${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Career Advice (Blog)' : 'Guías de carrera (Blog)'}</Link></li>
+                <li><Link href={`/login${queryParam}`} className="hover:text-[var(--accent-primary)] hover:underline">{isEnglish ? 'Register as Candidate' : 'Registrarme como candidato'}</Link></li>
               </ul>
             </div>
           </div>
-        </div>
+        </section>
 
         <StickyDesktopAd />
       </div>
+
+      {/* Barra fija inferior en móvil (<640px) */}
+      <nav
+        aria-label={isEnglish ? 'Quick job actions' : 'Acciones rápidas de candidatura'}
+        className="fixed bottom-0 inset-x-0 z-40 sm:hidden bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] px-4 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] flex items-center gap-2.5 shadow-[var(--shadow-overlay)]"
+      >
+        <div className="flex-1 min-w-0">
+          <ApplyButton url={job.url_source} company={job.company} title={displayTitle} lang={lang} jobId={job.id} />
+        </div>
+        <SaveJobButton job={job} variant="card" />
+      </nav>
     </main>
   );
 }

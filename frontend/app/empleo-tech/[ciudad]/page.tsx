@@ -223,22 +223,21 @@ export default async function CityPage({ params }: Props) {
       />
 
       {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            📍 Empleo IT Local
+      <div className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] py-12 px-4">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] font-medium text-[var(--accent-primary)] uppercase tracking-[0.04em] mb-4">
+            Empleo IT Local
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight">
-            Trabajo de Tecnología en <span className="bg-clip-text text-transparent bg-gradient-to-r from-amber-300 to-yellow-400">{cityName}</span>
+          <h1 className="text-3xl md:text-4xl font-medium mb-3 tracking-[-0.025em] text-[var(--text-primary)]">
+            Trabajo de Tecnología en <span className="text-[var(--accent-primary)]">{cityName}</span>
           </h1>
-          <p className="text-gray-300 text-base md:text-lg max-w-xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[17px] max-w-2xl leading-[1.6]">
             Explora las últimas ofertas activas y las empresas que más están contratando perfiles tecnológicos en {cityName}.
           </p>
         </div>
       </div>
 
-      <div className="max-w-6xl mx-auto px-4 py-10 grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="wrap py-10 grid grid-cols-1 lg:grid-cols-3 gap-8">
         
         {/* Main column */}
         <div className="lg:col-span-2 space-y-8">
@@ -248,20 +247,20 @@ export default async function CityPage({ params }: Props) {
 
           {/* Estadísticas de la Ciudad */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm flex flex-col justify-between">
+            <div className="ledger-card p-6 flex flex-col justify-between">
               <div>
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Vacantes Totales</h3>
-                <p className="text-sm text-gray-500">Ofertas IT vigentes recopiladas en la web.</p>
+                <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-[0.04em] mb-1">Vacantes Totales</h3>
+                <p className="text-[14px] text-[var(--text-secondary)]">Ofertas IT vigentes recopiladas en la web.</p>
               </div>
-              <p className="text-4xl font-black text-indigo-650 mt-4">{count.toLocaleString('es-ES')}</p>
+              <p className="text-4xl font-medium text-[var(--accent-primary)] tabular-nums mt-4">{count.toLocaleString('es-ES')}</p>
             </div>
 
-            <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm flex flex-col justify-between">
+            <div className="ledger-card p-6 flex flex-col justify-between">
               <div>
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Empresas Activas</h3>
-                <p className="text-sm text-gray-500">Compañías que publican regularmente en tu zona.</p>
+                <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-[0.04em] mb-1">Empresas Activas</h3>
+                <p className="text-[14px] text-[var(--text-secondary)]">Compañías que publican regularmente en tu zona.</p>
               </div>
-              <p className="text-sm font-bold text-gray-800 mt-4 leading-relaxed">
+              <p className="text-[14px] font-medium text-[var(--text-primary)] mt-4 leading-relaxed">
                 {companies.length > 0 ? companies.join(', ') : 'Múltiples consultoras y empresas de producto'}
               </p>
             </div>
@@ -269,17 +268,17 @@ export default async function CityPage({ params }: Props) {
 
           {/* Tecnologías más buscadas */}
           {techData.length > 0 && (
-            <div className="bg-white p-6 md:p-8 rounded-2xl border border-gray-150 shadow-sm">
-              <h3 className="text-lg font-bold text-gray-900 mb-4">🔥 Demandas de Tecnología en {cityName}</h3>
+            <div className="ledger-card p-6 md:p-8">
+              <h3 className="text-lg font-medium text-[var(--text-primary)] mb-4">Demandas de Tecnología en {cityName}</h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                 {techData.map((tech) => (
                   <Link 
                     key={tech.name}
                     href={`/trabajos/${tech.slug}-en-${citySlug}`}
-                    className="p-4 rounded-xl border border-gray-100 bg-gray-50/50 hover:bg-indigo-50/50 hover:border-indigo-100 transition-all flex flex-col justify-between text-left group"
+                    className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)] transition-colors flex flex-col justify-between text-left group min-h-[44px]"
                   >
-                    <span className="font-bold text-gray-800 text-sm group-hover:text-indigo-600">{tech.name}</span>
-                    <span className="text-xs text-gray-400 mt-2 font-medium">{tech.count} vacantes</span>
+                    <span className="font-medium text-[var(--text-primary)] text-[14px] group-hover:text-[var(--accent-primary)]">{tech.name}</span>
+                    <span className="font-mono text-[13px] text-[var(--text-muted)] tabular-nums mt-2">{tech.count} vacantes</span>
                   </Link>
                 ))}
               </div>
@@ -288,12 +287,12 @@ export default async function CityPage({ params }: Props) {
 
           {/* Listado de los 10 empleos más recientes */}
           <div className="space-y-6">
-            <h3 className="text-xl font-bold text-gray-950 flex items-center gap-2">
-              <span>💼</span> Últimas 10 Vacantes en {cityName}
+            <h3 className="text-xl font-medium text-[var(--text-primary)]">
+              Últimas 10 Vacantes en {cityName}
             </h3>
             
             {recentJobs.length === 0 ? (
-              <p className="text-sm text-gray-500 italic">No hay ofertas recientes disponibles en este momento. Vuelve a consultar más tarde.</p>
+              <p className="text-[14px] text-[var(--text-muted)] italic">No hay ofertas recientes disponibles en este momento. Vuelve a consultar más tarde.</p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {recentJobs.map((job: Job) => (
@@ -305,7 +304,7 @@ export default async function CityPage({ params }: Props) {
             <div className="pt-4 text-center">
               <Link 
                 href={`/trabajos/informatica-tecnologia-en-${citySlug}`}
-                className="inline-flex items-center justify-center py-3.5 px-6 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-2xl shadow-sm text-sm transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px] font-medium"
               >
                 Ver todas las ofertas en {cityName} →
               </Link>
@@ -318,22 +317,22 @@ export default async function CityPage({ params }: Props) {
         <div className="lg:col-span-1 space-y-6">
           
           {/* Quick link other cities */}
-          <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm">
-            <h3 className="text-base font-bold text-gray-950 mb-3 flex items-center gap-2">
-              <span>🗺️</span> Otras Ciudades
+          <div className="ledger-card p-6">
+            <h3 className="text-[15px] font-medium text-[var(--text-primary)] mb-3">
+              Otras Ciudades
             </h3>
             
-            <div className="divide-y divide-gray-100 text-sm font-semibold">
+            <div className="divide-y divide-[var(--border-subtle)] text-[14px] font-medium">
               {Object.entries(cityNamesMap)
                 .filter(([slug]) => slug !== citySlug)
                 .map(([slug, name]) => (
                   <Link 
                     key={slug} 
                     href={`/empleo-tech/${slug}`}
-                    className="py-3 hover:text-indigo-650 flex justify-between items-center transition-colors"
+                    className="py-3 min-h-[44px] hover:text-[var(--accent-primary)] flex justify-between items-center transition-colors"
                   >
                     <span>{name}</span>
-                    <span className="text-xs text-gray-400 font-medium">Ver empleo →</span>
+                    <span className="text-[13px] text-[var(--text-muted)]">Ver empleo →</span>
                   </Link>
                 ))}
             </div>

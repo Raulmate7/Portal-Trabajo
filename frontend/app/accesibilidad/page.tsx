@@ -18,19 +18,19 @@ export default function AccesibilidadPage() {
   ];
 
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950 py-10 px-4 sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-10 px-4 sm:px-6 lg:px-8">
       <div className="max-w-4xl mx-auto">
         <Breadcrumbs items={breadcrumbItems} />
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm p-6 sm:p-10 space-y-6 text-gray-700 dark:text-slate-300 text-sm leading-relaxed mt-4">
-          <header className="border-b border-gray-100 dark:border-slate-800 pb-5">
-            <h1 className="text-3xl font-extrabold text-gray-900 dark:text-white tracking-tight mb-2">
-              ♿ Declaración de Accesibilidad Web
+        <div className="ledger-card p-6 sm:p-10 space-y-6 text-[var(--text-secondary)] text-[15px] leading-[1.7] mt-4">
+          <header className="border-b border-[var(--border-subtle)] pb-5">
+            <h1 className="text-3xl font-medium text-[var(--text-primary)] tracking-[-0.025em] mb-2">
+              Declaración de Accesibilidad Web
             </h1>
-            <p className="text-xs text-gray-500 dark:text-slate-400">
+            <p className="text-[14px] text-[var(--text-muted)]">
               En cumplimiento de la Ley 11/2023, de 8 de mayo, la Directiva (UE) 2019/882 (Acta Europea de Accesibilidad) y las Pautas de Accesibilidad para el Contenido Web (WCAG 2.1 Nivel AA).
             </p>
-            <p className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold mt-1">
+            <p className="font-mono text-[13px] text-[var(--accent-primary)] font-medium mt-1.5">
               Última revisión y actualización técnica: Noviembre de 2026.
             </p>
           </header>
@@ -92,8 +92,8 @@ export default function AccesibilidadPage() {
             <p>
               Si encuentras cualquier dificultad o barrera de acceso en nuestro sitio web, detectas un incumplimiento de accesibilidad o deseas solicitar información en un formato alternativo, puedes comunicarte directamente con nuestro equipo técnico y de cumplimiento:
             </p>
-            <div className="p-4 bg-indigo-50/50 border border-indigo-100 rounded-xl space-y-1.5 text-xs sm:text-sm">
-              <p><strong>Canal de Accesibilidad:</strong> Correo electrónico a <a href="mailto:contacto@portalempleoit.com?subject=Incidencia%20de%20Accesibilidad%20Web" className="text-indigo-650 font-bold underline">contacto@portalempleoit.com</a></p>
+            <div className="p-4 bg-[var(--bg-canvas)] border border-[var(--border-featured)] rounded-lg space-y-1.5 text-[14px]">
+              <p><strong>Canal de Accesibilidad:</strong> Correo electrónico a <a href="mailto:contacto@portalempleoit.com?subject=Incidencia%20de%20Accesibilidad%20Web" className="text-[var(--accent-primary)] font-medium underline">contacto@portalempleoit.com</a></p>
               <p><strong>Asunto recomendado:</strong> &quot;Incidencia de Accesibilidad Web — [Breve descripción]&quot;</p>
               <p><strong>Plazo de respuesta:</strong> Nos comprometemos a responder y evaluar cualquier sugerencia o incidencia en un plazo inferior a <strong>5 días laborables</strong>.</p>
             </div>

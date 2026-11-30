@@ -96,21 +96,21 @@ export default async function AdminPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-6 md:p-10 font-sans">
-      <div className="max-w-6xl mx-auto space-y-8">
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] p-6 md:p-10">
+      <div className="wrap space-y-8">
         
         {/* Header */}
-        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 bg-gradient-to-r from-indigo-900 to-slate-900 text-white p-6 rounded-2xl shadow-lg border border-indigo-950">
+        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 ledger-card bg-[var(--bg-surface)] p-6">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="text-2xl">📊</span>
-              <h1 className="text-2xl font-black tracking-tight">Panel de Control IT</h1>
-            </div>
-            <p className="text-indigo-200 text-xs md:text-sm">Consolidado en tiempo real de monetización, registros e email tracking.</p>
+            <span className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--accent-primary)]">
+              Administración
+            </span>
+            <h1 className="text-2xl font-medium tracking-tight text-[var(--text-primary)]">Panel de Control IT</h1>
+            <p className="text-[var(--text-secondary)] text-[14px]">Consolidado en tiempo real de monetización, registros e email tracking.</p>
           </div>
           <div className="flex items-center gap-3">
-            <Link href="/" className="px-5 py-2.5 bg-slate-800 hover:bg-slate-700 font-bold text-xs rounded-xl border border-slate-700 text-center transition-colors">
-              🏠 Volver al Portal
+            <Link href="/" className="btn-secondary min-h-[44px] px-5 flex items-center text-[13px]">
+              Volver al Portal
             </Link>
             <AdminLogoutButton />
           </div>
@@ -120,55 +120,44 @@ export default async function AdminPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           
           {/* Card 1: Subscribers */}
-          <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm flex flex-col justify-between space-y-4">
-            <div className="flex justify-between items-center">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Boletín Suscriptores</span>
-              <span className="p-2 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 rounded-lg text-lg">👥</span>
-            </div>
+          <div className="ledger-card p-6 flex flex-col justify-between space-y-4">
+            <span className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider">Boletín Suscriptores</span>
             <div>
-              <p className="text-3xl font-extrabold text-slate-900 dark:text-white">{totalSubscribers.toLocaleString('es-ES')}</p>
-              <div className="flex gap-3 mt-1.5 text-xs text-slate-500">
-                <span>⚡ {dailySubscribers} diarios</span>
-                <span>📅 {weeklySubscribers} semanales</span>
+              <p className="text-3xl font-medium font-mono tabular-nums text-[var(--text-primary)]">{totalSubscribers.toLocaleString('es-ES')}</p>
+              <div className="flex gap-3 mt-2 text-[13px] text-[var(--text-secondary)] font-mono tabular-nums">
+                <span>{dailySubscribers} diarios</span>
+                <span>·</span>
+                <span>{weeklySubscribers} semanales</span>
               </div>
             </div>
           </div>
 
           {/* Card 2: Ofertas Activas / Pendientes */}
-          <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm flex flex-col justify-between space-y-4">
-            <div className="flex justify-between items-center">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Ofertas Activas</span>
-              <span className="p-2 bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 rounded-lg text-lg">💼</span>
-            </div>
+          <div className="ledger-card p-6 flex flex-col justify-between space-y-4">
+            <span className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider">Ofertas Activas</span>
             <div>
-              <p className="text-3xl font-extrabold text-slate-900 dark:text-white">{activeJobsCount.toLocaleString('es-ES')}</p>
-              <span className="text-[10px] bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400 px-2.5 py-0.5 rounded-full font-bold inline-block mt-2">
+              <p className="text-3xl font-medium font-mono tabular-nums text-[var(--text-primary)]">{activeJobsCount.toLocaleString('es-ES')}</p>
+              <span className="font-mono text-[13px] bg-[var(--status-amber-tint)] text-[var(--status-amber)] px-2.5 py-0.5 rounded-[var(--r-sm)] font-medium inline-block mt-2">
                 {pendingJobs.length} pendientes de revisión
               </span>
             </div>
           </div>
 
           {/* Card 3: Sponsored Jobs */}
-          <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm flex flex-col justify-between space-y-4">
-            <div className="flex justify-between items-center">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Ofertas Patrocinadas</span>
-              <span className="p-2 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 rounded-lg text-lg">💰</span>
-            </div>
+          <div className="ledger-card p-6 flex flex-col justify-between space-y-4">
+            <span className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider">Ofertas Patrocinadas</span>
             <div>
-              <p className="text-3xl font-extrabold text-slate-900 dark:text-white">{totalSponsoredJobs.toLocaleString('es-ES')}</p>
-              <span className="text-[10px] bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-450 px-2.5 py-0.5 rounded-full font-bold inline-block mt-2 border border-emerald-200 dark:border-emerald-900">Solicitudes</span>
+              <p className="text-3xl font-medium font-mono tabular-nums text-[var(--text-primary)]">{totalSponsoredJobs.toLocaleString('es-ES')}</p>
+              <span className="font-mono text-[13px] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] px-2.5 py-0.5 rounded-[var(--r-sm)] font-medium inline-block mt-2 border border-[var(--border-featured)]">Solicitudes</span>
             </div>
           </div>
 
           {/* Card 4: Email Opens */}
-          <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm flex flex-col justify-between space-y-4">
-            <div className="flex justify-between items-center">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Aperturas Trackeadas</span>
-              <span className="p-2 bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 rounded-lg text-lg">📧</span>
-            </div>
+          <div className="ledger-card p-6 flex flex-col justify-between space-y-4">
+            <span className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider">Aperturas Trackeadas</span>
             <div>
-              <p className="text-3xl font-extrabold text-slate-900 dark:text-white">{totalEmailOpens.toLocaleString('es-ES')}</p>
-              <span className="text-[10px] bg-purple-100 dark:bg-purple-950/30 text-purple-700 dark:text-purple-400 px-2.5 py-0.5 rounded-full font-bold inline-block mt-2">Aperturas Totales</span>
+              <p className="text-3xl font-medium font-mono tabular-nums text-[var(--text-primary)]">{totalEmailOpens.toLocaleString('es-ES')}</p>
+              <span className="font-mono text-[13px] bg-[var(--accent-tint)] text-[var(--accent-primary)] px-2.5 py-0.5 rounded-[var(--r-sm)] font-medium inline-block mt-2">Aperturas Totales</span>
             </div>
           </div>
 
@@ -181,34 +170,34 @@ export default async function AdminPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           
           {/* Solicitudes de Patrocinio */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm overflow-hidden">
-            <div className="p-5 border-b border-slate-100 dark:border-slate-800/80">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <span>💸</span> Patrocinios Recientes
+          <div className="ledger-card overflow-hidden">
+            <div className="p-5 border-b border-[var(--border-subtle)]">
+              <h2 className="text-lg font-medium text-[var(--text-primary)]">
+                Patrocinios Recientes
               </h2>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm border-collapse">
+              <table className="w-full text-left text-[14px] border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-850/50 text-slate-400 font-bold border-b border-slate-100 dark:border-slate-800/80">
-                    <th className="p-4 text-xs tracking-wider uppercase font-bold">Empresa</th>
-                    <th className="p-4 text-xs tracking-wider uppercase font-bold">Puesto</th>
-                    <th className="p-4 text-xs tracking-wider uppercase font-bold">Plan</th>
-                    <th className="p-4 text-xs tracking-wider uppercase font-bold text-center">Estado</th>
+                  <tr className="bg-[var(--bg-canvas)] text-[var(--text-muted)] font-medium border-b border-[var(--border-subtle)]">
+                    <th className="p-4 text-[13px] font-medium">Empresa</th>
+                    <th className="p-4 text-[13px] font-medium">Puesto</th>
+                    <th className="p-4 text-[13px] font-medium">Plan</th>
+                    <th className="p-4 text-[13px] font-medium text-center">Estado</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-[var(--border-subtle)]">
                   {sponsoredJobs.length > 0 ? (
                     sponsoredJobs.map((j: any, idx: number) => (
-                      <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/20 transition-colors">
-                        <td className="p-4 font-bold text-slate-900 dark:text-slate-150">{j.company_name}</td>
-                        <td className="p-4 text-slate-600 dark:text-slate-400 text-xs font-semibold">{j.job_title}</td>
-                        <td className="p-4 text-xs font-bold text-indigo-650 dark:text-indigo-400 capitalize">{j.plan}</td>
+                      <tr key={idx} className="h-[52px] hover:bg-[var(--bg-canvas)] transition-colors">
+                        <td className="p-4 font-medium text-[var(--text-primary)]">{j.company_name}</td>
+                        <td className="p-4 text-[var(--text-secondary)] text-[13px]">{j.job_title}</td>
+                        <td className="p-4 font-mono text-[13px] font-medium text-[var(--accent-primary)] capitalize">{j.plan}</td>
                         <td className="p-4 text-center">
-                          <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                          <span className={`inline-block px-2.5 py-0.5 rounded-[var(--r-sm)] font-mono text-[13px] font-medium ${
                             j.status === 'aprobado' 
-                              ? 'bg-emerald-50 dark:bg-emerald-950/35 text-emerald-700 dark:text-emerald-450 border border-emerald-100 dark:border-emerald-900/50' 
-                              : 'bg-amber-50 dark:bg-amber-950/35 text-amber-700 dark:text-amber-450 border border-amber-100 dark:border-amber-900/50'
+                              ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border border-[var(--border-featured)]' 
+                              : 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-subtle)]'
                           }`}>
                             {j.status}
                           </span>
@@ -217,7 +206,7 @@ export default async function AdminPage() {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={4} className="p-8 text-center text-slate-400 italic">No hay solicitudes de patrocinio aún.</td>
+                      <td colSpan={4} className="p-8 text-center text-[var(--text-muted)] italic">No hay solicitudes de patrocinio aún.</td>
                     </tr>
                   )}
                 </tbody>
@@ -226,31 +215,31 @@ export default async function AdminPage() {
           </div>
 
           {/* Aperturas de Campañas */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-sm overflow-hidden">
-            <div className="p-5 border-b border-slate-100 dark:border-slate-800/80">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <span>📈</span> Aperturas por Campaña
+          <div className="ledger-card overflow-hidden">
+            <div className="p-5 border-b border-[var(--border-subtle)]">
+              <h2 className="text-lg font-medium text-[var(--text-primary)]">
+                Aperturas por Campaña
               </h2>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm border-collapse">
+              <table className="w-full text-left text-[14px] border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-850/50 text-slate-400 font-bold border-b border-slate-100 dark:border-slate-800/80">
-                    <th className="p-4 text-xs tracking-wider uppercase font-bold">Campaña</th>
-                    <th className="p-4 text-xs tracking-wider uppercase font-bold text-right">Aperturas</th>
+                  <tr className="bg-[var(--bg-canvas)] text-[var(--text-muted)] font-medium border-b border-[var(--border-subtle)]">
+                    <th className="p-4 text-[13px] font-medium">Campaña</th>
+                    <th className="p-4 text-[13px] font-medium text-right">Aperturas</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-[var(--border-subtle)]">
                   {opensByCampaign.length > 0 ? (
                     opensByCampaign.map((c: any, idx: number) => (
-                      <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/20 transition-colors">
-                        <td className="p-4 font-mono text-xs text-slate-700 dark:text-slate-300">{c.campaign}</td>
-                        <td className="p-4 font-bold text-slate-900 dark:text-white text-right">{parseInt(c.count, 10).toLocaleString('es-ES')}</td>
+                      <tr key={idx} className="h-[52px] hover:bg-[var(--bg-canvas)] transition-colors">
+                        <td className="p-4 font-mono text-[13px] text-[var(--text-secondary)]">{c.campaign}</td>
+                        <td className="p-4 font-mono tabular-nums font-medium text-[var(--text-primary)] text-right">{parseInt(c.count, 10).toLocaleString('es-ES')}</td>
                       </tr>
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={2} className="p-8 text-center text-slate-400 italic">No hay datos de tracking de aperturas de email.</td>
+                      <td colSpan={2} className="p-8 text-center text-[var(--text-muted)] italic">No hay datos de tracking de aperturas de email.</td>
                     </tr>
                   )}
                 </tbody>

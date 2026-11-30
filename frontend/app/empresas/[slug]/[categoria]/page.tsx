@@ -435,49 +435,47 @@ export default async function CompanyCategoryPage({ params, searchParams }: Prop
           </h1>
           <ShareButton title={isEnglish ? `${categoryPretty} Jobs at ${companyName}` : `Empleo de ${categoryPretty} en ${companyName}`} company={companyName} />
         </div>
-        <Link href={isEnglish ? `/empresas/${slug}?lang=en` : `/empresas/${slug}`} className="text-indigo-650 hover:underline text-sm font-medium">
+        <Link href={isEnglish ? `/empresas/${slug}?lang=en` : `/empresas/${slug}`} className="link-arrow text-[var(--accent-primary)] text-[14px]">
           {isEnglish ? `← Back to ${companyName}` : `← Volver a ${companyName}`}
         </Link>
       </div>
 
       {/* Tarjeta de Estadísticas de la Categoría */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch mb-8 bg-white p-6 rounded-xl border border-gray-100 shadow-sm">
-        <div className="flex flex-col justify-center bg-gray-50/50 p-4 rounded-xl border border-gray-100">
-          <span className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">{isEnglish ? 'Active Openings' : 'Ofertas Activas'}</span>
-          <p className="text-3xl font-extrabold text-gray-900 m-0">{allJobs.length}</p>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch mb-8 ledger-card p-6">
+        <div className="flex flex-col justify-center bg-[var(--bg-canvas)] p-4 rounded-[var(--r-md)] border border-[var(--border-subtle)]">
+          <span className="font-mono text-[13px] text-[var(--text-muted)] mb-1">{isEnglish ? 'Active openings' : 'Ofertas activas'}</span>
+          <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--text-primary)] m-0">{allJobs.length}</p>
         </div>
 
-        <div className="bg-indigo-50/70 p-5 rounded-xl border border-indigo-100 flex flex-col justify-center items-center text-center">
-          <h3 className="text-xs font-bold text-indigo-900 uppercase tracking-wider m-0 mb-1">{isEnglish ? 'Estimated Avg Salary' : 'Salario Medio Estimado'}</h3>
-          <p className="text-3xl font-extrabold text-indigo-700 m-0">
-            {stats.averageSalary ? `${stats.averageSalary.toLocaleString('es-ES')}€` : 'N/A'}
+        <div className="bg-[var(--bg-canvas)] p-5 rounded-[var(--r-md)] border border-[var(--border-subtle)] flex flex-col justify-center items-center text-center">
+          <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0 mb-1">{isEnglish ? 'Estimated avg salary' : 'Salario medio estimado'}</h3>
+          <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--status-emerald)] m-0">
+            {stats.averageSalary ? `${stats.averageSalary.toLocaleString('es-ES')}€` : 'N/D'}
           </p>
-          <span className="text-[10px] text-gray-550 mt-1">{isEnglish ? 'Specific for this department/tech' : 'Específico de este departamento/tech'}</span>
+          <span className="text-[13px] text-[var(--text-muted)] mt-1">{isEnglish ? 'Specific for this department' : 'Específico de este departamento'}</span>
         </div>
 
-        <div className="bg-purple-50/70 p-5 rounded-xl border border-purple-100 flex flex-col justify-center items-center text-center">
-          <h3 className="text-xs font-bold text-purple-900 uppercase tracking-wider m-0 mb-1">{isEnglish ? 'Remote Work Rate' : 'Tasa de Teletrabajo'}</h3>
-          <p className="text-3xl font-extrabold text-purple-700 m-0">
+        <div className="bg-[var(--bg-canvas)] p-5 rounded-[var(--r-md)] border border-[var(--border-subtle)] flex flex-col justify-center items-center text-center">
+          <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0 mb-1">{isEnglish ? 'Remote work rate' : 'Tasa de teletrabajo'}</h3>
+          <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--accent-primary)] m-0">
             {stats.remoteRatio}%
           </p>
-          <span className="text-[10px] text-gray-550 mt-1">{isEnglish ? 'Percentage of remote vacancies' : 'Porcentaje de vacantes en remoto'}</span>
+          <span className="text-[13px] text-[var(--text-muted)] mt-1">{isEnglish ? 'Remote vacancies' : 'Vacantes en remoto'}</span>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
         <div className="lg:col-span-3">
-          
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
             {jobs.length === 0 ? (
-              <div className="col-span-full py-12 text-center bg-white rounded-xl border border-gray-150 p-6">
-                <span className="text-3xl">🤷‍♂️</span>
-                <p className="text-gray-550 text-sm mt-3">
-                  {isEnglish 
+              <div className="col-span-full py-12 text-center ledger-card p-6 space-y-3">
+                <p className="text-[var(--text-secondary)] text-[14px] m-0">
+                  {isEnglish
                     ? `We currently don't have active ${categoryPretty} jobs at ${companyName}.`
                     : `No hay ofertas activas de ${categoryPretty} en ${companyName} ahora mismo.`}
                 </p>
-                <Link href={isEnglish ? `/empresas/${slug}?lang=en` : `/empresas/${slug}`} className="inline-block mt-4 text-indigo-650 font-bold hover:underline text-xs">
-                  {isEnglish ? `View all openings at ${companyName}` : `Ver todas las vacantes de ${companyName}`} &rarr;
+                <Link href={isEnglish ? `/empresas/${slug}?lang=en` : `/empresas/${slug}`} className="link-arrow inline-flex text-[var(--accent-primary)] text-[14px]">
+                  {isEnglish ? `View all openings at ${companyName} →` : `Ver todas las vacantes de ${companyName} →`}
                 </Link>
               </div>
             ) : (

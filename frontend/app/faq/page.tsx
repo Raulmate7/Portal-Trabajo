@@ -168,19 +168,19 @@ export default async function FaqPage({ searchParams }: Props) {
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }}
       />
 
-      <div className="container mx-auto px-4 py-8 max-w-4xl">
+      <div className="wrap py-8 max-w-4xl">
 
         <Breadcrumbs items={breadcrumbItems} />
 
         {/* Hero */}
         <div className="text-center mb-12 mt-4">
-          <div className="inline-flex items-center gap-2 bg-indigo-50 text-indigo-700 text-xs font-bold px-3 py-1.5 rounded-full mb-4 border border-indigo-100">
-            ❓ {isEnglish ? 'Help Center' : 'Centro de Ayuda'}
+          <div className="inline-flex items-center bg-[var(--bg-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium px-3 py-1 rounded-md mb-4 border border-[var(--border-subtle)] uppercase tracking-[0.04em]">
+            {isEnglish ? 'Help Center' : 'Centro de Ayuda'}
           </div>
-          <h1 className="text-3xl md:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-indigo-900 via-indigo-800 to-violet-900 mb-4 tracking-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-4 tracking-[-0.025em]">
             {isEnglish ? 'Frequently Asked Questions' : 'Preguntas Frecuentes'}
           </h1>
-          <p className="text-sm md:text-base text-gray-500 max-w-xl mx-auto leading-relaxed">
+          <p className="text-[17px] text-[var(--text-secondary)] max-w-xl mx-auto leading-[1.6]">
             {isEnglish
               ? 'Everything you need to know about how the portal works, job openings, salaries, and how to get the most out of our search tools.'
               : 'Todo lo que necesitas saber sobre cómo funciona el portal, las ofertas de empleo, los salarios y cómo sacar el máximo partido al buscador.'
@@ -192,11 +192,11 @@ export default async function FaqPage({ searchParams }: Props) {
         <FaqClient categories={FAQ_DATA} />
 
         {/* CTA Final */}
-        <div className="mt-14 bg-gradient-to-r from-indigo-50/60 to-violet-50/40 rounded-2xl border border-indigo-100 p-8 text-center space-y-4">
-          <p className="text-lg font-bold text-gray-900">
+        <div className="mt-14 ledger-card border-l-2 border-l-[var(--accent-primary)] p-8 text-center space-y-4">
+          <p className="text-lg font-medium text-[var(--text-primary)]">
             {isEnglish ? 'Could not find what you were looking for?' : '¿No has encontrado lo que buscabas?'}
           </p>
-          <p className="text-sm text-gray-500">
+          <p className="text-[15px] text-[var(--text-secondary)]">
             {isEnglish
               ? 'Write to us directly and we will respond in less than 24 business hours.'
               : 'Escríbenos directamente y te respondemos en menos de 24 horas laborables.'
@@ -205,13 +205,13 @@ export default async function FaqPage({ searchParams }: Props) {
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link
               href={isEnglish ? "/contacto?lang=en" : "/contacto"}
-              className="inline-block bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 py-3 rounded-xl text-sm transition-all shadow-sm hover:shadow"
+              className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px] font-medium"
             >
               {isEnglish ? 'Contact Support' : 'Contactar con el Equipo'}
             </Link>
             <Link
               href={isEnglish ? "/trabajos/informatica-tecnologia?lang=en" : "/trabajos/informatica-tecnologia"}
-              className="inline-block bg-white hover:bg-gray-50 text-gray-800 font-bold px-6 py-3 rounded-xl text-sm transition-all border border-gray-200 hover:border-gray-300"
+              className="btn-secondary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px] font-medium"
             >
               {isEnglish ? 'Search IT Jobs' : 'Buscar Ofertas IT'}
             </Link>

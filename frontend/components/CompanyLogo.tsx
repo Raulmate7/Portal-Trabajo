@@ -59,8 +59,17 @@ function getCompanyInitials(name: string): string {
     .trim();
   const words = cleaned.split(/\s+/).filter(Boolean);
   if (words.length === 0) return 'IT';
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return `${words[0].charAt(0)}${words[1].charAt(0)}`.toUpperCase();
+  const firstWord = words[0];
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    const segmenter = new Intl.Segmenter('es', { granularity: 'grapheme' });
+    const firstGrapheme = (word: string) => Array.from(segmenter.segment(word))[0]?.segment || '';
+    if (words.length === 1) {
+      return Array.from(segmenter.segment(firstWord)).slice(0, 2).map((s) => s.segment).join('').toUpperCase();
+    }
+    return `${firstGrapheme(words[0])}${firstGrapheme(words[1])}`.toUpperCase();
+  }
+  if (words.length === 1) return firstWord.slice(0, 2).toUpperCase();
+  return `${firstWord.charAt(0)}${words[1].charAt(0)}`.toUpperCase();
 }
 
 export default function CompanyLogo({ company, size = 12 }: CompanyLogoProps) {
@@ -94,7 +103,7 @@ export default function CompanyLogo({ company, size = 12 }: CompanyLogoProps) {
       <div 
         style={containerStyle}
         title={`Signo distintivo referencial de ${cleanCompany} (Art. 37 Ley de Marcas)`}
-        className={`relative ${sizeClass} rounded-lg overflow-hidden border border-[var(--border-subtle)] shrink-0 bg-white dark:bg-slate-900 flex items-center justify-center`}
+        className={`relative ${sizeClass} rounded-[var(--r-md)] overflow-hidden border border-[var(--border-subtle)] shrink-0 bg-[var(--bg-surface)] flex items-center justify-center`}
       >
         <Image
           src={logoUrl}
@@ -112,7 +121,7 @@ export default function CompanyLogo({ company, size = 12 }: CompanyLogoProps) {
   return (
     <div
       style={containerStyle}
-      className={`shrink-0 ${sizeClass} rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono font-semibold tracking-tight flex items-center justify-center ${textClass} select-none uppercase`}
+      className={`shrink-0 ${sizeClass} rounded-[var(--r-md)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono font-medium tracking-tight flex items-center justify-center text-[13px] select-none uppercase`}
       aria-hidden="true"
     >
       {initials}

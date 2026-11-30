@@ -498,7 +498,7 @@ export default async function SectorCompaniesPage({ params, searchParams }: Prop
               : `Ranking de las principales empresas con vacantes activas de ${categoriaBonita} ordenadas por volumen.`}
           </p>
         </div>
-        <Link href={`/trabajos/${sectorSlug}${isEnglish ? '?lang=en' : ''}`} className="text-indigo-600 hover:underline text-sm font-semibold whitespace-nowrap">
+        <Link href={`/trabajos/${sectorSlug}${isEnglish ? '?lang=en' : ''}`} className="link-arrow text-[var(--accent-primary)] text-[14px] whitespace-nowrap">
           {isEnglish ? '← View active jobs list' : '← Ver listado de ofertas'}
         </Link>
       </div>
@@ -506,44 +506,44 @@ export default async function SectorCompaniesPage({ params, searchParams }: Prop
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
         {/* Main ranking list */}
         <div className="lg:col-span-3 space-y-4">
-          <div className="bg-white rounded-xl border border-gray-150 shadow-sm overflow-hidden">
-            <div className="bg-gray-50 p-4 border-b border-gray-150 flex justify-between text-xs font-bold text-gray-400 uppercase tracking-wider">
-              <span>{isEnglish ? 'Company Name' : 'Nombre Empresa'}</span>
+          <div className="ledger-card overflow-hidden">
+            <div className="bg-[var(--bg-subtle)] p-4 border-b border-[var(--border-subtle)] flex justify-between font-mono text-[13px] font-medium text-[var(--text-secondary)]">
+              <span>{isEnglish ? 'Company name' : 'Nombre empresa'}</span>
               <div className="flex gap-16 mr-4">
-                <span>{isEnglish ? 'Estimated Salary' : 'Sueldo Medio'}</span>
+                <span>{isEnglish ? 'Estimated salary' : 'Sueldo medio'}</span>
                 <span>{isEnglish ? 'Openings' : 'Vacantes'}</span>
               </div>
             </div>
 
             {companies.length === 0 ? (
-              <div className="p-12 text-center text-gray-550 text-sm">
-                🤷‍♂️ {isEnglish ? 'No companies found with these filters.' : 'No se encontraron empresas con estos filtros.'}
+              <div className="p-12 text-center text-[var(--text-muted)] text-[14px]">
+                {isEnglish ? 'No companies found with these filters.' : 'No se encontraron empresas con estos filtros.'}
               </div>
             ) : (
-              <div className="divide-y divide-gray-100">
+              <div className="divide-y divide-[var(--border-subtle)]">
                 {companies.map((companyRow, index) => {
                   const companySlug = slugify(companyRow.company);
                   return (
-                    <div key={companyRow.company} className="p-4 flex justify-between items-center hover:bg-gray-50/50 transition-colors">
+                    <div key={companyRow.company} className="p-4 flex justify-between items-center hover:bg-[var(--bg-canvas)] transition-colors">
                       <div className="flex items-center gap-3.5">
-                        <span className="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-700 font-bold flex items-center justify-center text-xs shrink-0">
+                        <span className="w-7 h-7 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono tabular-nums font-medium flex items-center justify-center text-[13px] shrink-0">
                           {index + 1}
                         </span>
-                        <Link 
+                        <Link
                           href={`/empresas/${companySlug}${isEnglish ? '?lang=en' : ''}`}
-                          className="font-bold text-gray-900 hover:text-indigo-650 hover:underline text-sm sm:text-base"
+                          className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline text-[15px]"
                         >
                           {companyRow.company}
                         </Link>
                       </div>
 
                       <div className="flex items-center gap-8 sm:gap-16">
-                        <span className="text-xs sm:text-sm font-semibold text-gray-700">
-                          {companyRow.average_salary ? `${companyRow.average_salary.toLocaleString('es-ES')}€` : 'N/A'}
+                        <span className="font-mono tabular-nums text-[14px] font-medium text-[var(--status-emerald)]">
+                          {companyRow.average_salary ? `${companyRow.average_salary.toLocaleString('es-ES')}€` : 'N/D'}
                         </span>
-                        <Link 
+                        <Link
                           href={`/empresas/${companySlug}${isEnglish ? '?lang=en' : ''}`}
-                          className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-xs transition-colors shrink-0 shadow-sm"
+                          className="btn-primary min-h-[36px] px-3.5 py-1.5 text-[13px] shrink-0"
                         >
                           {companyRow.count} {isEnglish ? 'Jobs' : 'Ofertas'}
                         </Link>

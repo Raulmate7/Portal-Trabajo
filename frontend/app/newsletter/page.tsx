@@ -76,132 +76,124 @@ const jsonLd = {
 
 export default function NewsletterPage() {
   return (
-    <main className="min-h-screen bg-gray-50">
+    <main className="min-h-screen bg-[var(--bg-canvas)]">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(jsonLd) }} />
 
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-20 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-        <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-indigo-500/30 to-transparent" />
+      {/* Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-12 pb-12">
+        <div className="wrap">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-7 space-y-4">
+              <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider">
+                Gratuita · Sin spam · Baja en 1 clic
+              </span>
 
-        <div className="max-w-3xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6 animate-pulse">
-            📬 Completamente gratuita · Sin spam · Darse de baja con 1 clic
-          </span>
+              <h1 className="text-3xl md:text-5xl font-medium text-[var(--text-primary)] tracking-tight leading-[1.08]">
+                Las mejores ofertas IT en tu bandeja de entrada
+              </h1>
 
-          <h1 className="text-4xl md:text-5xl lg:text-6xl font-black mb-6 tracking-tight leading-tight">
-            Las mejores ofertas IT<br />
-            <span className="bg-clip-text text-transparent bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500">
-              en tu bandeja de entrada
-            </span>
-          </h1>
+              <p className="text-[var(--text-secondary)] text-[16px] max-w-2xl leading-relaxed">
+                Únete a <strong className="text-[var(--text-primary)] font-medium">miles de desarrolladores</strong> que cada semana reciben una selección curada de ofertas de empleo tech en España con salario transparente, modalidad de trabajo y stack tecnológico.
+              </p>
 
-          <p className="text-indigo-200 text-lg md:text-xl max-w-2xl mx-auto leading-relaxed mb-10">
-            Únete a <strong className="text-white">miles de desarrolladores</strong> que cada semana reciben una selección curada de ofertas de empleo tech en España con salario transparente, modalidad de trabajo y stack tecnológico.
-          </p>
+              <div className="flex flex-wrap items-center gap-4 pt-2 font-mono text-[13px] text-[var(--text-muted)]">
+                <span><strong className="text-[var(--text-primary)] font-medium">+8.500</strong> suscriptores</span>
+                <span>·</span>
+                <span><strong className="text-[var(--text-primary)] font-medium">42%</strong> apertura</span>
+                <span>·</span>
+                <span><strong className="text-[var(--text-primary)] font-medium">4.8/5</strong> valoración</span>
+              </div>
+            </div>
 
-          {/* Formulario principal */}
-          <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-3xl p-6 md:p-8 max-w-xl mx-auto">
-            <SubscribeForm location="España" />
-          </div>
-
-          {/* Social proof */}
-          <div className="flex flex-wrap items-center justify-center gap-6 mt-8 text-sm text-indigo-300">
-            <span className="flex items-center gap-1.5">✅ <strong className="text-white">+8.500</strong> suscriptores activos</span>
-            <span className="text-indigo-600">·</span>
-            <span className="flex items-center gap-1.5">📈 <strong className="text-white">42%</strong> tasa de apertura</span>
-            <span className="text-indigo-600">·</span>
-            <span className="flex items-center gap-1.5">⭐ <strong className="text-white">4.8/5</strong> valoración media</span>
+            <div className="lg:col-span-5">
+              <div className="ledger-card p-6 bg-[var(--bg-canvas)]">
+                <SubscribeForm location="España" />
+              </div>
+            </div>
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 py-16">
+      <div className="wrap py-12">
 
         {/* Beneficios */}
-        <div className="text-center mb-12">
-          <h2 className="text-2xl md:text-3xl font-black text-gray-900 mb-3">¿Por qué suscribirse?</h2>
-          <p className="text-gray-500 text-sm max-w-lg mx-auto">Una newsletter diseñada por y para profesionales del sector IT.</p>
+        <div className="mb-8">
+          <h2 className="text-2xl font-medium text-[var(--text-primary)] mb-2">¿Por qué suscribirse?</h2>
+          <p className="text-[var(--text-secondary)] text-[14px]">Una newsletter diseñada por y para profesionales del sector IT.</p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-16">
-          {BENEFITS.map((b) => (
-            <div key={b.title} className="bg-white border border-gray-150 rounded-2xl p-6 shadow-sm flex gap-4 items-start hover:shadow-md transition-shadow">
-              <span className="text-3xl flex-shrink-0">{b.icon}</span>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-12">
+          {BENEFITS.map((b, idx) => (
+            <div key={b.title} className="ledger-card p-6 flex gap-4 items-start">
+              <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] shrink-0 mt-1">0{idx + 1}</span>
               <div>
-                <h3 className="font-bold text-gray-900 mb-1">{b.title}</h3>
-                <p className="text-gray-500 text-sm leading-relaxed">{b.desc}</p>
+                <h3 className="font-medium text-[var(--text-primary)] mb-1 text-[16px]">{b.title}</h3>
+                <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed">{b.desc}</p>
               </div>
             </div>
           ))}
         </div>
 
         {/* Ad Banner */}
-        <div className="mb-16">
+        <div className="mb-12">
           <AdBanner variant="inline" />
         </div>
 
         {/* Tecnologías cubiertas */}
-        <div className="bg-white border border-gray-150 rounded-3xl p-8 md:p-10 shadow-sm mb-16">
-          <div className="text-center mb-8">
-            <h2 className="text-xl md:text-2xl font-black text-gray-900 mb-2">Tecnologías que cubrimos</h2>
-            <p className="text-gray-500 text-sm">Filtramos y cubrimos las tecnologías con más demanda en el mercado español.</p>
+        <div className="ledger-card p-6 md:p-8 mb-12 bg-[var(--bg-surface)]">
+          <div className="mb-6">
+            <h2 className="text-xl md:text-2xl font-medium text-[var(--text-primary)] mb-1">Tecnologías que cubrimos</h2>
+            <p className="text-[var(--text-secondary)] text-[14px]">Filtramos y cubrimos las tecnologías con más demanda en el mercado español.</p>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {TECHNOLOGIES.map((tech) => (
               <Link
                 key={tech.slug}
                 href={`/trabajos/${tech.slug}`}
-                className="flex items-center gap-2.5 p-3.5 rounded-xl border border-gray-150 hover:border-indigo-300 hover:bg-indigo-50/50 transition-all group"
+                className="flex items-center justify-between p-3.5 min-h-[44px] rounded-[var(--r-md)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] hover:bg-[var(--bg-canvas)] transition-colors group"
               >
-                <span className="text-xl">{tech.emoji}</span>
-                <span className="font-semibold text-gray-800 text-sm group-hover:text-indigo-700 transition-colors">{tech.name}</span>
+                <span className="font-medium text-[var(--text-primary)] text-[14px] group-hover:text-[var(--accent-primary)] transition-colors">{tech.name}</span>
+                <span className="text-[var(--text-muted)] group-hover:text-[var(--accent-primary)]">→</span>
               </Link>
             ))}
           </div>
         </div>
 
         {/* Qué incluye cada edición */}
-        <div className="bg-gradient-to-br from-indigo-50 to-blue-50/40 border border-indigo-100 rounded-3xl p-8 md:p-10 mb-16">
-          <h2 className="text-xl md:text-2xl font-black text-gray-900 mb-6 text-center">¿Qué incluye cada edición?</h2>
+        <div className="ledger-card p-6 md:p-8 mb-12 bg-[var(--bg-surface)]">
+          <h2 className="text-xl md:text-2xl font-medium text-[var(--text-primary)] mb-6">¿Qué incluye cada edición?</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="text-center">
-              <div className="w-12 h-12 bg-indigo-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
-                <span className="text-2xl">💼</span>
-              </div>
-              <h3 className="font-bold text-gray-900 mb-1 text-sm">Top 5 ofertas de la semana</h3>
-              <p className="text-gray-500 text-xs leading-relaxed">Las mejores vacantes con salario visible, curadas por nuestro equipo editorial.</p>
+            <div>
+              <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block mb-2">01 · OFERTAS</span>
+              <h3 className="font-medium text-[var(--text-primary)] mb-1 text-[15px]">Top 5 ofertas de la semana</h3>
+              <p className="text-[var(--text-secondary)] text-[13px] leading-relaxed">Las mejores vacantes con salario visible, curadas por nuestro equipo editorial.</p>
             </div>
-            <div className="text-center">
-              <div className="w-12 h-12 bg-amber-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
-                <span className="text-2xl">📊</span>
-              </div>
-              <h3 className="font-bold text-gray-900 mb-1 text-sm">Pulso del mercado IT</h3>
-              <p className="text-gray-500 text-xs leading-relaxed">Tecnologías más demandadas esa semana, variaciones salariales y datos frescos de la BD.</p>
+            <div>
+              <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block mb-2">02 · DATOS</span>
+              <h3 className="font-medium text-[var(--text-primary)] mb-1 text-[15px]">Pulso del mercado IT</h3>
+              <p className="text-[var(--text-secondary)] text-[13px] leading-relaxed">Tecnologías más demandadas esa semana, variaciones salariales y datos frescos de la BD.</p>
             </div>
-            <div className="text-center">
-              <div className="w-12 h-12 bg-emerald-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
-                <span className="text-2xl">🎓</span>
-              </div>
-              <h3 className="font-bold text-gray-900 mb-1 text-sm">Recurso de la semana</h3>
-              <p className="text-gray-500 text-xs leading-relaxed">Un artículo, herramienta o consejo para mejorar tu carrera en el sector tecnológico.</p>
+            <div>
+              <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block mb-2">03 · GUÍA</span>
+              <h3 className="font-medium text-[var(--text-primary)] mb-1 text-[15px]">Recurso de la semana</h3>
+              <p className="text-[var(--text-secondary)] text-[13px] leading-relaxed">Un artículo, herramienta o consejo para mejorar tu carrera en el sector tecnológico.</p>
             </div>
           </div>
         </div>
 
         {/* CTA final */}
-        <div className="bg-indigo-950 rounded-3xl p-10 text-center text-white">
-          <h2 className="text-2xl md:text-3xl font-black mb-3">¿A qué esperas?</h2>
-          <p className="text-indigo-300 mb-8 text-sm leading-relaxed max-w-lg mx-auto">
+        <div className="bg-[var(--bg-inverse)] rounded-[var(--r-lg)] p-8 md:p-10 text-center text-[var(--text-inverse)]">
+          <h2 className="text-2xl md:text-3xl font-medium mb-3">¿A qué esperas?</h2>
+          <p className="text-[var(--text-muted-inverse)] mb-8 text-[14px] leading-relaxed max-w-lg mx-auto">
             Miles de profesionales del sector ya están recibiendo las mejores oportunidades de empleo tech cada semana. Únete gratis en menos de 30 segundos.
           </p>
-          <div className="max-w-md mx-auto">
+          <div className="max-w-md mx-auto text-left">
             <SubscribeForm location="España" />
           </div>
-          <p className="text-indigo-500 text-xs mt-6">
+          <p className="text-[var(--text-muted-inverse)] text-[13px] mt-6">
             Sin tarjeta de crédito. Sin compromisos.{' '}
-            <Link href="/darse-de-baja" className="hover:text-indigo-300 underline">Darse de baja</Link> en cualquier momento.
+            <Link href="/darse-de-baja" className="hover:text-white underline">Darse de baja</Link> en cualquier momento.
           </p>
         </div>
 

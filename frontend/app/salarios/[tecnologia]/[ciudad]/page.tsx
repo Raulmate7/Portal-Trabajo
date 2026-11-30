@@ -1,11 +1,8 @@
 import pool from '@/lib/db';
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import Link from 'next/link';
-import Breadcrumbs from '@/components/Breadcrumbs';
-import AdBanner from '@/components/AdBanner';
+import SalaryReportView from '@/components/SalaryReportView';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
-import { getJobSlug } from '@/lib/slug';
 import { TECH_DETAILS, DISPLAY_CITIES } from '@/lib/salarios';
 
 export const revalidate = 3600; // Cache 1 hora
@@ -314,235 +311,77 @@ export default async function SalarioTechCityPage({ params }: Props) {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 py-8">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} 
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }}
       />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }}
       />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(occupationJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(occupationJsonLd) }}
       />
-
-      <div className="max-w-5xl mx-auto px-4">
-        <Breadcrumbs items={breadcrumbItems} />
-
-        {/* Hero Section */}
-        <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white rounded-2xl p-8 md:p-12 mb-8 relative overflow-hidden shadow-xl">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-          <div className="relative z-10 max-w-3xl">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-4">
-              {techInfo.icon} Salarios de {techInfo.label} en {cityInfo.label}
-            </span>
-            <h1 className="text-3xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
-              Sueldo de desarrollador{' '}
-              <span className="bg-clip-text text-transparent bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500">
-                {techInfo.label}
-              </span>{' '}
-              {locText}
-            </h1>
-            <p className="text-gray-300 text-sm md:text-base leading-relaxed">
-              Analizamos la retribución salarial para el perfil de {techInfo.label} en {cityInfo.label}.
-              Descubre los salarios de referencia para programadores Junior, Mid y Senior en esta localización.
-            </p>
-          </div>
-        </div>
-
-        {/* Main Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
-          
-          {/* Stats & FAQ */}
-          <div className="lg:col-span-2 space-y-6">
-            
-            {/* Stats Card */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8">
-              <h2 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-                📊 Estadísticas Salariales
-              </h2>
-              
-              <div className="bg-indigo-50/50 rounded-xl p-6 text-center border border-indigo-100 mb-6">
-                <p className="text-xs font-bold text-indigo-900/60 uppercase tracking-widest mb-1">
-                  Sueldo Medio Estimado {locText}
-                </p>
-                <p className="text-5xl font-black text-indigo-950 mb-1">{formatEur(avg)}</p>
-                <span className="text-xs text-gray-500">
-                  {totalCount > 0 
-                    ? `Calculado en base a ${totalCount} ofertas de empleo localizadas` 
-                    : 'Estimación escalada en base a la media de la tecnología y coste de vida'}
-                </span>
-              </div>
-
-              {/* Progress bar */}
-              <div className="mb-8">
-                <div className="flex justify-between text-xs font-semibold text-gray-550 mb-2">
-                  <span>Mínimo: {formatEur(minVal)}</span>
-                  <span className="text-indigo-600 font-bold">Media: {formatEur(avg)}</span>
-                  <span>Máximo: {formatEur(maxVal)}</span>
-                </div>
-                <div className="relative h-3 bg-gray-100 rounded-full">
-                  <div 
-                    className="absolute top-0 left-0 h-full bg-gradient-to-r from-indigo-500 to-indigo-600 rounded-full"
-                    style={{ width: `${rangePercent}%` }}
-                  />
-                  <div 
-                    className="absolute top-1/2 -translate-y-1/2 w-4.5 h-4.5 bg-white border-3 border-indigo-600 rounded-full shadow-md"
-                    style={{ left: `calc(${rangePercent}% - 9px)` }}
-                  />
-                </div>
-              </div>
-
-              {/* Percentiles */}
-              <div className="grid grid-cols-2 gap-4">
-                {[
-                  { label: 'Junior (P25)', val: p25Val, desc: 'Sueldo inicial estimado' },
-                  { label: 'Mediana (P50)', val: med, desc: 'Punto medio de mercado' },
-                  { label: 'Senior (P75)', val: p75Val, desc: 'Perfiles experimentados' },
-                  { label: 'Máximo', val: maxVal, desc: 'Empresas top o remoto global' },
-                ].map((item) => (
-                  <div key={item.label} className="p-4 rounded-xl border border-gray-100 bg-gray-50/50">
-                    <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">{item.label}</p>
-                    <p className="text-lg font-black text-gray-800">{formatEur(item.val)}</p>
-                    <p className="text-[10px] text-gray-500 mt-0.5">{item.desc}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Análisis de Mercado Editorial Box */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8">
-              <h2 className="text-xl font-bold text-gray-900 mb-4">
-                📝 Análisis del Mercado para {techInfo.label} {locText}
-              </h2>
-              <p className="text-gray-700 text-sm leading-relaxed mb-4">
-                {dynamicMarketText}
-              </p>
-              <p className="text-gray-700 text-sm leading-relaxed">
-                Adicionalmente, factores como el dominio de metodologías ágiles, control de versiones (Git), y competencias en despliegue continuo (CI/CD) marcan una diferencia notable en el salario final ofrecido por las organizaciones contratantes en esta localización.
-              </p>
-            </div>
-
-            {/* Accordion FAQ */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8">
-              <h2 className="text-xl font-bold text-gray-900 mb-6">
-                💬 Preguntas Frecuentes sobre Salarios {locText}
-              </h2>
-              
-              <div className="space-y-4 divide-y divide-gray-100">
-                <div className="pt-4 first:pt-0">
-                  <h3 className="text-base font-bold text-indigo-950 mb-2">
-                    ¿Cuál es el sueldo medio de un programador {techInfo.label} {locText}?
-                  </h3>
-                  <p className="text-gray-700 text-sm leading-relaxed">
-                    El sueldo medio bruto de un desarrollador {techInfo.label} {locText} es de <strong>{formatEur(avg)}</strong> brutos al año.
-                    Esto suele estar influenciado por el tipo de empresa y el modelo de teletrabajo.
-                  </p>
-                </div>
-                <div className="pt-4">
-                  <h3 className="text-base font-bold text-indigo-950 mb-2">
-                    ¿Qué factores determinan la variación salarial en {cityInfo.label}?
-                  </h3>
-                  <p className="text-gray-700 text-sm leading-relaxed">
-                    Los factores fundamentales son los años de experiencia práctica en producción, el dominio de inglés 
-                    para empresas internacionales y el conocimiento secundario de arquitecturas cloud (como AWS o Docker).
-                  </p>
-                </div>
-                <div className="pt-4">
-                  <h3 className="text-base font-bold text-indigo-950 mb-2">
-                    ¿Cuánto gana un Senior {techInfo.label} en esta localización?
-                  </h3>
-                  <p className="text-gray-700 text-sm leading-relaxed">
-                    Un programador {techInfo.label} Senior con más de 5 años de trayectoria {locText} 
-                    puede esperar una remuneración estimada de entre <strong>{formatEur(p75Val)}</strong> y <strong>{formatEur(maxVal)}</strong> brutos al año.
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="mt-6">
-              <AdBanner variant="inline" tech={techSlug} />
-            </div>
-          </div>
-
-          {/* Sidebar */}
-          <div className="space-y-6">
-            
-            {/* Promo Card */}
-            <div className="bg-gradient-to-br from-indigo-900 to-indigo-950 text-white rounded-2xl p-6 shadow-sm border border-indigo-950 flex flex-col justify-between">
-              <div>
-                <h3 className="text-lg font-bold mb-2">🧮 Buscar otra ciudad</h3>
-                <p className="text-indigo-200 text-xs leading-relaxed mb-4">
-                  Consulta el sueldo medio nacional o explora los rangos salariales en otras capitales tecnológicas de España.
-                </p>
-              </div>
-              <Link 
-                href={`/salarios/${techSlug}`}
-                className="w-full text-center bg-white hover:bg-indigo-50 text-indigo-900 font-bold py-2.5 rounded-lg transition-colors text-sm"
-              >
-                Ver Comparativa {techInfo.label}
-              </Link>
-            </div>
-
-            {/* Recent Jobs */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-              <h3 className="text-base font-bold text-gray-950 mb-4">
-                💼 Ofertas {techInfo.label} {locText}
-              </h3>
-              
-              {recentJobs.length === 0 ? (
-                <p className="text-gray-500 text-xs text-center py-6">
-                  No hay ofertas activas localizadas para este perfil en este momento.
-                </p>
-              ) : (
-                <div className="space-y-4">
-                  {recentJobs.map((job: any) => (
-                    <div key={job.id} className="p-4 rounded-xl border border-gray-100 bg-gray-50/50 flex flex-col gap-2">
-                      <div>
-                        <Link href={`/job/${getJobSlug(job)}`} className="text-sm font-bold text-gray-900 hover:text-indigo-600 hover:underline line-clamp-1">
-                          {job.title}
-                        </Link>
-                        <p className="text-xs text-gray-500">{job.company}</p>
-                      </div>
-                      <div className="flex justify-between items-center text-[10px] text-gray-400">
-                        <span>📍 {job.location}</span>
-                        {job.salary && <span className="font-semibold text-gray-700">💰 {job.salary}</span>}
-                      </div>
-                    </div>
-                  ))}
-                  <Link 
-                    href={citySlug === 'remoto' ? `/trabajos/${techSlug}-remoto` : `/trabajos/${techSlug}-en-${citySlug}`}
-                    className="block text-center text-xs font-bold text-indigo-650 hover:underline pt-2"
-                  >
-                    Ver ofertas de {techInfo.label} {locText} →
-                  </Link>
-                </div>
-              )}
-            </div>
-
-            {/* Courses */}
-            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-center">
-              <h4 className="font-bold text-amber-900 text-sm mb-1">💡 Cursos recomendados</h4>
-              <p className="text-amber-700 text-xs leading-relaxed mb-4">
-                Mejora tu rango salarial adquiriendo competencias avanzadas de {techInfo.label}.
-              </p>
-              <a 
-                href={`https://trk.udemy.com/9VMAEj?ulp=${encodeURIComponent(`https://www.udemy.com/courses/search/?q=${techInfo.label}`)}`}
-                target="_blank" 
-                rel="noopener noreferrer sponsored"
-                className="inline-block bg-amber-500 hover:bg-amber-400 text-gray-900 font-bold px-4 py-2 rounded-lg text-xs transition-colors"
-              >
-                Ver Cursos →
-              </a>
-            </div>
-
-            <div className="lg:sticky lg:top-24">
-              <AdBanner variant="sidebar" tech={techSlug} />
-            </div>
-          </div>
-        </div>
-      </div>
-    </main>
+      <SalaryReportView
+        breadcrumbItems={breadcrumbItems}
+        eyebrow={`SALARIOS ${techInfo.label.toUpperCase()} · ${cityInfo.label.toUpperCase()}`}
+        title={`Sueldo de desarrollador ${techInfo.label} ${locText}`}
+        subtitle={`Analizamos la retribución salarial para el perfil de ${techInfo.label} en ${cityInfo.label}. Salarios de referencia para perfiles Junior, Mid y Senior.`}
+        avg={avg}
+        med={med}
+        p25={p25Val}
+        p75={p75Val}
+        minVal={minVal}
+        maxVal={maxVal}
+        totalCount={totalCount}
+        sampleNote={
+          totalCount > 0
+            ? `Calculado sobre ${totalCount} ofertas de empleo localizadas`
+            : 'Estimación escalada en base a la media nacional y coste de vida'
+        }
+        techLabel={techInfo.label}
+        techSlug={techSlug}
+        marketAnalysisTitle={`Análisis del mercado para ${techInfo.label} ${locText}`}
+        dynamicMarketText={dynamicMarketText}
+        secondaryMarketText="Adicionalmente, factores como el dominio de metodologías ágiles, control de versiones y despliegue continuo (CI/CD) marcan diferencias notables en la oferta final."
+        faqTitle={`Preguntas frecuentes sobre salarios ${locText}`}
+        faqs={[
+          {
+            question: `¿Cuál es el sueldo medio de un programador ${techInfo.label} ${locText}?`,
+            answer: (
+              <>
+                El sueldo medio bruto de un desarrollador {techInfo.label} {locText} es de{' '}
+                <strong className="font-medium text-[var(--text-primary)]">{formatEur(avg)}</strong> brutos al año, influenciado por el tipo de empresa y modalidad.
+              </>
+            ),
+          },
+          {
+            question: `¿Qué factores determinan la variación salarial en ${cityInfo.label}?`,
+            answer:
+              'Los factores fundamentales son los años de experiencia práctica en producción, el nivel de inglés para empresas internacionales y el conocimiento de arquitecturas cloud (AWS o Docker).',
+          },
+          {
+            question: `¿Cuánto gana un Senior ${techInfo.label} en esta localización?`,
+            answer: (
+              <>
+                Un programador {techInfo.label} Senior (+5 años) {locText} puede esperar una remuneración estimada de entre{' '}
+                <strong className="font-medium text-[var(--text-primary)]">{formatEur(p75Val)}</strong> y{' '}
+                <strong className="font-medium text-[var(--text-primary)]">{formatEur(maxVal)}</strong> brutos al año.
+              </>
+            ),
+          },
+        ]}
+        recentJobsTitle={`Ofertas ${techInfo.label} ${locText}`}
+        recentJobs={recentJobs}
+        allJobsHref={citySlug === 'remoto' ? `/trabajos/${techSlug}-remoto` : `/trabajos/${techSlug}-en-${citySlug}`}
+        allJobsLabel={`Ver ofertas de ${techInfo.label} ${locText} →`}
+        calculatorTitle="Buscar otra ciudad"
+        calculatorDesc="Consulta el sueldo medio nacional o explora los rangos salariales en otras capitales tecnológicas de España."
+        calculatorHref={`/salarios/${techSlug}`}
+        calculatorCtaLabel={`Ver comparativa ${techInfo.label} →`}
+      />
+    </>
   );
 }

@@ -12,21 +12,21 @@ export const metadata: Metadata = {
 
 export default function CookiesPage() {
   return (
-    <main className="min-h-screen bg-gray-50 py-12 px-4 md:px-8">
-      <div className="max-w-3xl mx-auto bg-white p-8 rounded-xl shadow-sm border border-gray-100">
-        <Link href="/" className="text-indigo-600 hover:underline mb-6 inline-block font-medium">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-12 px-4 md:px-8">
+      <div className="max-w-3xl mx-auto ledger-card p-8">
+        <Link href="/" className="link-arrow mb-6 inline-flex items-center min-h-[44px] font-medium text-[14px]">
           ← Volver al inicio
         </Link>
 
-        <h1 className="text-3xl font-bold text-gray-900 mb-2">Política de Cookies y Tecnologías de Seguimiento</h1>
-        <p className="text-gray-500 mb-8 text-sm">Última actualización: Noviembre de 2026 (Adaptada a las directrices AEPD y EDPB)</p>
+        <h1 className="text-3xl font-medium text-[var(--text-primary)] tracking-[-0.025em] mb-2">Política de Cookies y Tecnologías de Seguimiento</h1>
+        <p className="text-[var(--text-muted)] mb-8 text-[14px]">Última actualización: Noviembre de 2026 (Adaptada a las directrices AEPD y EDPB)</p>
 
-        <div className="mb-6 p-4 bg-indigo-50 border border-indigo-150 rounded-xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div className="mb-6 p-4 bg-[var(--bg-canvas)] border border-[var(--border-featured)] rounded-lg flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <div>
-            <p className="text-sm text-indigo-950 font-bold">¿Deseas modificar o revocar tu consentimiento?</p>
-            <p className="text-xs text-indigo-800">Puedes cambiar tus preferencias de cookies en cualquier momento con efecto inmediato.</p>
+            <p className="text-[14px] text-[var(--text-primary)] font-medium">¿Deseas modificar o revocar tu consentimiento?</p>
+            <p className="text-[13px] text-[var(--text-secondary)]">Puedes cambiar tus preferencias de cookies en cualquier momento con efecto inmediato.</p>
           </div>
-          <div className="shrink-0 bg-indigo-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-indigo-700 transition-colors">
+          <div className="shrink-0 btn-primary min-h-[44px] px-4 inline-flex items-center justify-center text-[13px] font-medium">
             <CookiePreferencesButton />
           </div>
         </div>
@@ -68,9 +68,9 @@ export default function CookiesPage() {
 
             {/* Inventario detallado de cookies conforme a la Guía AEPD */}
             <h3 className="font-bold text-gray-900 text-sm mt-5 mb-2">Tabla de Inventario de Tecnologías y Cookies Utilizadas</h3>
-            <div className="overflow-x-auto mt-2 border border-gray-200 rounded-xl">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-gray-100 text-gray-700 font-bold uppercase text-[10px] tracking-wider border-b border-gray-200">
+            <div className="overflow-x-auto mt-2 border border-[var(--border-subtle)] rounded-lg">
+              <table className="w-full text-left text-[13px]">
+                <thead className="bg-[var(--bg-subtle)] text-[var(--text-primary)] font-mono font-medium uppercase text-[13px] tracking-[0.04em] border-b border-[var(--border-subtle)]">
                   <tr>
                     <th className="p-2.5">Identificador</th>
                     <th className="p-2.5">Titular</th>
@@ -79,67 +79,67 @@ export default function CookiesPage() {
                     <th className="p-2.5">Caducidad</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 text-gray-650 bg-white">
-                  <tr className="hover:bg-gray-50/60">
-                    <td className="p-2.5 font-mono text-[11px] font-semibold text-gray-800">theme</td>
+                <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--text-secondary)] bg-[var(--bg-surface)]">
+                  <tr className="hover:bg-[var(--bg-canvas)]">
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">theme</td>
                     <td className="p-2.5">Propia</td>
-                    <td className="p-2.5"><span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Técnica</span></td>
+                    <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px] font-medium">Técnica</span></td>
                     <td className="p-2.5">Recordar la preferencia de tema visual (claro u oscuro).</td>
                     <td className="p-2.5">1 año</td>
                   </tr>
-                  <tr className="hover:bg-gray-50/60">
-                    <td className="p-2.5 font-mono text-[11px] font-semibold text-gray-800">cookies_consent</td>
+                  <tr className="hover:bg-[var(--bg-canvas)]">
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">cookies_consent</td>
                     <td className="p-2.5">Propia</td>
-                    <td className="p-2.5"><span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Técnica</span></td>
+                    <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px] font-medium">Técnica</span></td>
                     <td className="p-2.5">Almacenar las opciones de consentimiento otorgadas por el usuario.</td>
                     <td className="p-2.5">1 año</td>
                   </tr>
-                  <tr className="hover:bg-gray-50/60">
-                    <td className="p-2.5 font-mono text-[11px] font-semibold text-gray-800">saved_jobs</td>
+                  <tr className="hover:bg-[var(--bg-canvas)]">
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">saved_jobs</td>
                     <td className="p-2.5">Propia</td>
-                    <td className="p-2.5"><span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Técnica</span></td>
+                    <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px] font-medium">Técnica</span></td>
                     <td className="p-2.5">Guardar localmente las vacantes favoritas sin crear cuentas en el servidor.</td>
                     <td className="p-2.5">Persistente</td>
                   </tr>
-                  <tr className="hover:bg-gray-50/60">
-                    <td className="p-2.5 font-mono text-[11px] font-semibold text-gray-800">_ga, _ga_*</td>
+                  <tr className="hover:bg-[var(--bg-canvas)]">
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">_ga, _ga_*</td>
                     <td className="p-2.5">Google LLC</td>
-                    <td className="p-2.5"><span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">Analítica</span></td>
+                    <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--accent-primary)] text-[13px] font-medium">Analítica</span></td>
                     <td className="p-2.5">Métricas de tráfico agregadas. Sujeta a Google Consent Mode v2 denegado por defecto.</td>
                     <td className="p-2.5">Hasta 2 años</td>
                   </tr>
-                  <tr className="hover:bg-gray-50/60">
-                    <td className="p-2.5 font-mono text-[11px] font-semibold text-gray-800">__gads, __gpi, IDE</td>
+                  <tr className="hover:bg-[var(--bg-canvas)]">
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">__gads, __gpi, IDE</td>
                     <td className="p-2.5">Google LLC</td>
-                    <td className="p-2.5"><span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">Publicidad</span></td>
+                    <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-primary)] text-[13px] font-medium">Publicidad</span></td>
                     <td className="p-2.5">Impresión de anuncios y prevención de fraude publicitario en AdSense. Bloqueadas hasta consentimiento.</td>
                     <td className="p-2.5">13 meses</td>
                   </tr>
-                  <tr className="hover:bg-gray-50/60">
-                    <td className="p-2.5 font-mono text-[11px] font-semibold text-gray-800">__os_* / OneSignal</td>
+                  <tr className="hover:bg-[var(--bg-canvas)]">
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">__os_* / OneSignal</td>
                     <td className="p-2.5">OneSignal Inc.</td>
-                    <td className="p-2.5"><span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Funcional</span></td>
+                    <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--status-amber-tint)] text-[var(--status-amber)] text-[13px] font-medium">Funcional</span></td>
                     <td className="p-2.5">Token push en IndexedDB/localStorage. Bloqueado estrictamente hasta consentimiento expreso en cookies y permiso del navegador.</td>
                     <td className="p-2.5">Hasta revocación</td>
                   </tr>
-                  <tr className="hover:bg-gray-50/60">
-                    <td className="p-2.5 font-mono text-[11px] font-semibold text-gray-800">referrer_email</td>
+                  <tr className="hover:bg-[var(--bg-canvas)]">
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">referrer_email</td>
                     <td className="p-2.5">Propia</td>
-                    <td className="p-2.5"><span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Funcional</span></td>
+                    <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--status-amber-tint)] text-[var(--status-amber)] text-[13px] font-medium">Funcional</span></td>
                     <td className="p-2.5">Cookie httpOnly firmada para atribuir el programa de referidos cuando accedes desde un enlace de invitación (`/ref/[code]`).</td>
                     <td className="p-2.5">30 días</td>
                   </tr>
-                  <tr className="hover:bg-gray-50/60">
-                    <td className="p-2.5 font-mono text-[11px] font-semibold text-gray-800">admin_session</td>
+                  <tr className="hover:bg-[var(--bg-canvas)]">
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">admin_session</td>
                     <td className="p-2.5">Propia</td>
-                    <td className="p-2.5"><span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Técnica</span></td>
+                    <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px] font-medium">Técnica</span></td>
                     <td className="p-2.5">Cookie httpOnly de autenticación exclusiva para administradores en `/admin`.</td>
                     <td className="p-2.5">24 horas</td>
                   </tr>
-                  <tr className="hover:bg-gray-50/60">
-                    <td className="p-2.5 font-mono text-[11px] font-semibold text-gray-800">user_streak / streak_sig</td>
+                  <tr className="hover:bg-[var(--bg-canvas)]">
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">user_streak / streak_sig</td>
                     <td className="p-2.5">Propia</td>
-                    <td className="p-2.5"><span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Funcional</span></td>
+                    <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--status-amber-tint)] text-[var(--status-amber)] text-[13px] font-medium">Funcional</span></td>
                     <td className="p-2.5">Almacenamiento local y cookie httpOnly firmada para registrar la racha diaria de visitas (purgable al rechazar cookies opcionales).</td>
                     <td className="p-2.5">1 año</td>
                   </tr>

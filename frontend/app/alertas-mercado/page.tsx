@@ -87,78 +87,78 @@ export default async function MarketAlertsPage() {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 pb-16">
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(datasetJsonLd) }} />
 
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950 text-white py-16 px-4 relative overflow-hidden">
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            📡 Monitor de Tendencias en Tiempo Real
+      {/* Operate Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+            Monitor de Tendencias en Tiempo Real
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
             Alertas de Mercado IT
           </h1>
-          <p className="text-gray-300 text-sm md:text-base max-w-xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
             Analizamos continuamente miles de ofertas activas para detectar variaciones salariales, picos de demanda y oportunidades estratégicas.
           </p>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Alertas de Mercado' }
         ]} />
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
         
         {/* Main Column */}
         <div className="lg:col-span-2 space-y-8">
           <AdBanner variant="inline" />
 
           {/* Stats Bar */}
-          <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
+          <div className="ledger-card p-6 grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
             <div>
-              <span className="text-xs text-gray-400 font-bold block uppercase">Ofertas Monitorizadas</span>
-              <strong className="text-2xl font-black text-indigo-600">{marketStats.totalJobs.toLocaleString('es-ES')}</strong>
+              <span className="font-mono text-[13px] text-[var(--text-muted)] font-medium block uppercase">Ofertas Monitorizadas</span>
+              <strong className="text-2xl font-medium font-mono tabular-nums text-[var(--accent-primary)]">{marketStats.totalJobs.toLocaleString('es-ES')}</strong>
             </div>
             <div>
-              <span className="text-xs text-gray-400 font-bold block uppercase">% Teletrabajo Activo</span>
-              <strong className="text-2xl font-black text-emerald-600">{marketStats.remotePct}%</strong>
+              <span className="font-mono text-[13px] text-[var(--text-muted)] font-medium block uppercase">% Teletrabajo Activo</span>
+              <strong className="text-2xl font-medium font-mono tabular-nums text-[var(--status-emerald)]">{marketStats.remotePct}%</strong>
             </div>
             <div>
-              <span className="text-xs text-gray-400 font-bold block uppercase">Última Actualización</span>
-              <strong className="text-sm font-bold text-gray-700">{marketStats.updatedDate}</strong>
+              <span className="font-mono text-[13px] text-[var(--text-muted)] font-medium block uppercase">Última Actualización</span>
+              <strong className="text-[15px] font-medium text-[var(--text-primary)]">{marketStats.updatedDate}</strong>
             </div>
           </div>
 
           {/* Lista de Alertas */}
           <div className="space-y-4">
-            <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-              <span>🔔</span> Últimas Alertas Detectadas
+            <h2 className="text-xl font-medium text-[var(--text-primary)]">
+              Últimas Alertas Detectadas
             </h2>
 
             {STATIC_ALERTS.map((alert) => (
-              <div key={alert.id} className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+              <div key={alert.id} className="ledger-card p-6 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[13px] font-medium px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--border-subtle)]">
                     {alert.badge}
                   </span>
-                  <span className="text-xs text-gray-400">{alert.date}</span>
+                  <span className="font-mono text-[13px] text-[var(--text-muted)]">{alert.date}</span>
                 </div>
 
-                <h3 className="text-lg font-bold text-gray-900 leading-snug">
+                <h3 className="text-lg font-medium text-[var(--text-primary)] leading-snug">
                   {alert.title}
                 </h3>
 
-                <p className="text-xs text-gray-600 leading-relaxed">
+                <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
                   {alert.description}
                 </p>
 
                 <div className="pt-2">
-                  <Link href={`/trabajos/${alert.tech}`} className="text-xs font-bold text-indigo-600 hover:underline">
+                  <Link href={`/trabajos/${alert.tech}`} className="link-arrow text-[14px] font-medium min-h-[44px] inline-flex items-center">
                     Ver ofertas relacionadas con {alert.tech} &rarr;
                   </Link>
                 </div>

@@ -114,7 +114,7 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
 
   const badgeToneClasses: Record<'accent' | 'danger' | 'emerald' | 'amber', string> = {
     accent: 'bg-[var(--accent-tint)] text-[var(--accent-primary)] border-[var(--border-accent)]',
-    danger: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
+    danger: 'bg-[var(--status-danger-tint)] text-[var(--status-danger)] border-[var(--status-danger)]/25',
     emerald: 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25',
     amber: 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border-[var(--border-featured)]',
   };
@@ -147,14 +147,18 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
     <article
       data-variant={variant}
       data-sponsored={job.is_featured ? 'true' : undefined}
-      className="relative group ui-card ui-card-interactive rounded-xl p-4 sm:p-5 flex flex-col h-full"
+      className="relative group ledger-card ledger-card-interactive p-5 sm:p-6 flex flex-col h-full"
     >
-      {/* Cabecera: Logo + Título (stretched link) + Acciones rápidas */}
+      {job.is_featured && (
+        <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] rounded-l-[var(--r-lg)] bg-[var(--status-amber)]" />
+      )}
+
+      {/* Cabecera: Logo + Título (stretched link) + Acciones rápidas (44x44px) */}
       <div className="flex justify-between items-start gap-3">
         <div className="flex gap-3.5 items-start min-w-0 flex-1">
           <CompanyLogo company={job.company} size={10} />
           <div className="min-w-0 flex-1 flex flex-col gap-1">
-            <h3 className="text-[15px] sm:text-base font-semibold tracking-tight text-[var(--text-primary)] leading-snug line-clamp-2">
+            <h3 className="text-[17px] font-medium tracking-[-0.015em] text-[var(--text-primary)] leading-snug line-clamp-2 [overflow-wrap:anywhere]">
               <Link
                 href={detailUrl}
                 prefetch={prefetch}
@@ -164,16 +168,16 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
                 {displayTitle}
               </Link>
             </h3>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-secondary)]">
-              <span className="font-medium text-[var(--text-primary)] truncate max-w-[180px]">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[14px] text-[var(--text-secondary)]">
+              <span title={job.company} className="font-medium text-[var(--text-primary)] truncate max-w-[200px]">
                 {job.company}
               </span>
               <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
-              <span className="truncate max-w-[180px]">{job.location}</span>
+              <span title={job.location} className="truncate max-w-[200px]">{job.location}</span>
               {relativeTime && (
                 <>
                   <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums text-[11px] text-[var(--text-muted)]">
+                  <span className="font-mono tabular-nums text-[13px] text-[var(--text-muted)]">
                     {relativeTime}
                   </span>
                 </>
@@ -188,49 +192,49 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
         </div>
       </div>
 
-      {/* Metadatos técnicos: Salario mono + Categoría + Máx 2 badges prioritarios */}
-      <div className="flex flex-wrap items-center gap-1.5 mt-3">
+      {/* Metadatos técnicos: Salario mono + Máx 2 badges prioritarios (suelo >= 13px) */}
+      <div className="flex flex-wrap items-center gap-2 mt-3">
         <span
-          className={`font-mono tabular-nums text-[11px] font-medium px-2 py-0.5 rounded-md border shrink-0 ${
+          className={`font-mono tabular-nums text-[13px] font-medium px-2.5 py-1 rounded-[var(--r-sm)] border shrink-0 ${
             hasKnownSalary
               ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25'
               : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)]'
           }`}
         >
-          {hasKnownSalary ? displaySalary : (isEnglish ? 'Negotiable' : 'Consultar')}
+          {hasKnownSalary ? displaySalary : (isEnglish ? 'Salary not disclosed' : 'Salario no publicado')}
         </span>
 
-        {job.category && (
-          <span className="font-mono text-[11px] px-2 py-0.5 rounded-md border bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)] whitespace-nowrap">
-            {job.category}
+        {job.is_featured && (
+          <span className="font-mono text-[13px] font-medium px-2.5 py-1 rounded-[var(--r-sm)] border bg-[var(--status-amber-tint)] text-[var(--status-amber)] border-[var(--border-featured)] shrink-0">
+            {isEnglish ? 'Featured' : 'Destacada'}
           </span>
         )}
 
-        {visibleBadges.map(badge => (
+        {visibleBadges.map((badge) => (
           <span
             key={badge.key}
-            className={`font-mono tabular-nums text-[10px] font-semibold px-2 py-0.5 rounded-md border uppercase tracking-wider shrink-0 ${badgeToneClasses[badge.tone]}`}
+            className={`font-mono tabular-nums text-[13px] font-medium px-2.5 py-1 rounded-[var(--r-sm)] border shrink-0 ${badgeToneClasses[badge.tone]}`}
           >
             {badge.label}
           </span>
         ))}
       </div>
 
-      {/* Snippet */}
+      {/* Snippet (máx 72ch) */}
       {job.description_snippet && (
-        <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] line-clamp-2 leading-relaxed mt-2.5">
+        <p className="text-[14px] text-[var(--text-secondary)] line-clamp-2 leading-relaxed mt-3 max-w-[72ch] [overflow-wrap:anywhere]">
           {job.description_snippet}
         </p>
       )}
 
       {/* Pie de tarjeta */}
-      <div className="mt-auto pt-3.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="mt-auto pt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)]/70">
         <div className="flex flex-wrap items-center gap-1.5 relative z-10">
           {detectedTechs.map((t) => (
             <Link
               key={t.query}
               href={`/?q=${encodeURIComponent(t.label)}${isEnglish ? '&lang=en' : ''}`}
-              className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-accent)] transition-colors"
+              className="text-[13px] font-mono font-medium min-h-[28px] inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-accent)] transition-colors"
             >
               {t.label}
             </Link>
@@ -238,9 +242,9 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
           {detectedTech && (
             <Link
               href={`/salarios/${detectedTech}${queryParam}`}
-              className="text-[11px] font-mono text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors inline-flex items-center gap-1 ml-1"
+              className="text-[13px] font-mono text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors inline-flex items-center gap-1 ml-1"
             >
-              {isEnglish ? `Salaries` : `Salarios`}
+              {isEnglish ? 'Salaries' : 'Salarios'}
               <span aria-hidden="true">→</span>
             </Link>
           )}
@@ -248,7 +252,7 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
 
         <span
           aria-hidden="true"
-          className="text-xs font-medium text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] transition-colors inline-flex items-center gap-1"
+          className="text-[14px] font-medium text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] transition-colors inline-flex items-center gap-1"
         >
           {isEnglish ? 'View role' : 'Ver oferta'}
           <span>→</span>

@@ -87,12 +87,12 @@ function getCityEditorial(cityName: string, totalCount: number, averageSalary: n
       : `Tech salaries in ${cityName} vary widely depending on experience, seniority, and specific roles.`;
       
     return (
-      <div className="text-gray-700 leading-relaxed text-sm md:text-base space-y-4">
+      <div className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] space-y-4">
         <p>
-          Are you looking for job opportunities in the technology sector in <strong className="text-indigo-900">{cityName}</strong>? You have come to the right place. {cityName} is one of the main tech hubs in southern Europe, hosting thousands of startups, multinational corporate offices, and software development agencies.
+          Are you looking for job opportunities in the technology sector in <strong className="text-[var(--text-primary)] font-medium">{cityName}</strong>? You have come to the right place. {cityName} is one of the main tech hubs in southern Europe, hosting thousands of startups, multinational corporate offices, and software development agencies.
         </p>
         <p>
-          Currently, our portal lists <strong className="text-indigo-900">{totalCount} active job offers</strong> in this region. {salaryText} The local tech ecosystem stands out for its high demand in roles like Software Engineers (React, Node, Java, Python), DevOps Specialists, Cloud Architects, and Data Scientists.
+          Currently, our portal lists <strong className="text-[var(--text-primary)] font-medium">{totalCount} active job offers</strong> in this region. {salaryText} The local tech ecosystem stands out for its high demand in roles like Software Engineers (React, Node, Java, Python), DevOps Specialists, Cloud Architects, and Data Scientists.
         </p>
         <p>
           Whether you are looking for an on-site position in a modern tech office, a hybrid schedule with flexible hours, or a local team, we update our job board every 6 hours to bring you the latest hiring options. Explore the listings below and apply today to boost your career.
@@ -106,12 +106,12 @@ function getCityEditorial(cityName: string, totalCount: number, averageSalary: n
     : `Las bandas salariales en la provincia de ${cityName} varían de forma importante según los niveles de experiencia, perfiles y las tecnologías solicitadas.`;
 
   return (
-    <div className="text-gray-700 leading-relaxed text-sm md:text-base space-y-4">
+    <div className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] space-y-4">
       <p>
-        ¿Estás buscando dar el siguiente salto en tu carrera tecnológica en la zona de <strong className="text-indigo-900">{cityName}</strong>? Has llegado al portal idóneo. {cityName} se consolida año tras año como uno de los motores de empleo e innovación del sector tecnológico nacional, concentrando un gran tejido de startups innovadoras y sedes de grandes multinacionales.
+        ¿Estás buscando dar el siguiente salto en tu carrera tecnológica en la zona de <strong className="text-[var(--text-primary)] font-medium">{cityName}</strong>? Has llegado al portal idóneo. {cityName} se consolida año tras año como uno de los motores de empleo e innovación del sector tecnológico nacional, concentrando un gran tejido de startups innovadoras y sedes de grandes multinacionales.
       </p>
       <p>
-        Actualmente recopilamos un total de <strong className="text-indigo-900">{totalCount} ofertas de empleo activas</strong> en la región. {salaryText} El ecosistema local destaca por una alta demanda en especialidades como Ingeniería de Software (React, Node, Java, Python), perfiles DevOps/Cloud, administradores de sistemas y analistas de datos.
+        Actualmente recopilamos un total de <strong className="text-[var(--text-primary)] font-medium">{totalCount} ofertas de empleo activas</strong> en la región. {salaryText} El ecosistema local destaca por una alta demanda en especialidades como Ingeniería de Software (React, Node, Java, Python), perfiles DevOps/Cloud, administradores de sistemas y analistas de datos.
       </p>
       <p>
         Tanto si buscas un puesto 100% presencial en oficinas modernas en el centro de la ciudad, un modelo híbrido flexible con teletrabajo o un proyecto estable a largo plazo, actualizamos nuestros listados cada 6 horas para que no te pierdas nada. Te invitamos a explorar las vacantes disponibles abajo y postularte hoy mismo.
@@ -236,76 +236,86 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 
       />
 
-      {/* Hero Section Technical Luxury */}
-      <section className="relative bg-[#090C10] text-white border-b border-white/[0.08] overflow-hidden py-14 px-4 sm:px-6 lg:px-8">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(99,102,241,0.14),transparent_60%)] pointer-events-none" />
-        
-        <div className="relative max-w-5xl mx-auto text-center z-10">
-          <span className="inline-flex items-center gap-2 font-mono text-xs text-slate-300 bg-white/[0.05] border border-white/[0.1] px-3 py-1 rounded-full mb-5 uppercase tracking-wider">
-            <span className="w-1.5 h-1.5 rounded-full bg-indigo-400" aria-hidden="true" />
-            {isEnglish ? `Jobs in ${cityName}` : isCatalan ? `Feina a ${cityName}` : isBasque ? `Lanak ${cityName}n` : `Empleo en ${cityName}`}
-          </span>
-          <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-white mb-5 leading-tight">
-            {isEnglish
-              ? `Tech and Programming Jobs in `
-              : isCatalan
-              ? `Feina d'Informàtica i Desenvolupament a `
-              : isBasque
-              ? `Informatika eta Garapen Lanak hemen: `
-              : `Trabajo de Informática y Desarrollo en `}
-            <span className="text-indigo-400">{cityName}</span>
-          </h1>
-          <p className="text-base sm:text-lg text-slate-400 max-w-3xl mx-auto leading-relaxed mb-8">
-            {isEnglish
-              ? `Find your next role in React, Python, Java, DevOps, Cloud, and Data in ${cityName}. We compile active opportunities daily.`
-              : isCatalan
-              ? `Troba ofertes de programació, sistemes, dades i núvol a ${cityName}. Recopilem oportunitats actives diàriament.`
-              : isBasque
-              ? `Aurkitu programazio, sistema, datu eta hodeiko lan-eskaintzak ${cityName}n. Egunero biltzen ditugu aukera aktiboak.`
-              : `Encuentra ofertas en programación, sistemas, datos y gestión en ${cityName}. Recopilamos oportunidades activas a diario.`
-            }
-          </p>
+      {/* Cabecera Operativa Compacta */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-5">
+          <Breadcrumbs items={breadcrumbItems} />
 
-          {/* Estadísticas de la ciudad */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 max-w-3xl mx-auto mt-10">
-            <div className="bg-white/[0.04] border border-white/[0.08] rounded-xl p-5">
-              <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-white">{stats.total}</p>
-              <p className="font-mono text-[11px] text-slate-400 mt-1.5 uppercase tracking-wider">
-                {isEnglish ? 'Active vacancies' : isCatalan ? 'Vacants actives' : isBasque ? 'Lanpostu aktiboak' : 'Vacantes activas'}
-              </p>
+          <div className="max-w-3xl space-y-2.5">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+              {isEnglish ? `TECH HUB · ${cityName.toUpperCase()}` : isCatalan ? `FEINA TECH · ${cityName.toUpperCase()}` : isBasque ? `LANAK · ${cityName.toUpperCase()}` : `EMPLEO TECH · ${cityName.toUpperCase()}`}
+            </span>
+            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+              {isEnglish
+                ? `Tech and programming jobs in ${cityName}`
+                : isCatalan
+                ? `Feina d'informàtica i desenvolupament a ${cityName}`
+                : isBasque
+                ? `Informatika eta garapen lanak hemen: ${cityName}`
+                : `Trabajo de informática y desarrollo en ${cityName}`}
+            </h1>
+            <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
+              {isEnglish
+                ? `Active roles in React, Python, Java, DevOps, Cloud, and Data in ${cityName}. Updated every 6 hours.`
+                : isCatalan
+                ? `Ofertes de programació, sistemes, dades i núvol a ${cityName}. Actualitzades cada 6 hores.`
+                : isBasque
+                ? `Programazio, sistema, datu eta hodeiko lan-eskaintzak ${cityName}n. 6 orduro eguneratua.`
+                : `Vacantes activas de programación, sistemas, datos y cloud en ${cityName}. Actualizadas cada 6 horas.`}
+            </p>
+          </div>
+
+          {/* Banda de Resumen de Mercado en 1 fila (4 celdas) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 border border-[var(--border-subtle)] rounded-[var(--r-md)] bg-[var(--bg-canvas)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-subtle)]">
+            <div className="p-4">
+              <span className="block font-mono text-[13px] text-[var(--text-muted)]">
+                {isEnglish ? 'Active roles' : isCatalan ? 'Vacants actives' : isBasque ? 'Lanpostu aktiboak' : 'Vacantes activas'}
+              </span>
+              <span className="font-mono tabular-nums text-[22px] font-medium text-[var(--text-primary)]">
+                {stats.total.toLocaleString('es-ES')}
+              </span>
             </div>
-            <div className="bg-white/[0.04] border border-white/[0.08] rounded-xl p-5">
-              <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-emerald-400">
+            <div className="p-4">
+              <span className="block font-mono text-[13px] text-[var(--text-muted)]">
+                {isEnglish ? 'Estimated avg salary' : isCatalan ? 'Salari mitjà estimat' : isBasque ? 'Batez besteko soldata' : 'Salario medio estimado'}
+              </span>
+              <span className="font-mono tabular-nums text-[22px] font-medium text-[var(--status-emerald)]">
                 {stats.avgSalary ? `${stats.avgSalary.toLocaleString('es-ES')}€` : '38.500€'}
-              </p>
-              <p className="font-mono text-[11px] text-slate-400 mt-1.5 uppercase tracking-wider">
-                {isEnglish ? 'Estimated average salary' : isCatalan ? 'Salari mitjà estimat' : isBasque ? 'Batez besteko soldata' : 'Salario medio estimado'}
-              </p>
+              </span>
             </div>
-            <div className="bg-white/[0.04] border border-white/[0.08] rounded-xl p-5 col-span-1 sm:col-span-2 md:col-span-1">
-              <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-white">6h</p>
-              <p className="font-mono text-[11px] text-slate-400 mt-1.5 uppercase tracking-wider">
-                {isEnglish ? 'Update cadence' : 'Frecuencia de actualización'}
-              </p>
+            <div className="p-4">
+              <span className="block font-mono text-[13px] text-[var(--text-muted)]">
+                {isEnglish ? 'Hub' : 'Localización'}
+              </span>
+              <span className="font-mono text-[18px] font-medium text-[var(--text-primary)] truncate block">
+                {cityName}
+              </span>
+            </div>
+            <div className="p-4">
+              <span className="block font-mono text-[13px] text-[var(--text-muted)]">
+                {isEnglish ? 'Update cadence' : 'Actualización'}
+              </span>
+              <span className="font-mono tabular-nums text-[22px] font-medium text-[var(--text-primary)]">
+                &lt; 6h
+              </span>
             </div>
           </div>
         </div>
-      </section>
+      </header>
 
       {/* Enlaces Rápidos a Tecnologías de esta ciudad (Interlinking SEO) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-4">
-        <div className="text-center max-w-3xl mx-auto mb-7">
-          <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-            {isEnglish ? `Search Jobs in ${cityName} by Tech` : `Buscar empleo en ${cityName} por tecnología`}
-          </h3>
-          <p className="text-sm text-[var(--text-secondary)] mt-1.5">
-            {isEnglish 
-              ? `Access direct listings for the most popular technical profiles in the ${cityName} tech hub.` 
-              : `Accede directamente a los listados específicos de las especialidades más demandadas en el mercado informático de ${cityName}.`
-            }
+      <section className="wrap pt-8 pb-4 space-y-4">
+        <div className="max-w-3xl">
+          <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+            {isEnglish ? `Search jobs in ${cityName} by stack` : `Buscar empleo en ${cityName} por tecnología`}
+          </h2>
+          <p className="text-[14px] text-[var(--text-secondary)] mt-1 mb-0">
+            {isEnglish
+              ? `Direct listings for the most requested technical profiles in ${cityName}.`
+              : `Acceso directo a las especialidades más demandadas en el mercado informático de ${cityName}.`}
           </p>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-5xl mx-auto">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
             { name: 'React', slug: 'react', tag: 'FE' },
             { name: 'Node.js', slug: 'node', tag: 'BE' },
@@ -319,12 +329,12 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
             <Link
               key={tech.slug}
               href={`/trabajos/${tech.slug}-en-${citySlug}${queryParam}`}
-              className="ui-card ui-card-interactive flex items-center gap-3 p-3.5 rounded-xl group"
+              className="ledger-card ledger-card-interactive flex items-center gap-3 p-3.5 min-h-[52px] group"
             >
-              <span className="w-8 h-8 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[11px] font-semibold text-[var(--accent-primary)] flex items-center justify-center shrink-0">
+              <span className="w-9 h-9 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] font-medium text-[var(--accent-primary)] flex items-center justify-center shrink-0">
                 {tech.tag}
               </span>
-              <span className="text-xs font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
+              <span className="text-[14px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
                 {tech.name}
               </span>
             </Link>
@@ -333,26 +343,22 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
       </section>
 
       {/* Layout Principal de Contenido */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-[var(--border-subtle)] mt-6">
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-          
+      <div className="wrap py-8 border-t border-[var(--border-subtle)] mt-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Columna de Ofertas */}
-          <div className="lg:col-span-3 space-y-6">
-            
-            <Breadcrumbs items={breadcrumbItems} />
-
+          <div className="lg:col-span-8 space-y-6">
             {/* Editorial por Ciudad */}
-            <div className="ui-card p-6 md:p-7 rounded-xl">
-              <h2 className="text-lg font-semibold tracking-tight text-[var(--text-primary)] mb-3">
-                {isEnglish ? `The Tech Job Market in ${cityName}` : `El Mercado Laboral Tecnológico en ${cityName}`}
+            <div className="ledger-card p-6 md:p-7">
+              <h2 className="text-[18px] font-medium tracking-[-0.015em] text-[var(--text-primary)] mb-2.5 mt-0">
+                {isEnglish ? `The tech job market in ${cityName}` : `El mercado laboral tecnológico en ${cityName}`}
               </h2>
-              <div className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              <div className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
                 {getCityEditorial(cityName, stats.total, stats.avgSalary, isEnglish)}
               </div>
             </div>
 
-            <h3 className="text-lg font-semibold tracking-tight text-[var(--text-primary)] pt-2">
-              {isEnglish ? `Recent Tech Offers in ${cityName}` : `Ofertas de Empleo IT Recientes en ${cityName}`}
+            <h3 className="text-[18px] font-medium tracking-[-0.015em] text-[var(--text-primary)] pt-1 m-0">
+              {isEnglish ? `Recent tech offers in ${cityName}` : `Ofertas de empleo IT recientes en ${cityName}`}
             </h3>
             
             {jobs && jobs.length > 0 ? (
@@ -438,7 +444,7 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
           </div>
 
           {/* Sidebar */}
-          <aside className="lg:col-span-1 space-y-5">
+          <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-[88px]">
             <SubscribeForm location={cityName} />
             <PushSubscribe />
             <div className="space-y-6">

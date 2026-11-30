@@ -180,77 +180,78 @@ export default async function ConvertirseEnPage({ params }: Props) {
   };
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-6xl min-h-screen font-sans">
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(howToJsonLd) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} />
 
-      <Breadcrumbs items={breadcrumbItems} />
-
-      {/* Hero premium */}
-      <div className="mb-10 text-center max-w-4xl mx-auto bg-gradient-to-r from-indigo-900 to-purple-900 p-10 rounded-3xl text-white shadow-xl relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_50%)]"></div>
-        <div className="relative z-10 max-w-2xl mx-auto">
-          <span className="inline-flex items-center gap-1 bg-amber-500/20 border border-amber-400/30 text-amber-200 text-xs font-black px-3.5 py-1.5 rounded-full mb-5 uppercase tracking-widest">
-            🎓 Guía de Carrera IT 2026
+      {/* Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium px-3 py-1 rounded-[var(--r-sm)] mb-4 uppercase tracking-wider">
+            Guía de Carrera IT 2026
           </span>
-          <h1 className="text-3xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
             {data.title}
           </h1>
-          <p className="text-gray-300 text-base md:text-lg leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[16px] leading-relaxed max-w-2xl">
             {data.description}
           </p>
         </div>
+      </header>
+
+      <div className="wrap pt-6">
+        <Breadcrumbs items={breadcrumbItems} />
       </div>
 
       {/* AdSense Horizontal */}
-      <div className="mb-8">
+      <div className="wrap my-6">
         <AdBanner variant="inline" />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="wrap grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Main Column */}
-        <div className="lg:col-span-2 space-y-10">
+        <div className="lg:col-span-8 space-y-8">
           
-          {/* Métricas del mercado reales (Queried from DB) */}
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-lg p-6 grid grid-cols-1 sm:grid-cols-2 gap-6 items-center">
-            <div className="p-5 bg-indigo-50/50 rounded-xl border border-indigo-100 flex flex-col justify-center items-center text-center">
-              <h3 className="text-xs font-bold text-indigo-900 uppercase tracking-wider mb-1">Sueldo Promedio España</h3>
-              <p className="text-3xl font-extrabold text-indigo-700 m-0">
+          {/* Métricas del mercado reales */}
+          <div className="ledger-card p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center bg-[var(--bg-surface)]">
+            <div className="p-5 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)] text-center">
+              <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-1">Sueldo Promedio España</h3>
+              <p className="text-3xl font-medium font-mono tabular-nums text-[var(--accent-primary)] m-0">
                 {averageSalary ? `${averageSalary.toLocaleString('es-ES')}€` : '37.500€'}
               </p>
-              <span className="text-[10px] text-gray-500 mt-1">Bruto anual promedio estimado</span>
+              <span className="text-[13px] text-[var(--text-secondary)] mt-1 block">Bruto anual promedio estimado</span>
             </div>
 
-            <div className="p-5 bg-purple-50/50 rounded-xl border border-purple-100 flex flex-col justify-center items-center text-center">
-              <h3 className="text-xs font-bold text-purple-900 uppercase tracking-wider mb-1">Vacantes Activas en el Portal</h3>
-              <p className="text-3xl font-extrabold text-purple-700 m-0">{totalCount}</p>
-              <span className="text-[10px] text-gray-500 mt-1">Ofertas reales listas para aplicar</span>
+            <div className="p-5 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)] text-center">
+              <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-1">Vacantes Activas en el Portal</h3>
+              <p className="text-3xl font-medium font-mono tabular-nums text-[var(--status-emerald)] m-0">{totalCount}</p>
+              <span className="text-[13px] text-[var(--text-secondary)] mt-1 block">Ofertas reales listas para aplicar</span>
             </div>
           </div>
 
           {/* Roadmap paso a paso */}
           <div className="space-y-6">
-            <h2 className="text-2xl font-black text-gray-900 flex items-center gap-2">
-              <span>🗺️</span> Ruta de Aprendizaje Detallada
+            <h2 className="text-2xl font-medium text-[var(--text-primary)]">
+              Ruta de Aprendizaje Detallada
             </h2>
-            <div className="relative border-l border-indigo-200/80 ml-4 pl-6 space-y-8">
+            <div className="relative border-l border-[var(--border-subtle)] ml-3 pl-6 space-y-6">
               {data.steps.map((step, idx) => (
                 <div key={idx} id={`step-${idx + 1}`} className="relative">
                   {/* Point */}
-                  <span className="absolute -left-[35px] top-0.5 w-6 h-6 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center text-xs shadow-md border-2 border-white">
+                  <span className="absolute -left-[37px] top-1 w-6 h-6 rounded-[var(--r-sm)] bg-[var(--accent-primary)] text-white font-mono font-medium flex items-center justify-center text-[13px] tabular-nums">
                     {idx + 1}
                   </span>
                   
                   {/* Content */}
-                  <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
-                    <h3 className="text-lg font-bold text-gray-900 mb-2">{step.title}</h3>
-                    <p className="text-gray-650 text-sm leading-relaxed mb-4">{step.description}</p>
+                  <div className="ledger-card p-5 bg-[var(--bg-surface)]">
+                    <h3 className="text-lg font-medium text-[var(--text-primary)] mb-2">{step.title}</h3>
+                    <p className="measure text-[var(--text-secondary)] text-[15px] leading-[1.65] mb-4">{step.description}</p>
                     
                     {/* Skills badges */}
                     <div className="flex flex-wrap gap-2">
                       {step.skills.map((skill) => (
-                        <span key={skill} className="text-[10px] font-bold bg-gray-50 text-gray-600 border border-gray-200/60 px-2 py-0.5 rounded">
+                        <span key={skill} className="font-mono text-[13px] font-medium bg-[var(--bg-canvas)] text-[var(--text-primary)] border border-[var(--border-subtle)] px-2.5 py-0.5 rounded-[var(--r-sm)]">
                           {skill}
                         </span>
                       ))}
@@ -268,32 +269,36 @@ export default async function ConvertirseEnPage({ params }: Props) {
 
           {/* FAQ Accordion */}
           {data.faq.length > 0 && (
-            <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-6">
-              <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2 m-0 mb-4">
-                <span>❓</span> Preguntas Frecuentes
+            <div className="ledger-card p-6 space-y-5 bg-[var(--bg-surface)]">
+              <h2 className="text-xl font-medium text-[var(--text-primary)] m-0">
+                Preguntas Frecuentes
               </h2>
-              <div className="space-y-6 divide-y divide-gray-100">
+              <div className="space-y-5 divide-y divide-[var(--border-subtle)]">
                 {data.faq.map((item, idx) => (
                   <div key={idx} className={idx > 0 ? "pt-4" : ""}>
-                    <h3 className="text-base font-bold text-gray-800 mb-2">{item.question}</h3>
-                    <p className="text-sm text-gray-600 leading-relaxed m-0">{item.answer}</p>
+                    <h3 className="text-base font-medium text-[var(--text-primary)] mb-1.5">{item.question}</h3>
+                    <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed m-0">{item.answer}</p>
                   </div>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Cursos afiliados de Udemy */}
-          <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-100 rounded-2xl p-6 shadow-sm">
-            <h3 className="text-lg font-bold text-amber-900 mb-2">🎓 Cursos de Formación Recomendados</h3>
-            <p className="text-amber-800 text-xs leading-relaxed mb-4">
-              Acelera tu aprendizaje con cursos de formación certificados por instructores expertos de Udemy con un descuento especial.
+          {/* Cursos afiliados de Udemy (Native Technical Ledger Card) */}
+          <div className="relative ledger-card p-6 overflow-hidden">
+            <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />
+            <span className="inline-block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--status-amber)] bg-[var(--status-amber-tint)] px-2.5 py-0.5 rounded-[var(--r-sm)] mb-2">
+              [CURSO] · Patrocinado · Udemy
+            </span>
+            <h3 className="text-lg font-medium text-[var(--text-primary)] mb-1.5">Cursos de Formación Recomendados</h3>
+            <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed mb-4">
+              Acelera tu aprendizaje con cursos de formación certificados por instructores expertos de Udemy.
             </p>
             <a 
               href={`https://trk.udemy.com/9VMAEj?ulp=https%3A%2F%2Fwww.udemy.com%2Fcourses%2Fsearch%2F%3Fq%3D${encodeURIComponent(data.techKey)}`}
               target="_blank" 
-              rel="noopener noreferrer" 
-              className="inline-block bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-2 rounded-xl text-xs transition"
+              rel="noopener noreferrer sponsored" 
+              className="btn-secondary min-h-[44px] inline-flex items-center px-5 text-[14px] font-medium"
             >
               Explorar Cursos en Udemy &rarr;
             </a>
@@ -302,28 +307,28 @@ export default async function ConvertirseEnPage({ params }: Props) {
         </div>
 
         {/* Sidebar Column */}
-        <div className="lg:col-span-1 space-y-6">
+        <div className="lg:col-span-4 space-y-6">
           <SubscribeForm location={data.title} />
 
           {/* Vacantes relacionadas activas en la BD */}
           {relatedJobs.length > 0 && (
-            <div className="bg-white p-5 rounded-2xl border border-gray-150 shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-gray-950 flex items-center gap-1.5">
-                <span>💼</span> Vacantes Recientes
+            <div className="ledger-card p-5 space-y-4">
+              <h3 className="text-[14px] font-medium text-[var(--text-primary)]">
+                Vacantes Recientes
               </h3>
               <div className="space-y-3">
                 {relatedJobs.map((job: any) => (
-                  <div key={job.id} className="text-xs p-3 rounded-lg bg-gray-50 border border-gray-100 hover:border-indigo-200 transition-all">
-                    <Link href={`/job/${job.id}`} className="font-bold text-indigo-900 hover:underline block leading-snug">
+                  <div key={job.id} className="text-[13px] p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition-colors">
+                    <Link href={`/job/${job.id}`} className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline block leading-snug">
                       {job.title}
                     </Link>
-                    <span className="text-gray-500 mt-1 block">{job.company} • {job.location}</span>
+                    <span className="text-[var(--text-secondary)] mt-1 block">{job.company} · {job.location}</span>
                   </div>
                 ))}
               </div>
               <Link 
                 href={`/trabajos/${data.techKey}`}
-                className="text-xs font-bold text-indigo-650 hover:text-indigo-800 block text-center mt-2 hover:underline"
+                className="link-arrow text-[13px] font-medium block text-center mt-2"
               >
                 Ver todas las ofertas &rarr;
               </Link>
@@ -335,6 +340,6 @@ export default async function ConvertirseEnPage({ params }: Props) {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

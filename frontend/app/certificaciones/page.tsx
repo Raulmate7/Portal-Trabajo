@@ -42,7 +42,7 @@ export default function CertificacionesIndexPage() {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 pb-16">
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(collectionJsonLd) }}
@@ -61,30 +61,29 @@ export default function CertificacionesIndexPage() {
         }}
       />
 
-      {/* Hero Header */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            🎓 Acreditaciones Oficiales IT 2026
+      {/* Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+            Acreditaciones Oficiales IT 2026
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
             Guías de Certificaciones IT
           </h1>
-          <p className="text-gray-300 text-sm md:text-base max-w-xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
             Impulsa tu carrera técnica. Consulta temarios, precios oficiales, duraciones de examen y el incremento salarial estimado para cada certificación.
           </p>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-6xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Certificaciones IT' }
         ]} />
       </div>
 
-      <div className="max-w-6xl mx-auto px-4 py-8 space-y-10">
+      <div className="wrap py-8 space-y-10">
         <AdBanner variant="inline" />
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -92,36 +91,33 @@ export default function CertificacionesIndexPage() {
             <Link
               key={cert.slug}
               href={`/certificaciones/${cert.slug}`}
-              className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm hover:shadow-md hover:border-indigo-200 transition-all flex flex-col justify-between group"
+              className="ledger-card ledger-card-interactive p-6 flex flex-col justify-between group"
             >
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-3xl p-2 bg-indigo-50 rounded-xl border border-indigo-100">
-                    {cert.badgeEmoji}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[13px] text-[var(--accent-primary)] font-medium uppercase tracking-wider">
+                    {cert.provider}
                   </span>
-                  <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-md border border-emerald-100">
+                  <span className="font-mono text-[13px] font-medium bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] px-2.5 py-0.5 rounded-[var(--r-sm)] border border-[var(--border-featured)] tabular-nums">
                     Impacto: {cert.salaryImpact.salaryBoostPercentage}
                   </span>
                 </div>
 
-                <div>
-                  <span className="text-xs text-indigo-600 font-bold uppercase tracking-wider">{cert.provider}</span>
-                  <h2 className="text-lg font-bold text-gray-900 group-hover:text-indigo-600 transition-colors mt-0.5 leading-snug">
-                    {cert.title}
-                  </h2>
-                </div>
+                <h2 className="text-lg font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors leading-snug">
+                  {cert.title}
+                </h2>
 
-                <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">
+                <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed line-clamp-3">
                   {cert.description}
                 </p>
               </div>
 
-              <div className="pt-6 border-t border-gray-100 mt-4 space-y-2">
-                <div className="flex justify-between text-xs text-gray-600">
+              <div className="pt-5 border-t border-[var(--border-subtle)] mt-5 space-y-2">
+                <div className="flex justify-between text-[13px] text-[var(--text-secondary)]">
                   <span>Sueldo estimado:</span>
-                  <strong className="text-gray-900">{cert.salaryImpact.averageSalaryWithCert}</strong>
+                  <strong className="font-mono tabular-nums font-medium text-[var(--text-primary)]">{cert.salaryImpact.averageSalaryWithCert}</strong>
                 </div>
-                <span className="text-xs font-bold text-indigo-600 inline-flex items-center gap-1 group-hover:gap-2 transition-all">
+                <span className="link-arrow text-[14px] font-medium inline-flex items-center gap-1">
                   Ver Guía de Examen →
                 </span>
               </div>

@@ -61,7 +61,7 @@ export default function PremiumForm() {
 
       <form onSubmit={handleSubmit} className="space-y-5">
         <div>
-          <label htmlFor="name" className="block text-sm font-medium text-gray-300 mb-1.5">
+          <label htmlFor="name" className="block text-[14px] font-medium text-[var(--text-primary)] mb-1.5">
             Nombre completo
           </label>
           <input
@@ -71,12 +71,12 @@ export default function PremiumForm() {
             required
             disabled={status === "loading"}
             placeholder="Ej: Ana García"
-            className="w-full px-4 py-3 rounded-xl bg-gray-800 border border-gray-700 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 transition-all disabled:opacity-50"
+            className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors disabled:opacity-50"
           />
         </div>
 
         <div>
-          <label htmlFor="email" className="block text-sm font-medium text-gray-300 mb-1.5">
+          <label htmlFor="email" className="block text-[14px] font-medium text-[var(--text-primary)] mb-1.5">
             Email profesional
           </label>
           <input
@@ -86,12 +86,12 @@ export default function PremiumForm() {
             required
             disabled={status === "loading"}
             placeholder="ana@empresa.com"
-            className="w-full px-4 py-3 rounded-xl bg-gray-800 border border-gray-700 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 transition-all disabled:opacity-50"
+            className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors disabled:opacity-50"
           />
         </div>
 
         <div>
-          <label htmlFor="stack" className="block text-sm font-medium text-gray-300 mb-1.5">
+          <label htmlFor="stack" className="block text-[14px] font-medium text-[var(--text-primary)] mb-1.5">
             Stack principal
           </label>
           <input
@@ -101,12 +101,12 @@ export default function PremiumForm() {
             required
             disabled={status === "loading"}
             placeholder="Ej: React, Node.js, AWS"
-            className="w-full px-4 py-3 rounded-xl bg-gray-800 border border-gray-700 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 transition-all disabled:opacity-50"
+            className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors disabled:opacity-50"
           />
         </div>
 
         <div>
-          <label htmlFor="experience" className="block text-sm font-medium text-gray-300 mb-1.5">
+          <label htmlFor="experience" className="block text-[14px] font-medium text-[var(--text-primary)] mb-1.5">
             Años de experiencia
           </label>
           <select
@@ -114,7 +114,7 @@ export default function PremiumForm() {
             name="experience"
             required
             disabled={status === "loading"}
-            className="w-full px-4 py-3 rounded-xl bg-gray-800 border border-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 transition-all disabled:opacity-50"
+            className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors disabled:opacity-50"
           >
             <option value="">Selecciona...</option>
             <option value="2-4">2 – 4 años (Mid)</option>
@@ -124,7 +124,7 @@ export default function PremiumForm() {
         </div>
 
         <div>
-          <label htmlFor="linkedin" className="block text-sm font-medium text-gray-300 mb-1.5">
+          <label htmlFor="linkedin" className="block text-[14px] font-medium text-[var(--text-primary)] mb-1.5">
             LinkedIn (opcional)
           </label>
           <input
@@ -133,24 +133,24 @@ export default function PremiumForm() {
             type="url"
             disabled={status === "loading"}
             placeholder="https://linkedin.com/in/tu-perfil"
-            className="w-full px-4 py-3 rounded-xl bg-gray-800 border border-gray-700 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 transition-all disabled:opacity-50"
+            className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors disabled:opacity-50"
           />
         </div>
 
         {/* Consentimiento expreso y Primera Capa Informativa RGPD */}
         <div className="pt-2">
-          <label className="flex items-start gap-2.5 text-xs text-gray-300 cursor-pointer">
+          <label className="flex items-start gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer min-h-[44px]">
             <input
               type="checkbox"
               name="privacy_accepted"
               required
               defaultChecked={false}
               disabled={status === "loading"}
-              className="mt-0.5 h-4 w-4 rounded border-gray-700 bg-gray-800 text-amber-500 focus:ring-amber-500/50"
+              className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] bg-[var(--bg-surface)] accent-[var(--accent-primary)] shrink-0"
             />
-            <span>
+            <span className="leading-snug">
               He leído y acepto la{" "}
-              <Link href="/privacy" target="_blank" className="text-amber-400 hover:underline">
+              <Link href="/privacy" target="_blank" className="text-[var(--accent-primary)] underline">
                 Política de Privacidad
               </Link>{" "}
               y consiento el tratamiento de mis datos de perfil para recibir ofertas laborales relevantes. *
@@ -159,16 +159,16 @@ export default function PremiumForm() {
         </div>
 
         {/* Primera capa informativa AEPD (RGPD Art. 13) */}
-        <div className="p-3 bg-gray-800/60 border border-gray-700/50 rounded-xl text-[11px] text-gray-400 space-y-1">
-          <p className="font-semibold text-gray-300">Información básica sobre protección de datos (RGPD):</p>
-          <ul className="space-y-0.5 list-disc pl-4 text-gray-400">
+        <div className="p-4 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-[13px] text-[var(--text-muted)] space-y-1">
+          <p className="font-medium text-[var(--text-primary)]">Información básica sobre protección de datos (RGPD):</p>
+          <ul className="space-y-0.5 list-disc pl-4">
             <li><strong>Responsable:</strong> Portal Trabajo IT.</li>
             <li><strong>Finalidad:</strong> Gestión y valoración de tu perfil profesional para comunicarte ofertas de empleo acordes a tu stack y experiencia.</li>
             <li><strong>Legitimación:</strong> Tu consentimiento expreso (Art. 6.1.a RGPD).</li>
             <li><strong>Destinatarios:</strong> No se cederán datos a empresas contratadoras sin tu visto bueno previo y confidencial.</li>
             <li><strong>Decisiones automatizadas:</strong> No se adoptan decisiones automatizadas ni perfiles discriminatorios con efectos jurídicos sin intervención humana (Art. 22 RGPD). La adecuación y recomendación se realiza bajo supervisión humana.</li>
             <li><strong>Derechos:</strong> Acceso, rectificación, supresión y otros derechos detallados en nuestra{" "}
-              <Link href="/privacy" target="_blank" className="text-amber-400 underline">Política de Privacidad</Link>.
+              <Link href="/privacy" target="_blank" className="text-[var(--accent-primary)] underline">Política de Privacidad</Link>.
             </li>
           </ul>
         </div>
@@ -176,9 +176,9 @@ export default function PremiumForm() {
         <button
           type="submit"
           disabled={status === "loading"}
-          className="w-full bg-gradient-to-r from-amber-400 to-yellow-500 text-gray-900 font-black text-base py-4 px-6 rounded-xl hover:from-amber-300 hover:to-yellow-400 transition-all shadow-lg shadow-amber-500/20 hover:shadow-amber-500/40 disabled:opacity-50 flex justify-center items-center gap-2"
+          className="btn-primary w-full min-h-[48px] text-[15px] px-6 disabled:opacity-50 flex justify-center items-center gap-2 cursor-pointer"
         >
-          {status === "loading" ? "Enviando..." : "Enviar mi perfil 🚀"}
+          {status === "loading" ? "Enviando..." : "Enviar mi perfil →"}
         </button>
       </form>
     </div>

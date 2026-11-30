@@ -84,31 +84,32 @@ export default async function PrimerEmpleoTechPage({ params }: Props) {
       <div className="max-w-5xl mx-auto space-y-8">
         <Breadcrumbs items={breadcrumbItems} />
 
-        <header className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
-          <span className="inline-block text-xs font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-3 py-1 rounded-full mb-3">
-            Primer Empleo IT &amp; Junior
+        <header className="ledger-card p-6 sm:p-8 space-y-4">
+          <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+            PRIMER EMPLEO IT &amp; JUNIOR
           </span>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900">
-            Primer Empleo en {data.role.label} en España
+          <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            Primer empleo en {data.role.label} en España
           </h1>
-          <p className="mt-3 text-slate-600 text-base sm:text-lg">
-            Vacantes activas para perfiles Junior, Trainee, prácticas y sin experiencia en <strong>{data.role.label}</strong>.
+          <p className="text-[16px] text-[var(--text-secondary)] m-0">
+            Vacantes activas para perfiles Junior, Trainee, prácticas y sin experiencia en{' '}
+            <strong className="font-medium text-[var(--text-primary)]">{data.role.label}</strong>.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">
-            <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
-              <div className="text-xs font-semibold text-slate-500 uppercase">Ofertas Junior activas</div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1">{data.totalCount}</div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+            <div className="bg-[var(--bg-canvas)] rounded-[var(--r-md)] p-4 border border-[var(--border-subtle)]">
+              <div className="font-mono text-[13px] text-[var(--text-muted)]">Ofertas Junior activas</div>
+              <div className="font-mono tabular-nums text-[24px] font-medium text-[var(--text-primary)] mt-1">{data.totalCount}</div>
             </div>
-            <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
-              <div className="text-xs font-semibold text-slate-500 uppercase">Salario medio Junior</div>
-              <div className="text-2xl font-extrabold text-indigo-700 mt-1">
+            <div className="bg-[var(--bg-canvas)] rounded-[var(--r-md)] p-4 border border-[var(--border-subtle)]">
+              <div className="font-mono text-[13px] text-[var(--text-muted)]">Salario medio Junior</div>
+              <div className="font-mono tabular-nums text-[24px] font-medium text-[var(--accent-primary)] mt-1">
                 {data.avgSalary ? `${data.avgSalary.toLocaleString('es-ES')}€/año` : '22.000€ - 28.000€'}
               </div>
             </div>
-            <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
-              <div className="text-xs font-semibold text-slate-500 uppercase">Teletrabajo</div>
-              <div className="text-2xl font-extrabold text-emerald-700 mt-1">{data.remotePct}%</div>
+            <div className="bg-[var(--bg-canvas)] rounded-[var(--r-md)] p-4 border border-[var(--border-subtle)]">
+              <div className="font-mono text-[13px] text-[var(--text-muted)]">Teletrabajo</div>
+              <div className="font-mono tabular-nums text-[24px] font-medium text-[var(--status-emerald)] mt-1">{data.remotePct}%</div>
             </div>
           </div>
         </header>
@@ -116,7 +117,7 @@ export default async function PrimerEmpleoTechPage({ params }: Props) {
         <AdBanner slot="primer-empleo-top" />
 
         <section className="space-y-4">
-          <h2 className="text-xl font-bold text-slate-900">
+          <h2 className="text-[20px] font-medium text-[var(--text-primary)] m-0">
             Vacantes Junior de {data.role.label} disponibles ahora
           </h2>
           {data.jobs.length > 0 ? (
@@ -126,9 +127,9 @@ export default async function PrimerEmpleoTechPage({ params }: Props) {
               ))}
             </div>
           ) : (
-            <div className="bg-white border border-slate-200 rounded-xl p-6 text-slate-600">
+            <div className="ledger-card p-6 text-[var(--text-secondary)] text-[14px]">
               No hay vacantes etiquetadas explícitamente como Junior hoy. Explora todas las ofertas de{' '}
-              <Link href={`/trabajos/${data.slug}`} className="text-indigo-600 font-semibold underline">
+              <Link href={`/trabajos/${data.slug}`} className="text-[var(--accent-primary)] font-medium underline">
                 {data.role.label} en España
               </Link>
               .

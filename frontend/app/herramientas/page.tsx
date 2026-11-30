@@ -191,37 +191,36 @@ export default async function HerramientasPage({ searchParams }: Props) {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950 pb-16">
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       <script 
         type="application/ld+json" 
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(toolsItemListSchema) }} 
       />
-      {/* Hero Header */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-950 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            🛠️ Caja de Herramientas del Desarrollador
+      {/* Operate Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+            Caja de Herramientas del Desarrollador
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] tracking-tight leading-tight mb-3">
             {isEnglish ? 'Top Developer Tools & Utilities' : 'Herramientas Recomendadas para Desarrolladores'}
           </h1>
-          <p className="text-gray-300 text-sm md:text-base max-w-xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
             {isEnglish 
               ? 'Our curated selection of essential software, servers, and certification platforms to boost your software development career.'
               : 'Nuestra recopilación seleccionada de herramientas, servidores, IDEs y plataformas de certificación para impulsar tu carrera y tu productividad.'}
           </p>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Herramientas' }
         ]} />
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 py-4">
+      <div className="wrap py-6">
         
         {/* Banner publicitario inline superior */}
         <div className="mb-10">
@@ -233,38 +232,38 @@ export default async function HerramientasPage({ searchParams }: Props) {
           {Object.entries(tools).map(([key, section], idx) => (
             <section key={key} className="space-y-6">
               <div className="flex items-center gap-3">
-                <h2 className="text-xl md:text-2xl font-black text-gray-900 dark:text-white">
+                <h2 className="text-xl md:text-2xl font-medium text-[var(--text-primary)]">
                   {section.title}
                 </h2>
-                <div className="h-px bg-gray-200 dark:bg-slate-800 flex-grow" />
+                <div className="h-px bg-[var(--border-subtle)] flex-grow" />
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 {section.items.map((item) => (
                   <div 
                     key={item.name}
-                    className={`bg-white dark:bg-slate-900 p-6 rounded-2xl border transition-all duration-300 flex flex-col justify-between h-full relative ${
+                    className={`ledger-card p-6 flex flex-col justify-between h-full relative ${
                       item.featured 
-                        ? 'border-indigo-200 shadow-md shadow-indigo-500/5 dark:border-indigo-900/40 hover:scale-[1.01]' 
-                        : 'border-gray-150 dark:border-slate-800 hover:shadow-md'
+                        ? 'border-[var(--border-featured)] bg-[var(--bg-surface)]' 
+                        : ''
                     }`}
                   >
                     {item.featured && (
-                      <span className="absolute top-4 right-4 bg-indigo-50 dark:bg-indigo-950 text-indigo-650 dark:text-indigo-300 text-[10px] font-bold px-2 py-0.5 rounded-md border border-indigo-100 dark:border-indigo-900 uppercase tracking-wide">
+                      <span className="absolute top-4 right-4 bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono text-[13px] font-medium px-2.5 py-0.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)]">
                         {isEnglish ? 'Featured' : 'Destacado'}
                       </span>
                     )}
 
                     <div className="space-y-3">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-gray-400 uppercase tracking-widest bg-gray-100 dark:bg-slate-800 px-2 py-0.5 rounded">
+                        <span className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider bg-[var(--bg-subtle)] px-2.5 py-0.5 rounded-[var(--r-sm)]">
                           {item.tag}
                         </span>
                       </div>
-                      <h3 className="text-base md:text-lg font-bold text-gray-950 dark:text-white">
+                      <h3 className="text-base md:text-lg font-medium text-[var(--text-primary)]">
                         {item.name}
                       </h3>
-                      <p className="text-xs text-gray-500 dark:text-slate-400 leading-relaxed">
+                      <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
                         {item.desc}
                       </p>
                     </div>
@@ -274,10 +273,10 @@ export default async function HerramientasPage({ searchParams }: Props) {
                         href={item.href}
                         target="_blank"
                         rel="noopener noreferrer sponsored"
-                        className={`w-full py-2.5 px-4 rounded-xl text-center block text-xs font-bold transition-all ${
+                        className={`w-full min-h-[44px] flex items-center justify-center text-[14px] font-medium ${
                           item.featured
-                            ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm'
-                            : 'bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 text-gray-800 dark:text-gray-200'
+                            ? 'btn-primary'
+                            : 'btn-secondary'
                         }`}
                       >
                         {item.cta}

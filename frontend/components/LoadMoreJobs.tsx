@@ -188,18 +188,18 @@ export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMore
         const nextPageHref = `${basePath}?${nextParams.toString()}`;
 
         return (
-          <div className="flex flex-col items-center gap-2 pt-4">
+          <div className="flex flex-col items-center gap-3 pt-4">
             <button
               onClick={loadMore}
               disabled={loading}
-              className="ui-card ui-card-interactive ui-btn-press px-5 py-2.5 rounded-lg text-xs font-medium text-[var(--text-primary)] disabled:opacity-60 cursor-pointer flex items-center gap-2"
+              className="btn-secondary text-[15px] disabled:opacity-60"
             >
               <span>{isEnglish ? 'Load more offers' : 'Cargar más ofertas'}</span>
             </button>
             <Link
               href={nextPageHref}
               rel="next"
-              className="text-xs font-mono text-[var(--text-muted)] hover:text-[var(--accent-primary)] underline-offset-2 hover:underline transition-colors"
+              className="text-[13px] font-mono text-[var(--text-muted)] hover:text-[var(--accent-primary)] underline-offset-2 hover:underline transition-colors"
             >
               {isEnglish ? `Page ${page}` : `Página ${page}`}
             </Link>

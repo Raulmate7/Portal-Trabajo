@@ -2,6 +2,7 @@ import pool from '@/lib/db';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
+import SalaryPercentileBar from '@/components/SalaryPercentileBar';
 import { BASE_URL } from '@/lib/constants';
 
 export const revalidate = 600; // Cache de 10 min
@@ -189,107 +190,88 @@ export default async function SalaryResultPage({ searchParams }: Props) {
   const twitterShareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}`;
 
   return (
-    <main className="min-h-screen bg-gray-50 py-8">
-      <div className="max-w-3xl mx-auto px-4">
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pt-[calc(var(--nav)+24px)] pb-16">
+      <div className="wrap max-w-3xl space-y-6">
         <Breadcrumbs items={breadcrumbItems} />
 
-        <div className="bg-white rounded-2xl shadow-lg border border-gray-150 overflow-hidden mb-8">
-          {/* Header */}
-          <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white p-8 text-center relative overflow-hidden">
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_50%)]" />
-            <div className="relative z-10">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-3">
-                💰 Resultado del Cálculo Salarial
-              </span>
-              <h1 className="text-2xl md:text-3xl font-black mb-2 tracking-tight">
-                Sueldo Estimado para {techNice}
-              </h1>
-              <p className="text-gray-300 text-xs md:text-sm">
-                Experiencia: <strong>{expNice}</strong> &nbsp;|&nbsp; Ubicación: <strong>{locNice}</strong>
-              </p>
-            </div>
+        <div className="ledger-card overflow-hidden">
+          <div className="p-6 md:p-8 border-b border-[var(--border-subtle)] space-y-2">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+              RESULTADO DEL CÁLCULO SALARIAL
+            </span>
+            <h1 className="text-[28px] md:text-[34px] font-medium tracking-[-0.025em] text-[var(--text-primary)] m-0">
+              Sueldo estimado para {techNice}
+            </h1>
+            <p className="text-[14px] text-[var(--text-secondary)] m-0">
+              Experiencia: <strong className="font-medium text-[var(--text-primary)]">{expNice}</strong> · Ubicación:{' '}
+              <strong className="font-medium text-[var(--text-primary)]">{locNice}</strong>
+            </p>
           </div>
 
-          {/* Body */}
           <div className="p-6 md:p-8 space-y-8">
-            <div className="bg-indigo-50/50 rounded-2xl p-6 text-center border border-indigo-100/70">
-              <h2 className="text-[11px] font-bold text-indigo-900/60 uppercase tracking-widest mb-1">
-                Promedio Anual Estimado
-              </h2>
-              <p className="text-5xl font-black text-indigo-950 mb-1">{formatEur(avg)}</p>
-              <span className="text-xs text-gray-500">
-                Basado en {totalCount} ofertas publicadas con estos filtros
+            <div className="bg-[var(--bg-canvas)] rounded-[var(--r-lg)] p-6 border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div>
+                <h2 className="font-mono text-[13px] font-medium text-[var(--text-muted)] mb-1 m-0">
+                  Promedio anual estimado
+                </h2>
+                <p className="font-mono tabular-nums text-[var(--t-stat)] font-medium text-[var(--text-primary)] leading-none m-0">
+                  {formatEur(avg)}
+                </p>
+              </div>
+              <span className="font-mono text-[13px] text-[var(--text-secondary)]">
+                Muestra: {totalCount} ofertas
               </span>
             </div>
 
-            {/* Slider Range */}
-            <div>
-              <div className="flex justify-between text-xs font-semibold text-gray-550 mb-2">
-                <span>Mínimo: {formatEur(minVal)}</span>
-                <span className="text-indigo-650">Promedio: {formatEur(avg)}</span>
-                <span>Máximo: {formatEur(maxVal)}</span>
-              </div>
-              <div className="relative h-3 bg-gray-100 rounded-full">
-                <div 
-                  className="absolute top-0 left-0 h-full bg-gradient-to-r from-indigo-500 to-indigo-600 rounded-full"
-                  style={{ width: `${rangePercent}%` }}
-                />
-                <div 
-                  className="absolute top-1/2 -translate-y-1/2 w-4.5 h-4.5 bg-white border-3 border-indigo-600 rounded-full shadow-md animate-pulse"
-                  style={{ left: `calc(${rangePercent}% - 9px)` }}
-                />
-              </div>
-            </div>
+            <SalaryPercentileBar p25={p25Val} p50={med} p75={p75Val} min={minVal} max={maxVal} />
 
-            {/* Percentiles */}
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 gap-3">
               {[
                 { label: 'Junior (P25)', val: p25Val, desc: 'Sueldo de entrada típico' },
                 { label: 'Mediana (P50)', val: med, desc: 'Sueldo típico de mercado' },
-                { label: 'Senior (P75)', val: p75Val, desc: 'Sueldo para perfiles experimentados' },
+                { label: 'Senior (P75)', val: p75Val, desc: 'Perfiles experimentados' },
                 { label: 'Máximo', val: maxVal, desc: 'Límite superior detectado' },
               ].map((item) => (
-                <div key={item.label} className="p-4 rounded-xl border border-gray-100 bg-gray-50/50">
-                  <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">{item.label}</p>
-                  <p className="text-lg font-black text-gray-800">{formatEur(item.val)}</p>
-                  <p className="text-[10px] text-gray-500 mt-0.5">{item.desc}</p>
+                <div key={item.label} className="p-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                  <p className="font-mono text-[13px] text-[var(--text-muted)] m-0">{item.label}</p>
+                  <p className="font-mono tabular-nums text-[20px] font-medium text-[var(--text-primary)] mt-1 mb-0.5">{formatEur(item.val)}</p>
+                  <p className="text-[13px] text-[var(--text-secondary)] m-0">{item.desc}</p>
                 </div>
               ))}
             </div>
 
-            {/* CTAs */}
-            <div className="flex flex-col sm:flex-row gap-4 pt-4 border-t border-gray-100">
-              <a 
+            <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-[var(--border-subtle)]">
+              <a
                 href={twitterShareUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 text-center bg-gray-900 hover:bg-black text-white font-bold py-3 px-4 rounded-xl transition-all hover:scale-[1.01] text-sm shadow-sm"
+                className="btn-primary flex-1 text-[14px]"
               >
-                🐦 Compartir en X / Twitter
+                Compartir en X
               </a>
-              <Link 
-                href="/salarios"
-                className="flex-1 text-center bg-white hover:bg-gray-50 text-indigo-900 border border-gray-200 font-bold py-3 px-4 rounded-xl transition-all hover:scale-[1.01] text-sm shadow-sm"
-              >
-                🔄 Realizar nuevo cálculo
+              <Link href="/salarios" className="btn-secondary flex-1 text-[14px]">
+                Realizar nuevo cálculo
               </Link>
             </div>
           </div>
         </div>
 
-        {/* Cursos Banner */}
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-center">
-          <h4 className="font-bold text-amber-900 text-sm mb-1">💡 ¿Quieres aumentar tu sueldo de {techNice}?</h4>
-          <p className="text-amber-700 text-xs leading-relaxed mb-4">
-            Mejora tus habilidades con cursos certificados especializados en programación y DevOps.
-          </p>
-          <a 
+        <div className="relative ledger-card border-[var(--border-featured)] p-6 pl-7 overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-[var(--status-amber)]" />
+          <div>
+            <span className="font-mono text-[13px] text-[var(--status-amber)] block mb-1">Patrocinado · Formación</span>
+            <h4 className="font-medium text-[var(--text-primary)] text-[16px] m-0">¿Quieres aumentar tu sueldo de {techNice}?</h4>
+            <p className="text-[var(--text-secondary)] text-[14px] mt-1 mb-0">
+              Mejora tus habilidades con cursos certificados en programación y DevOps.
+            </p>
+          </div>
+          <a
             href={`https://trk.udemy.com/9VMAEj?ulp=${encodeURIComponent(`https://www.udemy.com/courses/search/?q=${techNice}`)}`}
-            target="_blank" 
+            target="_blank"
             rel="noopener noreferrer sponsored"
-            className="inline-block bg-amber-500 hover:bg-amber-400 text-gray-900 font-bold px-5 py-2.5 rounded-lg text-xs transition-colors"
+            className="btn-secondary shrink-0 text-[14px]"
           >
-            Ver Cursos Recomendados →
+            Ver cursos →
           </a>
         </div>
       </div>

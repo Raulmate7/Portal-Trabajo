@@ -112,16 +112,14 @@ async function getJobStatsByCcaa(): Promise<CcaaStat[]> {
       const averageSalary = s.salaryCount > 0 ? Math.round(s.salarySum / s.salaryCount) : null;
       const code = ccaaCodes[name] || 'OT';
 
-      // Asignar colores según volumen
-      let colorClass = 'bg-slate-100 text-slate-700 border-slate-200';
+      // Escala coroplética de 4 pasos basada en densidad (Cobalt Blueprint & Stone)
+      let colorClass = 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)]';
       if (count > 400) {
-        colorClass = 'bg-indigo-600 text-white border-indigo-700 hover:bg-indigo-700';
-      } else if (count > 150) {
-        colorClass = 'bg-indigo-150 text-indigo-850 border-indigo-200 hover:bg-indigo-200/80';
-      } else if (count > 50) {
-        colorClass = 'bg-violet-50 text-violet-850 border-violet-100 hover:bg-violet-100/85';
-      } else if (count > 5) {
-        colorClass = 'bg-slate-50 text-slate-800 border-gray-200 hover:bg-slate-100';
+        colorClass = 'bg-[#1f2de6] text-white border-[#1722b8]';
+      } else if (count >= 150) {
+        colorClass = 'bg-[#dce0fa] text-[#0b0c0e] border-[#1f2de6]';
+      } else if (count >= 50) {
+        colorClass = 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-strong)]';
       }
 
       return {
@@ -187,143 +185,145 @@ export default async function MapaEmpleoPage() {
   };
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-6xl min-h-screen font-sans">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(datasetJsonLd) }} 
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(datasetJsonLd) }}
       />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }}
       />
 
-      <Breadcrumbs items={[
-        { label: 'Inicio', href: '/' },
-        { label: 'Recursos', href: '/recursos' },
-        { label: 'Mapa de Empleo IT' }
-      ]} />
+      {/* Cabecera Operativa */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Recursos', href: '/recursos' },
+            { label: 'Mapa de empleo IT' }
+          ]} />
+          <div className="max-w-3xl space-y-2">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+              GEOGRAFÍA DEL MERCADO TECH · ESPAÑA 2026
+            </span>
+            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+              Mapa de empleo IT y salarios en España
+            </h1>
+            <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
+              Distribución de vacantes activas y retribuciones medias por comunidad autónoma.
+            </p>
+          </div>
+        </div>
+      </header>
 
-      {/* Hero Header */}
-      <div className="mb-10 text-center max-w-3xl mx-auto">
-        <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-black mb-4 border border-indigo-100">
-          🗺️ Geografía del Mercado Laboral Tech 2026
-        </span>
-        <h1 className="text-4xl font-extrabold text-gray-900 mb-4 tracking-tight leading-tight">
-          Mapa de Empleo IT y Salarios en España
-        </h1>
-        <p className="text-gray-650 text-base leading-relaxed">
-          Analiza visualmente la oferta laboral por comunidades autónomas. Descubre dónde se concentran las mayores oportunidades y mejores retribuciones de nuestro portal.
-        </p>
-      </div>
-
-      {/* Anuncio Leaderboard */}
-      <div className="mb-8">
+      <div className="wrap py-8 space-y-8">
         <AdBanner variant="inline" />
-      </div>
 
-      {/* Dashboard Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
-        
-        {/* Mapa Visual Interactivo Simplificado (Oportunidad 1.7) */}
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-white rounded-3xl border border-gray-100 shadow-xl p-6 md:p-8 flex flex-col justify-center items-center">
-            <h2 className="text-lg font-bold text-gray-900 mb-4 self-start flex items-center gap-2">
-              <span>📍</span> Distribución de Oportunidades Activas
-            </h2>
-            
-            {/* Mapa de España Estilizado en Cuadrícula y Tarjetas Modernas */}
-            <div className="w-full grid grid-cols-2 sm:grid-cols-3 gap-4 mb-6">
-              {stats.slice(0, 9).map((s) => (
-                <div 
-                  key={s.name} 
-                  className={`p-4 rounded-2xl border transition-all duration-200 cursor-pointer shadow-sm flex flex-col justify-between ${s.colorClass}`}
-                >
-                  <div className="flex justify-between items-center mb-2">
-                    <span className="text-xs font-black uppercase tracking-wider opacity-90">{s.name}</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/20 font-bold">{s.code}</span>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Mapa Visual en Cuadrícula + Tabla CCAA */}
+          <div className="lg:col-span-8 space-y-6">
+            <div className="ledger-card p-6 md:p-8 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                  Distribución de oportunidades activas
+                </h2>
+                <span className="font-mono tabular-nums text-[13px] text-[var(--text-muted)]">
+                  Total: {totalActiveJobs.toLocaleString('es-ES')} vacantes
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+                {stats.slice(0, 9).map((s) => (
+                  <div
+                    key={s.name}
+                    className={`p-4 rounded-[var(--r-md)] border flex flex-col justify-between gap-2 ${s.colorClass}`}
+                  >
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="text-[13px] font-medium truncate">{s.name}</span>
+                      <span className="font-mono text-[13px] opacity-80 shrink-0">{s.code}</span>
+                    </div>
+                    <div>
+                      <span className="font-mono tabular-nums text-[24px] font-medium block leading-none">{s.count}</span>
+                      <span className="text-[13px] opacity-80">{s.count === 1 ? 'Oferta' : 'Ofertas activas'}</span>
+                    </div>
+                    {s.averageSalary && (
+                      <span className="font-mono tabular-nums text-[13px] font-medium pt-1.5 border-t border-current/15 block">
+                        {s.averageSalary.toLocaleString('es-ES')}€ {isEnglish ? 'avg' : 'medio'}
+                      </span>
+                    )}
                   </div>
-                  <div>
-                    <span className="text-2xl font-black block leading-none">{s.count}</span>
-                    <span className="text-[10px] opacity-75">{s.count === 1 ? 'Oferta' : 'Ofertas activas'}</span>
-                  </div>
-                  {s.averageSalary && (
-                    <span className="text-[10px] font-semibold mt-2 block border-t border-white/10 pt-1.5">
-                      💰 {s.averageSalary.toLocaleString('es-ES')}€ {isEnglish ? 'avg' : 'medio'}
-                    </span>
-                  )}
-                </div>
-              ))}
+                ))}
+              </div>
+
+              <p className="text-[13px] text-[var(--text-muted)] m-0">
+                Escala coroplética de densidad: Cobalt Blueprint (&gt;400 vacantes), Tintado (150–400), Superficie (50–149) y Piedra (&lt;50).
+              </p>
             </div>
 
-            <div className="text-[11px] text-gray-400 self-start">
-              * El sombreado índigo oscuro representa las zonas con mayor densidad de ofertas laborales activas de desarrollo de software y sistemas.
-            </div>
-          </div>
-
-          {/* Tabla de Datos de CCAA */}
-          <div className="bg-white rounded-3xl border border-gray-100 shadow-xl overflow-hidden">
-            <div className="bg-gray-50/75 p-5 border-b border-gray-100">
-              <h3 className="text-base font-bold text-gray-900 m-0">📊 Estadísticas Completas por Región</h3>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm border-collapse">
-                <thead>
-                  <tr className="bg-gray-100/40 text-gray-400 font-bold border-b border-gray-100 text-xs uppercase tracking-wider text-center">
-                    <th className="p-4 text-left pl-6">Comunidad Autónoma</th>
-                    <th className="p-4">Vacantes Activas</th>
-                    <th className="p-4">Salario Promedio Estimado</th>
-                    <th className="p-4 pr-6">Buscar</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50 text-center">
-                  {stats.map((s) => (
-                    <tr key={s.name} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="p-4 font-bold text-gray-900 text-left pl-6">{s.name}</td>
-                      <td className="p-4 font-semibold text-gray-700">{s.count}</td>
-                      <td className="p-4 font-semibold text-indigo-700">
-                        {s.averageSalary ? `${s.averageSalary.toLocaleString('es-ES')}€` : 'N/A'}
-                      </td>
-                      <td className="p-4 pr-6">
-                        <Link 
-                          href={
-                            s.name === 'Remoto'
-                              ? '/trabajo-remoto'
-                              : ['madrid', 'barcelona', 'valencia', 'malaga', 'sevilla', 'bilbao', 'zaragoza'].includes(slugify(s.name))
-                                ? `/trabajo-${slugify(s.name)}`
-                                : `/trabajos/informatica-tecnologia-en-${slugify(s.name)}`
-                          }
-                          className="text-xs font-bold text-indigo-650 hover:underline"
-                        >
-                          Ver ofertas &rarr;
-                        </Link>
-                      </td>
+            {/* Tabla de Datos de CCAA */}
+            <div className="ledger-card overflow-hidden">
+              <div className="p-5 border-b border-[var(--border-subtle)]">
+                <h3 className="text-[18px] font-medium text-[var(--text-primary)] m-0">Estadísticas completas por región</h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[14px] border-collapse">
+                  <thead>
+                    <tr className="bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-mono text-[13px] border-b border-[var(--border-strong)]">
+                      <th className="p-4 pl-6 font-medium">Comunidad Autónoma</th>
+                      <th className="p-4 font-medium text-right">Vacantes activas</th>
+                      <th className="p-4 font-medium text-right">Salario medio</th>
+                      <th className="p-4 pr-6 font-medium text-right">Explorar</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {stats.map((s) => (
+                      <tr key={s.name} className="hover:bg-[var(--bg-canvas)] transition-colors">
+                        <td className="p-4 font-medium text-[var(--text-primary)] pl-6">{s.name}</td>
+                        <td className="p-4 font-mono tabular-nums text-right text-[var(--text-secondary)]">{s.count.toLocaleString('es-ES')}</td>
+                        <td className="p-4 font-mono tabular-nums text-right font-medium text-[var(--status-emerald)]">
+                          {s.averageSalary ? `${s.averageSalary.toLocaleString('es-ES')}€` : 'N/D'}
+                        </td>
+                        <td className="p-4 pr-6 text-right">
+                          <Link
+                            href={
+                              s.name === 'Remoto'
+                                ? '/trabajo-remoto'
+                                : ['madrid', 'barcelona', 'valencia', 'malaga', 'sevilla', 'bilbao', 'zaragoza'].includes(slugify(s.name))
+                                  ? `/trabajo-${slugify(s.name)}`
+                                  : `/trabajos/informatica-tecnologia-en-${slugify(s.name)}`
+                            }
+                            className="link-arrow text-[14px] text-[var(--accent-primary)]"
+                          >
+                            Ver vacantes →
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Sidebar */}
-        <div className="lg:col-span-1 space-y-6">
-          <SubscribeForm location="España (Mapa de Empleo)" />
-          
-          <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-md space-y-4">
-            <h3 className="text-sm font-bold text-gray-950">💡 Datos clave detectados</h3>
-            <ul className="text-xs text-gray-600 space-y-2.5 list-disc pl-4">
-              <li>El **teletrabajo** (Remoto) es el segundo "hub" con más ofertas activas, ofreciendo máxima conciliación.</li>
-              <li>**Madrid** y **Cataluña** representan el principal polo presencial y con mayor variedad de stacks técnicos.</li>
-              <li>Comunidades como Andalucía (Málaga tech) y Comunidad Valenciana registran crecimientos notables en salarios de perfiles de datos y DevOps.</li>
-            </ul>
-          </div>
+          {/* Sidebar */}
+          <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-[88px]">
+            <SubscribeForm location="España (Mapa de Empleo)" />
 
-          <div className="sticky top-24">
+            <div className="ledger-card p-6 space-y-3">
+              <h3 className="text-[17px] font-medium text-[var(--text-primary)] m-0">Datos clave detectados</h3>
+              <ul className="text-[14px] text-[var(--text-secondary)] space-y-2.5 list-disc pl-4 m-0">
+                <li>El <strong className="font-medium text-[var(--text-primary)]">teletrabajo</strong> (Remoto) es el segundo foco con más ofertas activas.</li>
+                <li><strong className="font-medium text-[var(--text-primary)]">Madrid</strong> y <strong className="font-medium text-[var(--text-primary)]">Cataluña</strong> concentran la mayor variedad presencial.</li>
+                <li>Andalucía (Málaga) y Comunidad Valenciana registran crecimientos sostenidos en datos y DevOps.</li>
+              </ul>
+            </div>
+
             <AdBanner variant="sidebar" />
-          </div>
+          </aside>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
 

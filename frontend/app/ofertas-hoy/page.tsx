@@ -65,44 +65,46 @@ export default async function JobsTodayPage({ searchParams }: Props) {
   ];
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8 font-sans">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <Breadcrumbs items={breadcrumbItems} />
-
-        <div className="bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-2xl p-8 md:p-12 mb-8 relative overflow-hidden shadow-xl text-center">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_50%)]" />
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold mb-4 uppercase tracking-widest">
-            🟢 {isEnglish ? 'New Openings Today' : 'Vacantes Nuevas de Hoy'}
-          </span>
-          <h1 className="text-3xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
-            {isEnglish ? 'Tech Jobs Posted Today' : 'Ofertas de Empleo IT Publicadas Hoy'}
-          </h1>
-          <p className="text-gray-300 text-sm md:text-base max-w-2xl mx-auto leading-relaxed">
-            {isEnglish 
-              ? 'Find all technology opportunities and developer roles indexated in our portal in the last 24 hours.'
-              : 'Listado completo de ofertas de programación, sistemas, datos y cloud indexadas en nuestro portal en las últimas 24 horas.'}
-          </p>
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={breadcrumbItems} />
+          <div className="max-w-3xl space-y-2">
+            <span className="inline-flex items-center gap-2 font-mono text-[13px] font-medium text-[var(--status-emerald)]">
+              <span className="w-2 h-2 rounded-full bg-[var(--status-emerald)]" aria-hidden="true" />
+              {isEnglish ? 'New openings today' : 'Vacantes nuevas de hoy'}
+            </span>
+            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+              {isEnglish ? 'Tech jobs posted today' : 'Ofertas de empleo IT publicadas hoy'}
+            </h1>
+            <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
+              {isEnglish
+                ? 'Technology opportunities and developer roles indexed in the last 24 hours.'
+                : 'Listado completo de ofertas de programación, sistemas, datos y cloud indexadas en las últimas 24 horas.'}
+            </p>
+          </div>
         </div>
+      </header>
 
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-          <div className="lg:col-span-3 space-y-4">
+      <div className="wrap py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-8 space-y-4">
             {jobs.length === 0 ? (
-              <div className="text-center py-20 bg-white rounded-2xl border border-gray-200 border-dashed p-6">
-                <span className="text-4xl">⏰</span>
-                <h3 className="text-lg font-bold text-gray-900 mt-4">
+              <div className="ledger-card text-center py-16 px-6 space-y-2">
+                <h3 className="text-[18px] font-medium text-[var(--text-primary)] m-0">
                   {isEnglish ? 'No new offers yet today' : 'No hay ofertas nuevas hoy'}
                 </h3>
-                <p className="text-xs text-gray-500 mt-1">
-                  {isEnglish 
+                <p className="text-[14px] text-[var(--text-secondary)] m-0">
+                  {isEnglish
                     ? 'Our scrapers run every 6 hours. Check back soon for new openings!'
-                    : 'Nuestros scrapers se ejecutan automáticamente cada 6 horas. Vuelve en un rato para ver nuevas ofertas.'}
+                    : 'El índice se actualiza automáticamente cada 6 horas. Vuelve pronto para ver nuevas ofertas.'}
                 </p>
-                <Link href={isEnglish ? '/?lang=en' : '/'} className="inline-block mt-6 text-sm font-semibold text-indigo-650 hover:underline">
+                <Link href={isEnglish ? '/?lang=en' : '/'} className="link-arrow inline-flex mt-4 text-[14px] text-[var(--accent-primary)]">
                   {isEnglish ? 'Browse all active jobs →' : 'Buscar todas las ofertas activas →'}
                 </Link>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {jobs.flatMap((job: any, index: number) => {
                   const card = <JobCard key={job.id} job={job} lang={lang} />;
                   if (index === 6) {
@@ -123,15 +125,13 @@ export default async function JobsTodayPage({ searchParams }: Props) {
             </div>
           </div>
 
-          <aside className="lg:col-span-1 space-y-6">
+          <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-[88px]">
             <SubscribeForm location="Ofertas IT de Hoy" />
             <PushSubscribe />
-            <div className="sticky top-24">
-              <AdBanner variant="sidebar" />
-            </div>
+            <AdBanner variant="sidebar" />
           </aside>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

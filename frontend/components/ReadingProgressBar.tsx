@@ -3,15 +3,15 @@
 import { useEffect, useState } from 'react';
 
 export default function ReadingProgressBar() {
-  const [completion, setCompletion] = useState(0);
+  const [progress, setProgress] = useState(0);
 
   useEffect(() => {
     const updateScrollCompletion = () => {
       const currentProgress = window.scrollY;
       const scrollHeight = document.body.scrollHeight - window.innerHeight;
       if (scrollHeight > 0) {
-        const pct = Math.min(100, Math.max(0, (currentProgress / scrollHeight) * 100));
-        setCompletion(pct);
+        const ratio = Math.min(1, Math.max(0, currentProgress / scrollHeight));
+        setProgress(ratio);
       }
     };
 
@@ -20,10 +20,10 @@ export default function ReadingProgressBar() {
   }, []);
 
   return (
-    <div className="fixed top-0 left-0 w-full h-1 bg-indigo-100/50 dark:bg-slate-800 z-50 pointer-events-none">
-      <div 
-        className="h-full bg-gradient-to-r from-indigo-600 via-indigo-500 to-amber-400 transition-all duration-150 ease-out"
-        style={{ width: `${completion}%` }}
+    <div className="fixed top-0 left-0 w-full h-[2px] bg-[var(--border-subtle)] z-50 pointer-events-none">
+      <div
+        className="h-full w-full bg-[var(--accent-primary)] origin-left transition-transform duration-100 ease-out"
+        style={{ transform: `scaleX(${progress})` }}
       />
     </div>
   );

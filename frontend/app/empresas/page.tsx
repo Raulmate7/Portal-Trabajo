@@ -186,100 +186,86 @@ export default async function EmpresasDirectoryPage() {
 
       <Breadcrumbs items={breadcrumbItems} />
 
-      {/* Hero Section */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white rounded-2xl p-8 md:p-12 mb-8 relative overflow-hidden shadow-xl">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_50%)]" />
-        <div className="relative z-10 max-w-3xl">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-4">
-            🏢 Directorio de Reclutadores IT
-          </span>
-          <h1 className="text-3xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
-            Descubre dónde trabajar en{' '}
-            <span className="bg-clip-text text-transparent bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500">
-              Tecnología
-            </span>
-          </h1>
-          <p className="text-gray-300 text-sm md:text-base leading-relaxed">
-            Analizamos y clasificamos las empresas activas en España en base a sus ofertas reales.
-            Encuentra información salarial estimada, ofertas activas y tasa de teletrabajo.
-          </p>
-        </div>
-      </div>
+      {/* Cabecera Operativa */}
+      <header className="ledger-card p-6 md:p-8 mb-8 space-y-2.5">
+        <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+          DIRECTORIO DE RECLUTADORES IT · ESPAÑA 2026
+        </span>
+        <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+          Descubre dónde trabajar en tecnología
+        </h1>
+        <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0 max-w-3xl">
+          Clasificamos las empresas activas en España según sus vacantes reales, salario medio estimado y tasa de teletrabajo.
+        </p>
+      </header>
 
-      {/* Banner de publicidad Inline */}
       <div className="mb-8">
         <AdBanner variant="inline" />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Main Content */}
-        <div className="lg:col-span-3">
-          {/* Guía Editorial E-E-A-T sobre el Directorio de Empresas */}
-          <div className="bg-white rounded-2xl p-6 md:p-8 border border-gray-100 shadow-sm space-y-4 mb-8">
-            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2 border-b border-gray-50 pb-3">
-              <span>🏢</span> Guía para Evaluar Empresas Tecnológicas en España
+        <div className="lg:col-span-8 space-y-6">
+          <div className="ledger-card p-6 md:p-8 space-y-3">
+            <h2 className="text-[20px] font-medium text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3 m-0">
+              Guía para evaluar empresas tecnológicas en España
             </h2>
-            <div className="text-gray-700 text-sm leading-relaxed space-y-4 font-sans">
-              <p>
-                Elegir tu próximo destino profesional es una de las decisiones más importantes en la carrera de cualquier programador. No se trata únicamente del salario bruto anual; factores como la cultura de flexibilidad, el stack tecnológico y la transparencia de la organización definen tu calidad de vida y crecimiento a largo plazo. Nuestro **Directorio de Empresas IT** te proporciona una radiografía en tiempo real basada en datos agregados.
+            <div className="measure text-[var(--text-secondary)] text-[15px] leading-relaxed space-y-3">
+              <p className="m-0">
+                Elegir tu próximo destino profesional combina salario bruto anual, flexibilidad, stack tecnológico y transparencia organizativa. Nuestro directorio ofrece una radiografía en tiempo real basada en datos agregados.
               </p>
-              <p>
-                A través del análisis diario de las ofertas de trabajo, extraemos y estructuramos tres métricas fundamentales por cada empresa activa en España: el **volumen de vacantes** (indicador de su ritmo de contratación y salud financiera), el **salario medio estimado** (calculado exclusivamente sobre las ofertas transparentes), y la **tasa de teletrabajo** (que muestra la proporción de puestos 100% remotos). Esto te permite comparar de forma objetiva y preparar tus candidaturas apuntando a empresas alineadas con tus preferencias de vida.
+              <p className="m-0">
+                Extraemos tres métricas por empresa activa: <strong className="font-medium text-[var(--text-primary)]">volumen de vacantes</strong>, <strong className="font-medium text-[var(--text-primary)]">salario medio estimado</strong> y <strong className="font-medium text-[var(--text-primary)]">tasa de teletrabajo</strong>.
               </p>
             </div>
           </div>
 
           {companies.length === 0 ? (
-            <div className="text-center py-12 bg-white rounded-2xl border border-gray-100 shadow-sm">
-              <span className="text-5xl block mb-4">📭</span>
-              <p className="text-gray-600 font-medium">No hay empresas registradas actualmente con ofertas activas.</p>
-              <p className="text-sm text-gray-400 mt-2">Los scrapers importarán ofertas pronto.</p>
+            <div className="ledger-card text-center py-12 px-6">
+              <p className="text-[var(--text-primary)] font-medium m-0">No hay empresas registradas actualmente con ofertas activas.</p>
+              <p className="text-[14px] text-[var(--text-muted)] mt-1.5 mb-0">El índice se actualizará en el próximo ciclo.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {companies.map((company) => (
-                <div key={company.slug} className="bg-white rounded-xl shadow-sm hover:shadow-md transition-shadow duration-300 border border-gray-100 overflow-hidden flex flex-col justify-between p-6">
+                <div key={company.slug} className="ledger-card ledger-card-interactive flex flex-col justify-between p-5 space-y-4">
                   <div>
                     <div className="flex justify-between items-start gap-2 mb-3">
-                      <h3 className="text-lg font-bold text-gray-900 leading-tight hover:text-indigo-600 transition-colors">
+                      <h3 className="text-[17px] font-medium text-[var(--text-primary)] leading-snug hover:text-[var(--accent-primary)] transition-colors m-0">
                         <Link href={`/empresas/${company.slug}`}>
                           {company.name}
                         </Link>
                       </h3>
-                      <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 shrink-0 whitespace-nowrap">
+                      <span className="font-mono tabular-nums text-[13px] font-medium px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--border-accent)] shrink-0 whitespace-nowrap">
                         {company.jobCount} {company.jobCount === 1 ? 'oferta' : 'ofertas'}
                       </span>
                     </div>
 
-                    <div className="space-y-2.5 my-4">
-                      <div className="flex justify-between items-center text-xs text-gray-500">
-                        <span>💰 Salario Medio:</span>
-                        <span className="font-bold text-gray-800">
+                    <div className="space-y-2 text-[13px]">
+                      <div className="flex justify-between items-center text-[var(--text-secondary)]">
+                        <span>Salario medio</span>
+                        <span className="font-mono tabular-nums font-medium text-[var(--status-emerald)]">
                           {company.averageSalary ? `${company.averageSalary.toLocaleString('es-ES')}€` : 'N/D'}
                         </span>
                       </div>
-                      <div className="flex justify-between items-center text-xs text-gray-500">
-                        <span>🌐 Teletrabajo:</span>
-                        <span className="font-bold text-gray-800">
+                      <div className="flex justify-between items-center text-[var(--text-secondary)]">
+                        <span>Teletrabajo</span>
+                        <span className="font-mono tabular-nums font-medium text-[var(--text-primary)]">
                           {company.remoteRatio}%
                         </span>
                       </div>
-                      
-                      {/* Barra de teletrabajo visual */}
-                      <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                        <div 
-                          className="h-full bg-purple-500 rounded-full transition-all" 
+
+                      <div className="w-full h-1.5 bg-[var(--bg-subtle)] rounded-[var(--r-sm)] overflow-hidden">
+                        <div
+                          className="h-full bg-[var(--accent-primary)]"
                           style={{ width: `${company.remoteRatio}%` }}
                         />
                       </div>
                     </div>
                   </div>
 
-                  <Link 
-                    href={`/empresas/${company.slug}`} 
-                    className="mt-2 block w-full text-center bg-gray-900 hover:bg-black text-white font-medium py-2.5 px-4 rounded-lg transition-colors duration-200 text-sm"
-                  >
-                    Ver Empleos
+                  <Link href={`/empresas/${company.slug}`} className="btn-secondary w-full text-[14px]">
+                    Ver empleos →
                   </Link>
                 </div>
               ))}
@@ -288,14 +274,10 @@ export default async function EmpresasDirectoryPage() {
         </div>
 
         {/* Sidebar */}
-        <div className="lg:col-span-1 space-y-6">
-          <div className="space-y-6">
-            <SubscribeForm location="Empresas en España" />
-            <div className="lg:sticky lg:top-24">
-              <AdBanner variant="sidebar" />
-            </div>
-          </div>
-        </div>
+        <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-[88px]">
+          <SubscribeForm location="Empresas en España" />
+          <AdBanner variant="sidebar" />
+        </aside>
       </div>
     </div>
   );

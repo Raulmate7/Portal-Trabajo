@@ -95,8 +95,6 @@ const ADS = [
     desc: 'Cursos de programación con certificado. Aprende a tu ritmo.',
     cta: 'Ver Cursos →',
     href: `${UDEMY_LINK}?subId1=bootcamp&ulp=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fthe-web-developer-bootcamp%2F`,
-    colors: 'from-emerald-50 to-teal-50 border-emerald-200',
-    ctaColors: 'bg-emerald-600 hover:bg-emerald-700 text-white',
   },
   {
     id: 'fullstack',
@@ -105,8 +103,6 @@ const ADS = [
     desc: 'React, Node.js, bases de datos y despliegue. Todo en un curso.',
     cta: 'Empezar ahora →',
     href: `${UDEMY_LINK}?subId1=fullstack&ulp=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fthe-complete-web-development-bootcamp%2F`,
-    colors: 'from-blue-50 to-indigo-50 border-blue-200',
-    ctaColors: 'bg-blue-600 hover:bg-blue-700 text-white',
   },
   {
     id: 'data',
@@ -115,8 +111,6 @@ const ADS = [
     desc: 'El perfil más demandado de 2026. Python, SQL y más.',
     cta: 'Ver formación →',
     href: `${UDEMY_LINK}?subId1=data&ulp=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fcomplete-python-bootcamp%2F`,
-    colors: 'from-violet-50 to-purple-50 border-violet-200',
-    ctaColors: 'bg-violet-600 hover:bg-violet-700 text-white',
   },
   {
     id: 'cloud-cert',
@@ -125,8 +119,6 @@ const ADS = [
     desc: 'Consigue tu certificado en la nube con cursos de Coursera.',
     cta: 'Ver Cursos →',
     href: getCourseraLink('https://coursera.pxf.io/c/TU_AFFILIATE_ID_COURSERA/1164968/14726'),
-    colors: 'from-sky-50 to-cyan-50 border-sky-200',
-    ctaColors: 'bg-sky-600 hover:bg-sky-700 text-white',
   },
   {
     id: 'react-advanced',
@@ -135,8 +127,6 @@ const ADS = [
     desc: 'Diseño de sistemas, patrones avanzados, rendimiento y testing en React.',
     cta: 'Ver Certificación →',
     href: getCourseraLink('https://coursera.pxf.io/c/TU_AFFILIATE_ID_COURSERA/1164968/14726?subid=react-advanced'),
-    colors: 'from-indigo-50 to-purple-50 border-indigo-200',
-    ctaColors: 'bg-indigo-600 hover:bg-indigo-700 text-white',
   },
   {
     id: 'devops-adv',
@@ -145,8 +135,6 @@ const ADS = [
     desc: 'Escalabilidad, despliegue continuo, Docker y Kubernetes avanzado.',
     cta: 'Ver Certificación →',
     href: getCourseraLink('https://coursera.pxf.io/c/TU_AFFILIATE_ID_COURSERA/1164968/14726?subid=devops-adv'),
-    colors: 'from-slate-50 to-blue-50 border-slate-200',
-    ctaColors: 'bg-slate-900 hover:bg-black text-white',
   },
   {
     id: 'linkedin-learning',
@@ -155,8 +143,6 @@ const ADS = [
     desc: 'Cursos prácticos impartidos por expertos. Primer mes gratis.',
     cta: 'Empezar gratis →',
     href: getLinkedinLink('https://linkedin-learning.pxf.io/c/TU_AFFILIATE_ID_LINKEDIN/1164968/14726'),
-    colors: 'from-blue-50 to-sky-50 border-blue-200',
-    ctaColors: 'bg-indigo-600 hover:bg-indigo-750 text-white',
   },
   {
     id: 'domestika-tech',
@@ -165,8 +151,6 @@ const ADS = [
     desc: 'Figma, HTML, CSS y Javascript con profesionales del sector.',
     cta: 'Ver Cursos →',
     href: 'https://domestika.sjv.io/c/42bf01704253/1164968/14726?subid=domestika-tech',
-    colors: 'from-orange-50 to-rose-50 border-orange-200',
-    ctaColors: 'bg-rose-600 hover:bg-rose-700 text-white',
   },
   {
     id: 'platzi-tech',
@@ -175,8 +159,6 @@ const ADS = [
     desc: 'Cursos online de programación, servidores, base de datos y diseño.',
     cta: 'Ver Planes →',
     href: 'https://platzi.com/r/portalit/',
-    colors: 'from-green-50 to-emerald-50 border-green-200',
-    ctaColors: 'bg-emerald-600 hover:bg-emerald-700 text-white',
   },
 ];
 
@@ -516,8 +498,6 @@ export default function AdBanner({
       desc: 'Patrones avanzados, rendimiento y diseño de sistemas en frontend.',
       cta: 'Ver Curso →',
       href: getCourseraLink('https://coursera.pxf.io/c/TU_AFFILIATE_ID_COURSERA/1164968/14726?subid=react-advanced'),
-      colors: 'from-indigo-50 to-purple-50 border-indigo-200',
-      ctaColors: 'bg-indigo-600 hover:bg-indigo-750 text-white',
     },
     'node': {
       id: 'node-backend',
@@ -526,8 +506,6 @@ export default function AdBanner({
       desc: 'Crea APIs robustas, autenticación y despliegue real en producción.',
       cta: 'Ver Curso →',
       href: `${UDEMY_LINK}?subid=node-backend&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fnode-de-cero-a-master%2F`,
-      colors: 'from-green-50 to-emerald-50 border-green-200',
-      ctaColors: 'bg-emerald-600 hover:bg-emerald-700 text-white',
     },
     'python': {
       id: 'python-bootcamp',
@@ -536,8 +514,6 @@ export default function AdBanner({
       desc: 'Aprende programación, análisis de datos y machine learning con Python.',
       cta: 'Empezar →',
       href: `${UDEMY_LINK}?subid=python-bootcamp&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fcomplete-python-bootcamp%2F`,
-      colors: 'from-amber-50/40 to-yellow-50/50 border-yellow-200',
-      ctaColors: 'bg-amber-600 hover:bg-amber-700 text-white',
     },
     'java': {
       id: 'java-master',
@@ -546,8 +522,6 @@ export default function AdBanner({
       desc: 'El lenguaje corporativo más cotizado. De cero a arquitecto de software.',
       cta: 'Ver Curso →',
       href: `${UDEMY_LINK}?subid=java-master&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fjava-the-complete-reference%2F`,
-      colors: 'from-red-50 to-orange-50 border-red-200',
-      ctaColors: 'bg-red-600 hover:bg-red-700 text-white',
     },
     'typescript': {
       id: 'typescript-master',
@@ -556,8 +530,6 @@ export default function AdBanner({
       desc: 'Domina tipos, genéricos, clases y diseño de tipos seguros en frontend y backend.',
       cta: 'Ver Curso →',
       href: `${UDEMY_LINK}?subid=typescript-master&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Funderstanding-typescript%2F`,
-      colors: 'from-blue-50 to-sky-50 border-blue-200',
-      ctaColors: 'bg-blue-600 hover:bg-blue-700 text-white',
     },
     'aws': {
       id: 'aws-cert',
@@ -566,8 +538,6 @@ export default function AdBanner({
       desc: 'Certifícate oficialmente en la nube con mayor demanda laboral en España.',
       cta: 'Ver Curso →',
       href: getCourseraLink('https://coursera.pxf.io/c/TU_AFFILIATE_ID_COURSERA/1164968/14726?subid=aws-cert'),
-      colors: 'from-orange-50 to-amber-50 border-orange-200',
-      ctaColors: 'bg-orange-600 hover:bg-orange-700 text-white',
     },
     'docker': {
       id: 'docker-k8s',
@@ -576,8 +546,6 @@ export default function AdBanner({
       desc: 'Automatiza, escala y administra contenedores en producción.',
       cta: 'Ver Curso →',
       href: `${UDEMY_LINK}?subid=docker-k8s&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fdocker-and-kubernetes-the-complete-guide%2F`,
-      colors: 'from-blue-50 to-cyan-50 border-cyan-200',
-      ctaColors: 'bg-cyan-600 hover:bg-cyan-700 text-white',
     },
     'rust': {
       id: 'rust-lang',
@@ -586,8 +554,6 @@ export default function AdBanner({
       desc: 'Domina la gestión de memoria sin recolector y concurrencia segura en Rust.',
       cta: 'Ver Curso →',
       href: `${UDEMY_LINK}?subid=rust-lang&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Frust-programming%2F`,
-      colors: 'from-amber-50 to-orange-50 border-amber-200',
-      ctaColors: 'bg-amber-700 hover:bg-amber-800 text-white',
     },
     'go': {
       id: 'go-lang',
@@ -596,8 +562,6 @@ export default function AdBanner({
       desc: 'Aprende el lenguaje de Google para crear microservicios ultrarrápidos.',
       cta: 'Ver Curso →',
       href: `${UDEMY_LINK}?subid=go-lang&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fgo-the-complete-developers-guide%2F`,
-      colors: 'from-sky-50 to-cyan-50 border-sky-200',
-      ctaColors: 'bg-sky-600 hover:bg-sky-700 text-white',
     },
     'php': {
       id: 'php-laravel',
@@ -606,8 +570,6 @@ export default function AdBanner({
       desc: 'Crea aplicaciones dinámicas robustas y seguras usando el framework Laravel.',
       cta: 'Ver Curso →',
       href: `${UDEMY_LINK}?subid=php-laravel&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fphp-with-laravel-for-beginners%2F`,
-      colors: 'from-indigo-50 to-purple-50 border-indigo-200',
-      ctaColors: 'bg-indigo-600 hover:bg-indigo-750 text-white',
     }
   };
 
@@ -641,10 +603,10 @@ export default function AdBanner({
           >
             <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />
             <span className="truncate mr-3 font-medium text-[var(--text-primary)]">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--status-amber)] mr-2">[Patrocinado]</span>
+              <span className="font-mono text-[13px] uppercase tracking-wider text-[var(--status-amber)] mr-2">[Patrocinado]</span>
               {ad.title}
             </span>
-            <span className="shrink-0 px-3 py-1 rounded-md bg-[var(--accent-primary)] text-white text-[11px] font-medium">
+            <span className="shrink-0 px-3 py-1 rounded-md bg-[var(--accent-primary)] text-white text-[13px] font-medium">
               {ad.cta}
             </span>
           </a>
@@ -655,7 +617,7 @@ export default function AdBanner({
           <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 mb-1">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-featured)]">
+              <span className="font-mono text-[13px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-featured)]">
                 Patrocinado · {providerName}
               </span>
             </div>
@@ -678,14 +640,14 @@ export default function AdBanner({
     if (variant === 'multiplex') {
       return (
         <div className="w-full mt-8 ui-card rounded-xl p-5 sm:p-6">
-          <span className="font-mono text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-widest mb-4 block text-center">
+          <span className="font-mono text-[13px] font-semibold text-[var(--text-muted)] uppercase tracking-widest mb-4 block text-center">
             Recursos Recomendados · Patrocinado
           </span>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {ADS.map((adItem) => (
               <div key={adItem.id} className="ui-card ui-card-interactive p-4 rounded-xl flex flex-col justify-between h-full bg-[var(--bg-subtle)]">
                 <div>
-                  <span className="inline-block font-mono text-[10px] text-[var(--status-amber)] uppercase tracking-wider mb-2">
+                  <span className="inline-block font-mono text-[13px] text-[var(--status-amber)] uppercase tracking-wider mb-2">
                     Patrocinado
                   </span>
                   <h4 className="font-semibold text-[var(--text-primary)] text-sm mb-1 leading-snug">{adItem.title}</h4>
@@ -729,17 +691,17 @@ export default function AdBanner({
               </div>
             </div>
 
-            <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-md border bg-[var(--status-amber-tint)] text-[var(--status-amber)] border-[var(--border-featured)] uppercase tracking-wider shrink-0">
+            <span className="font-mono text-[13px] font-semibold px-2 py-0.5 rounded-md border bg-[var(--status-amber-tint)] text-[var(--status-amber)] border-[var(--border-featured)] uppercase tracking-wider shrink-0">
               Patrocinado
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 mt-3">
-            <span className="font-mono text-[10px] font-medium px-2 py-0.5 rounded-md border bg-[var(--accent-tint)] text-[var(--accent-primary)] border-[var(--border-accent)] uppercase tracking-wider">
+            <span className="font-mono text-[13px] font-medium px-2 py-0.5 rounded-md border bg-[var(--accent-tint)] text-[var(--accent-primary)] border-[var(--border-accent)] uppercase tracking-wider">
               Recurso Verificado
             </span>
             {isUrgent && (
-              <span className="font-mono text-[10px] font-medium px-2 py-0.5 rounded-md border bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25 uppercase tracking-wider">
+              <span className="font-mono text-[13px] font-medium px-2 py-0.5 rounded-md border bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25 uppercase tracking-wider">
                 Popular
               </span>
             )}
@@ -775,7 +737,7 @@ export default function AdBanner({
           onClick={() => sendGAEvent({ event: 'click_affiliate', value: ad.id })}
         >
           <span className="block font-semibold text-[var(--text-primary)] mb-2">{ad.title}</span>
-          <span className="block w-full py-1.5 rounded-md bg-[var(--accent-primary)] text-white text-[11px] font-medium">
+          <span className="block w-full py-1.5 rounded-md bg-[var(--accent-primary)] text-white text-[13px] font-medium">
             {ad.cta}
           </span>
         </a>
@@ -785,7 +747,7 @@ export default function AdBanner({
       <div className="relative overflow-hidden ui-card ui-card-interactive rounded-xl border-[var(--border-featured)] p-5">
         <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />
         <div className="flex items-center justify-between gap-2 mb-2.5">
-          <span className="font-mono text-[10px] font-semibold text-[var(--status-amber)] uppercase tracking-wider">
+          <span className="font-mono text-[13px] font-semibold text-[var(--status-amber)] uppercase tracking-wider">
             Patrocinado · {providerName}
           </span>
         </div>
@@ -808,7 +770,7 @@ export default function AdBanner({
   if (variant === 'infeed') {
     return (
       <div className="ui-card rounded-xl overflow-hidden flex flex-col h-full p-4 items-center">
-        <span className="font-mono text-[10px] font-medium text-[var(--text-muted)] uppercase tracking-widest mb-2 block text-center">Anuncio Patrocinado</span>
+        <span className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-widest mb-2 block text-center">Anuncio Patrocinado</span>
         <div
           className={`w-full flex justify-center items-center overflow-hidden relative bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)] ${
             isLoading ? 'animate-pulse' : ''
@@ -817,7 +779,7 @@ export default function AdBanner({
         >
           {isLoading && (
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-[var(--text-muted)]">
-              <span className="font-mono text-[10px] uppercase tracking-wider">Cargando anuncio...</span>
+              <span className="font-mono text-[13px] uppercase tracking-wider">Cargando anuncio...</span>
             </div>
           )}
           <ins
@@ -842,14 +804,14 @@ export default function AdBanner({
   if (variant === 'multiplex') {
     return (
       <div className="w-full overflow-hidden ui-card rounded-xl p-4 mt-8 flex flex-col items-center">
-        <span className="font-mono text-[10px] font-medium text-[var(--text-muted)] uppercase tracking-widest mb-2 block text-center">Contenido Patrocinado</span>
+        <span className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-widest mb-2 block text-center">Contenido Patrocinado</span>
         <div
           className={`w-full flex justify-center items-center overflow-hidden relative bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)] ${isLoading ? 'animate-pulse' : ''}`}
           style={{ minHeight: '250px' }}
         >
           {isLoading && (
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-[var(--text-muted)]">
-              <span className="font-mono text-[10px] uppercase tracking-wider">Recomendados para ti</span>
+              <span className="font-mono text-[13px] uppercase tracking-wider">Recomendados para ti</span>
             </div>
           )}
           <ins
@@ -877,7 +839,7 @@ export default function AdBanner({
   if (variant === 'leaderboard') {
     return (
       <div className="w-full overflow-hidden ui-card rounded-xl p-4 flex flex-col items-center">
-        <span className="font-mono text-[10px] font-medium text-[var(--text-muted)] uppercase tracking-widest mb-2 block text-center">Anuncio</span>
+        <span className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-widest mb-2 block text-center">Anuncio</span>
         <div
           className={`w-full flex justify-center items-center overflow-hidden relative bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)] ${
             isLoading ? 'animate-pulse' : ''
@@ -886,7 +848,7 @@ export default function AdBanner({
         >
           {isLoading && (
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-[var(--text-muted)]">
-              <span className="font-mono text-[10px] uppercase tracking-wider">Cargando anuncio...</span>
+              <span className="font-mono text-[13px] uppercase tracking-wider">Cargando anuncio...</span>
             </div>
           )}
           <ins
@@ -921,7 +883,7 @@ export default function AdBanner({
       >
         {isLoading && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-[var(--text-muted)]">
-            <span className="font-mono text-[10px] uppercase tracking-wider">Cargando...</span>
+            <span className="font-mono text-[13px] uppercase tracking-wider">Cargando...</span>
           </div>
         )}
         <ins
@@ -948,7 +910,7 @@ export default function AdBanner({
 
   return (
     <div className="w-full overflow-hidden ui-card rounded-xl p-4 flex flex-col items-center">
-      <span className="font-mono text-[10px] font-medium text-[var(--text-muted)] uppercase tracking-widest mb-2 block text-center">Anuncio</span>
+      <span className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-widest mb-2 block text-center">Anuncio</span>
       <div
         className={`w-full flex justify-center items-center overflow-hidden relative bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)] ${
           isLoading ? 'animate-pulse' : ''
@@ -957,7 +919,7 @@ export default function AdBanner({
       >
         {isLoading && (
           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-[var(--text-muted)]">
-            <span className="font-mono text-[10px] uppercase tracking-wider">Cargando anuncio...</span>
+            <span className="font-mono text-[13px] uppercase tracking-wider">Cargando anuncio...</span>
           </div>
         )}
         <ins

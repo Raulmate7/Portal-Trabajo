@@ -129,11 +129,11 @@ export default function ExitIntentPopup() {
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl max-w-md w-full p-8 relative border border-gray-100 dark:border-slate-800 animate-in zoom-in-95 duration-200">
+      <div className="bg-[var(--bg-surface)] rounded-[var(--r-lg)] shadow-2xl max-w-md w-full p-6 sm:p-8 relative border border-[var(--border-subtle)] animate-in zoom-in-95 duration-200">
         
         {/* Botón Cerrar */}
         <button
-          className="absolute top-4 right-4 w-8 h-8 rounded-full bg-gray-100 dark:bg-slate-800 text-gray-500 hover:text-gray-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer text-lg font-bold"
+          className="absolute top-3 right-3 w-11 h-11 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center justify-center transition-colors cursor-pointer text-lg font-medium"
           onClick={handleClose}
           aria-label="Cerrar ventana emergente"
         >
@@ -142,28 +142,26 @@ export default function ExitIntentPopup() {
 
         {success ? (
           <div className="text-center py-6 space-y-3">
-            <span className="text-5xl block animate-bounce">🎉</span>
-            <h3 className="text-2xl font-black text-gray-900 dark:text-white">
-              ¡Suscripción completada!
+            <h3 className="text-2xl font-medium text-[var(--text-primary)]">
+              Suscripción completada
             </h3>
-            <p className="text-sm text-gray-600 dark:text-slate-300">
+            <p className="text-[14px] text-[var(--text-secondary)]">
               Recibirás las mejores ofertas y tendencias IT directamente en tu bandeja de entrada.
             </p>
           </div>
         ) : (
           <>
-            <div className="flex items-center gap-3 mb-4">
-              <span className="text-3xl">🚀</span>
-              <span className="text-xs font-black uppercase tracking-wider text-indigo-650 bg-indigo-50 dark:bg-indigo-950/60 dark:text-indigo-300 px-3 py-1 rounded-full border border-indigo-100 dark:border-indigo-900">
+            <div className="flex items-center gap-3 mb-4 pr-8">
+              <span className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--accent-primary)] bg-[var(--accent-tint)] px-3 py-1 rounded-[var(--r-sm)] border border-[var(--border-subtle)]">
                 Alerta de Empleo IT
               </span>
             </div>
 
-            <h2 className="text-2xl font-black mb-2 text-gray-900 dark:text-white tracking-tight">
+            <h2 className="text-2xl font-medium mb-2 text-[var(--text-primary)] tracking-tight">
               Alertas Semanales de Empleo Tech
             </h2>
-            <p className="text-sm text-gray-650 dark:text-slate-300 mb-6 leading-relaxed">
-              Recibe un resumen periódico con las <strong>ofertas tecnológicas destacadas</strong> en España y salarios actualizados. Suscripción voluntaria y cancelable en 1 clic.
+            <p className="text-[14px] text-[var(--text-secondary)] mb-5 leading-relaxed">
+              Recibe un resumen periódico con las <strong className="text-[var(--text-primary)] font-medium">ofertas tecnológicas destacadas</strong> en España y salarios actualizados. Suscripción voluntaria y cancelable en 1 clic.
             </p>
 
               <form onSubmit={handleSubmit} className="flex flex-col gap-3">
@@ -173,21 +171,21 @@ export default function ExitIntentPopup() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={loading}
-                className="w-full border border-gray-300 dark:border-slate-700 bg-gray-50 dark:bg-slate-950 rounded-xl px-4 py-3 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+                className="w-full min-h-[48px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] rounded-[var(--r-md)] px-4 text-[16px] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
                 required
               />
 
-              <label className="flex items-start gap-2 text-xs text-gray-600 dark:text-slate-400 cursor-pointer text-left">
+              <label className="flex items-start gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer text-left min-h-[44px]">
                 <input
                   type="checkbox"
                   checked={privacyAccepted}
                   onChange={(e) => setPrivacyAccepted(e.target.checked)}
                   required
-                  className="mt-0.5 h-4 w-4 rounded border-gray-300 dark:border-slate-700 text-indigo-600 focus:ring-indigo-500"
+                  className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)] shrink-0"
                 />
                 <span>
                   He leído y acepto la{' '}
-                  <Link href="/privacy" target="_blank" className="text-indigo-600 dark:text-indigo-400 underline">
+                  <Link href="/privacy" target="_blank" className="text-[var(--accent-primary)] underline">
                     Política de Privacidad
                   </Link>{' '}
                   y consiento recibir alertas semanales de empleo IT.*
@@ -195,39 +193,39 @@ export default function ExitIntentPopup() {
               </label>
 
               {/* Primera capa informativa AEPD (RGPD Art. 13) */}
-              <div className="p-2.5 bg-gray-50 dark:bg-slate-950/70 border border-gray-200 dark:border-slate-800 rounded-lg text-[10px] text-gray-500 dark:text-slate-400 text-left space-y-0.5">
+              <div className="p-3 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-[13px] text-[var(--text-muted)] text-left space-y-1">
                 <p><strong>Responsable:</strong> Portal Trabajo IT.</p>
                 <p><strong>Finalidad:</strong> Envío de newsletter y alertas laborales semanales.</p>
                 <p><strong>Legitimación:</strong> Tu consentimiento expreso (Art. 6.1.a RGPD).</p>
                 <p><strong>Destinatarios:</strong> Plataforma de envío (Resend). No se cede a terceros.</p>
-                <p><strong>Derechos:</strong> Baja en 1 clic en cada email o escribiendo a <a href="mailto:contacto@portalempleoit.com" className="text-indigo-600 dark:text-indigo-400 underline">contacto@portalempleoit.com</a> (+ info en <Link href="/privacy" className="text-indigo-600 dark:text-indigo-400 underline">Política de Privacidad</Link>).</p>
+                <p><strong>Derechos:</strong> Baja en 1 clic en cada email o escribiendo a <a href="mailto:contacto@portalempleoit.com" className="text-[var(--accent-primary)] underline">contacto@portalempleoit.com</a> (+ info en <Link href="/privacy" className="text-[var(--accent-primary)] underline">Política de Privacidad</Link>).</p>
               </div>
 
               {error && (
-                <p className="text-xs text-red-600 dark:text-red-400 font-semibold">{error}</p>
+                <p className="text-[13px] text-[var(--status-danger)] font-medium">{error}</p>
               )}
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-extrabold py-3 rounded-xl transition-all shadow-md shadow-indigo-600/20 text-sm cursor-pointer disabled:opacity-50"
+                className="btn-primary w-full min-h-[44px] text-[14px] cursor-pointer disabled:opacity-50"
               >
-                {loading ? 'Suscribiendo...' : 'Suscribirme gratis ✉️'}
+                {loading ? 'Suscribiendo...' : 'Suscribirme gratis'}
               </button>
 
               {/* Opción de rechazo simétrica y neutral (Directrices EDPB 03/2022 y Art. 25 DSA) */}
               <button
                 type="button"
                 onClick={handleClose}
-                className="w-full text-xs text-gray-500 hover:text-gray-700 dark:text-slate-400 dark:hover:text-slate-200 py-1.5 transition-colors cursor-pointer text-center"
+                className="btn-secondary w-full min-h-[44px] text-[14px] cursor-pointer text-center"
               >
                 No, gracias — continuar navegando
               </button>
             </form>
 
-            <p className="text-[11px] text-gray-400 dark:text-slate-500 mt-3 text-center">
+            <p className="text-[13px] text-[var(--text-muted)] mt-3 text-center">
               Sin spam. Baja inmediata en cada email. Consulta nuestra{' '}
-              <Link href="/privacy" className="underline hover:text-indigo-600 dark:hover:text-indigo-400">
+              <Link href="/privacy" className="underline hover:text-[var(--accent-primary)]">
                 Política de Privacidad
               </Link>.
             </p>

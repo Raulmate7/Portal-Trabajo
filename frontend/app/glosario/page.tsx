@@ -69,35 +69,34 @@ export default function GlossaryIndexPage() {
           }),
         }}
       />
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            📖 Diccionario de desarrollo de software
+      {/* Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+            Diccionario de desarrollo de software
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
             Glosario Tecnológico
           </h1>
-          <p className="text-gray-300 text-base md:text-lg max-w-xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed mb-4">
             Domina el vocabulario del sector IT. Definiciones claras de herramientas, metodologías y tecnologías más buscadas por los reclutadores.
           </p>
-          <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-indigo-200/90 mt-6 border-t border-indigo-500/20 pt-4 max-w-xs mx-auto">
-            <span>📅 Actualizado: Hoy</span>
-            <span className="text-indigo-500/30">•</span>
-            <span>👤 Supervisor: <Link href="/sobre-nosotros" className="font-semibold text-white hover:text-indigo-200 hover:underline">Raúl M.</Link></span>
+          <div className="flex flex-wrap items-center gap-4 font-mono text-[13px] text-[var(--text-muted)]">
+            <span>Actualizado: Hoy</span>
+            <span>·</span>
+            <span>Supervisor: <Link href="/sobre-nosotros" className="font-medium text-[var(--accent-primary)] hover:underline">Raúl M.</Link></span>
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-4xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Glosario' }
         ]} />
       </div>
 
-      <div className="max-w-4xl mx-auto px-4 py-4">
+      <div className="wrap py-6">
         
         {/* AdBanner unit */}
         <div className="mb-8">
@@ -105,14 +104,14 @@ export default function GlossaryIndexPage() {
         </div>
 
         {/* Letras de navegación rápida */}
-        <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm mb-10">
-          <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-4 text-center">Índice Alfabético</h3>
-          <div className="flex flex-wrap justify-center gap-3">
+        <div className="ledger-card p-6 mb-10">
+          <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-4">Índice Alfabético</h3>
+          <div className="flex flex-wrap gap-2.5">
             {alphabet.map((letter) => (
               <a 
                 key={letter}
                 href={`#letter-${letter}`}
-                className="w-10 h-10 flex items-center justify-center bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white rounded-xl font-extrabold transition-all text-sm border border-indigo-100/50 shadow-sm"
+                className="w-11 h-11 flex items-center justify-center bg-[var(--accent-tint)] hover:bg-[var(--accent-primary)] text-[var(--accent-primary)] hover:text-white rounded-[var(--r-sm)] font-mono font-medium transition-colors text-[14px] border border-[var(--border-subtle)]"
               >
                 {letter}
               </a>
@@ -125,23 +124,23 @@ export default function GlossaryIndexPage() {
           {alphabet.map((letter) => (
             <section key={letter} id={`letter-${letter}`} className="scroll-mt-24 space-y-4">
               <div className="flex items-center gap-4">
-                <h2 className="text-2xl font-black text-indigo-900 bg-indigo-50 border border-indigo-100/50 w-12 h-12 flex items-center justify-center rounded-2xl shadow-sm">
+                <h2 className="text-2xl font-medium font-mono text-[var(--accent-primary)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] w-12 h-12 flex items-center justify-center rounded-[var(--r-md)]">
                   {letter}
                 </h2>
-                <div className="h-px bg-gray-200 flex-1" />
+                <div className="h-px bg-[var(--border-subtle)] flex-1" />
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {groupedTerms[letter].map((term) => (
                   <div 
                     key={term.slug}
-                    className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
+                    className="ledger-card p-6 flex flex-col justify-between"
                   >
                     <div>
-                      <h3 className="text-base font-bold text-gray-950 mb-2.5">
+                      <h3 className="text-lg font-medium text-[var(--text-primary)] mb-2">
                         {term.term}
                       </h3>
-                      <p className="text-sm text-gray-500 line-clamp-3 mb-4 leading-relaxed">
+                      <p className="text-[14px] text-[var(--text-secondary)] line-clamp-3 mb-4 leading-relaxed">
                         {term.definition}
                       </p>
                     </div>
@@ -149,10 +148,9 @@ export default function GlossaryIndexPage() {
                     <div>
                       <Link 
                         href={`/glosario/${term.slug}`}
-                        className="text-xs text-indigo-650 hover:text-indigo-850 font-bold flex items-center gap-1.5 group"
+                        className="link-arrow text-[14px] font-medium min-h-[44px] inline-flex items-center gap-1.5"
                       >
-                        Leer definición completa 
-                        <span className="transition-transform group-hover:translate-x-1">→</span>
+                        Leer definición completa →
                       </Link>
                     </div>
                   </div>

@@ -66,44 +66,45 @@ export default async function BestJobsWeekPage({ searchParams }: Props) {
   ];
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8 font-sans">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <Breadcrumbs items={breadcrumbItems} />
-
-        <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white rounded-2xl p-8 md:p-12 mb-8 relative overflow-hidden shadow-xl text-center">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-4 uppercase tracking-widest animate-pulse">
-            ⭐ Selección Premium IT
-          </span>
-          <h1 className="text-3xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
-            {isEnglish ? 'Best Tech Jobs of the Week' : 'Mejores Ofertas de Empleo IT de la Semana'}
-          </h1>
-          <p className="text-indigo-200 text-sm md:text-base max-w-2xl mx-auto leading-relaxed">
-            {isEnglish 
-              ? 'Hand-picked featured vacancies or high-paying roles published during the last 7 days.'
-              : 'Selección de vacantes destacadas, patrocinadas o con bandas salariales superiores a 45.000€ publicadas en los últimos 7 días.'}
-          </p>
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={breadcrumbItems} />
+          <div className="max-w-3xl space-y-2">
+            <span className="font-mono text-[13px] font-medium text-[var(--status-amber)] block">
+              {isEnglish ? 'FEATURED SELECTION · LAST 7 DAYS' : 'SELECCIÓN DESTACADA · ÚLTIMOS 7 DÍAS'}
+            </span>
+            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+              {isEnglish ? 'Best tech jobs of the week' : 'Mejores ofertas de empleo IT de la semana'}
+            </h1>
+            <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
+              {isEnglish
+                ? 'Hand-picked featured vacancies or high-paying roles published during the last 7 days.'
+                : 'Selección de vacantes destacadas o con bandas salariales superiores a 45.000€ publicadas en los últimos 7 días.'}
+            </p>
+          </div>
         </div>
+      </header>
 
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-          <div className="lg:col-span-3 space-y-4">
+      <div className="wrap py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-8 space-y-4">
             {jobs.length === 0 ? (
-              <div className="text-center py-20 bg-white rounded-2xl border border-gray-200 border-dashed p-6">
-                <span className="text-4xl">💎</span>
-                <h3 className="text-lg font-bold text-gray-900 mt-4">
+              <div className="ledger-card text-center py-16 px-6 space-y-2">
+                <h3 className="text-[18px] font-medium text-[var(--text-primary)] m-0">
                   {isEnglish ? 'No premium offers right now' : 'Sin ofertas destacadas esta semana'}
                 </h3>
-                <p className="text-xs text-gray-500 mt-1">
-                  {isEnglish 
+                <p className="text-[14px] text-[var(--text-secondary)] m-0">
+                  {isEnglish
                     ? 'Check back later or browse all active listings.'
                     : 'Las ofertas destacadas se actualizan a lo largo del día. Revisa el buscador general.'}
                 </p>
-                <Link href={isEnglish ? '/?lang=en' : '/'} className="inline-block mt-6 text-sm font-semibold text-indigo-600 hover:underline">
-                  {isEnglish ? 'Go to Job Search →' : 'Ir al buscador general →'}
+                <Link href={isEnglish ? '/?lang=en' : '/'} className="link-arrow inline-flex mt-4 text-[14px] text-[var(--accent-primary)]">
+                  {isEnglish ? 'Go to job search →' : 'Ir al buscador general →'}
                 </Link>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {jobs.flatMap((job: any, index: number) => {
                   const card = <JobCard key={job.id} job={job} lang={lang} />;
                   if (index === 6) {
@@ -124,15 +125,13 @@ export default async function BestJobsWeekPage({ searchParams }: Props) {
             </div>
           </div>
 
-          <aside className="lg:col-span-1 space-y-6">
+          <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-[88px]">
             <SubscribeForm location="Mejores Ofertas IT" />
             <PushSubscribe />
-            <div className="sticky top-24">
-              <AdBanner variant="sidebar" />
-            </div>
+            <AdBanner variant="sidebar" />
           </aside>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

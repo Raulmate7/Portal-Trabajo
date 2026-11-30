@@ -68,71 +68,71 @@ const ENDPOINTS = [
 
 export default function ApiDocsPage() {
   return (
-    <main className="min-h-screen bg-gray-50 pb-16">
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       {/* Hero Header */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950 text-white py-16 px-4 relative overflow-hidden">
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            ⚡ REST API v1.0 para Desarrolladores
+      <div className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] py-12 px-4">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] font-medium text-[var(--accent-primary)] uppercase tracking-[0.04em] mb-4">
+            REST API v1.0 para Desarrolladores
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium mb-3 tracking-[-0.025em] leading-tight text-[var(--text-primary)]">
             Documentación de API Pública
           </h1>
-          <p className="text-gray-300 text-sm md:text-base max-w-xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[17px] max-w-2xl leading-[1.6]">
             Integra fácilmente los datos de empleo y tendencias salariales en tus aplicaciones, agregadores o proyectos personales.
           </p>
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'API Docs' }
         ]} />
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
         
         {/* Main Column */}
         <div className="lg:col-span-2 space-y-8">
           <AdBanner variant="inline" />
 
           {/* Intro Card */}
-          <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-3">
-            <h2 className="text-lg font-bold text-gray-900">🚀 Guía de Inicio Rápido</h2>
-            <p className="text-xs text-gray-600 leading-relaxed">
+          <div className="ledger-card p-6 space-y-3">
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">Guía de Inicio Rápido</h2>
+            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
               La API REST de Portal Trabajo IT es gratuita para consultas públicas. Todos los endpoints devuelven objetos JSON formateados en UTF-8 y admiten cabeceras CORS.
             </p>
-            <div className="p-3 bg-gray-900 text-indigo-300 font-mono text-xs rounded-xl">
+            <div className="p-3 bg-[var(--bg-inverse)] text-[var(--status-emerald)] font-mono text-[13px] rounded-lg">
               Base URL: {BASE_URL}
             </div>
           </div>
 
           {/* Endpoints */}
           <div className="space-y-6">
-            <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-              <span>📚</span> Endpoints Disponibles
+            <h2 className="text-xl font-medium text-[var(--text-primary)]">
+              Endpoints Disponibles
             </h2>
 
             {ENDPOINTS.map((ep, idx) => (
-              <div key={idx} className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-4">
+              <div key={idx} className="ledger-card p-6 space-y-4">
                 <div className="flex items-center gap-3">
-                  <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 font-black text-xs rounded-md">
+                  <span className="px-2.5 py-1 bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] font-mono font-medium text-[13px] rounded">
                     {ep.method}
                   </span>
-                  <code className="text-sm font-bold text-indigo-900 font-mono">{ep.path}</code>
+                  <code className="text-[15px] font-medium text-[var(--text-primary)] font-mono">{ep.path}</code>
                 </div>
 
-                <p className="text-xs text-gray-600 leading-relaxed">{ep.description}</p>
+                <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">{ep.description}</p>
 
                 {ep.params.length > 0 && (
-                  <div className="space-y-2 pt-2 border-t border-gray-100">
-                    <span className="text-xs font-bold text-gray-700">Parámetros de consulta (Query Params):</span>
-                    <ul className="space-y-1">
+                  <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
+                    <span className="text-[13px] font-medium text-[var(--text-primary)]">Parámetros de consulta (Query Params):</span>
+                    <ul className="space-y-1.5">
                       {ep.params.map((p, pIdx) => (
-                        <li key={pIdx} className="text-xs text-gray-600 flex items-center gap-2">
-                          <code className="bg-gray-100 px-1.5 py-0.5 rounded text-indigo-700 font-mono text-[11px]">{p.name}</code>
-                          <span className="text-gray-400">({p.type})</span>
+                        <li key={pIdx} className="text-[14px] text-[var(--text-secondary)] flex flex-wrap items-center gap-2">
+                          <code className="bg-[var(--bg-subtle)] px-2 py-0.5 rounded text-[var(--accent-primary)] font-mono text-[13px]">{p.name}</code>
+                          <span className="text-[var(--text-muted)] font-mono text-[13px]">({p.type})</span>
                           <span>— {p.desc}</span>
                         </li>
                       ))}
@@ -141,8 +141,8 @@ export default function ApiDocsPage() {
                 )}
 
                 <div className="space-y-1.5 pt-2">
-                  <span className="text-xs font-bold text-gray-700">Respuesta de ejemplo (200 OK):</span>
-                  <pre className="p-3 bg-gray-900 text-emerald-400 font-mono text-xs rounded-xl overflow-x-auto">
+                  <span className="text-[13px] font-medium text-[var(--text-primary)]">Respuesta de ejemplo (200 OK):</span>
+                  <pre className="p-3 bg-[var(--bg-inverse)] text-[var(--status-emerald)] font-mono text-[13px] rounded-lg overflow-x-auto">
                     {ep.responseExample}
                   </pre>
                 </div>
@@ -155,12 +155,12 @@ export default function ApiDocsPage() {
 
         {/* Sidebar */}
         <aside className="lg:col-span-1 space-y-6">
-          <div className="bg-white p-5 rounded-2xl border border-gray-150 shadow-sm space-y-3">
-            <h3 className="text-sm font-bold text-gray-900">🛡️ Rate Limits & Autenticación</h3>
-            <p className="text-xs text-gray-600 leading-relaxed">
+          <div className="ledger-card p-5 space-y-3">
+            <h3 className="text-[15px] font-medium text-[var(--text-primary)]">Rate Limits &amp; Autenticación</h3>
+            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
               El nivel público gratuito permite hasta 100 peticiones por día por dirección IP. Si necesitas un volumen mayor o acceso sin límites para tu empresa, puedes solicitar una API Key.
             </p>
-            <Link href="/contacto" className="text-xs font-bold text-indigo-600 hover:underline block">
+            <Link href="/contacto" className="link-arrow text-[14px] font-medium inline-flex items-center min-h-[44px]">
               Solicitar API Key Empresarial &rarr;
             </Link>
           </div>

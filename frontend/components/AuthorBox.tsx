@@ -66,9 +66,9 @@ export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMi
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(personJsonLd) }}
       />
-      <div className="mt-10 pt-8 border-t border-gray-100">
+      <div className="mt-10 pt-8 border-t border-[var(--border-subtle)]">
         {/* Metadata bar */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 mb-6">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[13px] text-[var(--text-muted)] mb-6">
           <span className="inline-flex items-center gap-1.5">
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -84,7 +84,7 @@ export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMi
             </span>
           )}
           {readingTimeMinutes && (
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
@@ -94,10 +94,10 @@ export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMi
         </div>
 
         {/* Author card */}
-        <div className="flex items-start gap-4 bg-indigo-50/30 rounded-2xl border border-indigo-100/50 p-5">
+        <div className="flex items-start gap-4 bg-[var(--bg-canvas)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] p-5">
           {/* Avatar */}
           <div
-            className="flex-shrink-0 flex items-center justify-center w-12 h-12 rounded-full bg-gradient-to-br from-indigo-600 to-violet-700 text-white font-bold text-base shadow-sm"
+            className="flex-shrink-0 flex items-center justify-center w-12 h-12 rounded-full bg-[var(--accent-primary)] text-white font-mono font-medium text-[15px]"
             aria-hidden="true"
           >
             {meta.initials}
@@ -107,24 +107,21 @@ export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMi
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <Link
                 href="/sobre-nosotros"
-                className="font-bold text-gray-900 hover:text-indigo-600 transition-colors text-sm"
+                className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors text-[15px]"
                 rel="author"
               >
                 {meta.name}
               </Link>
-              <span className="inline-block bg-indigo-100 text-indigo-700 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wide">
+              <span className="inline-block bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono text-[13px] font-medium px-2.5 py-0.5 rounded-[var(--r-sm)]">
                 Autor verificado
               </span>
             </div>
-            <p className="text-xs text-indigo-700 font-medium mb-1.5">{meta.role}</p>
-            <p className="text-xs text-gray-600 leading-relaxed mb-3">{meta.bio}</p>
+            <p className="text-[13px] text-[var(--accent-primary)] font-medium mb-1.5">{meta.role}</p>
+            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed mb-3">{meta.bio}</p>
 
             {/* Transparencia Editorial y AI Act (Reglamento UE 2024/1689 Art. 50.2) */}
-            <div className="pt-2.5 border-t border-indigo-100/70 flex items-start gap-2 text-[11px] text-gray-500 leading-normal">
-              <span className="text-xs mt-0.5" aria-hidden="true">🛡️</span>
-              <div>
-                <strong className="text-gray-700">Transparencia Editorial (AI Act UE 2024/1689):</strong> Contenido revisado y validado bajo supervisión y responsabilidad editorial humana. Las herramientas analíticas o de asistencia de IA se emplean únicamente como soporte de agregación estadística y redacción técnica preliminar.
-              </div>
+            <div className="pt-3 border-t border-[var(--border-subtle)] text-[13px] text-[var(--text-muted)] leading-normal">
+              <strong className="text-[var(--text-primary)] font-medium">Transparencia Editorial (AI Act UE 2024/1689):</strong> Contenido revisado y validado bajo supervisión y responsabilidad editorial humana. Las herramientas analíticas o de asistencia de IA se emplean únicamente como soporte de agregación estadística y redacción técnica preliminar.
             </div>
           </div>
         </div>

@@ -15,7 +15,7 @@ function JobCardSkeleton() {
             <div className="h-6 bg-gray-100 dark:bg-slate-800 rounded-lg w-16" />
           </div>
         </div>
-        <div className="h-9 w-24 bg-indigo-100 dark:bg-indigo-950/30 rounded-lg shrink-0" />
+        <div className="h-10 w-24 bg-[var(--bg-subtle)] rounded-[var(--r-md)] shrink-0" />
       </div>
     </div>
   );
@@ -23,7 +23,7 @@ function JobCardSkeleton() {
 
 export default function SectorLoading() {
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950 py-8 px-4">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-8 px-4">
       <div className="max-w-7xl mx-auto">
         {/* Breadcrumbs skeleton */}
         <div className="flex gap-2 items-center mb-6 animate-pulse">

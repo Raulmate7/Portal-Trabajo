@@ -305,7 +305,7 @@ export default async function BlogPostPage({ params }: Props) {
   const hasLearningKeywords = /\b(aprender|curso|certificaci[oó]n|formaci[oó]n|estudiar)\b/i.test(post.content);
 
   return (
-    <main className="min-h-screen bg-gray-50 py-12 px-4 md:px-8">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-8 md:py-10">
       <ReadingProgressBar />
       <link 
         rel="alternate" 
@@ -321,48 +321,78 @@ export default async function BlogPostPage({ params }: Props) {
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqPageSchema) }} />
       )}
 
-      <div className="max-w-5xl mx-auto">
+      <div className="wrap">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Blog', href: '/blog' },
           { label: post.title },
         ]} />
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Main Article Content */}
-          <div className="lg:col-span-2">
-            <article className="bg-white rounded-xl shadow-lg border border-gray-100 overflow-hidden p-8 md:p-12">
-              <header className="mb-8">
-                <h1 className="text-3xl md:text-4xl font-extrabold text-gray-900 mb-4 leading-tight">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start mt-4">
+          {/* Col 1-3: Rail TOC Sticky + Suscripción */}
+          <aside className="lg:col-span-3 space-y-6 lg:sticky lg:top-24 order-2 lg:order-1">
+            {headings.length > 0 && (
+              <nav aria-label="Tabla de contenidos" className="ledger-card p-5">
+                <h2 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-3">
+                  Contenidos
+                </h2>
+                <ul className="space-y-2 text-[13px] border-l border-[var(--border-subtle)] pl-3">
+                  {headings.map((h) => (
+                    <li key={h.id}>
+                      <a
+                        href={`#${h.id}`}
+                        className="text-[var(--text-secondary)] hover:text-[var(--accent-primary)] font-medium transition-colors block py-0.5 leading-snug"
+                      >
+                        {h.text}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            )}
+
+            <div className="ledger-card p-5 bg-[var(--bg-surface)] space-y-2">
+              <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider block">
+                Salarios del sector
+              </span>
+              <p className="text-[14px] font-medium text-[var(--text-primary)]">
+                Consulta bandas reales P25–P75
+              </p>
+              <Link href="/salarios" className="link-arrow text-[13px] font-medium inline-block pt-1">
+                Abrir calculadora →
+              </Link>
+            </div>
+
+            <SubscribeForm location="España" />
+            <PushSubscribe />
+            <AdBanner variant="sidebar" enableRefresh={true} />
+          </aside>
+
+          {/* Col 4-12: Hoja Documental (Modo Read 65ch) */}
+          <div className="lg:col-span-9 order-1 lg:order-2 space-y-8">
+            <article className="ledger-card bg-[var(--bg-surface)] p-6 md:p-12">
+              <header className="mb-8 measure">
+                <span className="inline-block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--accent-primary)] mb-3">
+                  Guía Técnica · {Math.max(1, Math.ceil(post.content.split(/\s+/).length / 220))} min lectura
+                </span>
+                <h1 className="text-3xl md:text-[44px] font-medium text-[var(--text-primary)] mb-4 leading-[1.1] tracking-[-0.035em]">
                   {post.title}
                 </h1>
-                <div className="flex flex-wrap items-center text-gray-500 text-xs gap-x-4 gap-y-1 mt-3">
-                  <div className="inline-flex flex-wrap gap-x-2 gap-y-1 items-center">
-                    <time dateTime={post.date} className="inline-flex items-center gap-1.5">
-                      <span aria-hidden="true">📅</span>
-                      Publicado: {new Date(post.date).toLocaleDateString('es-ES', { year: 'numeric', month: 'long', day: 'numeric' })}
+                <div className="flex flex-wrap items-center font-mono text-[13px] text-[var(--text-muted)] gap-x-4 gap-y-1 mt-4">
+                  <time dateTime={post.date}>
+                    Publicado: {new Date(post.date).toLocaleDateString('es-ES', { year: 'numeric', month: 'long', day: 'numeric' })}
+                  </time>
+                  {post.updatedAt && (
+                    <time dateTime={post.updatedAt} className="text-[var(--accent-primary)] font-medium">
+                      Actualizado: {new Date(post.updatedAt).toLocaleDateString('es-ES', { year: 'numeric', month: 'long', day: 'numeric' })}
                     </time>
-                    {post.updatedAt && (
-                      <>
-                        <span className="text-gray-300">|</span>
-                        <time dateTime={post.updatedAt} className="inline-flex items-center gap-1.5 text-indigo-650 dark:text-indigo-400 font-medium">
-                          Actualizado: {new Date(post.updatedAt).toLocaleDateString('es-ES', { year: 'numeric', month: 'long', day: 'numeric' })}
-                        </time>
-                      </>
-                    )}
-                  </div>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span aria-hidden="true">✍️</span> Raúl M.
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span aria-hidden="true">⏱️</span>
-                    {Math.max(1, Math.ceil(post.content.split(/\s+/).length / 220))} min de lectura
-                  </span>
+                  )}
+                  <span>Por Raúl M.</span>
                 </div>
               </header>
 
               {/* Cover image optimizada con priority para LCP */}
-              <div className="relative w-full h-[250px] sm:h-[350px] rounded-2xl overflow-hidden mb-8 border border-gray-150/50 shadow-sm bg-gray-50 flex items-center justify-center">
+              <div className="relative w-full h-[240px] sm:h-[340px] rounded-[var(--r-lg)] overflow-hidden mb-10 border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center">
                 <Image 
                   src={`/blog/${resolvedParams.slug}/opengraph-image`}
                   alt={`Imagen de portada para ${post.title}`}
@@ -373,25 +403,7 @@ export default async function BlogPostPage({ params }: Props) {
                 />
               </div>
 
-              {headings.length > 0 && (
-                <div className="mb-8 p-6 bg-indigo-50/40 rounded-2xl border border-indigo-100/60 shadow-sm">
-                  <h3 className="text-sm font-bold text-indigo-950 mb-3.5 uppercase tracking-wider flex items-center gap-2">
-                    <span>📋</span> Contenido del artículo
-                  </h3>
-                  <ul className="space-y-2.5 text-sm">
-                    {headings.map((h) => (
-                      <li key={h.id} className="flex items-start gap-2">
-                        <span className="text-indigo-500 mt-0.5">•</span>
-                        <a href={`#${h.id}`} className="text-indigo-600 hover:text-indigo-800 font-semibold hover:underline transition-colors">
-                          {h.text}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div className="prose prose-indigo max-w-none text-gray-700 leading-relaxed text-lg mb-8">
+              <div className="measure prose max-w-none text-[var(--text-primary)] leading-[1.7] text-[17px] mb-8">
                 <Markdown content={intro} autoLink={true} isEnglish={false} />
                 {restFirst && (
                   <>
@@ -416,28 +428,30 @@ export default async function BlogPostPage({ params }: Props) {
 
               {/* Tarjeta de afiliado de cursos contextual (Udemy) si el post habla de aprendizaje */}
               {hasLearningKeywords && (
-                <AffiliateCourseCard technology={detectedTech} />
+                <div className="measure">
+                  <AffiliateCourseCard technology={detectedTech} />
+                </div>
               )}
 
               {/* Banner inline al final del artículo del blog */}
-              <div className="my-8 border-t border-b border-gray-100 py-6">
+              <div className="my-8 border-t border-b border-[var(--border-subtle)] py-6">
                 <AdBanner variant="inline" />
               </div>
 
               {relatedJobs.length > 0 && (
-                <div className="mt-12 pt-8 border-t border-gray-100">
-                  <h3 className="text-xl font-bold text-gray-900 mb-4">💼 Ofertas de empleo relacionadas</h3>
+                <div className="mt-10 pt-8 border-t border-[var(--border-subtle)]">
+                  <h3 className="text-xl font-medium text-[var(--text-primary)] mb-4">Ofertas de empleo relacionadas</h3>
                   <div className="space-y-3">
                     {relatedJobs.map((job: any) => (
-                      <div key={job.id} className="p-4 rounded-lg bg-gray-50 border border-gray-200 hover:border-indigo-300 transition-colors flex justify-between items-center">
+                      <div key={job.id} className="p-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition-colors flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
                         <div>
-                          <Link href={`/job/${job.id}`} className="font-semibold text-indigo-900 hover:underline">
+                          <Link href={`/job/${job.id}`} className="font-medium text-[15px] text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline">
                             {job.title}
                           </Link>
-                          <div className="text-xs text-gray-500 mt-1">{job.company} • {job.location}</div>
+                          <div className="text-[13px] text-[var(--text-secondary)] mt-1">{job.company} · {job.location}</div>
                         </div>
-                        <Link href={`/job/${job.id}`} className="text-xs bg-indigo-600 text-white px-3 py-1.5 rounded-lg hover:bg-indigo-700 font-medium transition-colors">
-                          Ver Oferta
+                        <Link href={`/job/${job.id}`} className="btn-primary min-h-[44px] inline-flex items-center justify-center text-[13px] px-4 shrink-0">
+                          Ver Oferta →
                         </Link>
                       </div>
                     ))}
@@ -454,27 +468,23 @@ export default async function BlogPostPage({ params }: Props) {
 
               {/* Bloque de artículos del mismo cluster (Pillar + Cluster linking) */}
               {clusterPosts.length > 0 && (
-                <div className="mt-8 pt-6 border-t border-gray-100">
-                  <div className="flex items-center gap-2 mb-4">
-                    <span className="text-lg">{cluster?.emoji}</span>
-                    <div>
-                      <p className="text-[10px] font-black uppercase tracking-wider text-indigo-500">Serie: {cluster?.topic}</p>
-                      <h3 className="text-base font-bold text-gray-900">Artículos relacionados de esta serie</h3>
-                    </div>
+                <div className="mt-8 pt-6 border-t border-[var(--border-subtle)]">
+                  <div className="mb-4">
+                    <p className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--accent-primary)]">Serie: {cluster?.topic}</p>
+                    <h3 className="text-base font-medium text-[var(--text-primary)]">Artículos relacionados de esta serie</h3>
                   </div>
                   <div className="space-y-3">
                     {clusterPosts.map((related: any) => (
                       <Link
                         key={related.slug}
                         href={`/blog/${related.slug}`}
-                        className="flex items-start gap-3 p-4 rounded-xl border border-gray-100 hover:border-indigo-200 hover:bg-indigo-50/30 transition-all group"
+                        className="flex items-start justify-between gap-3 p-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] hover:bg-[var(--bg-canvas)] transition-colors group min-h-[44px]"
                       >
-                        <span className="text-indigo-400 text-xl mt-0.5 flex-shrink-0">📄</span>
                         <div className="flex-1 min-w-0">
-                          <p className="font-semibold text-gray-900 text-sm group-hover:text-indigo-700 transition-colors leading-snug">{related.title}</p>
-                          <p className="text-xs text-gray-500 mt-0.5 line-clamp-1">{related.excerpt}</p>
+                          <p className="font-medium text-[var(--text-primary)] text-[14px] group-hover:text-[var(--accent-primary)] transition-colors leading-snug">{related.title}</p>
+                          <p className="text-[13px] text-[var(--text-secondary)] mt-0.5 line-clamp-1">{related.excerpt}</p>
                         </div>
-                        <span className="text-indigo-400 group-hover:translate-x-0.5 transition-transform text-xs flex-shrink-0 mt-1">→</span>
+                        <span className="text-[var(--accent-primary)] text-[14px] flex-shrink-0 mt-0.5">→</span>
                       </Link>
                     ))}
                   </div>
@@ -484,17 +494,6 @@ export default async function BlogPostPage({ params }: Props) {
 
             {/* Bloque Multiplex de Recomendados al final del artículo */}
             <AdBanner variant="multiplex" />
-          </div>
-
-          {/* Sidebar */}
-          <div className="lg:col-span-1 space-y-6">
-            <div className="space-y-6">
-              <SubscribeForm location="España" />
-              <PushSubscribe />
-              <div className="lg:sticky lg:top-24">
-                <AdBanner variant="sidebar" enableRefresh={true} />
-              </div>
-            </div>
           </div>
         </div>
       </div>

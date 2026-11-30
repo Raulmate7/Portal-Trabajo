@@ -12,7 +12,7 @@ export default function NotFound() {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950 py-16 px-4">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-16 px-4">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(webPageSchema) }}
@@ -20,12 +20,14 @@ export default function NotFound() {
       <div className="max-w-3xl mx-auto text-center space-y-10">
         
         {/* Encabezado 404 */}
-        <div className="bg-white dark:bg-slate-900 p-8 md:p-12 rounded-3xl border border-gray-100 dark:border-slate-800/80 shadow-sm space-y-4">
-          <span className="text-7xl block mb-2 animate-bounce">🔍</span>
-          <h1 className="text-3xl md:text-4xl font-black text-gray-900 dark:text-white tracking-tight">
+        <div className="ledger-card p-8 md:p-12 space-y-4">
+          <span className="font-mono text-[13px] uppercase tracking-[0.06em] text-[var(--accent-primary)] block">
+            Error 404
+          </span>
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] tracking-[-0.025em]">
             Página no encontrada (404)
           </h1>
-          <p className="text-gray-550 dark:text-slate-400 text-sm md:text-base max-w-lg mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[16px] max-w-lg mx-auto leading-[1.6]">
             Parece que la oferta de empleo ha caducado o el enlace que has seguido ya no existe.
             ¡No te preocupes! Tenemos ofertas actualizadas esperándote.
           </p>
@@ -38,39 +40,39 @@ export default function NotFound() {
                 name="q"
                 required
                 placeholder="Busca cargos, stacks (React, Python, Java)..."
-                className="w-full pl-5 pr-12 py-3 border border-gray-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none bg-gray-50/50 dark:bg-slate-950 text-gray-900 dark:text-white text-sm transition-all"
+                className="w-full min-h-[48px] pl-4 pr-12 border border-[var(--border-subtle)] rounded-lg focus:ring-2 focus:ring-[var(--accent-primary)] focus:border-transparent outline-none bg-[var(--bg-surface)] text-[var(--text-primary)] text-[16px]"
               />
-              <button type="submit" className="absolute right-4 top-3.5 text-gray-450 hover:text-indigo-650 transition-colors cursor-pointer">
-                🔍
+              <button type="submit" aria-label="Buscar" className="absolute right-2 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors cursor-pointer">
+                →
               </button>
             </form>
           </div>
         </div>
 
         {/* Categorías populares recomendadas */}
-        <div className="space-y-4 text-left animate-in fade-in duration-300">
-          <h3 className="text-base font-bold text-gray-800 dark:text-slate-200 flex items-center gap-2 px-1">
-            <span>⚡</span> Explora ofertas por categoría popular:
+        <div className="space-y-4 text-left">
+          <h3 className="text-base font-medium text-[var(--text-primary)] px-1">
+            Explora ofertas por categoría popular:
           </h3>
           
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
             {[
-              { label: 'React', slug: 'react', emoji: '⚛️' },
-              { label: 'Node.js', slug: 'node', emoji: '🟢' },
-              { label: 'Python', slug: 'python', emoji: '🐍' },
-              { label: 'Java', slug: 'java', emoji: '☕' },
-              { label: 'TypeScript', slug: 'typescript', emoji: '🟦' },
-              { label: 'DevOps / Cloud', slug: 'cloud', emoji: '☁️' }
+              { label: 'React', slug: 'react' },
+              { label: 'Node.js', slug: 'node' },
+              { label: 'Python', slug: 'python' },
+              { label: 'Java', slug: 'java' },
+              { label: 'TypeScript', slug: 'typescript' },
+              { label: 'DevOps / Cloud', slug: 'cloud' }
             ].map((tech) => (
               <Link
                 key={tech.slug}
                 href={`/trabajos/${tech.slug}`}
-                className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-gray-100 dark:border-slate-800/65 hover:shadow-md transition-all flex items-center gap-3 hover:border-indigo-200/50 dark:hover:border-indigo-950/50"
+                className="ledger-card p-4 min-h-[44px] hover:border-[var(--accent-primary)] transition-colors flex items-center justify-between"
               >
-                <span className="text-2xl">{tech.emoji}</span>
-                <span className="text-sm font-extrabold text-gray-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
+                <span className="text-[14px] font-medium text-[var(--text-primary)]">
                   {tech.label}
                 </span>
+                <span className="text-[13px] text-[var(--accent-primary)]">→</span>
               </Link>
             ))}
           </div>
@@ -80,19 +82,19 @@ export default function NotFound() {
         <div className="flex flex-wrap justify-center gap-3">
           <Link
             href="/"
-            className="px-5 py-3 bg-indigo-650 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-sm transition-all shadow-sm shadow-indigo-200/50 cursor-pointer"
+            className="btn-primary min-h-[44px] px-5 inline-flex items-center justify-center text-[14px] font-medium cursor-pointer"
           >
-            Buscador Principal 🏠
+            Buscador Principal
           </Link>
           <Link
             href="/salarios"
-            className="px-5 py-3 bg-white dark:bg-slate-900 hover:bg-gray-50 dark:hover:bg-slate-850 text-gray-700 dark:text-slate-350 font-extrabold rounded-xl text-sm transition-all border border-gray-200 dark:border-slate-800 shadow-sm cursor-pointer"
+            className="btn-secondary min-h-[44px] px-5 inline-flex items-center justify-center text-[14px] font-medium cursor-pointer"
           >
-            Calculadora Salarial 💰
+            Calculadora Salarial
           </Link>
           <Link
             href="/trabajo-remoto"
-            className="px-5 py-3 bg-white dark:bg-slate-900 hover:bg-gray-50 dark:hover:bg-slate-850 text-gray-700 dark:text-slate-350 font-extrabold rounded-xl text-sm transition-all border border-gray-200 dark:border-slate-800 shadow-sm cursor-pointer"
+            className="btn-secondary min-h-[44px] px-5 inline-flex items-center justify-center text-[14px] font-medium cursor-pointer"
           >
             Empleos en Remoto 🌐
           </Link>

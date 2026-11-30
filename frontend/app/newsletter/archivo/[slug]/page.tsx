@@ -75,28 +75,28 @@ export default async function NewsletterEditionPage({ params }: Props) {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 pb-16">
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(articleJsonLd) }}
       />
 
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950 text-white py-14 px-4 relative overflow-hidden">
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-4">
-            📬 Boletín Semanal · {new Date(edition.date).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })}
+      {/* Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium mb-4">
+            Boletín Semanal · {new Date(edition.date).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })}
           </span>
-          <h1 className="text-3xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight max-w-3xl">
             {edition.title}
           </h1>
-          <p className="text-gray-300 text-sm md:text-base max-w-xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
             {edition.summary}
           </p>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Newsletter', href: '/newsletter' },
@@ -105,21 +105,21 @@ export default async function NewsletterEditionPage({ params }: Props) {
         ]} />
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         
         {/* Main Column */}
-        <div className="lg:col-span-2 space-y-8">
+        <div className="lg:col-span-8 space-y-8">
           <AdBanner variant="inline" />
 
           {/* Highlights */}
-          <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-4">
-            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-              <span>📌</span> Puntos Clave de esta Edición
+          <div className="ledger-card p-6 space-y-4">
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">
+              Puntos Clave de esta Edición
             </h2>
-            <ul className="space-y-2">
+            <ul className="space-y-2.5">
               {edition.highlights.map((item, idx) => (
-                <li key={idx} className="flex items-start gap-2.5 text-sm text-gray-700">
-                  <span className="text-indigo-600 font-bold">•</span>
+                <li key={idx} className="flex items-start gap-2.5 text-[15px] text-[var(--text-secondary)]">
+                  <span className="text-[var(--accent-primary)] font-medium">•</span>
                   <span>{item}</span>
                 </li>
               ))}
@@ -127,23 +127,23 @@ export default async function NewsletterEditionPage({ params }: Props) {
           </div>
 
           {/* Editorial Content */}
-          <div className="bg-white p-6 md:p-8 rounded-2xl border border-gray-150 shadow-sm space-y-6">
-            <h2 className="text-xl font-bold text-gray-900 border-b border-gray-100 pb-3">
-              📝 Nota Editorial y Análisis
+          <div className="ledger-card p-6 md:p-8 space-y-6 bg-[var(--bg-surface)]">
+            <h2 className="text-xl font-medium text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
+              Nota Editorial y Análisis
             </h2>
-            <p className="text-gray-700 text-sm md:text-base leading-relaxed">
+            <p className="measure text-[var(--text-primary)] text-[17px] leading-[1.7]">
               {edition.content.editorial}
             </p>
 
-            <div className="bg-indigo-50/60 p-5 rounded-xl border border-indigo-100 space-y-2">
-              <h3 className="text-sm font-bold text-indigo-900">📈 Tendencias Salariales Observadas</h3>
-              <p className="text-xs text-indigo-800 leading-relaxed">
+            <div className="bg-[var(--accent-tint)] p-5 rounded-[var(--r-md)] border border-[var(--border-subtle)] space-y-2">
+              <h3 className="text-[14px] font-medium text-[var(--accent-primary)]">Tendencias Salariales Observadas</h3>
+              <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
                 {edition.content.salaryTrends}
               </p>
             </div>
 
             {edition.content.sponsoredNote && (
-              <div className="text-xs text-gray-400 italic bg-gray-50 p-3 rounded-lg border border-gray-100">
+              <div className="text-[13px] text-[var(--text-muted)] italic bg-[var(--bg-canvas)] p-3.5 rounded-[var(--r-md)] border border-[var(--border-subtle)]">
                 {edition.content.sponsoredNote}
               </div>
             )}
@@ -153,14 +153,14 @@ export default async function NewsletterEditionPage({ params }: Props) {
         </div>
 
         {/* Sidebar */}
-        <aside className="lg:col-span-1 space-y-6">
+        <aside className="lg:col-span-4 space-y-6">
           <SubscribeForm location="Archivo Newsletter" />
           
-          <div className="bg-white p-5 rounded-2xl border border-gray-150 shadow-sm space-y-3">
-            <h3 className="text-sm font-bold text-gray-900">🔗 Tecnologías Tratadas</h3>
+          <div className="ledger-card p-5 space-y-3">
+            <h3 className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)]">Tecnologías Tratadas</h3>
             <div className="flex flex-wrap gap-2">
               {edition.featuredTechs.map((tech) => (
-                <Link key={tech} href={`/trabajos/${tech}`} className="text-xs bg-indigo-50 text-indigo-700 px-3 py-1 rounded-lg font-semibold hover:bg-indigo-100">
+                <Link key={tech} href={`/trabajos/${tech}`} className="min-h-[36px] inline-flex items-center font-mono text-[13px] bg-[var(--accent-tint)] text-[var(--accent-primary)] px-3 py-1 rounded-[var(--r-sm)] font-medium hover:underline">
                   {tech} →
                 </Link>
               ))}

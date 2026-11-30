@@ -118,22 +118,21 @@ export default async function GuiaSalariosITPage({ searchParams }: Props) {
       />
 
       {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            💰 Informe Retributivo de Mercado
+      <div className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] py-12 px-4">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] font-medium text-[var(--accent-primary)] uppercase tracking-[0.04em] mb-4">
+            Informe Retributivo de Mercado
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium mb-3 tracking-[-0.025em] leading-tight text-[var(--text-primary)]">
             Guía de Salarios IT en España
           </h1>
-          <p className="text-gray-300 text-base md:text-lg max-w-xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[17px] max-w-2xl leading-[1.6]">
             Descubre las bandas salariales reales por especialidad, nivel de experiencia y modalidad de trabajo (remoto vs presencial).
           </p>
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Recursos', href: '/recursos' },
@@ -141,7 +140,7 @@ export default async function GuiaSalariosITPage({ searchParams }: Props) {
         ]} />
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
         
         {/* Columna Principal */}
         <div className="lg:col-span-2 space-y-8">
@@ -149,31 +148,31 @@ export default async function GuiaSalariosITPage({ searchParams }: Props) {
           <AdBanner variant="inline" />
 
           {/* Tabla Resumen de Salarios */}
-          <div className="bg-white p-6 md:p-8 rounded-2xl border border-gray-150 shadow-sm space-y-4">
-            <h2 className="text-xl font-extrabold text-gray-900 border-b border-gray-100 pb-3 flex items-center gap-2">
-              <span>📊</span> Bandas Salariales Medias en España (Bruto Anual)
+          <div className="ledger-card p-6 md:p-8 space-y-4">
+            <h2 className="text-xl font-medium text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
+              Bandas Salariales Medias en España (Bruto Anual)
             </h2>
-            <p className="text-xs text-gray-500 mb-4">
+            <p className="text-[14px] text-[var(--text-secondary)] mb-4">
               Estadísticas obtenidas a partir del análisis continuado de ofertas de empleo activas en nuestro portal.
             </p>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs md:text-sm border-collapse">
+              <table className="w-full text-left text-[14px] border-collapse">
                 <thead>
-                  <tr className="bg-indigo-50/70 text-indigo-950 font-extrabold border-b border-indigo-100">
+                  <tr className="bg-[var(--bg-subtle)] text-[var(--text-primary)] font-medium border-b border-[var(--border-subtle)]">
                     <th className="p-3.5">Especialidad</th>
                     <th className="p-3.5">Junior (0-2 años)</th>
                     <th className="p-3.5">Mid (2-5 años)</th>
                     <th className="p-3.5">Senior (5+ años)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 text-gray-700 font-medium">
+                <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--text-secondary)] tabular-nums">
                   {salaryData.map((row, idx) => (
-                    <tr key={idx} className="hover:bg-gray-50/50 transition-colors">
-                      <td className="p-3.5 font-bold text-gray-900">{row.role}</td>
-                      <td className="p-3.5 text-gray-600">{row.junior}</td>
-                      <td className="p-3.5 font-semibold text-indigo-700">{row.mid}</td>
-                      <td className="p-3.5 font-bold text-emerald-700">{row.senior}</td>
+                    <tr key={idx} className="hover:bg-[var(--bg-canvas)] transition-colors">
+                      <td className="p-3.5 font-medium text-[var(--text-primary)]">{row.role}</td>
+                      <td className="p-3.5">{row.junior}</td>
+                      <td className="p-3.5 font-medium text-[var(--accent-primary)]">{row.mid}</td>
+                      <td className="p-3.5 font-medium text-[var(--status-emerald)]">{row.senior}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -182,35 +181,35 @@ export default async function GuiaSalariosITPage({ searchParams }: Props) {
           </div>
 
           {/* Factores que influyen en el salario */}
-          <div className="bg-white p-6 md:p-8 rounded-2xl border border-gray-150 shadow-sm space-y-4 text-sm text-gray-700 leading-relaxed">
-            <h3 className="text-lg font-bold text-gray-900 border-b border-gray-100 pb-3">
-              💡 Los 4 Factores que Más Incrementan tu Sueldo Tech
+          <div className="ledger-card p-6 md:p-8 space-y-4 text-[16px] text-[var(--text-secondary)] leading-[1.7]">
+            <h3 className="text-lg font-medium text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
+              Los 4 Factores que Más Incrementan tu Sueldo Tech
             </h3>
             
             <div className="space-y-4">
               <div>
-                <h4 className="font-bold text-gray-950 text-base">1. Teletrabajo e Internacionalización</h4>
+                <h4 className="font-medium text-[var(--text-primary)] text-base">1. Teletrabajo e Internacionalización</h4>
                 <p className="mt-1">
                   Las empresas extranjeras (EEUU, Reino Unido, Alemania) que contratan en remoto en España suelen ofrecer retribuciones entre un **25% y un 50% superiores** a la media local.
                 </p>
               </div>
 
               <div>
-                <h4 className="font-bold text-gray-950 text-base">2. Nivel de Inglés Técnico y Fluidez Hablada</h4>
+                <h4 className="font-medium text-[var(--text-primary)] text-base">2. Nivel de Inglés Técnico y Fluidez Hablada</h4>
                 <p className="mt-1">
                   Poder participar con fluidez en reuniones técnicas internacionales abre la puerta a posiciones Staff y Lead con sueldos superiores a los **70.000€/año**.
                 </p>
               </div>
 
               <div>
-                <h4 className="font-bold text-gray-950 text-base">3. Especialización en Cloud & DevOps</h4>
+                <h4 className="font-medium text-[var(--text-primary)] text-base">3. Especialización en Cloud &amp; DevOps</h4>
                 <p className="mt-1">
                   La escasez de perfiles capaces de diseñar infraestructuras escalables en AWS o Kubernetes mantiene a DevOps e Ingenieros Cloud al frente del ranking salarial.
                 </p>
               </div>
 
               <div>
-                <h4 className="font-bold text-gray-950 text-base">4. Arquitectura de Sistemas y System Design</h4>
+                <h4 className="font-medium text-[var(--text-primary)] text-base">4. Arquitectura de Sistemas y System Design</h4>
                 <p className="mt-1">
                   Saber estructurar aplicaciones para millones de usuarios (microservicios, cachés, tolerancia a fallos) es la competencia clave solicitada para bandas Senior.
                 </p>
@@ -219,15 +218,15 @@ export default async function GuiaSalariosITPage({ searchParams }: Props) {
           </div>
 
           {/* CTA a la Calculadora */}
-          <div className="bg-gradient-to-r from-indigo-900 to-indigo-800 text-white p-6 md:p-8 rounded-2xl shadow-lg text-center space-y-4">
-            <h3 className="text-2xl font-black">💰 Calcula tu Salario Específico</h3>
-            <p className="text-xs md:text-sm text-indigo-100 max-w-xl mx-auto leading-relaxed">
+          <div className="ledger-card border-l-2 border-l-[var(--accent-primary)] p-6 md:p-8 text-center space-y-4">
+            <h3 className="text-xl font-medium text-[var(--text-primary)]">Calcula tu Salario Específico</h3>
+            <p className="text-[15px] text-[var(--text-secondary)] max-w-xl mx-auto leading-relaxed">
               Filtra por tu tecnología exacta, tu ciudad (o remoto) y tu nivel de experiencia en nuestra herramienta gratuita en tiempo real.
             </p>
             <div>
               <Link 
                 href="/salarios"
-                className="inline-block py-3 px-6 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider transition-all shadow-md"
+                className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px] font-medium"
               >
                 Ir a la Calculadora Salarial →
               </Link>
@@ -240,23 +239,23 @@ export default async function GuiaSalariosITPage({ searchParams }: Props) {
 
         {/* Barra Lateral */}
         <div className="lg:col-span-1 space-y-6">
-          <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-4">
-            <h3 className="font-bold text-gray-950 text-sm">🔍 Accesos Rápidos por Ciudad</h3>
-            <div className="flex flex-col gap-2.5 text-xs font-semibold">
-              <Link href="/salarios/react/madrid" className="text-indigo-650 hover:underline">
-                📍 Salario React en Madrid
+          <div className="ledger-card p-6 space-y-4">
+            <h3 className="font-medium text-[var(--text-primary)] text-[15px]">Accesos Rápidos por Ciudad</h3>
+            <div className="flex flex-col gap-2 text-[14px] font-medium">
+              <Link href="/salarios/react/madrid" className="link-arrow min-h-[44px] flex items-center">
+                Salario React en Madrid
               </Link>
-              <Link href="/salarios/node/remoto" className="text-indigo-650 hover:underline">
-                📍 Salario Node.js en Remoto
+              <Link href="/salarios/node/remoto" className="link-arrow min-h-[44px] flex items-center">
+                Salario Node.js en Remoto
               </Link>
-              <Link href="/salarios/python/barcelona" className="text-indigo-650 hover:underline">
-                📍 Salario Python en Barcelona
+              <Link href="/salarios/python/barcelona" className="link-arrow min-h-[44px] flex items-center">
+                Salario Python en Barcelona
               </Link>
-              <Link href="/salarios/java/madrid" className="text-indigo-650 hover:underline">
-                📍 Salario Java en Madrid
+              <Link href="/salarios/java/madrid" className="link-arrow min-h-[44px] flex items-center">
+                Salario Java en Madrid
               </Link>
-              <Link href="/empresas-remotas" className="text-indigo-650 hover:underline font-bold text-emerald-700">
-                🏠 Ranking Empresas Remoto
+              <Link href="/empresas-remotas" className="text-[var(--status-emerald)] hover:underline min-h-[44px] flex items-center">
+                Ranking Empresas Remoto
               </Link>
             </div>
           </div>

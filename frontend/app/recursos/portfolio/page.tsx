@@ -45,18 +45,17 @@ export default async function PortfolioPage({ searchParams }: Props) {
   const isEnglish = lang === 'en';
 
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950 pb-16">
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            💻 Marca Personal e Ingeniería de Software
+      <div className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] py-12 px-4">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] font-medium text-[var(--accent-primary)] uppercase tracking-[0.04em] mb-4">
+            Marca Personal e Ingeniería de Software
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium mb-3 tracking-[-0.025em] leading-tight text-[var(--text-primary)]">
             {isEnglish ? 'GitHub & Developer Portfolio' : 'Portfolio de Programador en GitHub'}
           </h1>
-          <p className="text-gray-300 text-base md:text-lg max-w-xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[17px] max-w-2xl leading-[1.6]">
             {isEnglish 
               ? 'Stand out by demonstrating your coding standards, documentation quality, and real projects.'
               : 'Destaca de forma masiva demostrando tu nivel de código, calidad de documentación y proyectos reales.'}
@@ -64,7 +63,7 @@ export default async function PortfolioPage({ searchParams }: Props) {
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Recursos', href: '/recursos' },
@@ -72,7 +71,7 @@ export default async function PortfolioPage({ searchParams }: Props) {
         ]} />
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
         
         {/* Columna Principal */}
         <div className="lg:col-span-2 space-y-8">
@@ -80,28 +79,28 @@ export default async function PortfolioPage({ searchParams }: Props) {
           <AdBanner variant="inline" />
 
           {/* Guía Rápida */}
-          <div className="bg-white dark:bg-slate-900 p-6 md:p-8 rounded-2xl border border-gray-150 dark:border-slate-800 shadow-sm space-y-4">
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white border-b border-gray-50 dark:border-slate-800 pb-3">
-              🛠️ Los 3 Componentes Clave de un Portfolio de Calidad
+          <div className="ledger-card p-6 md:p-8 space-y-4">
+            <h2 className="text-xl font-medium text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
+              Los 3 Componentes Clave de un Portfolio de Calidad
             </h2>
             
-            <div className="space-y-6 text-sm leading-relaxed text-gray-700 dark:text-slate-300 font-sans">
+            <div className="space-y-6 text-[16px] leading-[1.7] text-[var(--text-secondary)]">
               <div>
-                <h3 className="font-bold text-gray-950 dark:text-white text-base">1. El README de Perfil de GitHub</h3>
+                <h3 className="font-medium text-[var(--text-primary)] text-base">1. El README de Perfil de GitHub</h3>
                 <p className="mt-1">
                   Crea un repositorio especial con el mismo nombre que tu usuario de GitHub. Añade un archivo `README.md` que resuma tu stack tecnológico principal agrupado de forma estructurada, tus metas actuales y enlaces a tus redes y portafolio web personal.
                 </p>
               </div>
               
               <div>
-                <h3 className="font-bold text-gray-950 dark:text-white text-base">2. Repositorios Destacados y Compilación (Pins)</h3>
+                <h3 className="font-medium text-[var(--text-primary)] text-base">2. Repositorios Destacados y Compilación (Pins)</h3>
                 <p className="mt-1">
                   Usa la función de fijar repositorios públicos de GitHub para mostrar como máximo 3 o 4 proyectos principales. Es preferible tener dos repositorios impecables con documentación, tests y arquitectura ordenada que 10 repositorios desordenados de proyectos escolares.
                 </p>
               </div>
 
               <div>
-                <h3 className="font-bold text-gray-950 dark:text-white text-base">3. Documentación del README del Proyecto</h3>
+                <h3 className="font-medium text-[var(--text-primary)] text-base">3. Documentación del README del Proyecto</h3>
                 <p className="mt-1">
                   Cada proyecto fijado debe tener un README estructurado con: enlace visible a la Demo en Vivo (producción), capturas de pantalla, listado de características técnicas complejas (ej: uso de colas de mensajes, optimización de consultas, pasarelas de pago) e instrucciones para ejecutarlo en local.
                 </p>
@@ -110,15 +109,15 @@ export default async function PortfolioPage({ searchParams }: Props) {
           </div>
 
           {/* Enlace al Blog completo */}
-          <div className="bg-indigo-50 dark:bg-slate-900/60 p-6 md:p-8 rounded-2xl border border-indigo-100 dark:border-slate-800 shadow-sm text-center space-y-4">
-            <h3 className="text-xl font-bold text-indigo-950 dark:text-white">📖 Lee nuestra guía maestra completa en el blog</h3>
-            <p className="text-xs md:text-sm text-indigo-700 dark:text-indigo-400 max-w-xl mx-auto leading-relaxed">
+          <div className="ledger-card border-l-2 border-l-[var(--accent-primary)] p-6 md:p-8 text-center space-y-4">
+            <h3 className="text-xl font-medium text-[var(--text-primary)]">Lee nuestra guía maestra completa en el blog</h3>
+            <p className="text-[15px] text-[var(--text-secondary)] max-w-xl mx-auto leading-relaxed">
               Analizamos paso a paso cada detalle para optimizar tu cuenta de GitHub, escribir commits semánticos y estructurar diagramas de arquitectura para impresionar a evaluadores técnicos.
             </p>
             <div className="pt-2">
               <Link 
                 href="/blog/portfolio-programador-github-2026"
-                className="inline-block py-2.5 px-6 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs transition-colors shadow-md"
+                className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px] font-medium"
               >
                 Ver Guía Completa de GitHub →
               </Link>
@@ -132,17 +131,17 @@ export default async function PortfolioPage({ searchParams }: Props) {
         {/* Barra Lateral */}
         <div className="lg:col-span-1 space-y-6">
           
-          <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-gray-150 dark:border-slate-800 shadow-sm space-y-4">
-            <h3 className="font-bold text-gray-900 dark:text-white text-sm">🔗 Más Recursos</h3>
-            <div className="flex flex-col gap-2.5 text-xs font-semibold">
-              <Link href="/recursos/plantillas-cv" className="text-indigo-650 hover:underline">
-                📄 Plantillas de CV optimizadas ATS
+          <div className="ledger-card p-6 space-y-4">
+            <h3 className="font-medium text-[var(--text-primary)] text-[15px]">Más Recursos</h3>
+            <div className="flex flex-col gap-2 text-[14px] font-medium">
+              <Link href="/recursos/plantillas-cv" className="link-arrow min-h-[44px] flex items-center">
+                Plantillas de CV optimizadas ATS
               </Link>
-              <Link href="/recursos/guia-entrevistas" className="text-indigo-650 hover:underline">
-                💡 Guía de Entrevistas Técnicas IT
+              <Link href="/recursos/guia-entrevistas" className="link-arrow min-h-[44px] flex items-center">
+                Guía de Entrevistas Técnicas IT
               </Link>
-              <Link href="/trabajos/informatica-tecnologia" className="text-indigo-650 hover:underline">
-                💼 Buscar Ofertas de Empleo
+              <Link href="/trabajos/informatica-tecnologia" className="link-arrow min-h-[44px] flex items-center">
+                Buscar Ofertas de Empleo
               </Link>
             </div>
           </div>

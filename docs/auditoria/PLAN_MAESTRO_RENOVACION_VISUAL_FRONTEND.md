@@ -1574,7 +1574,7 @@ flowchart LR
 | **Fase 0** | Auditoría Anti-Referencia, Diseño Visual Completo y Plan Maestro | Completada | 2026-11-20 |
 | **Fase 1** | Fundamentos (`PRODUCT.md`, `DESIGN.md`, Tipografía `Geist`, Tokens `globals.css`) | Completada | 2026-11-22 |
 | **Fase 2** | Shell Global (`Header`, `Footer`, Sheet móvil `100dvh`, Widgets flotantes) | Completada | 2026-11-22 |
-| **Fase 3** | Núcleo del Producto (Home `100svh`, `SearchFilters`, `JobCard`, `job/[id]`) | Pendiente | — |
-| **Fase 4** | Superficies pSEO (Salarios, Comparadores, Mapa CCAA, Listados Ciudad/Stack) | Pendiente | — |
-| **Fase 5** | Superficies Read, Landings B2B, Dashboards/Auth y Monetización Integrada | Pendiente | — |
-| **Fase 6** | Motion, Arnés `break-ui` (`?data=worst`) y Auditoría Final (`impeccable detect`) | Pendiente | — |
+| **Fase 3** | Núcleo del Producto (Home `100svh`, `SearchFilters`, `JobCard`, `job/[id]`) | Completada | 2026-11-30 |
+| **Fase 4** | Superficies pSEO (Salarios, Comparadores, Mapa CCAA, Listados Ciudad/Stack) | Completada | 2026-11-30 |
+| **Fase 5** | Superficies Read, Landings B2B, Dashboards/Auth y Monetización Integrada | Completada | 2026-11-30 |
+| **Fase 6** | Motion, Arnés `break-ui` (`?data=worst`) y Auditoría Final (`impeccable detect`) | Completada | 2026-11-30 |

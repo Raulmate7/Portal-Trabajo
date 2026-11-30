@@ -24,30 +24,30 @@ export default function TestNivelIndexPage() {
   const quizzes = Object.values(QUIZZES);
 
   return (
-    <main className="min-h-screen bg-gray-50 pb-16">
-      {/* Hero Header */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950 text-white py-16 px-4 relative overflow-hidden">
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            🧠 Evaluación Técnica Interactiva
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
+      {/* Operate Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+            Evaluación Técnica Interactiva
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] tracking-tight leading-tight mb-3">
             Tests de Nivel de Programación
           </h1>
-          <p className="text-gray-300 text-sm md:text-base max-w-xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
             Responde 5 preguntas clave en menos de 5 minutos y descubre si tu perfil encaja con ofertas Junior, Mid o Senior.
           </p>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Tests de Nivel' }
         ]} />
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 py-8 space-y-10">
+      <div className="wrap py-8 space-y-10">
         <AdBanner variant="inline" />
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -55,30 +55,30 @@ export default function TestNivelIndexPage() {
             <Link
               key={quiz.slug}
               href={`/test-nivel/${quiz.slug}`}
-              className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm hover:shadow-md hover:border-indigo-200 transition-all flex flex-col justify-between group"
+              className="ledger-card ledger-card-interactive p-6 flex flex-col justify-between group"
             >
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-3xl p-2.5 bg-indigo-50 rounded-xl border border-indigo-100">
-                    {quiz.emoji}
+                  <span className="font-mono text-[14px] font-medium px-3 py-1.5 bg-[var(--accent-tint)] text-[var(--accent-primary)] rounded-[var(--r-sm)] border border-[var(--border-subtle)] uppercase">
+                    {quiz.slug}
                   </span>
-                  <span className="text-[10px] font-bold bg-gray-100 text-gray-600 px-2.5 py-1 rounded-md">
-                    ⏱️ {quiz.timeMinutes} min
+                  <span className="font-mono text-[13px] font-medium bg-[var(--bg-subtle)] text-[var(--text-secondary)] px-2.5 py-1 rounded-[var(--r-sm)] tabular-nums">
+                    {quiz.timeMinutes} min
                   </span>
                 </div>
 
                 <div>
-                  <h2 className="text-lg font-bold text-gray-900 group-hover:text-indigo-600 transition-colors">
+                  <h2 className="text-lg font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
                     {quiz.name}
                   </h2>
-                  <p className="text-xs text-gray-500 leading-relaxed mt-1">
+                  <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed mt-1.5">
                     {quiz.description}
                   </p>
                 </div>
               </div>
 
-              <div className="pt-6 border-t border-gray-100 mt-4 flex items-center justify-between">
-                <span className="text-xs font-bold text-indigo-600 group-hover:underline">
+              <div className="pt-5 border-t border-[var(--border-subtle)] mt-5 flex items-center justify-between">
+                <span className="link-arrow text-[14px] font-medium">
                   Iniciar Test ({quiz.questions.length} preguntas) →
                 </span>
               </div>

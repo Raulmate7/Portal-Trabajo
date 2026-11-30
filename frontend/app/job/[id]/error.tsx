@@ -18,15 +18,14 @@ export default function JobDetailError({
   }, [error]);
 
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950 py-12 px-4">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-12 px-4">
       <div className="max-w-2xl mx-auto space-y-8 text-center">
 
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-sm p-10 space-y-5">
-          <span className="text-5xl block">📭</span>
-          <h1 className="text-2xl font-black text-gray-900 dark:text-white">
+        <div className="ledger-card p-10 space-y-5">
+          <h1 className="text-2xl font-medium text-[var(--text-primary)]">
             No se pudo cargar esta oferta
           </h1>
-          <p className="text-sm text-gray-500 dark:text-slate-400 leading-relaxed">
+          <p className="text-[15px] text-[var(--text-secondary)] leading-relaxed">
             Es posible que la oferta haya expirado o que haya un problema temporal.
             Prueba a recargar o explora ofertas similares.
           </p>
@@ -34,22 +33,22 @@ export default function JobDetailError({
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <button
               onClick={reset}
-              className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm transition-colors cursor-pointer"
+              className="btn-primary min-h-[44px] px-6 text-[14px] font-medium cursor-pointer"
             >
-              🔄 Reintentar
+              Reintentar
             </button>
             <Link
               href="/trabajos/informatica-tecnologia"
-              className="px-6 py-3 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 text-gray-700 dark:text-slate-300 font-bold rounded-xl text-sm transition-colors"
+              className="btn-secondary min-h-[44px] px-6 inline-flex items-center justify-center text-[14px] font-medium"
             >
-              🔍 Ver todas las ofertas
+              Ver todas las ofertas
             </Link>
           </div>
         </div>
 
         {/* Sugerencias de búsqueda */}
         <div className="space-y-3">
-          <p className="text-sm font-semibold text-gray-700 dark:text-slate-300">
+          <p className="text-[14px] font-medium text-[var(--text-primary)]">
             Explora estas categorías:
           </p>
           <div className="flex flex-wrap justify-center gap-2">
@@ -66,7 +65,7 @@ export default function JobDetailError({
               <Link
                 key={link.href}
                 href={link.href}
-                className="px-3 py-1.5 text-xs font-semibold bg-white dark:bg-slate-900 text-gray-700 dark:text-slate-300 rounded-lg border border-gray-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors"
+                className="px-3 py-2 min-h-[44px] inline-flex items-center text-[13px] font-medium bg-[var(--bg-surface)] text-[var(--text-secondary)] rounded-lg border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition-colors"
               >
                 {link.label}
               </Link>

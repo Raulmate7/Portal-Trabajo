@@ -56,59 +56,58 @@ export default function ConvertirseEnIndexPage() {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950 pb-16">
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(collectionJsonLd) }}
       />
 
-      {/* Hero Header */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            🎓 Hojas de Ruta Profesionales 2026
+      {/* Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+            Hojas de Ruta Profesionales 2026
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
             Guías de Carrera IT
           </h1>
-          <p className="text-gray-300 text-sm md:text-base max-w-xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
             Hojas de ruta detalladas con los pasos, habilidades técnicas, salarios de referencia y vacantes activas en España.
           </p>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-6xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Guías de Carrera' }
         ]} />
       </div>
 
-      <div className="max-w-6xl mx-auto px-4 py-8 space-y-10">
+      <div className="wrap py-8 space-y-10">
         <AdBanner variant="inline" />
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {professionEntries.map(([key, data]) => (
+          {professionEntries.map(([key, data], idx) => (
             <Link 
               key={key} 
               href={`/convertirse-en/${key}`}
-              className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-gray-150 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-indigo-300 dark:hover:border-indigo-600 transition-all flex flex-col justify-between group"
+              className="ledger-card ledger-card-interactive p-6 flex flex-col justify-between group"
             >
               <div className="space-y-3">
-                <div className="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-100 dark:border-indigo-900 flex items-center justify-center text-2xl">
-                  🚀
-                </div>
-                <h3 className="text-xl font-bold text-gray-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+                  0{idx + 1} · HOJA DE RUTA
+                </span>
+                <h3 className="text-xl font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
                   {data.title}
                 </h3>
-                <p className="text-xs text-gray-500 dark:text-slate-400 leading-relaxed">
+                <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
                   {data.description}
                 </p>
               </div>
 
               <div className="pt-6">
-                <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1 group-hover:gap-2 transition-all">
+                <span className="link-arrow text-[14px] font-medium inline-flex items-center gap-1">
                   Ver Hoja de Ruta Completa →
                 </span>
               </div>

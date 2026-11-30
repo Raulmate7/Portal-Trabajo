@@ -163,17 +163,17 @@ export default function SubscribeForm({
             type="email"
             required
             placeholder="tu@email.com"
-            className="w-full px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-indigo-500/15 transition-colors"
+            className="w-full min-h-[48px] px-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
           />
 
           {/* Botón para mostrar opciones de personalización */}
           <button
             type="button"
             onClick={() => setShowOptions(!showOptions)}
-            className="w-full text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] flex items-center justify-center gap-1 transition-colors py-0.5 cursor-pointer"
+            className="w-full min-h-[44px] text-[13px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <svg
-              className={`w-3 h-3 transition-transform duration-150 ${showOptions ? 'rotate-180' : ''}`}
+              className={`w-3.5 h-3.5 transition-transform duration-150 ${showOptions ? 'rotate-180' : ''}`}
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -184,11 +184,11 @@ export default function SubscribeForm({
           </button>
 
           {showOptions && (
-            <div className="space-y-2.5 p-3 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)]">
+            <div className="space-y-3 p-3.5 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)]">
               {/* Selección de stack tecnológico */}
               <div>
-                <label className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-medium mb-1.5 block">Tecnología</label>
-                <div className="flex flex-wrap gap-1">
+                <label className="font-mono text-[13px] uppercase tracking-wider text-[var(--text-muted)] font-medium mb-1.5 block">Tecnología</label>
+                <div className="flex flex-wrap gap-1.5">
                   {TECH_OPTIONS.map((tech) => (
                     <button
                       key={tech.value}
@@ -200,10 +200,10 @@ export default function SubscribeForm({
                             : [...prev, tech.value]
                         );
                       }}
-                      className={`ui-btn-press font-mono text-[10px] px-2 py-0.5 rounded-md border font-medium transition-colors cursor-pointer ${
+                      className={`font-mono text-[13px] px-2.5 py-1.5 min-h-[36px] rounded-[var(--r-sm)] border font-medium transition-colors cursor-pointer ${
                         selectedTech.includes(tech.value)
                           ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
-                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--text-muted)]'
                       }`}
                     >
                       {tech.label}
@@ -213,33 +213,33 @@ export default function SubscribeForm({
               </div>
 
               {/* Filtro remoto */}
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5 min-h-[44px]">
                 <button
                   type="button"
                   onClick={() => setRemoteOnly(!remoteOnly)}
                   id="remote-toggle"
-                  className={`w-8 h-4.5 rounded-full border transition-colors relative cursor-pointer ${
-                    remoteOnly ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)]' : 'bg-[var(--bg-surface)] border-[var(--border-strong)]'
+                  className={`w-9 h-5 rounded-full border transition-colors relative cursor-pointer ${
+                    remoteOnly ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)]' : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
                   }`}
                 >
-                  <span className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow-xs transition-all ${remoteOnly ? 'left-4' : 'left-0.5'}`} />
+                  <span className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-xs transition-all ${remoteOnly ? 'left-4' : 'left-0.5'}`} />
                 </button>
-                <label htmlFor="remote-toggle" className="text-[11px] text-[var(--text-secondary)] cursor-pointer">Solo remoto</label>
+                <label htmlFor="remote-toggle" className="text-[13px] text-[var(--text-secondary)] cursor-pointer">Solo remoto</label>
               </div>
 
               {/* Lógica de filtrado */}
               <div>
-                <label className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-medium mb-1 block">Coincidencia</label>
+                <label className="font-mono text-[13px] uppercase tracking-wider text-[var(--text-muted)] font-medium mb-1.5 block">Coincidencia</label>
                 <div className="flex gap-1.5">
                   {['OR', 'AND'].map((op) => (
                     <button
                       key={op}
                       type="button"
                       onClick={() => setOperator(op as 'OR' | 'AND')}
-                      className={`ui-btn-press flex-1 text-[11px] py-1 rounded-md border font-medium transition-colors cursor-pointer ${
+                      className={`flex-1 min-h-[40px] text-[13px] rounded-[var(--r-sm)] border font-medium transition-colors cursor-pointer ${
                         operator === op
                           ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
-                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--text-muted)]'
                       }`}
                     >
                       {op === 'OR' ? 'Alguna (OR)' : 'Todas (AND)'}
@@ -250,17 +250,17 @@ export default function SubscribeForm({
 
               {/* Frecuencia */}
               <div>
-                <label className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-medium mb-1 block">Frecuencia</label>
+                <label className="font-mono text-[13px] uppercase tracking-wider text-[var(--text-muted)] font-medium mb-1.5 block">Frecuencia</label>
                 <div className="flex gap-1.5">
                   {['daily', 'weekly'].map((f) => (
                     <button
                       key={f}
                       type="button"
                       onClick={() => setFrequency(f as 'daily' | 'weekly')}
-                      className={`ui-btn-press flex-1 text-[11px] py-1 rounded-md border font-medium transition-colors cursor-pointer ${
+                      className={`flex-1 min-h-[40px] text-[13px] rounded-[var(--r-sm)] border font-medium transition-colors cursor-pointer ${
                         frequency === f
                           ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
-                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--text-muted)]'
                       }`}
                     >
                       {f === 'daily' ? 'Diario' : 'Semanal'}
@@ -280,7 +280,7 @@ export default function SubscribeForm({
           <button
             type="submit"
             disabled={status === 'loading'}
-            className="ui-btn-press w-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-60 text-white font-medium py-2 px-3 rounded-lg transition-colors text-xs flex justify-center cursor-pointer"
+            className="btn-primary w-full min-h-[44px] text-[14px] flex items-center justify-center disabled:opacity-60 cursor-pointer"
           >
             {status === 'loading' ? 'Guardando...' : displayButtonText}
           </button>

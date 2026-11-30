@@ -195,70 +195,71 @@ export default async function NewsDetailPage({ params }: Props) {
   const faqPageSchema = extractFaqsFromContent(post.content);
 
   return (
-    <main className="min-h-screen bg-gray-50 py-12 px-4 md:px-8">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-8 md:py-10">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(jsonLd) }} />
       {faqPageSchema && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqPageSchema) }} />
       )}
 
-      <div className="max-w-5xl mx-auto">
+      <div className="wrap">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Noticias', href: '/noticias' },
           { label: post.title },
         ]} />
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Main Article Content */}
-          <div className="lg:col-span-2">
-            <article className="bg-white rounded-xl shadow-lg border border-gray-100 overflow-hidden p-8 md:p-12 font-sans">
-              <header className="mb-8">
-                <span className="text-[10px] font-black uppercase tracking-wider text-indigo-650 bg-indigo-50 border border-indigo-100/50 px-2.5 py-1 rounded-full mb-3 inline-block">
-                  📊 Tendencias y Mercado IT
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start mt-4">
+          {/* Rail TOC Sticky */}
+          <aside className="lg:col-span-3 space-y-6 lg:sticky lg:top-24 order-2 lg:order-1">
+            {headings.length > 0 && (
+              <nav aria-label="Tabla de contenidos" className="ledger-card p-5">
+                <h2 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-3">
+                  Secciones
+                </h2>
+                <ul className="space-y-2 text-[13px] border-l border-[var(--border-subtle)] pl-3">
+                  {headings.map((h) => (
+                    <li key={h.id}>
+                      <a href={`#${h.id}`} className="text-[var(--text-secondary)] hover:text-[var(--accent-primary)] font-medium transition-colors block py-0.5 leading-snug">
+                        {h.text}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            )}
+            <SubscribeForm location="España" />
+            <PushSubscribe />
+            <AdBanner variant="sidebar" />
+          </aside>
+
+          {/* Hoja Documental Modo Read */}
+          <div className="lg:col-span-9 order-1 lg:order-2">
+            <article className="ledger-card bg-[var(--bg-surface)] p-6 md:p-12">
+              <header className="mb-8 measure">
+                <span className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--accent-primary)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] px-2.5 py-0.5 rounded-[var(--r-sm)] mb-3 inline-block">
+                  Tendencias y Mercado IT
                 </span>
-                <h1 className="text-3xl md:text-4xl font-extrabold text-gray-900 mb-4 leading-tight">
+                <h1 className="text-3xl md:text-[42px] font-medium text-[var(--text-primary)] mb-4 leading-[1.1] tracking-[-0.035em]">
                   {post.title}
                 </h1>
-                <div className="flex flex-wrap items-center text-gray-500 text-xs gap-x-4 gap-y-1 mt-3">
-                  <time dateTime={post.date} className="inline-flex items-center gap-1.5">
-                    <span>📅</span> Publicado: {new Date(post.date).toLocaleDateString('es-ES', { year: 'numeric', month: 'long', day: 'numeric' })}
+                <div className="flex flex-wrap items-center font-mono text-[13px] text-[var(--text-muted)] gap-x-4 gap-y-1 mt-3">
+                  <time dateTime={post.date}>
+                    Publicado: {new Date(post.date).toLocaleDateString('es-ES', { year: 'numeric', month: 'long', day: 'numeric' })}
                   </time>
-                  <span className="text-gray-300">|</span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span>✍️</span> {post.author}
-                  </span>
-                  <span className="text-gray-300">|</span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span>⏱️</span> {Math.max(1, Math.ceil(post.content.split(/\s+/).length / 220))} min de lectura
-                  </span>
+                  <span>·</span>
+                  <span>{post.author}</span>
+                  <span>·</span>
+                  <span className="tabular-nums">{Math.max(1, Math.ceil(post.content.split(/\s+/).length / 220))} min de lectura</span>
                 </div>
-                <p className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-medium text-indigo-700 bg-indigo-50 border border-indigo-100 px-2.5 py-1 rounded-md">
-                  🤖 Transparencia IA (Reglamento UE 2024/1689 Art. 50): Contenido elaborado con asistencia de IA bajo supervisión editorial y datos agregados del portal.
+                <p className="mt-4 text-[13px] font-medium text-[var(--accent-primary)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] px-3 py-2 rounded-[var(--r-md)] leading-snug">
+                  Transparencia IA (Reglamento UE 2024/1689 Art. 50): Contenido elaborado con asistencia de IA bajo supervisión editorial y datos agregados del portal.
                 </p>
               </header>
 
-              {headings.length > 0 && (
-                <div className="mb-8 p-6 bg-indigo-50/40 rounded-2xl border border-indigo-100/60 shadow-sm">
-                  <h3 className="text-sm font-bold text-indigo-950 mb-3.5 uppercase tracking-wider flex items-center gap-2">
-                    📋 Secciones del artículo
-                  </h3>
-                  <ul className="space-y-2.5 text-sm">
-                    {headings.map((h) => (
-                      <li key={h.id} className="flex items-start gap-2">
-                        <span className="text-indigo-500 mt-0.5">•</span>
-                        <a href={`#${h.id}`} className="text-indigo-600 hover:text-indigo-800 font-semibold hover:underline">
-                          {h.text}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div className="prose prose-indigo max-w-none text-gray-700 leading-relaxed text-lg mb-8">
+              <div className="measure prose max-w-none text-[var(--text-primary)] leading-[1.7] text-[17px] mb-8">
                 <Markdown content={intro} autoLink={true} isEnglish={false} />
                 
-                {/* Primer banner de AdSense (Oportunidad 1.3) */}
+                {/* Primer banner de AdSense */}
                 {restFirst && (
                   <>
                     <div className="my-8">
@@ -268,7 +269,7 @@ export default async function NewsDetailPage({ params }: Props) {
                   </>
                 )}
                 
-                {/* Segundo banner de AdSense (Oportunidad 1.3) */}
+                {/* Segundo banner de AdSense */}
                 {restSecond && (
                   <>
                     <div className="my-8">
@@ -280,7 +281,7 @@ export default async function NewsDetailPage({ params }: Props) {
               </div>
 
               {/* Banner al final */}
-              <div className="my-8 border-t border-b border-gray-100 py-6">
+              <div className="my-8 border-t border-b border-[var(--border-subtle)] py-6">
                 <AdBanner variant="multiplex" />
               </div>
 
@@ -293,15 +294,6 @@ export default async function NewsDetailPage({ params }: Props) {
                 readingTimeMinutes={Math.max(1, Math.ceil(post.content.split(/\s+/).length / 220))}
               />
             </article>
-          </div>
-
-          {/* Sidebar */}
-          <div className="lg:col-span-1 space-y-6">
-            <SubscribeForm location="España" />
-            <PushSubscribe />
-            <div className="lg:sticky lg:top-24">
-              <AdBanner variant="sidebar" />
-            </div>
           </div>
         </div>
       </div>

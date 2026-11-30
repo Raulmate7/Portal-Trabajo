@@ -74,13 +74,13 @@ function RecuperarPasswordContent() {
   }
 
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950 py-12 px-4 sm:px-6 lg:px-8 flex items-center justify-center">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-xl border border-gray-200 dark:border-slate-800 p-6 sm:p-8 space-y-6">
-        <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-2xl">
-            🔑
-          </div>
-          <h1 className="text-2xl font-black text-gray-900 dark:text-white tracking-tight">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-12 px-4 sm:px-6 lg:px-8 flex items-center justify-center">
+      <div className="ledger-card w-full max-w-md bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
+        <div className="space-y-2">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider">
+            Seguridad
+          </span>
+          <h1 className="text-2xl font-medium text-[var(--text-primary)] tracking-tight">
             {token
               ? isEnglish
                 ? 'Set a new password'
@@ -89,7 +89,7 @@ function RecuperarPasswordContent() {
               ? 'Reset password'
               : 'Recuperar contraseña'}
           </h1>
-          <p className="text-sm text-gray-500 dark:text-slate-400">
+          <p className="text-[14px] text-[var(--text-secondary)]">
             {token
               ? isEnglish
                 ? 'Choose a strong password for your account.'
@@ -103,7 +103,7 @@ function RecuperarPasswordContent() {
         {token ? (
           <form onSubmit={handleConfirmReset} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-slate-400 mb-1.5">
+              <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
                 {isEnglish ? 'New password' : 'Nueva contraseña'}
               </label>
               <input
@@ -113,12 +113,12 @@ function RecuperarPasswordContent() {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white text-sm"
+                className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-[16px]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-slate-400 mb-1.5">
+              <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
                 {isEnglish ? 'Confirm password' : 'Repetir contraseña'}
               </label>
               <input
@@ -128,19 +128,19 @@ function RecuperarPasswordContent() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white text-sm"
+                className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-[16px]"
               />
             </div>
 
             {errorMsg && (
-              <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 text-xs font-semibold text-red-700 dark:text-red-300">
+              <div role="alert" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)]">
                 {errorMsg}
               </div>
             )}
             {statusMsg && (
-              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 text-xs font-semibold text-emerald-700 dark:text-emerald-300 space-y-2">
+              <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[13px] font-medium text-[var(--status-emerald)] space-y-2">
                 <p>{statusMsg}</p>
-                <Link href={`/login${queryParam}`} className="inline-block font-black underline">
+                <Link href={`/login${queryParam}`} className="inline-block font-medium underline">
                   {isEnglish ? 'Go to Sign in →' : 'Ir a Iniciar sesión →'}
                 </Link>
               </div>
@@ -149,7 +149,7 @@ function RecuperarPasswordContent() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3.5 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-black text-sm cursor-pointer"
+              className="btn-primary w-full min-h-[48px] px-6 text-[14px] disabled:opacity-60 cursor-pointer"
             >
               {loading ? 'Guardando...' : 'Actualizar contraseña'}
             </button>
@@ -157,7 +157,7 @@ function RecuperarPasswordContent() {
         ) : (
           <form onSubmit={handleRequestReset} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-slate-400 mb-1.5">
+              <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
                 {isEnglish ? 'Email address' : 'Correo electrónico'}
               </label>
               <input
@@ -166,17 +166,17 @@ function RecuperarPasswordContent() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="tu@email.com"
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white text-sm"
+                className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-[16px]"
               />
             </div>
 
             {errorMsg && (
-              <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 text-xs font-semibold text-red-700 dark:text-red-300">
+              <div role="alert" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)]">
                 {errorMsg}
               </div>
             )}
             {statusMsg && (
-              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[13px] font-medium text-[var(--status-emerald)]">
                 {statusMsg}
               </div>
             )}
@@ -184,15 +184,15 @@ function RecuperarPasswordContent() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3.5 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-black text-sm cursor-pointer"
+              className="btn-primary w-full min-h-[48px] px-6 text-[14px] disabled:opacity-60 cursor-pointer"
             >
               {loading ? 'Enviando...' : 'Enviar enlace de recuperación'}
             </button>
           </form>
         )}
 
-        <p className="text-center text-xs text-gray-500 dark:text-slate-400">
-          <Link href={`/login${queryParam}`} className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline">
+        <p className="text-center text-[13px] text-[var(--text-muted)]">
+          <Link href={`/login${queryParam}`} className="font-medium text-[var(--accent-primary)] hover:underline">
             ← {isEnglish ? 'Back to Sign in' : 'Volver a Iniciar sesión'}
           </Link>
         </p>
@@ -205,8 +205,8 @@ export default function RecuperarPasswordPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-gray-50 dark:bg-slate-950 flex items-center justify-center">
-          <div className="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
+        <div className="min-h-screen bg-[var(--bg-canvas)] flex items-center justify-center">
+          <div className="w-10 h-10 border-4 border-[var(--border-subtle)] border-t-[var(--accent-primary)] rounded-full animate-spin" />
         </div>
       }
     >

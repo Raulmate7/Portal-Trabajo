@@ -16,14 +16,14 @@ export default function PrivacyPage() {
   const { owner: legalOwner, nif: legalNif, address: legalAddress, email: legalEmail } = LEGAL_CONFIG;
 
   return (
-    <main className="min-h-screen bg-gray-50 py-12 px-4 md:px-8">
-      <div className="max-w-3xl mx-auto bg-white p-8 rounded-xl shadow-sm border border-gray-100">
-        <Link href="/" className="text-indigo-650 hover:underline mb-6 inline-block font-semibold">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-12 px-4 md:px-8">
+      <div className="max-w-3xl mx-auto ledger-card p-8">
+        <Link href="/" className="link-arrow mb-6 inline-flex items-center min-h-[44px] font-medium text-[14px]">
           ← Volver al inicio
         </Link>
         
-        <h1 className="text-3xl font-bold text-gray-900 mb-2">Política de Privacidad</h1>
-        <p className="text-gray-550 mb-8 text-sm">Última actualización: Noviembre de 2026 (Adaptada al RGPD y LOPDGDD)</p>
+        <h1 className="text-3xl font-medium text-[var(--text-primary)] tracking-[-0.025em] mb-2">Política de Privacidad</h1>
+        <p className="text-[var(--text-muted)] mb-8 text-[14px]">Última actualización: Noviembre de 2026 (Adaptada al RGPD y LOPDGDD)</p>
         
         <div className="prose text-gray-700 space-y-6 text-sm leading-relaxed font-sans">
           <section>
@@ -95,17 +95,17 @@ export default function PrivacyPage() {
             <h2 className="text-lg font-bold text-gray-900 mb-2">4. Analítica Web, Cookies y Consent Mode</h2>
             <p>
               Este sitio web opera bajo el protocolo <strong>Google Consent Mode v2</strong>. Las cookies analíticas (Google Analytics) y publicitarias (Google AdSense) permanecen estrictamente deshabilitadas por defecto hasta que el usuario manifieste su consentimiento activo en el banner de cookies. Puedes consultar el detalle de cada cookie o revocar tu consentimiento en cualquier momento en nuestra{' '}
-              <Link href="/cookies" className="text-indigo-650 hover:underline font-semibold">Política de Cookies</Link> o pulsando el botón de configuración:
+              <Link href="/cookies" className="text-[var(--accent-primary)] hover:underline font-medium">Política de Cookies</Link> o pulsando el botón de configuración:
             </p>
-            <div className="mt-2 inline-block bg-slate-900 text-white px-3 py-1.5 rounded-lg text-xs font-semibold">
+            <div className="mt-2 inline-block btn-primary min-h-[44px] px-4 py-2 text-[13px] font-medium">
               <CookiePreferencesButton />
             </div>
           </section>
 
           <section>
-            <h2 className="text-lg font-bold text-gray-900 mb-2">5. Plazos de Conservación de los Datos (Art. 13.2.a RGPD)</h2>
+            <h2 className="text-lg font-medium text-[var(--text-primary)] mb-2">5. Plazos de Conservación de los Datos (Art. 13.2.a RGPD)</h2>
             <ul className="list-disc pl-5 mt-2 space-y-1.5">
-              <li><strong>Suscriptores de alertas y boletín:</strong> Se conservan hasta que el usuario revoque su consentimiento en 1 clic o en <Link href="/darse-de-baja" className="underline text-indigo-600">/darse-de-baja</Link>. Las solicitudes no confirmadas (Double Opt-In) se purgan a los <strong>30 días</strong>. Tras la baja, se conserva únicamente un hash en lista de supresión bloqueada durante <strong>3 años</strong> (plazo de prescripción LOPDGDD) para evitar reenvíos accidentales.</li>
+              <li><strong>Suscriptores de alertas y boletín:</strong> Se conservan hasta que el usuario revoque su consentimiento en 1 clic o en <Link href="/darse-de-baja" className="underline text-[var(--accent-primary)]">/darse-de-baja</Link>. Las solicitudes no confirmadas (Double Opt-In) se purgan a los <strong>30 días</strong>. Tras la baja, se conserva únicamente un hash en lista de supresión bloqueada durante <strong>3 años</strong> (plazo de prescripción LOPDGDD) para evitar reenvíos accidentales.</li>
               <li><strong>Datos de facturación y compras comerciales:</strong> Se conservan debidamente bloqueados durante el plazo legal obligatorio de <strong>4 años</strong> (obligaciones tributarias, Art. 66 Ley General Tributaria) y <strong>6 años</strong> (libros de contabilidad y facturas, Art. 30 Código de Comercio).</li>
               <li><strong>Telemetría técnica y registros de entrega:</strong> Las métricas de apertura y clics (`email_tracking`) se anonimizan automáticamente transcurridos <strong>12 meses</strong>.</li>
               <li><strong>Reseñas y moderación UGC:</strong> Mientras se mantenga la ficha de la empresa; los reportes cerrados (`review_reports`) se purgan a los <strong>12 meses</strong> de su resolución.</li>
@@ -138,7 +138,7 @@ export default function PrivacyPage() {
               Cualquier usuario puede ejercer sus derechos de acceso, rectificación, supresión (derecho al olvido), limitación del tratamiento, portabilidad y oposición enviando un mensaje identificativo a: <strong>contacto@portalempleoit.com</strong>.
             </p>
             <p className="mt-2">
-              Asimismo, puedes cancelar de forma inmediata cualquier suscripción haciendo clic en el enlace &quot;Darse de baja&quot; presente al final de todos nuestros correos. Si consideras que tus derechos no han sido debidamente atendidos, tienes derecho a presentar una reclamación ante la Agencia Española de Protección de Datos (AEPD, <a href="https://www.aepd.es" target="_blank" rel="noopener noreferrer" className="text-indigo-650 hover:underline">www.aepd.es</a>).
+              Asimismo, puedes cancelar de forma inmediata cualquier suscripción haciendo clic en el enlace &quot;Darse de baja&quot; presente al final de todos nuestros correos. Si consideras que tus derechos no han sido debidamente atendidos, tienes derecho a presentar una reclamación ante la Agencia Española de Protección de Datos (AEPD, <a href="https://www.aepd.es" target="_blank" rel="noopener noreferrer" className="text-[var(--accent-primary)] hover:underline">www.aepd.es</a>).
             </p>
           </section>
 

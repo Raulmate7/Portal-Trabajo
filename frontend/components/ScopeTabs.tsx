@@ -21,8 +21,8 @@ export default function ScopeTabs() {
         onClick={() => handleTabChange('espana')}
         className={`w-32 rounded-lg py-2.5 text-sm font-medium leading-5 transition-all
           ${currentScope === 'espana' 
-            ? 'bg-white text-indigo-700 shadow' 
-            : 'text-gray-600 hover:bg-white/[0.12] hover:text-indigo-600'
+            ? 'bg-[var(--bg-surface)] text-[var(--accent-primary)] shadow-sm' 
+            : 'text-[var(--text-secondary)] hover:text-[var(--accent-primary)]'
           }`}
       >
         🇪🇸 España

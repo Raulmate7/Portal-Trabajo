@@ -221,87 +221,143 @@ export default async function ComparisonPage({ params }: Props) {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }} 
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }}
       />
 
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            ⚖️ Comparativa Profesional IT
-          </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight">
-            {name1} <span className="text-amber-400">vs</span> {name2}
-          </h1>
-          <p className="text-gray-300 text-base md:text-lg max-w-xl mx-auto leading-relaxed">
-            ¿Cuál tiene mejores salarios y salidas profesionales? Analizamos los datos reales de contratación en España en tiempo real.
-          </p>
-        </div>
-      </div>
+      {/* Cabecera Split 6/6 */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-6">
+          <div className="space-y-2 max-w-3xl">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+              COMPARATIVA TÉCNICA · ESPAÑA 2026
+            </span>
+            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+              {name1} vs {name2}
+            </h1>
+            <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
+              Comparativa de salarios, demanda laboral y tasa de teletrabajo basada en ofertas activas en España.
+            </p>
+          </div>
 
-      <div className="max-w-6xl mx-auto px-4 py-10 grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-5 rounded-[var(--r-lg)] border border-[var(--border-accent)] bg-[var(--bg-canvas)] flex items-center justify-between gap-4">
+              <div>
+                <span className="font-mono text-[13px] text-[var(--accent-primary)] block">{name1}</span>
+                <p className="font-mono tabular-nums text-[26px] font-medium text-[var(--text-primary)] m-0 mt-1">
+                  {stats1.averageSalary ? `${stats1.averageSalary.toLocaleString('es-ES')}€` : 'N/D'}
+                </p>
+              </div>
+              <div className="text-right font-mono tabular-nums text-[13px] text-[var(--text-secondary)]">
+                <span className="block">{stats1.count.toLocaleString('es-ES')} vacantes</span>
+                <span className="block">{stats1.remotePct}% remoto</span>
+              </div>
+            </div>
+
+            <div className="p-5 rounded-[var(--r-lg)] border border-[var(--border-strong)] bg-[var(--bg-canvas)] flex items-center justify-between gap-4">
+              <div>
+                <span className="font-mono text-[13px] text-[var(--text-secondary)] block">{name2}</span>
+                <p className="font-mono tabular-nums text-[26px] font-medium text-[var(--text-primary)] m-0 mt-1">
+                  {stats2.averageSalary ? `${stats2.averageSalary.toLocaleString('es-ES')}€` : 'N/D'}
+                </p>
+              </div>
+              <div className="text-right font-mono tabular-nums text-[13px] text-[var(--text-secondary)]">
+                <span className="block">{stats2.count.toLocaleString('es-ES')} vacantes</span>
+                <span className="block">{stats2.remotePct}% remoto</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Main Column */}
-        <div className="lg:col-span-2 space-y-8">
-          
-          {/* Ad banner */}
+        <div className="lg:col-span-8 space-y-6">
           <AdBanner variant="inline" />
 
           {/* Tabla de Comparativa rápida */}
-          <div className="bg-white rounded-2xl border border-gray-150 shadow-sm overflow-hidden">
-            <div className="bg-gray-50/75 p-5 border-b border-gray-150">
-              <h2 className="text-lg font-bold text-gray-900 m-0 flex items-center gap-2">
-                <span>⚡</span> Resumen de Métricas Clave
+          <div className="ledger-card overflow-hidden">
+            <div className="p-5 border-b border-[var(--border-subtle)]">
+              <h2 className="text-[18px] font-medium text-[var(--text-primary)] m-0">
+                Resumen de métricas clave
               </h2>
             </div>
-            
+
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm border-collapse">
+              <table className="w-full text-left text-[14px] border-collapse">
                 <thead>
-                  <tr className="bg-gray-100/50 text-gray-400 font-bold border-b border-gray-150">
-                    <th className="p-4 font-bold uppercase text-xs tracking-wider">Métrica</th>
-                    <th className="p-4 text-indigo-900 font-extrabold">{name1}</th>
-                    <th className="p-4 text-indigo-900 font-extrabold">{name2}</th>
+                  <tr className="bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-mono text-[13px] border-b border-[var(--border-strong)]">
+                    <th className="p-4 font-medium">Métrica</th>
+                    <th className="p-4 font-medium text-[var(--accent-primary)]">{name1}</th>
+                    <th className="p-4 font-medium text-[var(--text-primary)]">{name2}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-[var(--border-subtle)]">
                   <tr>
-                    <td className="p-4 font-semibold text-gray-600">Vacantes Activas</td>
-                    <td className={`p-4 font-bold ${demandWinner === name1 ? 'text-emerald-700' : 'text-gray-950'}`}>
-                      {stats1.count.toLocaleString('es-ES')} {demandWinner === name1 && '🏆'}
+                    <td className="p-4 font-medium text-[var(--text-secondary)]">Vacantes activas</td>
+                    <td className="p-4 font-mono tabular-nums font-medium text-[var(--text-primary)]">
+                      <span>{stats1.count.toLocaleString('es-ES')}</span>
+                      {demandWinner === name1 && (
+                        <span className="ml-2 inline-block px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px]">
+                          Líder
+                        </span>
+                      )}
                     </td>
-                    <td className={`p-4 font-bold ${demandWinner === name2 ? 'text-emerald-700' : 'text-gray-950'}`}>
-                      {stats2.count.toLocaleString('es-ES')} {demandWinner === name2 && '🏆'}
+                    <td className="p-4 font-mono tabular-nums font-medium text-[var(--text-primary)]">
+                      <span>{stats2.count.toLocaleString('es-ES')}</span>
+                      {demandWinner === name2 && (
+                        <span className="ml-2 inline-block px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px]">
+                          Líder
+                        </span>
+                      )}
                     </td>
                   </tr>
                   <tr>
-                    <td className="p-4 font-semibold text-gray-600">Salario Medio Estimado</td>
-                    <td className={`p-4 font-bold ${salaryWinner === name1 ? 'text-emerald-700' : 'text-gray-950'}`}>
-                      {stats1.averageSalary ? `${stats1.averageSalary.toLocaleString('es-ES')}€ / año` : 'N/A'} {salaryWinner === name1 && '🏆'}
+                    <td className="p-4 font-medium text-[var(--text-secondary)]">Salario medio estimado</td>
+                    <td className="p-4 font-mono tabular-nums font-medium text-[var(--text-primary)]">
+                      <span>{stats1.averageSalary ? `${stats1.averageSalary.toLocaleString('es-ES')}€ / año` : 'N/D'}</span>
+                      {salaryWinner === name1 && (
+                        <span className="ml-2 inline-block px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px]">
+                          Líder salarial
+                        </span>
+                      )}
                     </td>
-                    <td className={`p-4 font-bold ${salaryWinner === name2 ? 'text-emerald-700' : 'text-gray-950'}`}>
-                      {stats2.averageSalary ? `${stats2.averageSalary.toLocaleString('es-ES')}€ / año` : 'N/A'} {salaryWinner === name2 && '🏆'}
+                    <td className="p-4 font-mono tabular-nums font-medium text-[var(--text-primary)]">
+                      <span>{stats2.averageSalary ? `${stats2.averageSalary.toLocaleString('es-ES')}€ / año` : 'N/D'}</span>
+                      {salaryWinner === name2 && (
+                        <span className="ml-2 inline-block px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px]">
+                          Líder salarial
+                        </span>
+                      )}
                     </td>
                   </tr>
                   <tr>
-                    <td className="p-4 font-semibold text-gray-600">Porcentaje de Teletrabajo</td>
-                    <td className={`p-4 font-bold ${remoteWinner === name1 ? 'text-emerald-700' : 'text-gray-950'}`}>
-                      {stats1.remotePct}% {remoteWinner === name1 && '🏆'}
+                    <td className="p-4 font-medium text-[var(--text-secondary)]">Porcentaje de teletrabajo</td>
+                    <td className="p-4 font-mono tabular-nums font-medium text-[var(--text-primary)]">
+                      <span>{stats1.remotePct}%</span>
+                      {remoteWinner === name1 && (
+                        <span className="ml-2 inline-block px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px]">
+                          Líder
+                        </span>
+                      )}
                     </td>
-                    <td className={`p-4 font-bold ${remoteWinner === name2 ? 'text-emerald-700' : 'text-gray-950'}`}>
-                      {stats2.remotePct}% {remoteWinner === name2 && '🏆'}
+                    <td className="p-4 font-mono tabular-nums font-medium text-[var(--text-primary)]">
+                      <span>{stats2.remotePct}%</span>
+                      {remoteWinner === name2 && (
+                        <span className="ml-2 inline-block px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px]">
+                          Líder
+                        </span>
+                      )}
                     </td>
                   </tr>
                   <tr>
-                    <td className="p-4 font-semibold text-gray-600">Empresas que Contratan</td>
-                    <td className="p-4 text-xs text-gray-500 leading-relaxed">
+                    <td className="p-4 font-medium text-[var(--text-secondary)]">Empresas que contratan</td>
+                    <td className="p-4 text-[13px] text-[var(--text-secondary)] leading-relaxed">
                       {stats1.companies.length > 0 ? stats1.companies.join(', ') : 'Múltiples empresas'}
                     </td>
-                    <td className="p-4 text-xs text-gray-500 leading-relaxed">
+                    <td className="p-4 text-[13px] text-[var(--text-secondary)] leading-relaxed">
                       {stats2.companies.length > 0 ? stats2.companies.join(', ') : 'Múltiples empresas'}
                     </td>
                   </tr>
@@ -310,51 +366,51 @@ export default async function ComparisonPage({ params }: Props) {
             </div>
           </div>
 
-          {/* Gráficos / Barras de progreso */}
-          <div className="bg-white p-6 md:p-8 rounded-2xl border border-gray-150 shadow-sm space-y-6">
-            <h3 className="text-lg font-bold text-gray-900 mb-2">📊 Comparación Gráfica</h3>
-            
+          {/* Gráficos / Barras duales: Cobalt Blueprint (#1f2de6) vs Slate Carbon (#383e4a) */}
+          <div className="ledger-card p-6 md:p-8 space-y-6">
+            <h3 className="text-[18px] font-medium text-[var(--text-primary)] m-0">Comparación gráfica</h3>
+
             {/* Vacantes */}
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-gray-400 uppercase tracking-wider block">Demanda de Ofertas de Trabajo</span>
-              <div className="space-y-1.5">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="font-semibold text-gray-700">{name1}</span>
-                  <span className="font-bold text-gray-950">{stats1.count.toLocaleString('es-ES')}</span>
+            <div className="space-y-2.5">
+              <span className="font-mono text-[13px] text-[var(--text-muted)] block">Demanda de ofertas de trabajo</span>
+              <div className="space-y-2 font-mono tabular-nums text-[13px]">
+                <div className="flex justify-between items-center">
+                  <span className="font-sans font-medium text-[var(--text-primary)]">{name1}</span>
+                  <span className="font-medium text-[var(--text-primary)]">{stats1.count.toLocaleString('es-ES')}</span>
                 </div>
-                <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
-                  <div className="bg-indigo-600 h-2 rounded-full" style={{ width: `${Math.max(5, Math.round((stats1.count / (stats1.count + stats2.count || 1)) * 100))}%` }} />
+                <div className="w-full bg-[var(--bg-subtle)] h-2.5 rounded-[var(--r-sm)] overflow-hidden">
+                  <div className="bg-[var(--accent-primary)] h-full" style={{ width: `${Math.max(5, Math.round((stats1.count / (stats1.count + stats2.count || 1)) * 100))}%` }} />
                 </div>
-                
-                <div className="flex justify-between items-center text-xs pt-1">
-                  <span className="font-semibold text-gray-700">{name2}</span>
-                  <span className="font-bold text-gray-950">{stats2.count.toLocaleString('es-ES')}</span>
+
+                <div className="flex justify-between items-center pt-1">
+                  <span className="font-sans font-medium text-[var(--text-primary)]">{name2}</span>
+                  <span className="font-medium text-[var(--text-primary)]">{stats2.count.toLocaleString('es-ES')}</span>
                 </div>
-                <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
-                  <div className="bg-violet-500 h-2 rounded-full" style={{ width: `${Math.max(5, Math.round((stats2.count / (stats1.count + stats2.count || 1)) * 100))}%` }} />
+                <div className="w-full bg-[var(--bg-subtle)] h-2.5 rounded-[var(--r-sm)] overflow-hidden">
+                  <div className="bg-[var(--text-secondary)] h-full" style={{ width: `${Math.max(5, Math.round((stats2.count / (stats1.count + stats2.count || 1)) * 100))}%` }} />
                 </div>
               </div>
             </div>
 
             {/* Salario */}
             {stats1.averageSalary && stats2.averageSalary && (
-              <div className="space-y-2 border-t border-gray-100 pt-4">
-                <span className="text-xs font-bold text-gray-400 uppercase tracking-wider block">Salario Medio Bruto Anual</span>
-                <div className="space-y-1.5">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="font-semibold text-gray-700">{name1}</span>
-                    <span className="font-bold text-gray-950">{stats1.averageSalary.toLocaleString('es-ES')} €</span>
+              <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-5">
+                <span className="font-mono text-[13px] text-[var(--text-muted)] block">Salario medio bruto anual</span>
+                <div className="space-y-2 font-mono tabular-nums text-[13px]">
+                  <div className="flex justify-between items-center">
+                    <span className="font-sans font-medium text-[var(--text-primary)]">{name1}</span>
+                    <span className="font-medium text-[var(--text-primary)]">{stats1.averageSalary.toLocaleString('es-ES')} €</span>
                   </div>
-                  <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
-                    <div className="bg-indigo-600 h-2 rounded-full" style={{ width: `${Math.max(5, Math.round((stats1.averageSalary / (stats1.averageSalary + stats2.averageSalary)) * 100))}%` }} />
+                  <div className="w-full bg-[var(--bg-subtle)] h-2.5 rounded-[var(--r-sm)] overflow-hidden">
+                    <div className="bg-[var(--accent-primary)] h-full" style={{ width: `${Math.max(5, Math.round((stats1.averageSalary / (stats1.averageSalary + stats2.averageSalary)) * 100))}%` }} />
                   </div>
-                  
-                  <div className="flex justify-between items-center text-xs pt-1">
-                    <span className="font-semibold text-gray-700">{name2}</span>
-                    <span className="font-bold text-gray-950">{stats2.averageSalary.toLocaleString('es-ES')} €</span>
+
+                  <div className="flex justify-between items-center pt-1">
+                    <span className="font-sans font-medium text-[var(--text-primary)]">{name2}</span>
+                    <span className="font-medium text-[var(--text-primary)]">{stats2.averageSalary.toLocaleString('es-ES')} €</span>
                   </div>
-                  <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
-                    <div className="bg-violet-500 h-2 rounded-full" style={{ width: `${Math.max(5, Math.round((stats2.averageSalary / (stats1.averageSalary + stats2.averageSalary)) * 100))}%` }} />
+                  <div className="w-full bg-[var(--bg-subtle)] h-2.5 rounded-[var(--r-sm)] overflow-hidden">
+                    <div className="bg-[var(--text-secondary)] h-full" style={{ width: `${Math.max(5, Math.round((stats2.averageSalary / (stats1.averageSalary + stats2.averageSalary)) * 100))}%` }} />
                   </div>
                 </div>
               </div>
@@ -362,47 +418,44 @@ export default async function ComparisonPage({ params }: Props) {
           </div>
 
           {/* Análisis Editorial */}
-          <div className="bg-white p-6 md:p-8 rounded-2xl border border-gray-150 shadow-sm">
-            <h3 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
-              <span>📝</span> Informe de Comparación
+          <div className="ledger-card p-6 md:p-8 space-y-4">
+            <h3 className="text-[18px] font-medium text-[var(--text-primary)] m-0">
+              Informe de comparación
             </h3>
-            <div className="text-sm text-gray-650 leading-relaxed space-y-4">
-              <p dangerouslySetInnerHTML={{ __html: editorialIntro }} />
-              <p>{demandCompText} {salaryCompText}</p>
-              <p>{remoteCompText}</p>
-              <p>
-                Si estás evaluando cambiar de rumbo profesional o negociar un incremento en tu actual empresa, te recomendamos usar de manera gratuita nuestra calculadora salarial interactiva. Podrás ver estadísticas por percentiles detalladas en <Link href="/salarios" className="text-indigo-600 font-bold hover:underline">Calculadora de Salarios IT</Link>.
+            <div className="measure text-[15px] text-[var(--text-secondary)] leading-relaxed space-y-4">
+              <p className="m-0" dangerouslySetInnerHTML={{ __html: editorialIntro }} />
+              <p className="m-0">{demandCompText} {salaryCompText}</p>
+              <p className="m-0">{remoteCompText}</p>
+              <p className="m-0">
+                Si estás evaluando cambiar de rumbo profesional o negociar una subida salarial, consulta estadísticas por percentiles en la{' '}
+                <Link href="/salarios" className="text-[var(--accent-primary)] font-medium hover:underline">
+                  Calculadora de Salarios IT
+                </Link>.
               </p>
             </div>
           </div>
-
         </div>
 
         {/* Sidebar Column */}
-        <div className="lg:col-span-1 space-y-6">
-          
-          {/* Quick links to jobs list */}
-          <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-4">
-            <h3 className="text-base font-bold text-gray-950 mb-1">🔍 Buscar Vacantes</h3>
-            <p className="text-xs text-gray-500">Accede directamente al listado filtrado de ofertas de empleo activas en España.</p>
-            
+        <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-[88px]">
+          <div className="ledger-card p-6 space-y-4">
+            <h3 className="text-[17px] font-medium text-[var(--text-primary)] m-0">Buscar vacantes</h3>
+            <p className="text-[14px] text-[var(--text-secondary)] m-0">
+              Accede directamente al listado filtrado de ofertas activas en España.
+            </p>
+
             <div className="space-y-2.5">
-              <Link href={`/trabajos/${techKey1}`} className="w-full py-2.5 px-4 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl text-center block text-sm transition-colors border border-indigo-100/50">
+              <Link href={`/trabajos/${techKey1}`} className="btn-primary w-full text-[14px]">
                 Ofertas de {name1} →
               </Link>
-              <Link href={`/trabajos/${techKey2}`} className="w-full py-2.5 px-4 bg-violet-50 hover:bg-violet-100 text-violet-700 font-bold rounded-xl text-center block text-sm transition-colors border border-violet-100/50">
+              <Link href={`/trabajos/${techKey2}`} className="btn-secondary w-full text-[14px]">
                 Ofertas de {name2} →
               </Link>
             </div>
           </div>
 
-          {/* Sticky Ad banner */}
-          <div className="sticky top-24">
-            <AdBanner variant="sidebar" />
-          </div>
-
-        </div>
-
+          <AdBanner variant="sidebar" />
+        </aside>
       </div>
     </main>
   );

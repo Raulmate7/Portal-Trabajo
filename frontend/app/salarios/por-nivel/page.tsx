@@ -150,158 +150,118 @@ export default async function SalariosPorNivelPage() {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950 pb-16">
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(datasetSchema) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }} />
 
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-400/20 border border-amber-400/30 text-amber-300 text-xs font-semibold mb-6">
-            💰 Guía de Salarios por Senioridad 2026
-          </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
-            Salarios IT por Nivel de Experiencia
-          </h1>
-          <p className="text-gray-300 text-sm md:text-base max-w-xl mx-auto leading-relaxed">
-            Descubre los rangos salariales medios en España según los años de trayectoria laboral en desarrollo de software y tecnología.
-          </p>
+      {/* Cabecera Operativa */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Salarios', href: '/salarios' },
+            { label: 'Por nivel de experiencia' }
+          ]} />
+          <div className="max-w-3xl space-y-2">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+              GUÍA DE SALARIOS POR SENIORIDAD · ESPAÑA 2026
+            </span>
+            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+              Salarios IT por nivel de experiencia
+            </h1>
+            <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
+              Rangos salariales medios en España según los años de trayectoria en desarrollo de software y tecnología.
+            </p>
+          </div>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Salarios', href: '/salarios' },
-          { label: 'Por Nivel de Experiencia' }
-        ]} />
-      </div>
-
-      <div className="max-w-5xl mx-auto px-4 py-8 space-y-10">
+      <div className="wrap py-8 space-y-8">
         <AdBanner variant="inline" />
 
         {/* Tarjetas de Niveles */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          
-          {/* Junior */}
-          <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-gray-150 dark:border-slate-800 shadow-sm space-y-4">
-            <div className="flex justify-between items-start">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-1 rounded-md border border-emerald-100 dark:border-emerald-900">
-                  0 - 2 Años de Experiencia
+          {[
+            {
+              badge: '0 - 2 años de experiencia',
+              tone: 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25',
+              title: 'Junior Developer',
+              avg: stats.juniorAvg,
+              desc: 'Fase inicial tras grado universitario, FP DAW/DAM o bootcamp. El enfoque principal está en la mentoría y adquisición de buenas prácticas.',
+              href: '/practicas-informatica',
+              cta: 'Ver ofertas Junior y Prácticas →',
+            },
+            {
+              badge: '2 - 5 años de experiencia',
+              tone: 'bg-[var(--accent-tint)] text-[var(--accent-primary)] border-[var(--border-accent)]',
+              title: 'Mid-Level Developer',
+              avg: stats.midAvg,
+              desc: 'Desarrolladores autónomos capaces de diseñar e implementar funcionalidades completas sin supervisión constante.',
+              href: '/trabajos/informatica-tecnologia',
+              cta: 'Ver ofertas Mid-Level →',
+            },
+            {
+              badge: '5 - 8 años de experiencia',
+              tone: 'bg-[var(--bg-subtle)] text-[var(--text-primary)] border-[var(--border-strong)]',
+              title: 'Senior Developer',
+              avg: stats.seniorAvg,
+              desc: 'Experiencia avanzada en decisiones de arquitectura, optimización de rendimiento y tutoría de perfiles más jóvenes.',
+              href: '/trabajos/informatica-tecnologia',
+              cta: 'Ver vacantes Senior →',
+            },
+            {
+              badge: '8+ años de experiencia',
+              tone: 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border-[var(--border-featured)]',
+              title: 'Tech Lead / Software Architect',
+              avg: stats.leadAvg,
+              desc: 'Liderazgo técnico, diseño de sistemas escalables y alineación de la arquitectura con los objetivos de negocio.',
+              href: '/recursos/guia-salarios-it',
+              cta: 'Consultar guía salarial completa →',
+            },
+          ].map((lvl) => (
+            <div key={lvl.title} className="ledger-card p-6 space-y-4 flex flex-col justify-between">
+              <div className="space-y-3">
+                <span className={`inline-block font-mono text-[13px] font-medium px-2.5 py-1 rounded-[var(--r-sm)] border ${lvl.tone}`}>
+                  {lvl.badge}
                 </span>
-                <h3 className="text-xl font-bold text-gray-900 dark:text-white mt-2">
-                  Junior Developer
-                </h3>
+                <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                  {lvl.title}
+                </h2>
+                <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--text-primary)] m-0">
+                  {lvl.avg.toLocaleString('es-ES')} €{' '}
+                  <span className="text-[14px] text-[var(--text-muted)] font-normal">/ año bruto</span>
+                </p>
+                <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed m-0">
+                  {lvl.desc}
+                </p>
               </div>
-              <span className="text-2xl">🌱</span>
+              <Link href={lvl.href} className="link-arrow text-[14px] text-[var(--accent-primary)] pt-2">
+                {lvl.cta}
+              </Link>
             </div>
-            <p className="text-3xl font-black text-indigo-650 dark:text-indigo-400">
-              {stats.juniorAvg.toLocaleString('es-ES')} € <span className="text-xs text-gray-400 font-normal">/ año bruto</span>
-            </p>
-            <p className="text-xs text-gray-500 dark:text-slate-400 leading-relaxed">
-              Fase inicial tras terminar grado universitario, FP DAW/DAM o bootcamp. El enfoque principal está en la mentoría y adquisición de buenas prácticas.
-            </p>
-            <Link href="/practicas-informatica" className="inline-block text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline pt-2">
-              Ver ofertas Junior y Prácticas →
-            </Link>
-          </div>
-
-          {/* Mid Level */}
-          <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-gray-150 dark:border-slate-800 shadow-sm space-y-4">
-            <div className="flex justify-between items-start">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 px-2.5 py-1 rounded-md border border-blue-100 dark:border-blue-900">
-                  2 - 5 Años de Experiencia
-                </span>
-                <h3 className="text-xl font-bold text-gray-900 dark:text-white mt-2">
-                  Mid-Level Developer
-                </h3>
-              </div>
-              <span className="text-2xl">🚀</span>
-            </div>
-            <p className="text-3xl font-black text-indigo-650 dark:text-indigo-400">
-              {stats.midAvg.toLocaleString('es-ES')} € <span className="text-xs text-gray-400 font-normal">/ año bruto</span>
-            </p>
-            <p className="text-xs text-gray-500 dark:text-slate-400 leading-relaxed">
-              Desarrolladores autónomos capaces de diseñar e implementar funcionalidades completas sin supervisión constante.
-            </p>
-            <Link href="/trabajos/informatica-tecnologia" className="inline-block text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline pt-2">
-              Ver ofertas Mid-Level →
-            </Link>
-          </div>
-
-          {/* Senior */}
-          <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-gray-150 dark:border-slate-800 shadow-sm space-y-4">
-            <div className="flex justify-between items-start">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/50 px-2.5 py-1 rounded-md border border-purple-100 dark:border-purple-900">
-                  5 - 8 Años de Experiencia
-                </span>
-                <h3 className="text-xl font-bold text-gray-900 dark:text-white mt-2">
-                  Senior Developer
-                </h3>
-              </div>
-              <span className="text-2xl">⚡</span>
-            </div>
-            <p className="text-3xl font-black text-indigo-650 dark:text-indigo-400">
-              {stats.seniorAvg.toLocaleString('es-ES')} € <span className="text-xs text-gray-400 font-normal">/ año bruto</span>
-            </p>
-            <p className="text-xs text-gray-500 dark:text-slate-400 leading-relaxed">
-              Experiencia avanzada en decisiones de arquitectura de código, optimización de rendimiento y tutoría de perfiles más jóvenes.
-            </p>
-            <Link href="/trabajos/informatica-tecnologia" className="inline-block text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline pt-2">
-              Ver vacantes Senior →
-            </Link>
-          </div>
-
-          {/* Lead / Staff */}
-          <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-gray-150 dark:border-slate-800 shadow-sm space-y-4">
-            <div className="flex justify-between items-start">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 px-2.5 py-1 rounded-md border border-amber-100 dark:border-amber-900">
-                  8+ Años de Experiencia
-                </span>
-                <h3 className="text-xl font-bold text-gray-900 dark:text-white mt-2">
-                  Tech Lead / Software Architect
-                </h3>
-              </div>
-              <span className="text-2xl">👑</span>
-            </div>
-            <p className="text-3xl font-black text-indigo-650 dark:text-indigo-400">
-              {stats.leadAvg.toLocaleString('es-ES')} € <span className="text-xs text-gray-400 font-normal">/ año bruto</span>
-            </p>
-            <p className="text-xs text-gray-500 dark:text-slate-400 leading-relaxed">
-              Liderazgo de equipo, diseño de arquitectura de sistemas escalables y alineación de tecnología con los objetivos de negocio.
-            </p>
-            <Link href="/recursos/guia-salarios-it" className="inline-block text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline pt-2">
-              Consultar Guía Salarial Completa →
-            </Link>
-          </div>
-
+          ))}
         </div>
 
         {/* Bloque de FAQ */}
-        <div className="bg-white dark:bg-slate-900 p-8 rounded-2xl border border-gray-150 dark:border-slate-800 shadow-sm space-y-6">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <span>❓</span> Preguntas Frecuentes sobre Salarios por Senioridad
+        <section className="ledger-card p-6 md:p-8 space-y-5">
+          <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+            Preguntas frecuentes sobre salarios por senioridad
           </h2>
-          <div className="space-y-6 divide-y divide-gray-100 dark:divide-slate-800">
+          <div className="space-y-4 divide-y divide-[var(--border-subtle)]">
             <div className="pt-2">
-              <h3 className="text-base font-bold text-gray-800 dark:text-gray-200 mb-2">¿Cómo se computan los años de experiencia?</h3>
-              <p className="text-sm text-gray-600 dark:text-slate-400 leading-relaxed">
+              <h3 className="text-[16px] font-medium text-[var(--text-primary)] mb-1.5 mt-0">¿Cómo se computan los años de experiencia?</h3>
+              <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed m-0">
                 Los años de experiencia laboral se cuentan habitualmente a partir del primer contrato profesional a tiempo completo. Las prácticas remuneradas y proyectos personales destacan en selecciones Junior, pero la senioridad formal empieza con experiencia demostrable en producción.
               </p>
             </div>
             <div className="pt-4">
-              <h3 className="text-base font-bold text-gray-800 dark:text-gray-200 mb-2">¿Influye el teletrabajo en los salarios por nivel?</h3>
-              <p className="text-sm text-gray-600 dark:text-slate-400 leading-relaxed">
+              <h3 className="text-[16px] font-medium text-[var(--text-primary)] mb-1.5 mt-0">¿Influye el teletrabajo en los salarios por nivel?</h3>
+              <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed m-0">
                 Sí. Las vacantes 100% remotas ofertadas por empresas internacionales suelen pagar entre un 20% y un 40% más que las medias locales españolas para niveles Senior y Tech Lead.
               </p>
             </div>
           </div>
-        </div>
+        </section>
       </div>
     </main>
   );

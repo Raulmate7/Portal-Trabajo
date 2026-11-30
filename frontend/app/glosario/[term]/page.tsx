@@ -131,28 +131,27 @@ export default async function GlossaryDetailPage({ params }: Props) {
         }}
       />
 
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto relative z-10 text-center">
-          <Link href="/glosario" className="inline-flex items-center gap-1.5 text-indigo-300 hover:text-indigo-100 text-xs font-bold uppercase tracking-wider mb-6 bg-indigo-500/10 border border-indigo-400/20 px-3.5 py-1.5 rounded-full">
+      {/* Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <Link href="/glosario" className="inline-flex items-center gap-1.5 text-[var(--accent-primary)] hover:underline font-mono text-[13px] font-medium uppercase tracking-wider mb-4 min-h-[44px]">
             ← Volver al Glosario
           </Link>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
             {item.term}
           </h1>
-          <p className="text-gray-300 text-sm md:text-base max-w-xl mx-auto">
+          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl mb-4">
             Definición técnica y relevancia del concepto en el empleo de tecnología en España.
           </p>
-          <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-indigo-200/90 mt-6 border-t border-indigo-500/20 pt-4 max-w-xs mx-auto">
-            <span>📅 Actualizado: Hoy</span>
-            <span className="text-indigo-500/30">•</span>
-            <span>👤 Supervisor: <Link href="/sobre-nosotros" className="font-semibold text-white hover:text-indigo-200 hover:underline">Raúl M.</Link></span>
+          <div className="flex flex-wrap items-center gap-4 font-mono text-[13px] text-[var(--text-muted)]">
+            <span>Actualizado: Hoy</span>
+            <span>·</span>
+            <span>Supervisor: <Link href="/sobre-nosotros" className="font-medium text-[var(--accent-primary)] hover:underline">Raúl M.</Link></span>
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Glosario', href: '/glosario' },
@@ -160,30 +159,30 @@ export default async function GlossaryDetailPage({ params }: Props) {
         ]} />
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 py-4 grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="wrap py-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         
         {/* Main column */}
-        <div className="lg:col-span-2 space-y-8">
+        <div className="lg:col-span-8 space-y-6">
           
           {/* Ad unit */}
           <AdBanner variant="inline" />
 
           {/* Definición */}
-          <div className="bg-white p-6 md:p-8 rounded-2xl border border-gray-150 shadow-sm space-y-4">
-            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2 border-b border-gray-100 pb-3">
-              <span>📖</span> Definición
+          <div className="ledger-card p-6 md:p-8 space-y-4 bg-[var(--bg-surface)]">
+            <h2 className="text-lg font-medium text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
+              Definición
             </h2>
-            <p className="text-gray-750 leading-relaxed text-sm md:text-base font-medium">
+            <p className="measure text-[var(--text-primary)] leading-[1.7] text-[16px] md:text-[17px]">
               {item.definition}
             </p>
           </div>
 
           {/* Relevancia en el mercado laboral */}
-          <div className="bg-white p-6 md:p-8 rounded-2xl border border-gray-150 shadow-sm space-y-4">
-            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2 border-b border-gray-100 pb-3">
-              <span>💼</span> Relevancia en el Mercado Laboral IT
+          <div className="ledger-card p-6 md:p-8 space-y-4 bg-[var(--bg-surface)]">
+            <h2 className="text-lg font-medium text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
+              Relevancia en el Mercado Laboral IT
             </h2>
-            <p className="text-gray-650 leading-relaxed text-sm">
+            <p className="measure text-[var(--text-secondary)] leading-[1.7] text-[16px]">
               {item.relevance}
             </p>
           </div>
@@ -197,8 +196,8 @@ export default async function GlossaryDetailPage({ params }: Props) {
           {/* Ofertas Relacionadas Dinámicas */}
           {techData.jobs.length > 0 && (
             <div className="space-y-4 pt-4">
-              <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2 border-b border-gray-100 pb-3">
-                <span>💼</span> Últimas Ofertas de Empleo de {item.term.split(' (')[0]}
+              <h2 className="text-xl font-medium text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
+                Últimas Ofertas de Empleo de {item.term.split(' (')[0]}
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {techData.jobs.map((job: any) => (
@@ -208,7 +207,7 @@ export default async function GlossaryDetailPage({ params }: Props) {
               <div className="text-center pt-2">
                 <Link 
                   href={`/trabajos/${item.linkedJobsSlug}`}
-                  className="inline-flex items-center gap-1 text-sm font-bold text-indigo-650 hover:text-indigo-850 hover:underline"
+                  className="link-arrow inline-flex items-center gap-1 text-[14px] font-medium min-h-[44px]"
                 >
                   Ver todas las ofertas de {item.term.split(' (')[0]} →
                 </Link>
@@ -222,27 +221,27 @@ export default async function GlossaryDetailPage({ params }: Props) {
         </div>
 
         {/* Sidebar Column */}
-        <div className="lg:col-span-1 space-y-6">
+        <div className="lg:col-span-4 space-y-6">
           
           {/* Widget de Salario Medio Dinámico */}
           {techData.averageSalary && (
-            <div className="bg-indigo-50/70 p-5 rounded-2xl border border-indigo-100 flex flex-col justify-center items-center text-center shadow-sm">
-              <h3 className="text-xs font-bold text-indigo-900 uppercase tracking-wider m-0 mb-1">
+            <div className="ledger-card p-6 flex flex-col justify-center items-center text-center bg-[var(--bg-surface)]">
+              <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider m-0 mb-1">
                 Salario Medio Estimado
               </h3>
-              <p className="text-3xl font-extrabold text-indigo-700 m-0">
+              <p className="text-3xl font-medium font-mono tabular-nums text-[var(--accent-primary)] m-0">
                 {techData.averageSalary.toLocaleString('es-ES')}€
               </p>
-              <span className="text-[10px] text-gray-500 mt-1">
+              <span className="text-[13px] text-[var(--text-secondary)] mt-1">
                 Brutos anuales en España
               </span>
-              <span className="text-[9px] text-gray-400 mt-2">
+              <span className="text-[13px] text-[var(--text-muted)] mt-1">
                 Calculado en base a vacantes reales de la categoría
               </span>
               {item.linkedSalariesSlug && (
                 <Link
                   href={`/salarios/${item.linkedSalariesSlug}`}
-                  className="text-[11px] font-extrabold text-indigo-650 hover:text-indigo-800 hover:underline mt-3"
+                  className="link-arrow text-[13px] font-medium mt-3 min-h-[44px] inline-flex items-center"
                 >
                   Ver informe completo →
                 </Link>
@@ -251,17 +250,17 @@ export default async function GlossaryDetailPage({ params }: Props) {
           )}
 
           {/* Enlaces rápidos a listados relacionados */}
-          <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-4">
-            <h3 className="text-base font-bold text-gray-950 flex items-center gap-2">
-              <span>🔗</span> Recursos Relacionados
+          <div className="ledger-card p-6 space-y-4">
+            <h3 className="text-base font-medium text-[var(--text-primary)]">
+              Recursos Relacionados
             </h3>
-            <p className="text-xs text-gray-500">Consulta salarios y vacantes de empleo asociadas a este concepto técnico.</p>
+            <p className="text-[13px] text-[var(--text-secondary)]">Consulta salarios y vacantes de empleo asociadas a este concepto técnico.</p>
             
-            <div className="space-y-2 text-xs font-semibold">
+            <div className="space-y-2.5 text-[13px] font-medium">
               {item.linkedJobsSlug && (
                 <Link 
                   href={`/trabajos/${item.linkedJobsSlug}`}
-                  className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-center block text-sm transition-colors shadow-sm mb-3"
+                  className="btn-primary w-full min-h-[44px] flex items-center justify-center text-center text-[14px]"
                 >
                   Ver ofertas de {item.term.split(' (')[0]} →
                 </Link>
@@ -269,22 +268,22 @@ export default async function GlossaryDetailPage({ params }: Props) {
               {item.linkedSalariesSlug && (
                 <Link 
                   href={`/salarios/${item.linkedSalariesSlug}`}
-                  className="w-full py-2.5 px-4 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl text-center block text-sm transition-colors border border-indigo-100/50 mb-3"
+                  className="btn-secondary w-full min-h-[44px] flex items-center justify-center text-center text-[14px]"
                 >
-                  💰 Salario medio de {item.term.split(' (')[0]}
+                  Salario medio de {item.term.split(' (')[0]}
                 </Link>
               )}
-              <Link href="/salarios" className="block text-indigo-650 hover:underline pt-1">
-                📊 Calculadora Salarial General
+              <Link href="/salarios" className="block link-arrow pt-1">
+                Calculadora Salarial General →
               </Link>
-              <Link href="/recursos/guia-salarios-it" className="block text-indigo-650 hover:underline">
-                📘 Guía de Salarios IT 2026
+              <Link href="/recursos/guia-salarios-it" className="block link-arrow">
+                Guía de Salarios IT 2026 →
               </Link>
-              <Link href="/empresas-remotas" className="block text-emerald-700 hover:underline font-bold">
-                🏠 Empresas que Contratan en Remoto
+              <Link href="/empresas-remotas" className="block text-[var(--status-emerald)] hover:underline font-medium">
+                Empresas que Contratan en Remoto →
               </Link>
-              <Link href="/comparar/madrid-vs-barcelona" className="block text-indigo-650 hover:underline">
-                ⚖️ Comparativa Madrid vs BCN
+              <Link href="/comparar/madrid-vs-barcelona" className="block link-arrow">
+                Comparativa Madrid vs BCN →
               </Link>
             </div>
           </div>

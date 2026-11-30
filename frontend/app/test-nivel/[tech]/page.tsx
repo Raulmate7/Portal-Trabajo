@@ -16,9 +16,9 @@ export default function TestRunnerPage() {
 
   if (!quiz) {
     return (
-      <main className="min-h-screen bg-gray-50 py-16 px-4 text-center">
-        <h1 className="text-2xl font-bold text-gray-900 mb-4">Test no encontrado</h1>
-        <Link href="/test-nivel" className="text-indigo-600 font-bold hover:underline">
+      <main className="min-h-screen bg-[var(--bg-canvas)] py-16 px-4 text-center">
+        <h1 className="text-2xl font-medium text-[var(--text-primary)] mb-4">Test no encontrado</h1>
+        <Link href="/test-nivel" className="link-arrow text-[14px] font-medium">
           &larr; Volver al catálogo de tests
         </Link>
       </main>
@@ -43,27 +43,29 @@ export default function TestRunnerPage() {
   const percentage = Math.round((score / total) * 100);
 
   let levelText = 'Junior';
-  let levelColor = 'text-emerald-600';
+  let levelColor = 'text-[var(--status-emerald)]';
   if (percentage >= 80) {
     levelText = 'Senior';
-    levelColor = 'text-purple-600';
+    levelColor = 'text-[var(--accent-primary)]';
   } else if (percentage >= 50) {
     levelText = 'Mid / Intermedio';
-    levelColor = 'text-blue-600';
+    levelColor = 'text-[var(--status-amber)]';
   }
 
   return (
-    <main className="min-h-screen bg-gray-50 pb-16">
-      {/* Header */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950 text-white py-12 px-4">
-        <div className="max-w-3xl mx-auto text-center">
-          <span className="inline-block text-3xl mb-2">{quiz.emoji}</span>
-          <h1 className="text-3xl font-black mb-2">{quiz.name}</h1>
-          <p className="text-indigo-200 text-sm">{quiz.description}</p>
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
+      {/* Operate Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap max-w-3xl">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-3">
+            {quiz.slug}
+          </span>
+          <h1 className="text-3xl font-medium text-[var(--text-primary)] mb-2">{quiz.name}</h1>
+          <p className="text-[var(--text-secondary)] text-[15px]">{quiz.description}</p>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-3xl mx-auto px-4 pt-6">
+      <div className="wrap max-w-3xl pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Tests de Nivel', href: '/test-nivel' },
@@ -71,31 +73,34 @@ export default function TestRunnerPage() {
         ]} />
       </div>
 
-      <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
+      <div className="wrap max-w-3xl py-8 space-y-6">
         
         {submitted ? (
-          <div className="bg-white p-8 rounded-2xl border border-gray-150 shadow-sm text-center space-y-6">
-            <span className="text-5xl">🎉</span>
+          <div className="ledger-card p-8 text-center space-y-6">
             <div>
-              <h2 className="text-2xl font-black text-gray-900">¡Test Completado!</h2>
-              <p className="text-gray-500 text-sm mt-1">Has acertado <strong>{score}</strong> de <strong>{total}</strong> preguntas ({percentage}%)</p>
+              <h2 className="text-2xl font-medium text-[var(--text-primary)]">Test Completado</h2>
+              <p className="text-[var(--text-secondary)] text-[14px] mt-1 font-mono tabular-nums">
+                Has acertado <strong>{score}</strong> de <strong>{total}</strong> preguntas ({percentage}%)
+              </p>
             </div>
 
-            <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 max-w-sm mx-auto">
-              <span className="text-xs text-gray-400 font-bold uppercase block mb-1">Nivel Técnico Estimado</span>
-              <strong className={`text-xl font-black ${levelColor}`}>{levelText}</strong>
+            <div className="p-4 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)] max-w-sm mx-auto">
+              <span className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase block mb-1">
+                Nivel Técnico Estimado
+              </span>
+              <strong className={`text-xl font-medium ${levelColor}`}>{levelText}</strong>
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
               <Link 
                 href={`/trabajos/${quiz.jobsSlug}`} 
-                className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm transition"
+                className="btn-primary min-h-[44px] px-6 flex items-center text-[14px]"
               >
                 Ver Ofertas de Nivel {levelText} &rarr;
               </Link>
               <button 
                 onClick={() => { setSubmitted(false); setSelectedAnswers({}); }} 
-                className="px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl text-sm transition"
+                className="btn-secondary min-h-[44px] px-6 text-[14px]"
               >
                 Repetir Test
               </button>
@@ -104,27 +109,27 @@ export default function TestRunnerPage() {
         ) : (
           <div className="space-y-6">
             {quiz.questions.map((q, idx) => (
-              <div key={q.id} className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-4">
+              <div key={q.id} className="ledger-card p-6 space-y-4">
                 <div className="flex items-start gap-3">
-                  <span className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center flex-shrink-0 mt-0.5">
+                  <span className="w-7 h-7 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono font-medium text-[13px] flex items-center justify-center flex-shrink-0 mt-0.5 tabular-nums">
                     {idx + 1}
                   </span>
-                  <h3 className="font-bold text-gray-900 text-sm md:text-base leading-snug">
+                  <h3 className="font-medium text-[var(--text-primary)] text-[15px] md:text-base leading-snug">
                     {q.question}
                   </h3>
                 </div>
 
-                <div className="space-y-2 pl-9">
+                <div className="space-y-2.5 pl-10">
                   {q.options.map((opt, optIdx) => {
                     const isSelected = selectedAnswers[q.id] === optIdx;
                     return (
                       <button
                         key={optIdx}
                         onClick={() => handleSelectOption(q.id, optIdx)}
-                        className={`w-full text-left p-3 text-xs md:text-sm rounded-xl border transition-all ${
+                        className={`w-full text-left min-h-[44px] px-4 py-2.5 text-[14px] rounded-[var(--r-md)] border transition-all ${
                           isSelected
-                            ? 'bg-indigo-50 border-indigo-500 text-indigo-900 font-bold shadow-sm'
-                            : 'bg-gray-50/50 border-gray-200 text-gray-700 hover:border-gray-300'
+                            ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-medium'
+                            : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--text-muted)]'
                         }`}
                       >
                         {opt}
@@ -138,7 +143,7 @@ export default function TestRunnerPage() {
             <button
               onClick={() => setSubmitted(true)}
               disabled={Object.keys(selectedAnswers).length < quiz.questions.length}
-              className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 text-white font-bold rounded-xl transition shadow-sm"
+              className="btn-primary w-full min-h-[48px] text-[15px] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Finalizar y Ver Resultados
             </button>

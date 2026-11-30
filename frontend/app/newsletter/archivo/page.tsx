@@ -40,29 +40,28 @@ export default function NewsletterArchivePage() {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 pb-16">
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(collectionJsonLd) }}
       />
 
-      {/* Hero Header */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            📬 Archivo Histórico de Boletines
+      {/* Operate Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+            Archivo Histórico de Boletines
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
             Archivo de Newsletters IT
           </h1>
-          <p className="text-gray-300 text-sm md:text-base max-w-xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
             Consulta los análisis de mercado, rankings salariales y selecciones de ofertas publicadas en nuestros envíos semanales.
           </p>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Newsletter', href: '/newsletter' },
@@ -70,35 +69,35 @@ export default function NewsletterArchivePage() {
         ]} />
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 py-8 space-y-8">
+      <div className="wrap py-8 space-y-8">
         <AdBanner variant="inline" />
 
-        <div className="space-y-6">
+        <div className="space-y-4">
           {NEWSLETTER_EDITIONS.map((item) => (
             <article 
               key={item.slug} 
-              className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm hover:shadow-md hover:border-indigo-200 transition-all flex flex-col md:flex-row md:items-center justify-between gap-6"
+              className="ledger-card ledger-card-interactive p-6 flex flex-col md:flex-row md:items-center justify-between gap-6"
             >
               <div className="space-y-2 flex-1">
-                <div className="flex items-center gap-3 text-xs text-gray-400 font-semibold">
-                  <span>📅 {new Date(item.date).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
-                  <span>•</span>
-                  <span>⏱️ {item.readTimeMinutes} min de lectura</span>
+                <div className="flex items-center gap-3 font-mono text-[13px] text-[var(--text-muted)]">
+                  <span>{new Date(item.date).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+                  <span>·</span>
+                  <span className="tabular-nums">{item.readTimeMinutes} min de lectura</span>
                 </div>
 
                 <Link href={`/newsletter/archivo/${item.slug}`}>
-                  <h2 className="text-xl font-bold text-gray-900 hover:text-indigo-600 transition-colors leading-snug">
+                  <h2 className="text-xl font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors leading-snug">
                     {item.title}
                   </h2>
                 </Link>
 
-                <p className="text-xs text-gray-600 leading-relaxed">
+                <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
                   {item.summary}
                 </p>
 
                 <div className="flex flex-wrap gap-1.5 pt-2">
                   {item.featuredTechs.map((tech) => (
-                    <span key={tech} className="text-[10px] font-bold bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded border border-indigo-100 uppercase">
+                    <span key={tech} className="font-mono text-[13px] font-medium bg-[var(--accent-tint)] text-[var(--accent-primary)] px-2.5 py-0.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] uppercase">
                       {tech}
                     </span>
                   ))}
@@ -108,7 +107,7 @@ export default function NewsletterArchivePage() {
               <div className="flex-shrink-0">
                 <Link 
                   href={`/newsletter/archivo/${item.slug}`}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-4 py-2.5 rounded-xl border border-indigo-100 transition-colors"
+                  className="btn-secondary min-h-[44px] inline-flex items-center gap-1 text-[13px] font-medium px-4"
                 >
                   Leer Edición →
                 </Link>

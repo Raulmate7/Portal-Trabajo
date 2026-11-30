@@ -127,17 +127,17 @@ export default async function SitemapPage() {
           {/* Columna 1: Ofertas y Sectores */}
           <section id="sitemap-sectors-techs" className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex flex-col">
             <h2 className="text-lg font-bold text-gray-900 mb-4 pb-2 border-b border-gray-100 flex items-center gap-2">
-              <span>💼</span> Sectores y Tecnologías
+              Sectores y Tecnologías
             </h2>
             <div className="space-y-6 flex-grow">
               <div>
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2.5">Sectores</h3>
+                <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-[0.04em] mb-2.5">Sectores</h3>
                 <ul className="space-y-2">
                   {SECTORS.map((sector) => (
                     <li key={sector.slug}>
                       <Link 
                         href={`/trabajos/${sector.slug}`} 
-                        className="text-sm text-indigo-650 hover:text-indigo-850 hover:underline font-semibold"
+                        className="text-[14px] text-[var(--accent-primary)] hover:underline font-medium"
                       >
                         {sector.name}
                       </Link>
@@ -146,13 +146,13 @@ export default async function SitemapPage() {
                 </ul>
               </div>
               <div>
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2.5">Tecnologías Populares</h3>
+                <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-[0.04em] mb-2.5">Tecnologías Populares</h3>
                 <ul className="space-y-2 max-h-[350px] overflow-y-auto pr-2 custom-scrollbar">
                   {POPULAR_TECHS.map((tech) => (
                     <li key={tech.slug}>
                       <Link 
                         href={`/trabajos/${tech.slug}`} 
-                        className="text-sm text-gray-700 hover:text-indigo-600 hover:underline transition-colors"
+                        className="text-[14px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:underline transition-colors"
                       >
                         Empleo de {tech.name}
                       </Link>
@@ -164,17 +164,17 @@ export default async function SitemapPage() {
           </section>
 
           {/* Columna 2: Guías del Blog */}
-          <section id="sitemap-blog" className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex flex-col">
-            <h2 className="text-lg font-bold text-gray-900 mb-4 pb-2 border-b border-gray-100 flex items-center gap-2">
-              <span>📖</span> Consejos y Guías (Blog)
+          <section id="sitemap-blog" className="ledger-card p-6 flex flex-col">
+            <h2 className="text-lg font-medium text-[var(--text-primary)] mb-4 pb-2 border-b border-[var(--border-subtle)]">
+              Consejos y Guías (Blog)
             </h2>
             <ul className="space-y-3 flex-grow overflow-y-auto pr-2 max-h-[500px] custom-scrollbar">
               {blogPosts.map((post) => (
                 <li key={post.slug} className="flex items-start gap-2">
-                  <span className="text-indigo-500 mt-1">•</span>
+                  <span className="text-[var(--accent-primary)] mt-1">•</span>
                   <Link 
                     href={`/blog/${post.slug}`} 
-                    className="text-sm text-gray-700 hover:text-indigo-600 hover:underline transition-colors leading-relaxed"
+                    className="text-[14px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:underline transition-colors leading-relaxed"
                   >
                     {post.title}
                   </Link>
@@ -184,9 +184,9 @@ export default async function SitemapPage() {
           </section>
 
           {/* Columna 3: Empresas Principales */}
-          <section id="sitemap-companies" className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex flex-col">
-            <h2 className="text-lg font-bold text-gray-900 mb-4 pb-2 border-b border-gray-100 flex items-center gap-2">
-              <span>🏢</span> Empresas Destacadas
+          <section id="sitemap-companies" className="ledger-card p-6 flex flex-col">
+            <h2 className="text-lg font-medium text-[var(--text-primary)] mb-4 pb-2 border-b border-[var(--border-subtle)]">
+              Empresas Destacadas
             </h2>
             <ul className="space-y-2 flex-grow overflow-y-auto pr-2 max-h-[500px] custom-scrollbar">
               {topCompanies.length > 0 ? (
@@ -194,29 +194,29 @@ export default async function SitemapPage() {
                   <li key={company.slug}>
                     <Link 
                       href={`/empresas/${company.slug}`} 
-                      className="text-sm text-gray-700 hover:text-indigo-600 hover:underline transition-colors"
+                      className="text-[14px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:underline transition-colors"
                     >
                       Trabajo en {company.name}
                     </Link>
                   </li>
                 ))
               ) : (
-                <li className="text-sm text-gray-400 italic">No hay empresas disponibles en este momento.</li>
+                <li className="text-[14px] text-[var(--text-muted)] italic">No hay empresas disponibles en este momento.</li>
               )}
             </ul>
           </section>
 
           {/* Columna 4: Páginas y Enlaces Legales */}
-          <section id="sitemap-pages-legal" className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex flex-col">
-            <h2 className="text-lg font-bold text-gray-900 mb-4 pb-2 border-b border-gray-100 flex items-center gap-2">
-              <span>🔗</span> Enlaces Corporativos
+          <section id="sitemap-pages-legal" className="ledger-card p-6 flex flex-col">
+            <h2 className="text-lg font-medium text-[var(--text-primary)] mb-4 pb-2 border-b border-[var(--border-subtle)]">
+              Enlaces Corporativos
             </h2>
             <ul className="space-y-3 flex-grow">
               {PAGES_LEGAL.map((page) => (
                 <li key={page.href}>
                   <Link 
                     href={page.href} 
-                    className="text-sm text-gray-700 hover:text-indigo-600 hover:underline transition-colors font-medium"
+                    className="text-[14px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:underline transition-colors font-medium"
                   >
                     {page.name}
                   </Link>
@@ -228,8 +228,8 @@ export default async function SitemapPage() {
         </div>
 
         {/* Footer del Mapa */}
-        <div className="mt-12 text-center border-t border-gray-200 pt-6">
-          <Link href="/" className="text-sm text-indigo-650 hover:text-indigo-850 font-bold hover:underline">
+        <div className="mt-12 text-center border-t border-[var(--border-subtle)] pt-6">
+          <Link href="/" className="link-arrow text-[14px] font-medium inline-flex items-center min-h-[44px]">
             &larr; Volver al Buscador de Empleo IT Principal
           </Link>
         </div>

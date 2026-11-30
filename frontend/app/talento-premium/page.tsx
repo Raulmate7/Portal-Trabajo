@@ -58,96 +58,69 @@ export default async function TalentoPremiumPage({ searchParams }: Props) {
   const queryParam = isEnglish ? '?lang=en' : '';
 
   return (
-    <main className="min-h-screen bg-gray-950 text-white">
-      {/* Back to Portal Button */}
-      <div className="max-w-4xl mx-auto px-4 pt-6 flex justify-start relative z-20">
-        <Link
-          href={`/${queryParam}`}
-          className="inline-flex items-center gap-2 text-gray-400 hover:text-white transition-colors text-sm font-semibold py-2 px-4 rounded-xl bg-gray-900/60 border border-gray-800 hover:border-gray-700 backdrop-blur-sm"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth={2.5}
-            stroke="currentColor"
-            className="w-4 h-4"
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
+      {/* Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-8 pb-12">
+        <div className="wrap">
+          <Link
+            href={`/${queryParam}`}
+            className="inline-flex items-center gap-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors text-[14px] font-medium min-h-[44px] mb-6"
           >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"
-            />
-          </svg>
-          {isEnglish ? 'Back to Portal' : 'Volver al Portal'}
-        </Link>
-      </div>
+            ← {isEnglish ? 'Back to Portal' : 'Volver al Portal'}
+          </Link>
 
-      {/* Hero */}
-      <section className="relative overflow-hidden">
-        {/* Background blobs */}
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-indigo-600 rounded-full mix-blend-multiply filter blur-3xl opacity-20 animate-pulse"></div>
-          <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-purple-600 rounded-full mix-blend-multiply filter blur-3xl opacity-20 animate-pulse" style={{ animationDelay: '3s' }}></div>
-          <div className="absolute top-1/2 left-1/2 w-64 h-64 bg-amber-500 rounded-full mix-blend-multiply filter blur-3xl opacity-10 animate-pulse" style={{ animationDelay: '5s' }}></div>
-        </div>
-
-        <div className="relative z-10 max-w-4xl mx-auto px-4 py-24 md:py-32 text-center">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 mb-8 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-sm font-medium backdrop-blur-sm">
-            <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></span>
+          <span className="inline-flex items-center gap-2 px-3 py-1 mb-4 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium">
             Programa exclusivo · Plazas limitadas
-          </div>
+          </span>
 
-          <h1 className="text-4xl md:text-6xl font-black tracking-tight mb-6 leading-tight">
-            Las mejores empresas tech
-            <br />
-            <span className="bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 bg-clip-text text-transparent">
-              buscan tu talento
-            </span>
+          <h1 className="text-3xl md:text-5xl font-medium tracking-tight text-[var(--text-primary)] mb-4 leading-tight max-w-3xl">
+            Las mejores empresas tech buscan tu talento
           </h1>
 
-          <p className="text-lg md:text-xl text-gray-400 max-w-2xl mx-auto mb-10 leading-relaxed">
+          <p className="text-[16px] text-[var(--text-secondary)] max-w-2xl mb-8 leading-relaxed">
             Regístrate como desarrollador/a Mid o Senior y accede a oportunidades exclusivas
-            que <strong className="text-white">no se publican en portales convencionales</strong>.
+            que <strong className="text-[var(--text-primary)] font-medium">no se publican en portales convencionales</strong>.
             Te conectamos con CTOs y headhunters de forma confidencial.
           </p>
 
           <a
             href="#registro"
-            className="inline-flex items-center gap-2 bg-gradient-to-r from-amber-400 to-yellow-500 text-gray-900 text-lg font-black py-4 px-10 rounded-2xl hover:from-amber-300 hover:to-yellow-400 hover:scale-105 transition-all shadow-[0_0_40px_rgba(251,191,36,0.3)]"
+            className="btn-primary inline-flex items-center justify-center min-h-[48px] px-7 text-[15px] font-medium"
           >
             Quiero acceder →
           </a>
         </div>
-      </section>
+      </header>
 
       {/* Beneficios */}
-      <section className="max-w-5xl mx-auto px-4 py-16">
-        <h2 className="text-2xl md:text-3xl font-bold text-center mb-12">
+      <section className="wrap py-12">
+        <h2 className="text-2xl font-medium text-[var(--text-primary)] mb-6">
           ¿Por qué unirte al programa?
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {BENEFITS.map((b) => (
+          {BENEFITS.map((b, idx) => (
             <div
               key={b.title}
-              className="p-6 rounded-2xl bg-gray-900/70 border border-gray-800 hover:border-indigo-500/50 transition-colors backdrop-blur-sm"
+              className="ledger-card p-6"
             >
-              <span className="text-3xl mb-3 block">{b.emoji}</span>
-              <h3 className="font-bold text-lg mb-1">{b.title}</h3>
-              <p className="text-gray-400 text-sm leading-relaxed">{b.desc}</p>
+              <span className="font-mono text-[13px] text-[var(--accent-primary)] font-medium block mb-2">
+                0{idx + 1}
+              </span>
+              <h3 className="font-medium text-lg text-[var(--text-primary)] mb-1.5">{b.title}</h3>
+              <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed">{b.desc}</p>
             </div>
           ))}
         </div>
       </section>
 
       {/* Tecnologías */}
-      <section className="max-w-4xl mx-auto px-4 py-12 text-center">
-        <h2 className="text-xl font-bold mb-6 text-gray-300">Perfiles más buscados</h2>
-        <div className="flex flex-wrap justify-center gap-3">
+      <section className="wrap py-6">
+        <h2 className="text-xl font-medium mb-4 text-[var(--text-primary)]">Perfiles más buscados</h2>
+        <div className="flex flex-wrap gap-2">
           {STACK_TAGS.map((tag) => (
             <span
               key={tag}
-              className="px-4 py-2 rounded-full bg-gray-800 border border-gray-700 text-gray-300 text-sm font-medium hover:border-indigo-500 hover:text-indigo-300 transition-colors cursor-default"
+              className="px-3.5 py-1.5 rounded-[var(--r-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono text-[13px] font-medium"
             >
               {tag}
             </span>
@@ -156,45 +129,38 @@ export default async function TalentoPremiumPage({ searchParams }: Props) {
       </section>
 
       {/* Formulario de Registro */}
-      <section id="registro" className="max-w-2xl mx-auto px-4 py-20">
+      <section id="registro" className="wrap py-10 max-w-2xl">
         <PremiumForm />
       </section>
 
       {/* Sección B2B para Empresas */}
-      <section className="border-t border-gray-900 bg-gray-950 py-16 px-4">
-        <div className="max-w-4xl mx-auto text-center">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-semibold mb-6 uppercase tracking-wider">
-            💼 Soluciones para Empresas
+      <section className="wrap py-8">
+        <div className="ledger-card p-8 bg-[var(--bg-surface)]">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-[var(--status-amber)] font-mono text-[13px] font-medium mb-4 uppercase tracking-wider">
+            Soluciones para Empresas
           </span>
-          <h2 className="text-2xl md:text-3xl font-black mb-4">
+          <h2 className="text-2xl font-medium text-[var(--text-primary)] mb-3">
             ¿Buscas Talento Tecnológico Senior?
           </h2>
-          <p className="text-gray-400 text-sm max-w-xl mx-auto mb-8 leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl mb-6 leading-relaxed">
             Accede de forma directa y confidencial a nuestra bolsa de candidatos pre-filtrados y con alta experiencia en React, Python, Java, Node.js y DevOps. Evita intermediarios y costes abusivos de headhunting.
           </p>
-          <div className="flex flex-wrap justify-center gap-4">
+          <div className="flex flex-wrap gap-4">
             <a
               href="mailto:publicidad@portalempleoit.com?subject=Acceso%20Empresas%20-%20Talento%20Premium"
-              className="px-6 py-3 bg-indigo-650 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm transition-all shadow-md shadow-indigo-500/10 cursor-pointer"
+              className="btn-primary min-h-[44px] px-6 flex items-center text-[14px]"
             >
               Contactar con Soporte Empresas
             </a>
             <Link
               href="/publicidad"
-              className="px-6 py-3 border border-gray-750 text-white font-bold rounded-xl text-sm hover:bg-gray-800 transition-all"
+              className="btn-secondary min-h-[44px] px-6 flex items-center text-[14px]"
             >
               Ver Formatos de Publicidad
             </Link>
           </div>
         </div>
       </section>
-
-      {/* Footer mínimo */}
-      <footer className="text-center py-8 text-gray-600 text-sm border-t border-gray-900">
-        <Link href="/" className="text-indigo-400 hover:underline">
-          ← Volver al Portal de Empleo
-        </Link>
-      </footer>
     </main>
   );
 }

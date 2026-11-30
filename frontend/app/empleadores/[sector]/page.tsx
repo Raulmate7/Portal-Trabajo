@@ -315,7 +315,7 @@ export default async function EmpleadoresPage({ params, searchParams }: Props) {
   };
 
   return (
-    <div className="container mx-auto px-4 py-8 font-sans max-w-6xl min-h-screen">
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       <script 
         type="application/ld+json" 
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} 
@@ -325,83 +325,84 @@ export default async function EmpleadoresPage({ params, searchParams }: Props) {
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 
       />
 
-      <Breadcrumbs items={breadcrumbItems} />
-
-      {/* Header editorial premium */}
-      <div className="mb-10 text-center max-w-3xl mx-auto bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-950 p-8 rounded-3xl text-white shadow-xl relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.15),transparent_40%)]"></div>
-        <div className="relative z-10">
-          <span className="inline-flex items-center gap-1 bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold px-3 py-1 rounded-full mb-4">
-            ⭐ {isEnglish ? 'Verified Employer Insights' : 'Ranking de Contratación IT'}
+      {/* Operate Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium px-3 py-1 rounded-[var(--r-sm)] mb-4 uppercase tracking-wider">
+            {isEnglish ? 'Verified Employer Insights' : 'Ranking de Contratación IT'}
           </span>
-          <h1 className="text-3xl md:text-4xl font-extrabold mb-3 tracking-tight">
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight">
             {isEnglish ? `Best Companies to Work for in ${categoriaBonita}` : `Mejores Empresas para Trabajar en ${categoriaBonita}`}
           </h1>
-          <p className="text-gray-300 text-sm md:text-base leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
             {isEnglish 
               ? `Compare the top active employers hiring ${categoriaBonita} developers ${locLabel}. Analyze median salaries, telecommuting rates, and active job postings.`
               : `Compara las principales empresas con ofertas de empleo de ${categoriaBonita} ${locLabel}. Analiza salarios brutos promedio, porcentaje de teletrabajo y estabilidad laboral.`}
           </p>
         </div>
+      </header>
+
+      <div className="wrap pt-6">
+        <Breadcrumbs items={breadcrumbItems} />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+      <div className="wrap py-6 grid grid-cols-1 lg:grid-cols-4 gap-8">
         {/* Main List */}
         <div className="lg:col-span-3 space-y-6">
           
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-lg overflow-hidden">
-            <div className="bg-gray-50/75 p-4 border-b border-gray-100 grid grid-cols-12 text-xs font-bold text-gray-400 uppercase tracking-wider text-center">
-              <span className="col-span-6 text-left pl-4">{isEnglish ? 'Company Name' : 'Empresa'}</span>
+          <div className="ledger-card overflow-hidden">
+            <div className="bg-[var(--bg-canvas)] p-4 border-b border-[var(--border-subtle)] grid grid-cols-12 text-[13px] font-medium text-[var(--text-muted)] text-center">
+              <span className="col-span-6 text-left pl-2">{isEnglish ? 'Company Name' : 'Empresa'}</span>
               <span className="col-span-2">{isEnglish ? 'Est. Salary' : 'Sueldo Medio'}</span>
               <span className="col-span-2">{isEnglish ? 'Remote Rate' : '% Remoto'}</span>
-              <span className="col-span-2 pr-4">{isEnglish ? 'Openings' : 'Vacantes'}</span>
+              <span className="col-span-2 pr-2">{isEnglish ? 'Openings' : 'Vacantes'}</span>
             </div>
 
             {companies.length === 0 ? (
-              <div className="p-16 text-center text-gray-500">
-                🤷‍♂️ {isEnglish ? 'No employers found with current criteria.' : 'No se encontraron empresas con los criterios seleccionados.'}
+              <div className="p-14 text-center text-[var(--text-secondary)] text-[14px]">
+                {isEnglish ? 'No employers found with current criteria.' : 'No se encontraron empresas con los criterios seleccionados.'}
               </div>
             ) : (
-              <div className="divide-y divide-gray-100">
+              <div className="divide-y divide-[var(--border-subtle)]">
                 {companies.map((c, index) => {
                   const companySlug = slugify(c.company);
                   return (
-                    <div key={c.company} className="p-4 grid grid-cols-12 items-center hover:bg-gray-50/50 transition-colors text-center text-sm md:text-base">
+                    <div key={c.company} className="p-4 grid grid-cols-12 items-center hover:bg-[var(--bg-canvas)] transition-colors text-center text-[14px]">
                       {/* Name */}
-                      <div className="col-span-6 flex items-center gap-3 text-left pl-2">
-                        <span className="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-700 font-bold flex items-center justify-center text-xs shrink-0">
+                      <div className="col-span-6 flex items-center gap-3 text-left pl-2 min-w-0">
+                        <span className="w-7 h-7 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono font-medium flex items-center justify-center text-[13px] shrink-0 tabular-nums">
                           {index + 1}
                         </span>
                         <div className="truncate">
                           <Link 
                             href={`/empresas/${companySlug}${isEnglish ? '?lang=en' : ''}`}
-                            className="font-bold text-gray-900 hover:text-indigo-650 hover:underline"
+                            className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline"
                           >
                             {c.company}
                           </Link>
                           {c.count > 1 && (
-                            <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100">
-                              {isEnglish ? 'Active Hirer' : 'Contratando Activo'}
+                            <span className="ml-2 inline-flex items-center font-mono text-[13px] font-medium px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)]">
+                              {isEnglish ? 'Active' : 'Activo'}
                             </span>
                           )}
                         </div>
                       </div>
 
                       {/* Salary */}
-                      <span className="col-span-2 font-semibold text-gray-700">
+                      <span className="col-span-2 font-mono tabular-nums font-medium text-[var(--text-primary)]">
                         {c.average_salary ? `${c.average_salary.toLocaleString('es-ES')}€` : 'N/A'}
                       </span>
 
                       {/* Remote Rate */}
-                      <span className="col-span-2 font-medium text-gray-600">
+                      <span className="col-span-2 font-mono tabular-nums text-[var(--text-secondary)]">
                         {c.remote_ratio}%
                       </span>
 
                       {/* Openings Button */}
-                      <div className="col-span-2 pr-2">
+                      <div className="col-span-2 pr-2 flex justify-center">
                         <Link 
                           href={`/empresas/${companySlug}${isEnglish ? '?lang=en' : ''}`}
-                          className="inline-block px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-750 font-bold rounded-lg text-xs transition-colors shrink-0 border border-indigo-100/50"
+                          className="btn-secondary min-h-[44px] inline-flex items-center justify-center px-3 text-[13px] font-medium shrink-0"
                         >
                           {c.count} {isEnglish ? 'Jobs' : 'Ofertas'}
                         </Link>
@@ -424,6 +425,6 @@ export default async function EmpleadoresPage({ params, searchParams }: Props) {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

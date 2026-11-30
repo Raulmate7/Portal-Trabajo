@@ -127,7 +127,7 @@ export default async function SalariosPage({ searchParams }: Props) {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50">
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(datasetSchema) }}
@@ -149,93 +149,54 @@ export default async function SalariosPage({ searchParams }: Props) {
           }),
         }}
       />
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_50%)]" />
-        <div className="max-w-3xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            💰 Datos reales de ofertas activas en España
-          </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight">
-            Calculadora de{' '}
-            <span className="bg-clip-text text-transparent bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500">
-              Salarios IT
+
+      {/* Cabecera Operativa Limpia */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={breadcrumbItems} />
+          <div className="max-w-3xl space-y-2">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+              ESTADÍSTICAS RETRIBUTIVAS · ESPAÑA 2026
             </span>
-          </h1>
-          <p className="text-gray-300 text-base md:text-lg max-w-xl mx-auto leading-relaxed">
-            Descubre cuánto cobran los desarrolladores en España. Datos extraídos de{' '}
-            <strong className="text-white">miles de ofertas reales</strong> publicadas en nuestro portal.
-          </p>
+            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+              Calculadora de salarios IT en España
+            </h1>
+            <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
+              Descubre cuánto cobran los desarrolladores en España con datos extraídos de ofertas activas verificadas.
+            </p>
+          </div>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
-        <Breadcrumbs items={breadcrumbItems} />
-      </div>
-
-      <div className="max-w-5xl mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 space-y-8">
-          
-          {/* Introducción Editorial E-E-A-T */}
-          <div className="bg-white rounded-2xl p-6 md:p-8 border border-gray-100 shadow-sm space-y-4">
-            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2 border-b border-gray-50 pb-3">
-              <span>📈</span> Guía de Salarios IT en España: Metodología y Consejos
-            </h2>
-            <div className="text-gray-700 text-sm leading-relaxed space-y-4 font-sans">
-              <p>
-                El mercado laboral tecnológico en España ha experimentado un dinamismo sin precedentes. Conocer las bandas salariales de referencia es fundamental tanto si estás buscando tu primera oportunidad laboral como si deseas negociar una mejora en tu contrato actual. Nuestra <strong>Calculadora de Salarios IT</strong> te permite filtrar y explorar retribuciones medias basadas en datos reales.
-              </p>
-              
-              <h3 className="font-bold text-gray-900 text-sm uppercase tracking-wider mt-4">1. Metodología de Obtención de Datos</h3>
-              <p>
-                A diferencia de otras encuestas de opinión o datos declarados por usuarios de forma anónima, las estadísticas de nuestro portal se calculan a partir de <strong>ofertas de empleo reales indexadas diariamente</strong> en nuestra plataforma. Extraemos y normalizamos la información salarial indicada por las empresas (convirtiendo retribuciones mensuales a anuales y calculando la media de los rangos salariales), filtrando aquellas muestras anómalas o fuera de mercado para garantizar la fiabilidad estadística.
-              </p>
-              
-              <h3 className="font-bold text-gray-900 text-sm uppercase tracking-wider mt-4">2. ¿Cómo y cuándo utilizar esta calculadora?</h3>
-              <p>
-                Te recomendamos usar esta calculadora en los siguientes escenarios críticos de tu carrera profesional:
-              </p>
-              <ul className="list-disc pl-5 space-y-1.5">
-                <li><strong>Preparación de Entrevistas:</strong> Define tu horquilla salarial objetivo antes de que el reclutador te pregunte tus expectativas económicas.</li>
-                <li><strong>Negociación de Aumento:</strong> Utiliza el percentil 75% (Senior) como base y argumento sólido si demuestras competencias avanzadas y aportas alto valor a tu equipo.</li>
-                <li><strong>Reorientación Profesional:</strong> Compara qué tecnologías o stacks (como el ecosistema Cloud/DevOps vs. Frontend) disfrutan de mejores bandas en tu ciudad o en remoto.</li>
-              </ul>
-              
-              <h3 className="font-bold text-gray-900 text-sm uppercase tracking-wider mt-4">3. Limitaciones Honestas de los Datos</h3>
-              <p>
-                Es importante tener en cuenta que no todas las ofertas publicadas en España transparentan su salario (muchas indican "salario según valía" o "a convenir"). Por tanto, las muestras reflejan el comportamiento de las empresas que sí apuestan por la transparencia salarial. Adicionalmente, factores individuales como el dominio del inglés, metodologías ágiles o habilidades de diseño de sistemas (System Design) pueden elevar tu sueldo por encima de los percentiles mostrados.
-              </p>
-            </div>
-          </div>
-
-          {/* Anuncio AdSense Arriba del Fold (Calculadora) */}
-          <div className="mb-4">
-            <AdBanner variant="inline" />
-          </div>
-
+      <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-8 space-y-6">
           {/* Calculadora de Salarios con Datos Iniciales pre-cargados por SSR */}
           <SalariosCalculator initialData={initialData} initialParams={initialParams} />
 
+          <AdBanner variant="inline" />
+
           {/* Tabla de Salarios Medios por Tecnología */}
-          <div className="bg-white rounded-2xl p-6 md:p-8 border border-gray-100 shadow-sm">
-            <h3 className="text-base font-bold text-gray-900 mb-4 flex items-center gap-2">
-              <span>📊</span> Salarios de Referencia por Stack Tecnológico (España)
-            </h3>
-            <p className="text-xs text-gray-500 mb-6">
-              Tabla comparativa actualizada con datos reales de contratación. Muestra el salario medio bruto anual, así como los percentiles de entrada (Junior) y perfiles Senior.
-            </p>
-            
+          <section className="ledger-card p-6 md:p-8 space-y-5">
+            <div>
+              <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                Salarios de referencia por stack tecnológico (España)
+              </h2>
+              <p className="text-[14px] text-[var(--text-secondary)] mt-1.5 mb-0">
+                Tabla comparativa actualizada con datos de contratación: salario medio bruto anual y percentiles Junior (P25) y Senior (P75).
+              </p>
+            </div>
+
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm border-collapse">
+              <table className="w-full text-left text-[14px] border-collapse">
                 <thead>
-                  <tr className="border-b border-gray-200 bg-gray-50 text-gray-700 font-bold">
-                    <th className="py-3 px-4 rounded-l-lg">Tecnología</th>
-                    <th className="py-3 px-4">Junior (P25)</th>
-                    <th className="py-3 px-4">Salario Medio</th>
-                    <th className="py-3 px-4 rounded-r-lg">Senior (P75)</th>
+                  <tr className="border-b border-[var(--border-strong)] bg-[var(--bg-subtle)] font-mono text-[13px] text-[var(--text-secondary)]">
+                    <th className="py-3 px-4 font-medium">Tecnología</th>
+                    <th className="py-3 px-4 font-medium text-right">Junior (P25)</th>
+                    <th className="py-3 px-4 font-medium text-right">Salario medio</th>
+                    <th className="py-3 px-4 font-medium text-right">Senior (P75)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-155 text-gray-700">
+                <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--text-primary)]">
                   {[
                     { label: 'React / Frontend', stats: reactStats, fallback: { p25: 25000, avg: 38000, p75: 55000 } },
                     { label: 'Node.js / Backend', stats: nodeStats, fallback: { p25: 28000, avg: 42000, p75: 60000 } },
@@ -250,38 +211,55 @@ export default async function SalariosPage({ searchParams }: Props) {
                     const p25 = row.stats?.p25 || row.fallback.p25;
                     const p75 = row.stats?.p75 || row.fallback.p75;
                     return (
-                      <tr key={index} className="hover:bg-gray-50/50 transition-colors">
-                        <td className="py-3.5 px-4 font-bold text-gray-900">{row.label}</td>
-                        <td className="py-3.5 px-4 font-medium text-gray-500">{formatTableEur(p25, row.fallback.p25)}</td>
-                        <td className="py-3.5 px-4 font-extrabold text-indigo-650">{formatTableEur(avg, row.fallback.avg)}</td>
-                        <td className="py-3.5 px-4 font-bold text-gray-800">{formatTableEur(p75, row.fallback.p75)}</td>
+                      <tr key={index} className="hover:bg-[var(--bg-canvas)] transition-colors">
+                        <td className="py-3.5 px-4 font-medium text-[var(--text-primary)]">{row.label}</td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-right text-[var(--text-secondary)]">{formatTableEur(p25, row.fallback.p25)}</td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-right font-medium text-[var(--status-emerald)]">{formatTableEur(avg, row.fallback.avg)}</td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-right font-medium text-[var(--text-primary)]">{formatTableEur(p75, row.fallback.p75)}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
-            
-            <div className="mt-4 p-3.5 bg-gray-50 rounded-xl border border-gray-150 text-[11px] text-gray-550 leading-relaxed space-y-1.5">
-              <p>
-                * Los percentiles mostrados representan: <strong>Junior (P25)</strong> representa el 25% inferior de la muestra (salarios de entrada o menor experiencia), <strong>Salario Medio</strong> es el promedio aritmético ponderado de la categoría y <strong>Senior (P75)</strong> representa el 75% superior (profesionales con alta experiencia o trabajo en remoto).
+
+            <div className="p-4 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-secondary)] leading-relaxed space-y-2">
+              <p className="m-0">
+                * <strong className="font-medium text-[var(--text-primary)]">Junior (P25)</strong> representa el 25% inferior de la muestra, <strong className="font-medium text-[var(--text-primary)]">Salario medio</strong> el promedio ponderado y <strong className="font-medium text-[var(--text-primary)]">Senior (P75)</strong> el 75% superior.
               </p>
-              <p className="text-[10px] text-gray-500 border-t border-gray-200/70 pt-1.5">
-                ⚖️ <strong>Transparencia Retributiva e Igualdad (Directiva UE 2023/970 y Ley 15/2022):</strong> Las métricas y bandas expuestas proceden de análisis estadísticos agregados del mercado IT en España. Su finalidad es estrictamente orientativa para promover la transparencia retributiva y la eliminación de la brecha de género, sin constituir tablas vinculantes de convenio ni valoraciones individualizadas.
+              <p className="border-t border-[var(--border-subtle)] pt-2 m-0 text-[var(--text-muted)]">
+                <strong className="font-medium text-[var(--text-secondary)]">Transparencia Retributiva (Directiva UE 2023/970 y Ley 15/2022):</strong> Métricas estadísticas agregadas del mercado IT en España con finalidad estrictamente orientativa.
               </p>
             </div>
-          </div>
+          </section>
+
+          {/* Metodología Editorial E-E-A-T */}
+          <section className="ledger-card p-6 md:p-8 space-y-4">
+            <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3 m-0">
+              Metodología y uso de datos salariales
+            </h2>
+            <div className="measure text-[15px] text-[var(--text-secondary)] leading-relaxed space-y-4">
+              <p className="m-0">
+                Las estadísticas de Portal Trabajo IT se calculan a partir de <strong className="font-medium text-[var(--text-primary)]">ofertas de empleo reales indexadas diariamente</strong>, normalizando retribuciones mensuales a anuales y filtrando valores atípicos.
+              </p>
+              <ul className="list-disc pl-5 space-y-1.5 m-0">
+                <li><strong className="font-medium text-[var(--text-primary)]">Preparación de entrevistas:</strong> Define tu horquilla objetivo antes de la primera llamada técnica.</li>
+                <li><strong className="font-medium text-[var(--text-primary)]">Negociación salarial:</strong> Utiliza el percentil P75 si aportas experiencia senior demostrable.</li>
+                <li><strong className="font-medium text-[var(--text-primary)]">Comparativa por stack:</strong> Evalúa qué especialidades ofrecen mejores bandas en tu ciudad o en remoto.</li>
+              </ul>
+            </div>
+          </section>
 
           {/* Sección de Interlinking de Informes Salariales */}
-          <div className="bg-white rounded-2xl p-6 md:p-8 border border-gray-100 shadow-sm relative z-10">
-            <h3 className="text-base font-bold text-gray-950 mb-5 flex items-center gap-2">
-              <span>🔍</span> Informes Salariales IT más Buscados
-            </h3>
-            
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 text-sm">
+          <section className="ledger-card p-6 md:p-8 space-y-5">
+            <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+              Informes salariales IT por tecnología, ciudad y nivel
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 text-[14px]">
               <div>
-                <h4 className="font-bold text-gray-800 mb-2.5 border-b border-gray-100 pb-1.5">Por Tecnología</h4>
-                <ul className="space-y-2 text-indigo-650 font-semibold">
+                <h3 className="font-medium text-[var(--text-primary)] text-[15px] mb-2.5 border-b border-[var(--border-subtle)] pb-1.5 mt-0">Por tecnología</h3>
+                <ul className="space-y-2 list-none p-0 m-0 text-[var(--accent-primary)] font-medium">
                   <li><Link href="/salarios/react" className="hover:underline">React Developer</Link></li>
                   <li><Link href="/salarios/node" className="hover:underline">Node.js Developer</Link></li>
                   <li><Link href="/salarios/python" className="hover:underline">Python Developer</Link></li>
@@ -289,10 +267,10 @@ export default async function SalariosPage({ searchParams }: Props) {
                   <li><Link href="/salarios/typescript" className="hover:underline">TypeScript Developer</Link></li>
                 </ul>
               </div>
-              
+
               <div>
-                <h4 className="font-bold text-gray-800 mb-2.5 border-b border-gray-100 pb-1.5">Por Ciudad</h4>
-                <ul className="space-y-2 text-indigo-650 font-semibold">
+                <h3 className="font-medium text-[var(--text-primary)] text-[15px] mb-2.5 border-b border-[var(--border-subtle)] pb-1.5 mt-0">Por ciudad</h3>
+                <ul className="space-y-2 list-none p-0 m-0 text-[var(--accent-primary)] font-medium">
                   <li><Link href="/salarios/react/madrid" className="hover:underline">React en Madrid</Link></li>
                   <li><Link href="/salarios/node/remoto" className="hover:underline">Node.js en Remoto</Link></li>
                   <li><Link href="/salarios/python/barcelona" className="hover:underline">Python en Barcelona</Link></li>
@@ -300,10 +278,10 @@ export default async function SalariosPage({ searchParams }: Props) {
                   <li><Link href="/salarios/typescript/remoto" className="hover:underline">TypeScript en Remoto</Link></li>
                 </ul>
               </div>
-              
+
               <div>
-                <h4 className="font-bold text-gray-800 mb-2.5 border-b border-gray-100 pb-1.5">Por Experiencia</h4>
-                <ul className="space-y-2 text-indigo-650 font-semibold">
+                <h3 className="font-medium text-[var(--text-primary)] text-[15px] mb-2.5 border-b border-[var(--border-subtle)] pb-1.5 mt-0">Por experiencia</h3>
+                <ul className="space-y-2 list-none p-0 m-0 text-[var(--accent-primary)] font-medium">
                   <li><Link href="/salarios/react/remoto/senior" className="hover:underline">React Senior en Remoto</Link></li>
                   <li><Link href="/salarios/java/madrid/junior" className="hover:underline">Java Junior en Madrid</Link></li>
                   <li><Link href="/salarios/node/remoto/senior" className="hover:underline">Node.js Senior en Remoto</Link></li>
@@ -312,19 +290,15 @@ export default async function SalariosPage({ searchParams }: Props) {
                 </ul>
               </div>
             </div>
-          </div>
+          </section>
 
-          <div className="mt-8">
-            <AdBanner variant="inline" />
-          </div>
+          <AdBanner variant="inline" />
         </div>
 
-        {/* Barra lateral con anuncio AdSense Sticky */}
-        <div className="lg:col-span-1 space-y-6">
-          <div className="lg:sticky lg:top-24">
-            <AdBanner variant="sidebar" enableRefresh={true} />
-          </div>
-        </div>
+        {/* Barra lateral */}
+        <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-[88px]">
+          <AdBanner variant="sidebar" enableRefresh={true} />
+        </aside>
       </div>
     </main>
   );

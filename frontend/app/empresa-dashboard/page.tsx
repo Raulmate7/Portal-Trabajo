@@ -202,7 +202,7 @@ function EmpresaDashboardContent() {
 
             <form onSubmit={handleLoginRequest} className="space-y-4">
               <div>
-                <label className="block font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
                   Email de Contacto
                 </label>
                 <input
@@ -227,7 +227,7 @@ function EmpresaDashboardContent() {
             {statusMsg && (
               <div className="mt-5 p-4 bg-[var(--status-emerald-tint)] border border-[var(--status-emerald)]/25 text-[var(--status-emerald)] rounded-xl text-xs space-y-1.5">
                 <p className="font-semibold">{statusMsg}</p>
-                <p className="text-[var(--text-secondary)] text-[11px]">
+                <p className="text-[var(--text-secondary)] text-[13px]">
                   Por motivos de seguridad, el enlace no se muestra en pantalla. Haz clic en el enlace recibido en tu bandeja de entrada para iniciar sesión.
                 </p>
               </div>
@@ -241,7 +241,7 @@ function EmpresaDashboardContent() {
             {/* Global Stats Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="ui-card rounded-xl p-5">
-                <span className="font-mono text-[11px] text-[var(--text-muted)] uppercase tracking-wider block">
+                <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider block">
                   Impresiones Totales
                 </span>
                 <span className="font-mono tabular-nums text-3xl font-bold text-[var(--text-primary)] block mt-1.5">
@@ -249,7 +249,7 @@ function EmpresaDashboardContent() {
                 </span>
               </div>
               <div className="ui-card rounded-xl p-5">
-                <span className="font-mono text-[11px] text-[var(--text-muted)] uppercase tracking-wider block">
+                <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider block">
                   Clics de Candidatos
                 </span>
                 <span className="font-mono tabular-nums text-3xl font-bold text-[var(--accent-primary)] block mt-1.5">
@@ -257,7 +257,7 @@ function EmpresaDashboardContent() {
                 </span>
               </div>
               <div className="ui-card rounded-xl p-5">
-                <span className="font-mono text-[11px] text-[var(--text-muted)] uppercase tracking-wider block">
+                <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider block">
                   CTR Promedio
                 </span>
                 <span className="font-mono tabular-nums text-3xl font-bold text-[var(--status-emerald)] block mt-1.5">
@@ -284,7 +284,7 @@ function EmpresaDashboardContent() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-[var(--border-subtle)] font-mono text-[10px] font-semibold uppercase text-[var(--text-muted)] tracking-wider">
+                      <tr className="border-b border-[var(--border-subtle)] font-mono text-[13px] font-semibold uppercase text-[var(--text-muted)] tracking-wider">
                         <th className="pb-3 pr-4">Título del puesto</th>
                         <th className="pb-3 px-4">Fecha Publicación</th>
                         <th className="pb-3 px-4 text-center">Estado</th>
@@ -309,7 +309,7 @@ function EmpresaDashboardContent() {
                               {new Date(job.created_at).toLocaleDateString('es-ES', { year: 'numeric', month: 'short', day: 'numeric' })}
                             </td>
                             <td className="py-3.5 px-4 text-center">
-                              <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[10px] font-medium border ${
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[13px] font-medium border ${
                                 job.is_active
                                   ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25'
                                   : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)]'
@@ -369,7 +369,7 @@ function EmpresaDashboardContent() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-[var(--border-subtle)] font-mono text-[10px] font-semibold uppercase text-[var(--text-muted)] tracking-wider">
+                      <tr className="border-b border-[var(--border-subtle)] font-mono text-[13px] font-semibold uppercase text-[var(--text-muted)] tracking-wider">
                         <th className="pb-3 pr-4">Puesto Solicitado</th>
                         <th className="pb-3 px-4">Fecha Solicitud</th>
                         <th className="pb-3 px-4">Plan Adquirido</th>
@@ -387,7 +387,7 @@ function EmpresaDashboardContent() {
                             {sj.plan.replace('_', ' ')}
                           </td>
                           <td className="py-3.5 pl-4 text-right">
-                            <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[10px] font-medium border ${
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[13px] font-medium border ${
                               sj.status === 'aprobado'
                                 ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25'
                                 : 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border-[var(--border-featured)]'

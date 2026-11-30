@@ -551,7 +551,7 @@ function MiPerfilContent() {
                       </p>
                     </div>
                     <span
-                      className={`font-mono px-2.5 py-1 rounded-md text-[11px] font-medium border ${
+                      className={`font-mono px-2.5 py-1 rounded-md text-[13px] font-medium border ${
                         emailNotificationsEnabled
                           ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25'
                           : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)]'
@@ -569,7 +569,7 @@ function MiPerfilContent() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block font-mono text-[11px] font-medium uppercase text-[var(--text-muted)] mb-1.5">
+                      <label className="block font-mono text-[13px] font-medium uppercase text-[var(--text-muted)] mb-1.5">
                         {isEnglish ? 'Full name' : 'Nombre completo'}
                       </label>
                       <input
@@ -580,7 +580,7 @@ function MiPerfilContent() {
                       />
                     </div>
                     <div>
-                      <label className="block font-mono text-[11px] font-medium uppercase text-[var(--text-muted)] mb-1.5">
+                      <label className="block font-mono text-[13px] font-medium uppercase text-[var(--text-muted)] mb-1.5">
                         {isEnglish ? 'Account type' : 'Perfil'}
                       </label>
                       <div className="px-3.5 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-sm font-mono text-[var(--text-secondary)] capitalize">
@@ -633,7 +633,7 @@ function MiPerfilContent() {
 
                   <div className="space-y-4">
                     <div>
-                      <label className="font-mono text-[11px] font-medium uppercase text-[var(--text-muted)] tracking-wider mb-2 block">
+                      <label className="font-mono text-[13px] font-medium uppercase text-[var(--text-muted)] tracking-wider mb-2 block">
                         Tecnologías Preferidas
                       </label>
                       <div className="flex flex-wrap gap-1.5">
@@ -648,7 +648,7 @@ function MiPerfilContent() {
                                   prev.includes(t.value) ? prev.filter((v) => v !== t.value) : [...prev, t.value]
                                 )
                               }
-                              className={`ui-btn-press font-mono text-[11px] px-2.5 py-1 rounded-md border font-medium transition-colors cursor-pointer ${
+                              className={`ui-btn-press font-mono text-[13px] px-2.5 py-1 rounded-md border font-medium transition-colors cursor-pointer ${
                                 active
                                   ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
                                   : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
@@ -663,7 +663,7 @@ function MiPerfilContent() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                       <div>
-                        <label className="font-mono text-[11px] font-medium uppercase text-[var(--text-muted)] tracking-wider mb-1.5 block">
+                        <label className="font-mono text-[13px] font-medium uppercase text-[var(--text-muted)] tracking-wider mb-1.5 block">
                           Frecuencia
                         </label>
                         <select
@@ -743,7 +743,7 @@ function MiPerfilContent() {
                                 {j.title}
                               </Link>
                               {j.isExpired && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[13px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0">
                                   {isEnglish
                                     ? `Expired · deletes in ${j.daysRemaining ?? 0}d`
                                     : j.daysRemaining && j.daysRemaining > 0
@@ -790,7 +790,7 @@ function MiPerfilContent() {
 
                   <form onSubmit={handleChangePassword} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                     <div>
-                      <label className="block font-mono text-[11px] font-medium uppercase text-[var(--text-muted)] mb-1.5">
+                      <label className="block font-mono text-[13px] font-medium uppercase text-[var(--text-muted)] mb-1.5">
                         Contraseña actual
                       </label>
                       <input
@@ -802,7 +802,7 @@ function MiPerfilContent() {
                       />
                     </div>
                     <div>
-                      <label className="block font-mono text-[11px] font-medium uppercase text-[var(--text-muted)] mb-1.5">
+                      <label className="block font-mono text-[13px] font-medium uppercase text-[var(--text-muted)] mb-1.5">
                         Nueva contraseña
                       </label>
                       <input
@@ -829,7 +829,7 @@ function MiPerfilContent() {
                     className="pt-4 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row gap-3 items-start sm:items-end justify-between"
                   >
                     <div className="flex-1 w-full sm:max-w-xs">
-                      <label className="block font-mono text-[11px] font-medium uppercase text-[var(--status-danger)] mb-1.5">
+                      <label className="block font-mono text-[13px] font-medium uppercase text-[var(--status-danger)] mb-1.5">
                         Eliminar cuenta permanentemente (Art. 17 RGPD)
                       </label>
                       <input
@@ -859,7 +859,7 @@ function MiPerfilContent() {
                 <h3 className="font-semibold text-[var(--text-primary)] text-sm">Racha de Visitas Diarias</h3>
                 <div className="flex items-baseline gap-2">
                   <span className="font-mono tabular-nums text-3xl font-bold text-[var(--status-amber)]">{streakCount}</span>
-                  <span className="font-mono text-[11px] text-[var(--text-muted)] uppercase tracking-wider">Días activos</span>
+                  <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider">Días activos</span>
                 </div>
                 <div className="w-full bg-[var(--bg-subtle)] h-2 rounded-full overflow-hidden border border-[var(--border-subtle)]">
                   <div
@@ -876,12 +876,12 @@ function MiPerfilContent() {
                 <h3 className="font-semibold text-[var(--text-primary)] text-sm">Programa de Recomendación</h3>
                 <div className="flex items-baseline gap-2">
                   <span className="font-mono tabular-nums text-3xl font-bold text-[var(--accent-primary)]">{referralCount}</span>
-                  <span className="font-mono text-[11px] text-[var(--text-muted)] uppercase tracking-wider">Amigos suscritos</span>
+                  <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider">Amigos suscritos</span>
                 </div>
                 <div className="text-xs text-[var(--text-secondary)] leading-relaxed space-y-2">
                   <p>Consigue que 3 compañeros se unan y obtendrás acceso premium sin anuncios.</p>
                   <div className="pt-1">
-                    <label className="font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5 block">
+                    <label className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5 block">
                       Tu enlace exclusivo:
                     </label>
                     <input

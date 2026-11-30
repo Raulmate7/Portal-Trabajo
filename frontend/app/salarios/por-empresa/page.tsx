@@ -121,43 +121,41 @@ export default async function SalariosPorEmpresaPage() {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950 pb-16">
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListSchema) }} />
 
-      {/* Hero Header */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            🏢 Salarios por Empresa IT 2026
-          </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
-            Salarios IT por Empresa
-          </h1>
-          <p className="text-gray-300 text-sm md:text-base max-w-xl mx-auto leading-relaxed">
-            Compara la retribución bruta media estimada ofertada por las principales empresas que contratan perfiles de tecnología en España.
-          </p>
+      {/* Cabecera Operativa */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Salarios', href: '/salarios' },
+            { label: 'Por empresa' }
+          ]} />
+          <div className="max-w-3xl space-y-2">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+              RANKING RETRIBUTIVO · EMPRESAS IT 2026
+            </span>
+            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+              Salarios IT por empresa
+            </h1>
+            <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
+              Compara la retribución bruta media estimada ofertada por las principales empresas tecnológicas en España.
+            </p>
+          </div>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Salarios', href: '/salarios' },
-          { label: 'Por Empresa' }
-        ]} />
-      </div>
-
-      <div className="max-w-5xl mx-auto px-4 py-8 space-y-8">
+      <div className="wrap py-8 space-y-8">
         <AdBanner variant="inline" />
 
         {/* Tabla / Ranking */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-150 dark:border-slate-800 overflow-hidden shadow-sm">
-          <div className="p-6 border-b border-gray-100 dark:border-slate-800">
-            <h2 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-              <span>📊</span> Ranking de Retribución por Empresa
+        <div className="ledger-card overflow-hidden">
+          <div className="p-6 border-b border-[var(--border-subtle)]">
+            <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+              Ranking de retribución por empresa
             </h2>
-            <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">
+            <p className="text-[14px] text-[var(--text-secondary)] mt-1 mb-0">
               Basado en análisis de ofertas de trabajo activas publicadas por cada empresa en España.
             </p>
           </div>
@@ -165,38 +163,38 @@ export default async function SalariosPorEmpresaPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-gray-50 dark:bg-slate-850 text-gray-500 dark:text-slate-400 text-xs font-bold uppercase tracking-wider border-b border-gray-100 dark:border-slate-800">
-                  <th className="py-3.5 px-6">Posición / Empresa</th>
-                  <th className="py-3.5 px-6">Ofertas Activas</th>
-                  <th className="py-3.5 px-6 text-right">Salario Medio Estimado</th>
-                  <th className="py-3.5 px-6 text-right">Ficha</th>
+                <tr className="bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-mono text-[13px] border-b border-[var(--border-strong)]">
+                  <th className="py-3.5 px-6 font-medium">Posición / Empresa</th>
+                  <th className="py-3.5 px-6 font-medium text-right">Ofertas activas</th>
+                  <th className="py-3.5 px-6 font-medium text-right">Salario medio estimado</th>
+                  <th className="py-3.5 px-6 font-medium text-right">Ficha</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-slate-800 text-sm">
+              <tbody className="divide-y divide-[var(--border-subtle)] text-[14px]">
                 {companies.map((company, index) => (
-                  <tr key={company.slug} className="hover:bg-gray-50/80 dark:hover:bg-slate-850/50 transition-colors">
-                    <td className="py-4 px-6 font-bold text-gray-900 dark:text-white flex items-center gap-3">
-                      <span className="w-6 h-6 rounded-full bg-indigo-50 dark:bg-slate-800 text-indigo-650 dark:text-indigo-400 text-xs flex items-center justify-center font-extrabold shrink-0">
-                        {index + 1}
-                      </span>
-                      <Link href={`/empresas/${company.slug}`} className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
-                        {company.name}
-                      </Link>
+                  <tr key={company.slug} className="hover:bg-[var(--bg-canvas)] transition-colors">
+                    <td className="py-4 px-6 font-medium text-[var(--text-primary)]">
+                      <div className="flex items-center gap-3">
+                        <span className="w-7 h-7 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono tabular-nums text-[13px] flex items-center justify-center font-medium shrink-0">
+                          {index + 1}
+                        </span>
+                        <Link href={`/empresas/${company.slug}`} className="hover:text-[var(--accent-primary)] transition-colors">
+                          {company.name}
+                        </Link>
+                      </div>
                     </td>
-                    <td className="py-4 px-6 text-gray-600 dark:text-slate-400 text-xs">
-                      <span className="px-2.5 py-1 bg-gray-100 dark:bg-slate-800 rounded-md font-semibold">
-                        {company.jobCount} {company.jobCount === 1 ? 'oferta' : 'ofertas'}
-                      </span>
+                    <td className="py-4 px-6 text-right font-mono tabular-nums text-[13px] text-[var(--text-secondary)]">
+                      {company.jobCount} {company.jobCount === 1 ? 'oferta' : 'ofertas'}
                     </td>
-                    <td className="py-4 px-6 text-right font-black text-indigo-650 dark:text-indigo-400 text-base">
+                    <td className="py-4 px-6 text-right font-mono tabular-nums font-medium text-[var(--status-emerald)] text-[15px]">
                       {company.avgSalary ? `${company.avgSalary.toLocaleString('es-ES')} € / año` : 'Consultar'}
                     </td>
                     <td className="py-4 px-6 text-right">
-                      <Link 
+                      <Link
                         href={`/empresas/${company.slug}`}
-                        className="inline-block px-3 py-1.5 bg-indigo-50 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-slate-700 text-indigo-700 dark:text-indigo-300 font-bold rounded-lg text-xs transition"
+                        className="link-arrow text-[14px] text-[var(--accent-primary)]"
                       >
-                        Ver Ficha →
+                        Ver ficha →
                       </Link>
                     </td>
                   </tr>

@@ -61,24 +61,22 @@ export default function EntrevistasPage() {
         }}
       />
 
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.2),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto relative z-10 text-center">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            🎤 Preparación de Entrevistas Técnicas · {totalQuestions}+ preguntas con respuesta
+      {/* Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+            Preparación de Entrevistas Técnicas · {totalQuestions}+ preguntas con respuesta
           </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
-            Preguntas de Entrevista Técnica IT
-            <span className="bg-clip-text text-transparent bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500"> [2026]</span>
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
+            Preguntas de Entrevista Técnica IT [2026]
           </h1>
-          <p className="text-indigo-200 text-lg max-w-2xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[16px] max-w-2xl leading-relaxed">
             El banco de preguntas más completo para preparar entrevistas de programación en España. Seleccionadas de procesos reales en empresas como Spotify, Cabify, Glovo, Banco Santander e Inditex.
           </p>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-5xl mx-auto px-4 py-12">
+      <div className="wrap py-10">
 
         {/* Ad banner */}
         <div className="mb-10">
@@ -86,9 +84,9 @@ export default function EntrevistasPage() {
         </div>
 
         {/* Tech grid */}
-        <div className="mb-4">
-          <h2 className="text-xl font-black text-gray-900 mb-1">Elige tu tecnología</h2>
-          <p className="text-gray-500 text-sm mb-8">Selecciona el stack para el que te estás preparando y accede a las preguntas más frecuentes con respuestas detalladas.</p>
+        <div className="mb-6">
+          <h2 className="text-xl font-medium text-[var(--text-primary)] mb-1">Elige tu tecnología</h2>
+          <p className="text-[var(--text-secondary)] text-[14px]">Selecciona el stack para el que te estás preparando y accede a las preguntas más frecuentes con respuestas detalladas.</p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 mb-12">
@@ -101,26 +99,25 @@ export default function EntrevistasPage() {
               <Link
                 key={tech.slug}
                 href={`/entrevistas/${tech.slug}`}
-                className="bg-white border border-gray-150 rounded-2xl p-6 shadow-sm hover:shadow-md hover:border-indigo-200 transition-all group flex flex-col justify-between"
+                className="ledger-card ledger-card-interactive p-6 group flex flex-col justify-between"
               >
                 <div>
-                  <div className="flex items-center gap-3 mb-3">
-                    <span className="text-3xl">{tech.emoji}</span>
+                  <div className="flex items-center justify-between gap-3 mb-3">
                     <div>
-                      <h3 className="font-black text-gray-900 group-hover:text-indigo-700 transition-colors">{tech.name}</h3>
-                      <span className="text-xs text-gray-400 font-medium">{tech.category}</span>
+                      <h3 className="font-medium text-lg text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">{tech.name}</h3>
+                      <span className="font-mono text-[13px] text-[var(--text-muted)]">{tech.category}</span>
                     </div>
                   </div>
-                  <p className="text-xs text-gray-500 leading-relaxed mb-4 line-clamp-2">{tech.description}</p>
+                  <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed mb-4 line-clamp-2">{tech.description}</p>
                 </div>
 
                 <div>
                   <div className="flex flex-wrap gap-1.5 mb-3">
-                    {juniorCount > 0 && <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-md">Junior ×{juniorCount}</span>}
-                    {midCount > 0 && <span className="text-[10px] font-bold px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-100 rounded-md">Mid ×{midCount}</span>}
-                    {seniorCount > 0 && <span className="text-[10px] font-bold px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-100 rounded-md">Senior ×{seniorCount}</span>}
+                    {juniorCount > 0 && <span className="font-mono text-[13px] font-medium px-2.5 py-0.5 bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border border-[var(--border-featured)] rounded-[var(--r-sm)]">Junior ×{juniorCount}</span>}
+                    {midCount > 0 && <span className="font-mono text-[13px] font-medium px-2.5 py-0.5 bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--border-subtle)] rounded-[var(--r-sm)]">Mid ×{midCount}</span>}
+                    {seniorCount > 0 && <span className="font-mono text-[13px] font-medium px-2.5 py-0.5 bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-subtle)] rounded-[var(--r-sm)]">Senior ×{seniorCount}</span>}
                   </div>
-                  <span className="text-xs font-bold text-indigo-600 group-hover:underline">Ver preguntas →</span>
+                  <span className="link-arrow text-[14px] font-medium">Ver preguntas →</span>
                 </div>
               </Link>
             );
@@ -128,25 +125,25 @@ export default function EntrevistasPage() {
         </div>
 
         {/* Tips section */}
-        <div className="bg-white border border-gray-150 rounded-3xl p-8 shadow-sm mb-10">
-          <h2 className="text-lg font-black text-gray-900 mb-4">💡 Consejos para la entrevista técnica</h2>
+        <div className="ledger-card p-6 md:p-8 mb-10 bg-[var(--bg-surface)]">
+          <h2 className="text-lg font-medium text-[var(--text-primary)] mb-4">Consejos para la entrevista técnica</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {TIPS.map((tip) => (
-              <div key={tip.text} className="flex items-start gap-3 p-3.5 bg-gray-50 rounded-xl">
-                <span className="text-xl flex-shrink-0">{tip.icon}</span>
-                <p className="text-sm text-gray-700 font-medium leading-snug">{tip.text}</p>
+            {TIPS.map((tip, idx) => (
+              <div key={tip.text} className="flex items-start gap-3 p-4 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)]">
+                <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] flex-shrink-0">0{idx + 1}</span>
+                <p className="text-[14px] text-[var(--text-primary)] leading-snug">{tip.text}</p>
               </div>
             ))}
           </div>
         </div>
 
         {/* CTA Links */}
-        <div className="flex flex-wrap gap-4 items-center justify-center">
-          <Link href="/salarios" className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm transition-colors shadow-sm">
-            💰 Calculadora de Salarios IT
+        <div className="flex flex-wrap gap-4 items-center">
+          <Link href="/salarios" className="btn-primary min-h-[44px] inline-flex items-center px-6 text-[14px]">
+            Calculadora de Salarios IT →
           </Link>
-          <Link href="/trabajos/informatica-tecnologia" className="px-6 py-3 bg-white border border-gray-200 hover:border-indigo-300 text-gray-700 hover:text-indigo-700 font-bold rounded-xl text-sm transition-colors shadow-sm">
-            💼 Buscar Ofertas de Empleo IT
+          <Link href="/trabajos/informatica-tecnologia" className="btn-secondary min-h-[44px] inline-flex items-center px-6 text-[14px]">
+            Buscar Ofertas de Empleo IT
           </Link>
         </div>
 

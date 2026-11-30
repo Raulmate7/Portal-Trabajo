@@ -7,30 +7,29 @@
  */
 export default function JobCardSkeleton() {
   return (
-    <div className="ui-card rounded-xl p-4 sm:p-5 animate-pulse">
+    <div className="ledger-card p-5 sm:p-6 animate-pulse">
       <div className="flex gap-3.5 items-start">
         {/* Logo placeholder */}
-        <div className="w-10 h-10 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] shrink-0" />
+        <div className="w-10 h-10 rounded-[var(--r-md)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] shrink-0" />
 
         <div className="flex-1 min-w-0 flex flex-col md:flex-row justify-between md:items-start gap-4">
           <div className="w-full space-y-2.5">
             {/* Título */}
-            <div className="h-4 bg-[var(--bg-subtle)] rounded w-3/4" />
+            <div className="h-5 bg-[var(--bg-subtle)] rounded-[var(--r-sm)] w-3/4" />
             {/* Empresa y ubicación */}
-            <div className="h-3.5 bg-[var(--bg-subtle)] rounded w-1/3" />
+            <div className="h-4 bg-[var(--bg-subtle)] rounded-[var(--r-sm)] w-1/3" />
 
             {/* Chips de metadatos */}
             <div className="flex flex-wrap gap-2 pt-1">
-              <div className="h-6 w-24 bg-[var(--bg-subtle)] rounded-md border border-[var(--border-subtle)]" />
-              <div className="h-6 w-20 bg-[var(--bg-subtle)] rounded-md border border-[var(--border-subtle)]" />
-              <div className="h-6 w-16 bg-[var(--bg-subtle)] rounded-md border border-[var(--border-subtle)]" />
+              <div className="h-7 w-28 bg-[var(--bg-subtle)] rounded-[var(--r-sm)] border border-[var(--border-subtle)]" />
+              <div className="h-7 w-20 bg-[var(--bg-subtle)] rounded-[var(--r-sm)] border border-[var(--border-subtle)]" />
             </div>
           </div>
 
-          {/* Acciones placeholder */}
+          {/* Acciones placeholder (44x44px) */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <div className="h-8 w-8 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)]" />
-            <div className="h-8 w-8 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)]" />
+            <div className="h-11 w-11 bg-[var(--bg-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)]" />
+            <div className="h-11 w-11 bg-[var(--bg-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)]" />
           </div>
         </div>
       </div>

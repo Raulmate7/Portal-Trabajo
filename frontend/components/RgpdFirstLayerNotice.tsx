@@ -18,18 +18,18 @@ export default function RgpdFirstLayerNotice({
   privacyName = 'privacy_accepted',
   dark = true,
 }: RgpdFirstLayerNoticeProps) {
-  const textMain = dark ? 'text-[var(--text-secondary)]' : 'text-gray-700';
-  const textSub = dark ? 'text-[var(--text-muted)]' : 'text-gray-600';
+  const textMain = dark ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]';
+  const textSub = dark ? 'text-[var(--text-muted)]' : 'text-[var(--text-secondary)]';
 
   return (
-    <div className="space-y-1.5 pt-1 text-left">
-      <label className={`flex items-start gap-2 text-[11px] ${textMain} cursor-pointer`}>
+    <div className="space-y-2 pt-1 text-left">
+      <label className={`flex items-start gap-2.5 text-[13px] ${textMain} cursor-pointer min-h-[44px]`}>
         <input
           type="checkbox"
           name={privacyName}
           required
           defaultChecked={false}
-          className="mt-0.5 h-3.5 w-3.5 rounded border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--accent-primary)] focus:ring-indigo-500 shrink-0 cursor-pointer"
+          className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] bg-[var(--bg-surface)] accent-[var(--accent-primary)] shrink-0 cursor-pointer"
         />
         <span className="leading-snug">
           He leído y acepto la{' '}
@@ -41,12 +41,12 @@ export default function RgpdFirstLayerNotice({
       </label>
 
       {includeMarketingCheckbox && (
-        <label className={`flex items-start gap-2 text-[11px] ${textSub} cursor-pointer`}>
+        <label className={`flex items-start gap-2.5 text-[13px] ${textSub} cursor-pointer min-h-[44px]`}>
           <input
             type="checkbox"
             name={marketingName}
             defaultChecked={false}
-            className="mt-0.5 h-3.5 w-3.5 rounded border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--accent-primary)] focus:ring-indigo-500 shrink-0 cursor-pointer"
+            className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] bg-[var(--bg-surface)] accent-[var(--accent-primary)] shrink-0 cursor-pointer"
           />
           <span className="leading-snug">
             (Opcional) Recibir novedades y ofertas formativas del sector IT.

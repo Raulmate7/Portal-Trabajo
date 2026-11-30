@@ -48,92 +48,84 @@ export default function RecruitersLandingPage() {
   };
 
   return (
-    <main className="min-h-screen bg-gray-950 text-white">
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
       <script 
         type="application/ld+json" 
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }} 
       />
 
       {/* Hero */}
-      <section className="relative overflow-hidden py-24 px-4">
-        <div className="absolute inset-0 bg-gradient-to-br from-indigo-950 via-gray-950 to-purple-950/80" />
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-indigo-500/10 rounded-full blur-3xl" />
-
-        <div className="relative max-w-4xl mx-auto text-center z-10 space-y-6">
-          <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-xs font-bold uppercase tracking-wider">
-            💼 Para empresas y reclutadores IT
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-12 pb-12">
+        <div className="wrap space-y-5">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider">
+            Para empresas y reclutadores IT
           </span>
-          <h1 className="text-4xl md:text-6xl font-black tracking-tight leading-tight">
-            Encuentra al mejor{' '}
-            <span className="bg-gradient-to-r from-indigo-400 to-purple-400 bg-clip-text text-transparent">
-              Talento Tecnológico
-            </span>
+          <h1 className="text-3xl md:text-5xl font-medium tracking-tight leading-tight text-[var(--text-primary)] max-w-3xl">
+            Encuentra al mejor Talento Tecnológico
           </h1>
-          <p className="text-gray-400 text-lg md:text-xl max-w-2xl mx-auto leading-relaxed">
+          <p className="text-[var(--text-secondary)] text-[16px] max-w-2xl leading-relaxed">
             Publica tus vacantes de programación y sistemas en el portal especializado IT de referencia en España. Conecta directamente con candidatos cualificados y activos.
           </p>
-          <div className="pt-6">
+          <div className="pt-2">
             <Link
               id="cta-publish-hero"
               href="/publicar-oferta"
-              className="inline-block bg-gradient-to-r from-indigo-500 to-purple-650 hover:from-indigo-400 hover:to-purple-550 text-white font-bold py-4.5 px-10 rounded-2xl shadow-lg shadow-indigo-500/20 transition-all hover:scale-[1.02] text-base"
+              className="btn-primary inline-flex items-center justify-center min-h-[48px] px-7 text-[15px] font-medium"
             >
               Publicar Oferta Ahora →
             </Link>
           </div>
         </div>
-      </section>
+      </header>
 
       {/* Stats Section */}
-      <section className="bg-gray-900/40 border-y border-gray-900 py-16 px-4">
-        <div className="max-w-5xl mx-auto">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
-            <div>
-              <p className="text-3xl md:text-4xl font-black text-indigo-400 mb-1">15.000+</p>
-              <p className="text-xs text-gray-500 font-bold uppercase tracking-wider">Visitas Mensuales</p>
-            </div>
-            <div>
-              <p className="text-3xl md:text-4xl font-black text-indigo-400 mb-1">2.000+</p>
-              <p className="text-xs text-gray-500 font-bold uppercase tracking-wider">Suscritos Telegram</p>
-            </div>
-            <div>
-              <p className="text-3xl md:text-4xl font-black text-indigo-400 mb-1">5.000+</p>
-              <p className="text-xs text-gray-500 font-bold uppercase tracking-wider">Boletín Semanal</p>
-            </div>
-            <div>
-              <p className="text-3xl md:text-4xl font-black text-indigo-400 mb-1">24 Horas</p>
-              <p className="text-xs text-gray-500 font-bold uppercase tracking-wider">Tiempo de Aprobación</p>
-            </div>
+      <section className="wrap py-10">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="ledger-card p-5">
+            <p className="text-2xl md:text-3xl font-medium font-mono tabular-nums text-[var(--accent-primary)] mb-1">15.000+</p>
+            <p className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase tracking-wider">Visitas Mensuales</p>
+          </div>
+          <div className="ledger-card p-5">
+            <p className="text-2xl md:text-3xl font-medium font-mono tabular-nums text-[var(--accent-primary)] mb-1">2.000+</p>
+            <p className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase tracking-wider">Suscritos Telegram</p>
+          </div>
+          <div className="ledger-card p-5">
+            <p className="text-2xl md:text-3xl font-medium font-mono tabular-nums text-[var(--accent-primary)] mb-1">5.000+</p>
+            <p className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase tracking-wider">Boletín Semanal</p>
+          </div>
+          <div className="ledger-card p-5">
+            <p className="text-2xl md:text-3xl font-medium font-mono text-[var(--accent-primary)] mb-1">24 Horas</p>
+            <p className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase tracking-wider">Tiempo de Aprobación</p>
           </div>
         </div>
       </section>
 
       {/* Benefits */}
-      <section className="max-w-5xl mx-auto px-4 py-20">
-        <h2 className="text-2xl md:text-3.5xl font-black text-center mb-14">
+      <section className="wrap py-8">
+        <h2 className="text-2xl font-medium text-[var(--text-primary)] mb-6">
           ¿Por qué reclutar en Portal Trabajo IT?
         </h2>
-        <div className="grid md:grid-cols-3 gap-8">
-          <div className="bg-gray-900/50 border border-gray-800 rounded-2xl p-6.5 hover:border-indigo-500/30 transition-all">
-            <span className="text-3xl mb-4 block">🎯</span>
-            <h3 className="text-lg font-bold mb-2">Público Altamente Filtrado</h3>
-            <p className="text-gray-400 text-sm leading-relaxed">
+        <div className="grid md:grid-cols-3 gap-6">
+          <div className="ledger-card p-6">
+            <span className="font-mono text-[13px] text-[var(--accent-primary)] font-medium block mb-3">01 · FILTRADO</span>
+            <h3 className="text-lg font-medium text-[var(--text-primary)] mb-2">Público Altamente Filtrado</h3>
+            <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed">
               Evita recibir cientos de CVs que no encajan en el perfil. Nuestra audiencia está compuesta exclusivamente por desarrolladores, ingenieros cloud y analistas de datos activos en el sector IT.
             </p>
           </div>
 
-          <div className="bg-gray-900/50 border border-gray-800 rounded-2xl p-6.5 hover:border-indigo-500/30 transition-all">
-            <span className="text-3xl mb-4 block">📢</span>
-            <h3 className="text-lg font-bold mb-2">Difusión Multicanal</h3>
-            <p className="text-gray-400 text-sm leading-relaxed">
+          <div className="ledger-card p-6">
+            <span className="font-mono text-[13px] text-[var(--accent-primary)] font-medium block mb-3">02 · ALCANCE</span>
+            <h3 className="text-lg font-medium text-[var(--text-primary)] mb-2">Difusión Multicanal</h3>
+            <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed">
               No nos limitamos a mostrar tu vacante en la web. La publicamos en nuestro canal automatizado de Telegram, boletines por email específicos por tecnología y en nuestras cuentas de redes sociales.
             </p>
           </div>
 
-          <div className="bg-gray-900/50 border border-gray-800 rounded-2xl p-6.5 hover:border-indigo-500/30 transition-all">
-            <span className="text-3xl mb-4 block">🛡️</span>
-            <h3 className="text-lg font-bold mb-2">Candidatura Transparente</h3>
-            <p className="text-gray-400 text-sm leading-relaxed">
+          <div className="ledger-card p-6">
+            <span className="font-mono text-[13px] text-[var(--accent-primary)] font-medium block mb-3">03 · DIRECTO</span>
+            <h3 className="text-lg font-medium text-[var(--text-primary)] mb-2">Candidatura Transparente</h3>
+            <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed">
               Tú decides cómo se postulan los candidatos: mediante tu ATS corporativo, tu email directo o tu página de empleo de origen. Cero intermediarios en tus comunicaciones.
             </p>
           </div>
@@ -141,63 +133,58 @@ export default function RecruitersLandingPage() {
       </section>
 
       {/* Plans Highlight */}
-      <section className="bg-gray-900/20 border-t border-gray-900 py-20 px-4 text-center">
-        <div className="max-w-3xl mx-auto space-y-6">
-          <h2 className="text-3xl font-black">Empieza Gratis y Destaca Cuando lo Necesites</h2>
-          <p className="text-gray-400 text-sm md:text-base leading-relaxed max-w-xl mx-auto">
+      <section className="wrap py-8">
+        <div className="ledger-card p-8 bg-[var(--bg-surface)] space-y-5">
+          <h2 className="text-2xl font-medium text-[var(--text-primary)]">Empieza Gratis y Destaca Cuando lo Necesites</h2>
+          <p className="text-[var(--text-secondary)] text-[15px] leading-relaxed max-w-2xl">
             Disponemos de un plan básico gratuito para que pruebes el portal sin compromisos. Si tienes prisa o necesitas máxima conversión, nuestros planes de destaque aumentarán significativamente tus respuestas.
           </p>
-          <div className="pt-4 flex flex-col sm:flex-row justify-center gap-4">
+          <div className="pt-2 flex flex-col sm:flex-row gap-4">
             <Link 
               id="cta-publish-free"
               href="/publicar-oferta" 
-              className="py-3.5 px-8 bg-gray-900 border border-gray-800 hover:border-gray-700 font-bold rounded-xl text-sm transition-colors text-white"
+              className="btn-secondary min-h-[44px] inline-flex items-center justify-center px-6 text-[14px]"
             >
               Publicar Oferta Gratis
             </Link>
             <Link 
               id="cta-view-plans"
-              href="/publicar-oferta#planes" 
-              className="py-3.5 px-8 bg-indigo-600 hover:bg-indigo-700 font-bold rounded-xl text-sm transition-colors text-white"
+              href="/precios" 
+              className="btn-primary min-h-[44px] inline-flex items-center justify-center px-6 text-[14px]"
             >
-              Ver todos los planes
+              Ver todos los planes →
             </Link>
           </div>
         </div>
       </section>
 
       {/* Testimonials */}
-      <section className="max-w-4xl mx-auto px-4 py-20">
-        <h2 className="text-2xl md:text-3.5xl font-black text-center mb-14">
+      <section className="wrap py-8">
+        <h2 className="text-2xl font-medium text-[var(--text-primary)] mb-6">
           Lo que dicen los reclutadores
         </h2>
-        <div className="grid md:grid-cols-2 gap-8">
-          <div className="bg-gray-900/50 p-6 rounded-2xl border border-gray-800 flex flex-col justify-between">
-            <p className="text-sm text-gray-300 italic leading-relaxed">
-              "Publicamos un puesto destacado de React Senior y en menos de 48 horas recibimos perfiles muy alineados con los requisitos técnicos. Excelente portal para perfiles frontend."
+        <div className="grid md:grid-cols-2 gap-6">
+          <div className="ledger-card p-6 flex flex-col justify-between">
+            <p className="text-[14px] text-[var(--text-secondary)] italic leading-relaxed">
+              &quot;Publicamos un puesto destacado de React Senior y en menos de 48 horas recibimos perfiles muy alineados con los requisitos técnicos. Excelente portal para perfiles frontend.&quot;
             </p>
-            <div className="mt-4">
-              <p className="text-xs font-bold text-white">Laura G. · Technical Recruiter</p>
-              <p className="text-[10px] text-gray-500">Consultora de software</p>
+            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)]">
+              <p className="text-[14px] font-medium text-[var(--text-primary)]">Laura G. · Technical Recruiter</p>
+              <p className="text-[13px] text-[var(--text-muted)]">Consultora de software</p>
             </div>
           </div>
 
-          <div className="bg-gray-900/50 p-6 rounded-2xl border border-gray-800 flex flex-col justify-between">
-            <p className="text-sm text-gray-300 italic leading-relaxed">
-              "El plan de difusión en Telegram y boletín nos ayudó a cubrir una vacante muy difícil de DevOps. La visibilidad que ofrece a bajo coste es insuperable."
+          <div className="ledger-card p-6 flex flex-col justify-between">
+            <p className="text-[14px] text-[var(--text-secondary)] italic leading-relaxed">
+              &quot;El plan de difusión en Telegram y boletín nos ayudó a cubrir una vacante muy difícil de DevOps. La visibilidad que ofrece a bajo coste es insuperable.&quot;
             </p>
-            <div className="mt-4">
-              <p className="text-xs font-bold text-white">Carlos M. · HR Manager</p>
-              <p className="text-[10px] text-gray-500">Startup de producto</p>
+            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)]">
+              <p className="text-[14px] font-medium text-[var(--text-primary)]">Carlos M. · HR Manager</p>
+              <p className="text-[13px] text-[var(--text-muted)]">Startup de producto</p>
             </div>
           </div>
         </div>
       </section>
-
-      {/* Footer */}
-      <footer className="border-t border-gray-900 py-10 text-center text-gray-600 text-xs">
-        <p>© {new Date().getFullYear()} Portal Trabajo IT · Todos los derechos reservados</p>
-      </footer>
     </main>
   );
 }

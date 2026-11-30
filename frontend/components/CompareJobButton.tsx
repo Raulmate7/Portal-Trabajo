@@ -67,15 +67,16 @@ export default function CompareJobButton({ job }: CompareJobButtonProps) {
   return (
     <button
       onClick={toggleCompare}
-      className={`ui-btn-press w-8 h-8 rounded-lg flex items-center justify-center transition-colors duration-150 border shrink-0 cursor-pointer ${
+      className={`ui-btn-press w-11 h-11 rounded-[var(--r-md)] flex items-center justify-center transition-colors duration-150 border shrink-0 cursor-pointer ${
         isCompared
           ? 'bg-[var(--accent-tint)] text-[var(--accent-primary)] border-[var(--border-accent)]'
           : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]'
       }`}
       title={isCompared ? "Quitar del comparador" : "Añadir al comparador"}
       aria-label={isCompared ? "Quitar del comparador" : "Añadir al comparador"}
+      aria-pressed={isCompared}
     >
-      <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24">
+      <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" aria-hidden="true">
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 002 2h2a2 2 0 002-2z" />
       </svg>
     </button>

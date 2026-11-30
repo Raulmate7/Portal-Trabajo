@@ -13,17 +13,23 @@ export default function WidgetGeneratorPage() {
   const iframeCode = `<iframe src="${BASE_URL}/api/widget?tech=${tech}&city=${city}&theme=${theme}" width="100%" height="400" frameborder="0" style="border-radius:16px; border:1px solid #e2e8f0;"></iframe>`;
 
   return (
-    <main className="min-h-screen bg-gray-50 pb-16">
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950 text-white py-14 px-4 text-center">
-        <span className="inline-block text-3xl mb-2">⚙️</span>
-        <h1 className="text-3xl md:text-5xl font-black mb-3">Widget de Empleo Embebible</h1>
-        <p className="text-indigo-200 text-sm md:text-base max-w-xl mx-auto">
-          Incrusta de forma gratuita el widget interactivo de vacantes de Portal Trabajo IT en tu blog, web de universidad o comunidad técnica.
-        </p>
-      </div>
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
+      {/* Operate Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+            Integración Externa
+          </span>
+          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] tracking-tight leading-tight mb-3">
+            Widget de Empleo Embebible
+          </h1>
+          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
+            Incrusta de forma gratuita el widget interactivo de vacantes de Portal Trabajo IT en tu blog, web de universidad o comunidad técnica.
+          </p>
+        </div>
+      </header>
 
-      <div className="max-w-4xl mx-auto px-4 pt-6">
+      <div className="wrap pt-6">
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Herramientas', href: '/herramientas' },
@@ -31,20 +37,22 @@ export default function WidgetGeneratorPage() {
         ]} />
       </div>
 
-      <div className="max-w-4xl mx-auto px-4 py-8 grid grid-cols-1 md:grid-cols-2 gap-8">
+      <div className="wrap py-8 grid grid-cols-1 md:grid-cols-2 gap-8">
         
         {/* Generator Controls */}
-        <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-5">
-          <h2 className="text-lg font-bold text-gray-900 border-b border-gray-100 pb-3">
-            🎨 Personalizar Widget
+        <div className="ledger-card p-6 space-y-5">
+          <h2 className="text-lg font-medium text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
+            Personalizar Widget
           </h2>
 
           <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Tecnología Filter</label>
+            <label className="block font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-1.5">
+              Tecnología
+            </label>
             <select 
               value={tech} 
               onChange={(e) => setTech(e.target.value)}
-              className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold text-gray-800"
+              className="w-full min-h-[48px] px-3.5 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-[16px] font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
             >
               <option value="python">Python</option>
               <option value="react">React</option>
@@ -56,11 +64,13 @@ export default function WidgetGeneratorPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Ciudad / Ubicación</label>
+            <label className="block font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-1.5">
+              Ciudad / Ubicación
+            </label>
             <select 
               value={city} 
               onChange={(e) => setCity(e.target.value)}
-              className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold text-gray-800"
+              className="w-full min-h-[48px] px-3.5 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-[16px] font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
             >
               <option value="madrid">Madrid</option>
               <option value="barcelona">Barcelona</option>
@@ -70,14 +80,16 @@ export default function WidgetGeneratorPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Tema Visual</label>
-            <div className="flex gap-4">
-              <label className="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer">
-                <input type="radio" name="theme" value="light" checked={theme === 'light'} onChange={() => setTheme('light')} />
+            <label className="block font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-2">
+              Tema Visual
+            </label>
+            <div className="flex gap-6">
+              <label className="flex items-center gap-2 text-[14px] font-medium text-[var(--text-primary)] cursor-pointer min-h-[44px]">
+                <input type="radio" name="theme" value="light" checked={theme === 'light'} onChange={() => setTheme('light')} className="accent-[var(--accent-primary)]" />
                 Claro (Light)
               </label>
-              <label className="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer">
-                <input type="radio" name="theme" value="dark" checked={theme === 'dark'} onChange={() => setTheme('dark')} />
+              <label className="flex items-center gap-2 text-[14px] font-medium text-[var(--text-primary)] cursor-pointer min-h-[44px]">
+                <input type="radio" name="theme" value="dark" checked={theme === 'dark'} onChange={() => setTheme('dark')} className="accent-[var(--accent-primary)]" />
                 Oscuro (Dark)
               </label>
             </div>
@@ -85,26 +97,28 @@ export default function WidgetGeneratorPage() {
         </div>
 
         {/* Code Output */}
-        <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-4 flex flex-col justify-between">
+        <div className="ledger-card p-6 space-y-4 flex flex-col justify-between">
           <div>
-            <h2 className="text-lg font-bold text-gray-900 mb-2">💻 Código HTML para copiar</h2>
-            <p className="text-xs text-gray-500 mb-3">Copia y pega este código en tu web o CMS (WordPress, Webflow, Ghost):</p>
+            <h2 className="text-lg font-medium text-[var(--text-primary)] mb-2">Código HTML para copiar</h2>
+            <p className="text-[14px] text-[var(--text-secondary)] mb-3">
+              Copia y pega este código en tu web o CMS (WordPress, Webflow, Ghost):
+            </p>
             <textarea
               readOnly
               rows={5}
               value={iframeCode}
-              className="w-full p-3 bg-gray-900 text-indigo-300 font-mono text-xs rounded-xl border border-gray-800 focus:outline-none select-all"
+              className="w-full p-3.5 bg-[var(--bg-inverse)] text-[#a5b4fc] font-mono text-[13px] rounded-[var(--r-md)] border border-[var(--border-subtle)] focus:outline-none select-all"
             />
           </div>
 
           <button
             onClick={() => {
               navigator.clipboard.writeText(iframeCode);
-              alert('¡Código de widget copiado al portapapeles!');
+              alert('Código de widget copiado al portapapeles.');
             }}
-            className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs transition"
+            className="btn-primary w-full min-h-[44px] text-[14px]"
           >
-            📋 Copiar Código HTML
+            Copiar Código HTML
           </button>
         </div>
 

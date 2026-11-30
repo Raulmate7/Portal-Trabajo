@@ -37,17 +37,19 @@ export default function AdminLoginForm() {
   };
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-8 rounded-2xl shadow-xl space-y-6">
-        <div className="text-center space-y-2">
-          <span className="text-4xl">🔒</span>
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white">Acceso Administrador</h1>
-          <p className="text-sm text-slate-500">Introduce la clave de acceso para visualizar las métricas y conversiones.</p>
+    <main className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] p-4">
+      <div className="ledger-card w-full max-w-md bg-[var(--bg-surface)] p-8 space-y-6">
+        <div className="space-y-2">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider">
+            Administración
+          </span>
+          <h1 className="text-2xl font-medium text-[var(--text-primary)]">Acceso Administrador</h1>
+          <p className="text-[14px] text-[var(--text-secondary)]">Introduce la clave de acceso para visualizar las métricas y conversiones.</p>
         </div>
 
         {error && (
-          <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-300 text-xs p-3.5 rounded-xl font-medium text-center">
-            ⚠️ {error}
+          <div role="alert" className="bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[var(--status-danger)] text-[13px] p-3.5 rounded-[var(--r-md)] font-medium text-center">
+            {error}
           </div>
         )}
 
@@ -60,13 +62,13 @@ export default function AdminLoginForm() {
               placeholder="Contraseña del panel"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm transition-all"
+              className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] text-[16px] transition-colors"
             />
           </div>
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-extrabold rounded-xl transition-all cursor-pointer shadow-md shadow-indigo-500/20 active:scale-98 text-sm"
+            className="btn-primary w-full min-h-[48px] disabled:opacity-50 text-[15px] cursor-pointer"
           >
             {loading ? 'Comprobando...' : 'Entrar al Panel →'}
           </button>

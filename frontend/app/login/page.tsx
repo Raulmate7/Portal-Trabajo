@@ -91,16 +91,16 @@ function LoginContent() {
   }
 
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950 py-12 px-4 sm:px-6 lg:px-8 flex items-center justify-center">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-xl border border-gray-200 dark:border-slate-800 p-6 sm:p-8 space-y-6">
-        <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-2xl">
-            🔐
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-12 px-4 sm:px-6 lg:px-8 flex items-center justify-center">
+      <div className="ledger-card w-full max-w-md bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
+        <div className="space-y-2">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider">
+            Acceso
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-medium text-[var(--text-primary)] tracking-tight">
             {isEnglish ? 'Sign in' : 'Iniciar sesión'}
           </h1>
-          <p className="text-sm text-gray-500 dark:text-slate-400">
+          <p className="text-[14px] text-[var(--text-secondary)]">
             {isEnglish
               ? 'Access your saved jobs and email notification settings.'
               : 'Accede a tus ofertas guardadas y gestiona tus preferencias de correo.'}
@@ -109,7 +109,7 @@ function LoginContent() {
 
         <form onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-slate-400 mb-1.5">
+            <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
               {isEnglish ? 'Email address' : 'Correo electrónico'}
             </label>
             <input
@@ -118,18 +118,18 @@ function LoginContent() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="tu@email.com"
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
+              className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] text-[16px]"
             />
           </div>
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-slate-400">
+              <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
                 {isEnglish ? 'Password' : 'Contraseña'}
               </label>
               <Link
                 href={`/recuperar-password${queryParam}`}
-                className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                className="text-[13px] font-medium text-[var(--accent-primary)] hover:underline"
               >
                 {isEnglish ? 'Forgot password?' : '¿Olvidaste tu contraseña?'}
               </Link>
@@ -141,30 +141,30 @@ function LoginContent() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full px-4 py-3 pr-20 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
+                className="w-full min-h-[48px] px-4 pr-20 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] text-[16px]"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[40px] px-2 text-[13px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
               >
                 {showPassword ? (isEnglish ? 'Hide' : 'Ocultar') : isEnglish ? 'Show' : 'Mostrar'}
               </button>
             </div>
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-slate-400 cursor-pointer">
+          <label className="flex items-center gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer min-h-[44px]">
             <input
               type="checkbox"
               checked={rememberMe}
               onChange={(e) => setRememberMe(e.target.checked)}
-              className="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+              className="h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)] cursor-pointer"
             />
             <span>{isEnglish ? 'Keep me signed in (30 days)' : 'Mantener sesión iniciada (30 días)'}</span>
           </label>
 
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 text-xs font-semibold text-red-700 dark:text-red-300">
+            <div role="alert" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)]">
               {errorMsg}
             </div>
           )}
@@ -172,7 +172,7 @@ function LoginContent() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3.5 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-black text-sm shadow-lg shadow-indigo-500/20 transition-all cursor-pointer"
+            className="btn-primary w-full min-h-[48px] px-6 text-[15px] disabled:opacity-60 cursor-pointer"
           >
             {loading
               ? isEnglish
@@ -184,12 +184,12 @@ function LoginContent() {
           </button>
         </form>
 
-        <div className="border-t border-gray-100 dark:border-slate-800 pt-4 text-center space-y-3">
-          <p className="text-sm text-gray-600 dark:text-slate-400">
+        <div className="border-t border-[var(--border-subtle)] pt-4 text-center space-y-3">
+          <p className="text-[14px] text-[var(--text-secondary)]">
             {isEnglish ? "Don't have an account yet? " : '¿Todavía no tienes cuenta? '}
             <Link
               href={`/registro${queryParam}`}
-              className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+              className="font-medium text-[var(--accent-primary)] hover:underline"
             >
               {isEnglish ? 'Create one free' : 'Regístrate gratis'}
             </Link>
@@ -199,7 +199,7 @@ function LoginContent() {
             <button
               type="button"
               onClick={() => setShowMagicLink(!showMagicLink)}
-              className="text-xs font-semibold text-gray-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 underline cursor-pointer"
+              className="min-h-[44px] text-[13px] font-medium text-[var(--text-muted)] hover:text-[var(--accent-primary)] underline cursor-pointer"
             >
               {isEnglish
                 ? 'Subscribed earlier without password? Request a magic link'
@@ -207,24 +207,24 @@ function LoginContent() {
             </button>
 
             {showMagicLink && (
-              <form onSubmit={handleMagicRequest} className="mt-3 space-y-2 text-left bg-gray-50 dark:bg-slate-800/70 p-3 rounded-xl border border-gray-200 dark:border-slate-700">
+              <form onSubmit={handleMagicRequest} className="mt-3 space-y-2.5 text-left bg-[var(--bg-canvas)] p-4 rounded-[var(--r-md)] border border-[var(--border-subtle)]">
                 <input
                   type="email"
                   required
                   value={magicEmail}
                   onChange={(e) => setMagicEmail(e.target.value)}
                   placeholder="tu@email.com"
-                  className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-gray-900 dark:text-white"
+                  className="w-full min-h-[44px] px-3.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[14px] text-[var(--text-primary)]"
                 />
                 <button
                   type="submit"
                   disabled={magicLoading}
-                  className="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-900 dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                  className="btn-primary w-full min-h-[44px] text-[13px] cursor-pointer"
                 >
                   {magicLoading ? 'Enviando...' : 'Enviar enlace de acceso'}
                 </button>
                 {magicStatus && (
-                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+                  <p className="text-[13px] text-[var(--status-emerald)] font-medium">
                     {magicStatus}
                   </p>
                 )}
@@ -241,8 +241,8 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-gray-50 dark:bg-slate-950 flex items-center justify-center">
-          <div className="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
+        <div className="min-h-screen bg-[var(--bg-canvas)] flex items-center justify-center">
+          <div className="w-10 h-10 border-4 border-[var(--border-subtle)] border-t-[var(--accent-primary)] rounded-full animate-spin" />
         </div>
       }
     >

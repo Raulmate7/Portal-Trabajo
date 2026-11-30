@@ -2,8 +2,7 @@ import pool from '@/lib/db';
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import Breadcrumbs from '@/components/Breadcrumbs';
-import AdBanner from '@/components/AdBanner';
+import SalaryReportView from '@/components/SalaryReportView';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import { getJobSlug } from '@/lib/slug';
@@ -322,265 +321,117 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
     ]
   };
 
-  return (
-    <main className="min-h-screen bg-gray-50 py-8">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} 
-      />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} 
-      />
-
-      <div className="max-w-5xl mx-auto px-4">
-        <Breadcrumbs items={breadcrumbItems} />
-
-        {/* Hero Section */}
-        <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white rounded-2xl p-8 md:p-12 mb-8 relative overflow-hidden shadow-xl">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-          <div className="relative z-10 max-w-3xl">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-4">
-              {techInfo.icon} Salario Nivel {levelInfo.label} — {cityInfo.label}
-            </span>
-            <h1 className="text-3xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
-              Sueldo {techInfo.label}{' '}
-              <span className="bg-clip-text text-transparent bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500">
-                {levelInfo.label}
-              </span>{' '}
-              {locText}
-            </h1>
-            <p className="text-gray-300 text-sm md:text-base leading-relaxed">
-              Analizamos la retribución salarial específica para el perfil de <strong>{techInfo.label} {levelInfo.label}</strong> {locText}. 
-              Encuentra los rangos salariales estimados, percentiles de mercado y ofertas de empleo activas.
-            </p>
-          </div>
-        </div>
-
-        {/* Main Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
-          
-          {/* Stats & FAQ */}
-          <div className="lg:col-span-2 space-y-6">
-            
-            {/* Stats Card */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8">
-              <h2 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-                📊 Desglose Salarial {levelInfo.label}
-              </h2>
-              
-              <div className="bg-indigo-50/50 rounded-xl p-6 text-center border border-indigo-100 mb-6">
-                <p className="text-xs font-bold text-indigo-900/60 uppercase tracking-widest mb-1">
-                  Sueldo Medio Anual Estimado
-                </p>
-                <p className="text-5xl font-black text-indigo-950 mb-1">{formatEur(avg)}</p>
-                <span className="text-xs text-gray-500">
-                  {totalCount > 0 
-                    ? `Calculado en base a ${totalCount} ofertas de nivel ${levelInfo.label.toLowerCase()} localizadas` 
-                    : `Estimación basada en el factor ${levelInfo.label} de la tecnología con coste de vida local`}
-                </span>
-              </div>
-
-              {/* Progress bar */}
-              <div className="mb-8">
-                <div className="flex justify-between text-xs font-semibold text-gray-550 mb-2">
-                  <span>Mínimo: {formatEur(minVal)}</span>
-                  <span className="text-indigo-600 font-bold">Media: {formatEur(avg)}</span>
-                  <span>Máximo: {formatEur(maxVal)}</span>
-                </div>
-                <div className="relative h-3 bg-gray-100 rounded-full">
-                  <div 
-                    className="absolute top-0 left-0 h-full bg-gradient-to-r from-indigo-500 to-indigo-600 rounded-full"
-                    style={{ width: `${rangePercent}%` }}
-                  />
-                  <div 
-                    className="absolute top-1/2 -translate-y-1/2 w-4.5 h-4.5 bg-white border-3 border-indigo-600 rounded-full shadow-md"
-                    style={{ left: `calc(${rangePercent}% - 9px)` }}
-                  />
-                </div>
-              </div>
-
-              {/* Percentiles */}
-              <div className="grid grid-cols-2 gap-4">
-                {[
-                  { label: 'Rango Inferior (P25)', val: p25Val, desc: 'Sueldo de entrada para este rango' },
-                  { label: 'Mediana (P50)', val: med, desc: 'Valor del mercado intermedio' },
-                  { label: 'Rango Superior (P75)', val: p75Val, desc: 'Profesionales altamente capacitados' },
-                  { label: 'Límite Máximo', val: maxVal, desc: 'Sueldos en empresas top de producto' },
-                ].map((item) => (
-                  <div key={item.label} className="p-4 rounded-xl border border-gray-100 bg-gray-50/50">
-                     <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">{item.label}</p>
-                     <p className="text-lg font-black text-gray-800">{formatEur(item.val)}</p>
-                     <p className="text-[10px] text-gray-500 mt-0.5">{item.desc}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Editorial Content about seniority */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8">
-              <h2 className="text-xl font-bold text-gray-900 mb-4">
-                📝 ¿Qué define a un perfil {techInfo.label} {levelInfo.label}?
-              </h2>
-              <p className="text-gray-700 text-sm leading-relaxed mb-4">
-                {levelInfo.desc}
-              </p>
-              <p className="text-gray-700 text-sm leading-relaxed mb-4">
-                {dynamicMarketText}
-              </p>
-              <p className="text-gray-700 text-sm leading-relaxed">
-                El sueldo de un programador {techInfo.label} {levelInfo.label} {locText} varía según la solidez de sus conocimientos técnicos prácticos, su facilidad para comprender requisitos de negocio, su capacidad de comunicación y la solidez técnica demostrada en entrevistas y proyectos anteriores.
-              </p>
-            </div>
-
-            {/* Accordion FAQ */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8">
-              <h2 className="text-xl font-bold text-gray-900 mb-6">
-                💬 Preguntas Frecuentes sobre el Sueldo {techInfo.label} {levelInfo.label}
-              </h2>
-              
-              <div className="space-y-4 divide-y divide-gray-100">
-                <div className="pt-4 first:pt-0">
-                  <h3 className="text-base font-bold text-indigo-950 mb-2">
-                    ¿Es {formatEur(avg)} un salario competitivo para {techInfo.label} {levelInfo.label} {locText}?
-                  </h3>
-                  <p className="text-gray-700 text-sm leading-relaxed">
-                    Sí, se sitúa plenamente dentro del rango de remuneraciones del sector IT en España para profesionales con esta experiencia y tecnología en {cityInfo.label}. Las empresas que ofrecen opciones de teletrabajo o que están en mercados globales suelen pagar en la parte alta de la horquilla.
-                  </p>
-                </div>
-                <div className="pt-4">
-                  <h3 className="text-base font-bold text-indigo-950 mb-2">
-                    ¿Cómo aumentar el rango salarial en este nivel?
-                  </h3>
-                  <p className="text-gray-700 text-sm leading-relaxed">
-                    La especialización en arquitecturas robustas, bases de datos avanzadas, liderazgo técnico de microproyectos, metodologías ágiles y un nivel fluido de inglés para trabajar con equipos internacionales son los factores que más aumentan los salarios para este nivel de experiencia.
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="mt-6">
-              <AdBanner variant="inline" tech={techSlug} experience={levelSlug} />
-            </div>
-          </div>
-
-          {/* Sidebar */}
-          <div className="space-y-6">
-            
-            {/* Quick Navigation levels */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-              <h3 className="text-sm font-bold text-gray-900 mb-4 uppercase tracking-wider">
-                🔄 Cambiar Nivel de Experiencia
-              </h3>
-              <div className="flex flex-col gap-2">
-                {Object.entries(DISPLAY_LEVELS).map(([lKey, lVal]) => {
-                  const isActive = lKey === levelSlug;
-                  return (
-                    <Link
-                      key={lKey}
-                      href={`/salarios/${techSlug}/${citySlug}/${lKey}`}
-                      className={`px-4 py-2.5 rounded-lg text-xs font-bold transition-all text-left ${
-                        isActive 
-                          ? 'bg-indigo-600 text-white shadow-sm' 
-                          : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-100'
-                      }`}
-                    >
-                      {techInfo.label} {lVal.label}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Quick Navigation Cities */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-              <h3 className="text-sm font-bold text-gray-900 mb-4 uppercase tracking-wider">
-                📍 Otras Localidades
-              </h3>
-              <div className="flex flex-col gap-2">
-                {Object.entries(DISPLAY_CITIES).map(([cKey, cVal]) => {
-                  const isActive = cKey === citySlug;
-                  return (
-                    <Link
-                      key={cKey}
-                      href={`/salarios/${techSlug}/${cKey}/${levelSlug}`}
-                      className={`px-4 py-2.5 rounded-lg text-xs font-bold transition-all text-left ${
-                        isActive 
-                          ? 'bg-indigo-600 text-white shadow-sm' 
-                          : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-100'
-                      }`}
-                    >
-                      {cVal.label} ({levelInfo.label})
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Recent Jobs */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-              <h3 className="text-base font-bold text-gray-950 mb-4">
-                💼 Ofertas {techInfo.label} {levelInfo.label}
-              </h3>
-              
-              {recentJobs.length === 0 ? (
-                <p className="text-gray-500 text-xs text-center py-6">
-                  No hay ofertas activas localizadas con estos filtros concretos.
-                </p>
-              ) : (
-                <div className="space-y-4">
-                  {recentJobs.map((job: any) => (
-                    <div key={job.id} className="p-4 rounded-xl border border-gray-100 bg-gray-50/50 flex flex-col gap-2">
-                      <div>
-                        <Link href={`/job/${getJobSlug(job)}`} className="text-sm font-bold text-gray-900 hover:text-indigo-600 hover:underline line-clamp-1">
-                          {job.title}
-                        </Link>
-                        <p className="text-xs text-gray-500">{job.company}</p>
-                      </div>
-                      <div className="flex justify-between items-center text-[10px] text-gray-400">
-                        <span>📍 {job.location}</span>
-                        {job.salary && <span className="font-semibold text-gray-700">💰 {job.salary}</span>}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="border-t border-gray-100 mt-4 pt-4 text-center">
-                <Link 
-                  href={
-                    citySlug === 'remoto' 
-                      ? `/trabajos/${techSlug}-${levelSlug}-remoto` 
-                      : `/trabajos/${techSlug}-${levelSlug}-en-${citySlug}`
-                  }
-                  className="inline-block text-xs font-bold text-indigo-650 hover:underline"
-                >
-                  Ver ofertas {techInfo.label} {levelInfo.label} →
-                </Link>
-              </div>
-            </div>
-
-            {/* Courses */}
-            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-center">
-              <h4 className="font-bold text-amber-900 text-sm mb-1">💡 Potencia tu Carrera</h4>
-              <p className="text-amber-700 text-xs leading-relaxed mb-4">
-                Formación continua para subir de rango y alcanzar el nivel superior como {techInfo.label}.
-              </p>
-              <a 
-                href={`https://trk.udemy.com/9VMAEj?ulp=${encodeURIComponent(`https://www.udemy.com/courses/search/?q=${techInfo.label}`)}`}
-                target="_blank" 
-                rel="noopener noreferrer sponsored"
-                className="inline-block bg-amber-500 hover:bg-amber-400 text-gray-900 font-bold px-4 py-2 rounded-lg text-xs transition-colors"
+  const levelSidebarNav = (
+    <>
+      <div className="ledger-card p-6 space-y-3">
+        <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0">
+          Cambiar nivel de experiencia
+        </h3>
+        <div className="flex flex-col gap-2">
+          {Object.entries(DISPLAY_LEVELS).map(([lKey, lVal]) => {
+            const isActive = lKey === levelSlug;
+            return (
+              <Link
+                key={lKey}
+                href={`/salarios/${techSlug}/${citySlug}/${lKey}`}
+                className={`min-h-[44px] px-4 py-2 rounded-[var(--r-md)] text-[14px] font-medium flex items-center transition-colors border ${
+                  isActive
+                    ? 'bg-[var(--accent-primary)] text-[var(--p-action-ink)] border-transparent'
+                    : 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] border-[var(--border-subtle)]'
+                }`}
               >
-                Ver Cursos Online →
-              </a>
-            </div>
-
-            <div className="lg:sticky lg:top-24">
-              <AdBanner variant="sidebar" tech={techSlug} experience={levelSlug} />
-            </div>
-          </div>
+                {techInfo.label} {lVal.label}
+              </Link>
+            );
+          })}
         </div>
       </div>
+
+      <div className="ledger-card p-6 space-y-3">
+        <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0">
+          Otras localidades
+        </h3>
+        <div className="flex flex-wrap gap-2">
+          {Object.entries(DISPLAY_CITIES).map(([cKey, cVal]) => {
+            const isActive = cKey === citySlug;
+            return (
+              <Link
+                key={cKey}
+                href={`/salarios/${techSlug}/${cKey}/${levelSlug}`}
+                className={`min-h-[36px] px-3 py-1 rounded-[var(--r-sm)] text-[13px] font-medium inline-flex items-center transition-colors border ${
+                  isActive
+                    ? 'bg-[var(--accent-primary)] text-[var(--p-action-ink)] border-transparent'
+                    : 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                }`}
+              >
+                {cVal.label}
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+    </>
+  );
+
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }}
+      />
+      <SalaryReportView
+        breadcrumbItems={breadcrumbItems}
+        eyebrow={`SALARIO ${levelInfo.label.toUpperCase()} · ${cityInfo.label.toUpperCase()}`}
+        title={`Sueldo ${techInfo.label} ${levelInfo.label} ${locText}`}
+        subtitle={`Retribución salarial específica para ${techInfo.label} ${levelInfo.label} ${locText}: rangos estimados, percentiles y vacantes activas.`}
+        avg={avg}
+        med={med}
+        p25={p25Val}
+        p75={p75Val}
+        minVal={minVal}
+        maxVal={maxVal}
+        totalCount={totalCount}
+        sampleNote={
+          totalCount > 0
+            ? `Calculado sobre ${totalCount} ofertas de nivel ${levelInfo.label.toLowerCase()} localizadas`
+            : `Estimación basada en el factor ${levelInfo.label} y coste de vida local`
+        }
+        techLabel={techInfo.label}
+        techSlug={techSlug}
+        marketAnalysisTitle={`Qué define a un perfil ${techInfo.label} ${levelInfo.label}`}
+        dynamicMarketText={`${levelInfo.desc} ${dynamicMarketText}`}
+        secondaryMarketText={`El sueldo de un programador ${techInfo.label} ${levelInfo.label} ${locText} varía según la experiencia práctica en producción, comprensión del negocio y desempeño técnico.`}
+        faqTitle={`Preguntas frecuentes sobre el sueldo ${techInfo.label} ${levelInfo.label}`}
+        faqs={[
+          {
+            question: `¿Es ${formatEur(avg)} un salario competitivo para ${techInfo.label} ${levelInfo.label} ${locText}?`,
+            answer: `Sí, se sitúa dentro del rango habitual del sector IT en España para profesionales con esta experiencia en ${cityInfo.label}.`,
+          },
+          {
+            question: '¿Cómo aumentar el rango salarial en este nivel?',
+            answer:
+              'La especialización en arquitecturas robustas, bases de datos avanzadas, liderazgo técnico, metodologías ágiles y dominio fluido de inglés impulsan la retribución hacia el P75.',
+          },
+        ]}
+        recentJobsTitle={`Ofertas ${techInfo.label} ${levelInfo.label}`}
+        recentJobs={recentJobs}
+        allJobsHref={
+          citySlug === 'remoto'
+            ? `/trabajos/${techSlug}-${levelSlug}-remoto`
+            : `/trabajos/${techSlug}-${levelSlug}-en-${citySlug}`
+        }
+        allJobsLabel={`Ver ofertas ${techInfo.label} ${levelInfo.label} →`}
+        calculatorTitle="Calculadora interactiva"
+        calculatorDesc="Ajusta ciudad, tecnología y compara tu salario actual con la mediana nacional."
+        calculatorHref={`/salarios?tech=${techSlug}&location=${citySlug}&experience=${levelSlug}`}
+        calculatorCtaLabel="Abrir calculadora →"
+        extraSidebarTop={levelSidebarNav}
+      />
       <StickyDesktopAd />
-    </main>
+    </>
   );
 }

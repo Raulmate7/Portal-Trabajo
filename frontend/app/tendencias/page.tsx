@@ -350,237 +350,220 @@ export default async function TrendsPage() {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 pb-10">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(datasetSchema) }} 
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(datasetSchema) }}
       />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }}
       />
 
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            📈 Análisis de mercado en vivo
-          </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
-            Tendencias del Mercado Laboral{' '}
-            <span className="bg-clip-text text-transparent bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500">
-              IT en España
+      {/* Cabecera Operativa */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Tendencias' }
+          ]} />
+          <div className="max-w-3xl space-y-2">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+              ANÁLISIS DE MERCADO EN VIVO · ESPAÑA 2026
             </span>
-          </h1>
-          <p className="text-gray-300 text-base md:text-lg max-w-2xl mx-auto leading-relaxed">
-            Explora estadísticas en tiempo real calculadas a partir de las <strong className="text-white">{totalJobs.toLocaleString('es-ES')} ofertas de empleo activas</strong>. Información transparente sobre salarios, teletrabajo e idiomas.
-          </p>
+            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+              Tendencias del mercado laboral IT en España
+            </h1>
+            <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
+              Estadísticas en tiempo real calculadas sobre{' '}
+              <strong className="font-mono tabular-nums font-medium text-[var(--text-primary)]">
+                {totalJobs.toLocaleString('es-ES')} ofertas activas
+              </strong>
+              : demanda por stack, salarios y modalidad de teletrabajo.
+            </p>
+          </div>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-6xl mx-auto px-4 pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Tendencias' }
-        ]} />
-      </div>
+      <div className="wrap py-8 space-y-8">
+        <AdBanner variant="inline" />
 
-      <div className="max-w-6xl mx-auto px-4 py-6">
-        
-        {/* Banner AdSense superior */}
-        <div className="mb-10">
-          <AdBanner variant="inline" />
-        </div>
-
-        {/* Dashboard grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          
-          {/* Main sections */}
-          <div className="lg:col-span-2 space-y-8">
-
-            {/* Card: Informe Semanal de Vacantes Nuevas */}
-            <div className="bg-gradient-to-br from-indigo-50 to-blue-50/50 p-6 md:p-8 rounded-2xl border border-indigo-100 shadow-sm relative overflow-hidden">
-              <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.05),transparent_40%)]" />
-              <div className="flex flex-wrap items-center justify-between gap-4 mb-4 relative z-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Columna principal */}
+          <div className="lg:col-span-8 space-y-6">
+            {/* Informe semanal */}
+            <section className="ledger-card p-6 md:p-8 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
                 <div>
-                  <h2 className="text-xl font-bold text-indigo-950 flex items-center gap-2">
-                    <span>⚡</span> Informe Semanal de Frescura
+                  <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                    Informe semanal de actividad
                   </h2>
-                  <p className="text-xs text-indigo-800/80 mt-1">
-                    Análisis de nuevos puestos indexados en los últimos 7 días.
+                  <p className="text-[14px] text-[var(--text-secondary)] mt-1 mb-0">
+                    Nuevos puestos indexados en los últimos 7 días.
                   </p>
                 </div>
-                <span className="px-3.5 py-1.5 bg-indigo-600 text-white rounded-xl text-xs font-black shadow-sm tracking-wide">
+                <span className="px-3 py-1 bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--border-accent)] rounded-[var(--r-sm)] font-mono tabular-nums text-[13px] font-medium">
                   +{weeklyJobs.count} ofertas nuevas
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6 relative z-10">
-                <div className="bg-white p-5 rounded-2xl border border-indigo-100/60 shadow-sm flex flex-col justify-between">
-                  <div>
-                    <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Tecnologías más activas</h3>
-                    <div className="space-y-2.5">
-                      {weeklyJobs.tech.map((tech) => (
-                        <div key={tech.name} className="flex justify-between items-center text-sm font-semibold text-gray-700">
-                          <span>{tech.name}</span>
-                          <span className="text-indigo-600 font-extrabold">+{tech.count} vacantes</span>
-                        </div>
-                      ))}
-                    </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-5 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-3">
+                  <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0">Tecnologías más activas</h3>
+                  <div className="space-y-2.5">
+                    {weeklyJobs.tech.map((tech) => (
+                      <div key={tech.name} className="flex justify-between items-center text-[14px]">
+                        <span className="font-medium text-[var(--text-primary)]">{tech.name}</span>
+                        <span className="font-mono tabular-nums font-medium text-[var(--accent-primary)]">+{tech.count} vacantes</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
 
-                <div className="bg-white p-5 rounded-2xl border border-indigo-100/60 shadow-sm flex flex-col justify-between">
-                  <div>
-                    <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Principales focos de empleo</h3>
-                    <div className="space-y-2.5">
-                      {weeklyJobs.cities.map((city) => (
-                        <div key={city.name} className="flex justify-between items-center text-sm font-semibold text-gray-700">
-                          <span>{city.name}</span>
-                          <span className="text-blue-600 font-extrabold">+{city.count} vacantes</span>
-                        </div>
-                      ))}
-                    </div>
+                <div className="p-5 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-3">
+                  <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0">Principales focos</h3>
+                  <div className="space-y-2.5">
+                    {weeklyJobs.cities.map((city) => (
+                      <div key={city.name} className="flex justify-between items-center text-[14px]">
+                        <span className="font-medium text-[var(--text-primary)]">{city.name}</span>
+                        <span className="font-mono tabular-nums font-medium text-[var(--status-emerald)]">+{city.count} vacantes</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
-            </div>
-            
-            {/* Card: Tecnologías más demandadas */}
-            <div className="bg-white p-6 md:p-8 rounded-2xl border border-gray-150 shadow-sm">
-              <h2 className="text-xl font-bold text-gray-900 mb-2 flex items-center gap-2">
-                <span>🔥</span> Top 10 Tecnologías Más Demandadas
-              </h2>
-              <p className="text-xs text-gray-500 mb-6">
-                Porcentaje de ofertas activas que solicitan explícitamente estas herramientas en su descripción.
-              </p>
-              
+            </section>
+
+            {/* Top 10 Tecnologías */}
+            <section className="ledger-card p-6 md:p-8 space-y-5">
+              <div>
+                <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                  Top 10 tecnologías más demandadas
+                </h2>
+                <p className="text-[14px] text-[var(--text-secondary)] mt-1 mb-0">
+                  Porcentaje de ofertas activas que solicitan explícitamente cada tecnología.
+                </p>
+              </div>
+
               <div className="space-y-4">
                 {techData.map((tech, idx) => {
                   const pct = Math.round((tech.count / totalJobs) * 100);
                   const barWidth = Math.max(8, Math.round((tech.count / maxTechCount) * 100));
                   return (
-                    <div key={tech.name} className="space-y-1">
-                      <div className="flex justify-between items-center text-sm">
-                        <Link href={`/trabajos/${tech.slug}`} className="font-bold text-indigo-650 hover:underline">
-                          {idx + 1}. {tech.name}
+                    <div key={tech.name} className="space-y-1.5">
+                      <div className="flex justify-between items-center text-[14px]">
+                        <Link href={`/trabajos/${tech.slug}`} className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors">
+                          <span className="font-mono text-[var(--text-muted)] mr-1.5">{idx + 1}.</span>
+                          {tech.name}
                         </Link>
-                        <span className="text-gray-500 font-medium">{tech.count.toLocaleString('es-ES')} vacantes ({pct}%)</span>
+                        <span className="font-mono tabular-nums text-[13px] text-[var(--text-secondary)]">
+                          {tech.count.toLocaleString('es-ES')} vacantes ({pct}%)
+                        </span>
                       </div>
-                      <div className="w-full bg-gray-100 h-2.5 rounded-full overflow-hidden">
-                        <div 
-                          className="bg-indigo-600 h-2.5 rounded-full transition-all duration-500" 
-                          style={{ width: `${barWidth}%` }}
-                        />
+                      <div className="w-full bg-[var(--bg-subtle)] h-2 rounded-[var(--r-sm)] overflow-hidden">
+                        <div className="bg-[var(--accent-primary)] h-full" style={{ width: `${barWidth}%` }} />
                       </div>
                     </div>
                   );
                 })}
               </div>
-            </div>
+            </section>
 
-            {/* Card: Modalidad de Trabajo (Teletrabajo vs Presencial) */}
-            <div className="bg-white p-6 md:p-8 rounded-2xl border border-gray-150 shadow-sm">
-              <h2 className="text-xl font-bold text-gray-900 mb-2 flex items-center gap-2">
-                <span>🌐</span> Distribución de Teletrabajo / Remoto
-              </h2>
-              <p className="text-xs text-gray-500 mb-6">
-                Análisis de la flexibilidad geográfica en las vacantes del sector tecnológico.
-              </p>
+            {/* Modalidad de trabajo */}
+            <section className="ledger-card p-6 md:p-8 space-y-5">
+              <div>
+                <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                  Distribución por modalidad de trabajo
+                </h2>
+                <p className="text-[14px] text-[var(--text-secondary)] mt-1 mb-0">
+                  Flexibilidad geográfica en las vacantes del sector tecnológico en España.
+                </p>
+              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-center">
-                {/* Remoto */}
-                <div className="bg-emerald-50/70 p-5 rounded-2xl border border-emerald-100 flex flex-col justify-between">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="bg-[var(--status-emerald-tint)] p-5 rounded-[var(--r-md)] border border-[var(--status-emerald)]/25 flex flex-col justify-between">
                   <div>
-                    <span className="text-2xl mb-2 block">🏠</span>
-                    <h3 className="font-bold text-emerald-950 text-sm mb-1">100% Teletrabajo</h3>
-                    <p className="text-xs text-emerald-800">Trabajo remoto sin presencialidad</p>
+                    <h3 className="font-medium text-[var(--status-emerald)] text-[15px] mb-1 mt-0">100% Teletrabajo</h3>
+                    <p className="text-[13px] text-[var(--text-secondary)] m-0">Remoto sin presencialidad</p>
                   </div>
-                  <p className="text-3xl font-black text-emerald-700 mt-4">{remotePct}%</p>
+                  <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--status-emerald)] mt-4 mb-0">{remotePct}%</p>
                 </div>
 
-                {/* Híbrido */}
-                <div className="bg-blue-50/70 p-5 rounded-2xl border border-blue-100 flex flex-col justify-between">
+                <div className="bg-[var(--accent-tint)] p-5 rounded-[var(--r-md)] border border-[var(--border-accent)] flex flex-col justify-between">
                   <div>
-                    <span className="text-2xl mb-2 block">🏢</span>
-                    <h3 className="font-bold text-blue-950 text-sm mb-1">Modelo Híbrido</h3>
-                    <p className="text-xs text-blue-800">Combinación de casa y oficina</p>
+                    <h3 className="font-medium text-[var(--accent-primary)] text-[15px] mb-1 mt-0">Modelo híbrido</h3>
+                    <p className="text-[13px] text-[var(--text-secondary)] m-0">Combinación remoto y oficina</p>
                   </div>
-                  <p className="text-3xl font-black text-blue-700 mt-4">{hybridPct}%</p>
+                  <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--accent-primary)] mt-4 mb-0">{hybridPct}%</p>
                 </div>
 
-                {/* Presencial */}
-                <div className="bg-purple-50/70 p-5 rounded-2xl border border-purple-100 flex flex-col justify-between">
+                <div className="bg-[var(--bg-canvas)] p-5 rounded-[var(--r-md)] border border-[var(--border-subtle)] flex flex-col justify-between">
                   <div>
-                    <span className="text-2xl mb-2 block">🚗</span>
-                    <h3 className="font-bold text-purple-950 text-sm mb-1">100% Presencial</h3>
-                    <p className="text-xs text-purple-800 font-medium">Asistencia diaria requerida</p>
+                    <h3 className="font-medium text-[var(--text-primary)] text-[15px] mb-1 mt-0">100% Presencial</h3>
+                    <p className="text-[13px] text-[var(--text-secondary)] m-0">Asistencia en oficina</p>
                   </div>
-                  <p className="text-3xl font-black text-purple-700 mt-4">{onsitePct}%</p>
+                  <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--text-primary)] mt-4 mb-0">{onsitePct}%</p>
                 </div>
               </div>
-            </div>
+            </section>
 
-            {/* Card: Salario Medio por Tecnologías */}
-            <div className="bg-white p-6 md:p-8 rounded-2xl border border-gray-150 shadow-sm">
-              <h2 className="text-xl font-bold text-gray-900 mb-2 flex items-center gap-2">
-                <span>💰</span> Salarios Medios Estimados por Tecnología
-              </h2>
-              <p className="text-xs text-gray-500 mb-6">
-                Calculado a partir de vacantes activas que publican salario. Muestra la media del sector.
-              </p>
+            {/* Salario medio por tecnología */}
+            <section className="ledger-card p-6 md:p-8 space-y-5">
+              <div>
+                <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                  Salarios medios estimados por tecnología
+                </h2>
+                <p className="text-[14px] text-[var(--text-secondary)] mt-1 mb-0">
+                  Calculado a partir de vacantes activas que publican banda salarial.
+                </p>
+              </div>
 
               <div className="space-y-4">
                 {avgSalaries.slice(0, 8).map((salary, idx) => {
                   const barWidth = Math.max(15, Math.round((salary.avg / maxSalary) * 100));
                   return (
-                    <div key={salary.name} className="space-y-1">
-                      <div className="flex justify-between items-center text-sm">
-                        <Link href={`/salarios/${salary.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`} className="font-bold text-indigo-650 hover:underline">
-                          {idx + 1}. {salary.name}
+                    <div key={salary.name} className="space-y-1.5">
+                      <div className="flex justify-between items-center text-[14px]">
+                        <Link href={`/salarios/${salary.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`} className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors">
+                          <span className="font-mono text-[var(--text-muted)] mr-1.5">{idx + 1}.</span>
+                          {salary.name}
                         </Link>
-                        <span className="text-gray-900 font-bold">{salary.avg.toLocaleString('es-ES')} € / año</span>
+                        <span className="font-mono tabular-nums text-[var(--status-emerald)] font-medium">
+                          {salary.avg.toLocaleString('es-ES')} € / año
+                        </span>
                       </div>
-                      <div className="w-full bg-gray-100 h-2.5 rounded-full overflow-hidden">
-                        <div 
-                          className="bg-amber-500 h-2.5 rounded-full transition-all duration-500" 
-                          style={{ width: `${barWidth}%` }}
-                        />
+                      <div className="w-full bg-[var(--bg-subtle)] h-2 rounded-[var(--r-sm)] overflow-hidden">
+                        <div className="bg-[var(--status-emerald)] h-full" style={{ width: `${barWidth}%` }} />
                       </div>
                     </div>
                   );
                 })}
               </div>
-            </div>
-
+            </section>
           </div>
 
           {/* Sidebar */}
-          <div className="lg:col-span-1 space-y-6">
-            
-            {/* Hubs geográficos */}
-            <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm">
-              <h3 className="text-base font-bold text-gray-950 mb-4 flex items-center gap-2">
-                <span>🏙️</span> Ciudades con Más Ofertas
+          <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-[88px]">
+            <div className="ledger-card p-6 space-y-4">
+              <h3 className="text-[17px] font-medium text-[var(--text-primary)] m-0">
+                Ciudades con más ofertas
               </h3>
-              
-              <div className="space-y-4">
+
+              <div className="space-y-3.5">
                 {citiesData.map((city) => {
                   const barWidth = Math.max(5, Math.round((city.count / maxCityCount) * 100));
                   return (
                     <div key={city.name} className="space-y-1">
-                      <div className="flex justify-between items-center text-xs">
-                        <Link href={`/trabajo-${city.slug}`} className="font-bold text-indigo-650 hover:underline">
+                      <div className="flex justify-between items-center text-[14px]">
+                        <Link href={`/trabajo-${city.slug}`} className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors">
                           {city.name}
                         </Link>
-                        <span className="text-gray-500 font-medium">{city.count.toLocaleString('es-ES')} vacantes</span>
+                        <span className="font-mono tabular-nums text-[13px] text-[var(--text-secondary)]">
+                          {city.count.toLocaleString('es-ES')} vacantes
+                        </span>
                       </div>
-                      <div className="w-full bg-gray-100 h-1.5 rounded-full overflow-hidden">
-                        <div 
-                          className="bg-indigo-500 h-1.5 rounded-full" 
-                          style={{ width: `${barWidth}%` }}
-                        />
+                      <div className="w-full bg-[var(--bg-subtle)] h-1.5 rounded-[var(--r-sm)] overflow-hidden">
+                        <div className="bg-[var(--accent-primary)] h-full" style={{ width: `${barWidth}%` }} />
                       </div>
                     </div>
                   );
@@ -588,40 +571,36 @@ export default async function TrendsPage() {
               </div>
             </div>
 
-            {/* Sidebar Sticky AdSense */}
-            <div className="sticky top-24">
-              <AdBanner variant="sidebar" />
-            </div>
-
-          </div>
-
+            <AdBanner variant="sidebar" />
+          </aside>
         </div>
 
-        {/* Editorial Context SEO Section */}
-        <div className="mt-12 bg-indigo-950 text-indigo-100 p-8 rounded-3xl border border-indigo-900/50 shadow-sm">
-          <h2 className="text-2xl font-black text-white mb-4">Análisis del Mercado IT en España</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 text-sm leading-relaxed text-indigo-200">
-            <div>
-              <h3 className="font-bold text-white mb-2 text-base">¿Hacia dónde va el empleo tecnológico en España?</h3>
-              <p className="mb-4">
-                El ecosistema tecnológico en España mantiene un crecimiento sólido impulsado principalmente por la necesidad de digitalización de las empresas tradicionales y la consolidación de hubs internacionales de desarrollo en ciudades como Madrid, Barcelona y Málaga. Las empresas buscan activamente optimizar sus procesos de despliegue automatizados y aprovechar las ventajas de la inteligencia artificial.
+        {/* Banda inversa de cierre editorial */}
+        <section className="bg-[var(--bg-inverse)] text-[var(--p-inv-ink)] p-8 rounded-[var(--r-lg)] border border-[var(--border-strong)] space-y-5">
+          <h2 className="text-[24px] font-medium tracking-[-0.025em] text-[var(--p-inv-ink)] m-0">
+            Análisis del mercado IT en España
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 text-[15px] leading-relaxed text-[var(--p-inv-muted)]">
+            <div className="space-y-3">
+              <h3 className="font-medium text-[var(--p-inv-ink)] text-[17px] m-0">¿Hacia dónde va el empleo tecnológico en España?</h3>
+              <p className="m-0">
+                El ecosistema tecnológico en España mantiene un crecimiento sostenido impulsado por la digitalización empresarial y la consolidación de hubs en Madrid, Barcelona y Málaga.
               </p>
-              <p>
-                La adopción de arquitecturas Cloud Native e híbridas ha impulsado enormemente la cotización de DevOps con certificaciones de AWS y expertos en Kubernetes, situando a esta especialización en la franja más alta del mercado retributivo en 2026.
+              <p className="m-0">
+                La adopción de arquitecturas Cloud Native ha impulsado la cotización de perfiles DevOps con certificaciones AWS y Kubernetes en la franja superior de bandas salariales.
               </p>
             </div>
-            <div>
-              <h3 className="font-bold text-white mb-2 text-base">La estabilización de la flexibilidad</h3>
-              <p className="mb-4">
-                Aunque a lo largo del último año se ha observado cierta presión por parte de los departamentos de recursos humanos para retornar a modelos de trabajo presenciales, el teletrabajo se ha consolidado como un beneficio imprescindible para perfiles con alta demanda técnica (Senior Developers y Cloud Architects).
+            <div className="space-y-3">
+              <h3 className="font-medium text-[var(--p-inv-ink)] text-[17px] m-0">La estabilización de la flexibilidad</h3>
+              <p className="m-0">
+                El teletrabajo se ha consolidado como un requisito clave para perfiles con alta demanda técnica como Senior Developers y Cloud Architects.
               </p>
-              <p>
-                Aquellas empresas que se niegan a ofrecer modelos flexibles de trabajo encuentran serias dificultades para cubrir sus vacantes, y se ven obligadas a pagar salarios muy superiores a la media del mercado local para atraer candidatos dispuestos a la presencialidad.
+              <p className="m-0">
+                Las compañías con modelos 100% presenciales compiten ofreciendo bandas retributivas superiores a la media local para atraer talento experimentado.
               </p>
             </div>
           </div>
-        </div>
-
+        </section>
       </div>
     </main>
   );

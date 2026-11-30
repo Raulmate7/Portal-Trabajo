@@ -259,11 +259,11 @@ export default async function JobsPage(props: Props) {
                   </p>
                   <div className="mt-6">
                     {scopeFilter === 'espana' ? (
-                       <Link href="?scope=global" className="text-indigo-600 font-semibold hover:underline">
+                       <Link href="?scope=global" className="text-[var(--accent-primary)] font-medium hover:underline">
                          Ver ofertas Globales &rarr;
                        </Link>
                     ) : (
-                       <Link href="/trabajos/informatica-tecnologia?scope=global" className="text-indigo-600 hover:underline">
+                       <Link href="/trabajos/informatica-tecnologia?scope=global" className="text-[var(--accent-primary)] hover:underline">
                          Limpiar búsqueda
                        </Link>
                     )}

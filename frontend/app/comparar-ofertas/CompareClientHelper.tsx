@@ -53,130 +53,128 @@ export default function CompareClientHelper({ jobs, queryParam }: CompareClientH
 
   return (
     <div className="w-full overflow-x-auto">
-      <div className="min-w-[800px] divide-y divide-gray-150 dark:divide-slate-800">
-        
+      <div className="min-w-[800px] divide-y divide-[var(--border-subtle)]">
         {/* Encabezado con Botón eliminar */}
-        <div className="grid grid-cols-4 gap-4 py-4 font-black text-gray-900 dark:text-white items-center bg-gray-50 dark:bg-slate-900 px-4 rounded-xl mb-4">
-          <div className="text-xs uppercase tracking-wider text-gray-400">Característica</div>
+        <div className="grid grid-cols-4 gap-4 py-4 font-medium text-[var(--text-primary)] items-center bg-[var(--bg-subtle)] px-4 rounded-[var(--r-md)] mb-2">
+          <div className="font-mono text-[13px] text-[var(--text-secondary)]">Característica</div>
           {localJobs.map((j) => (
-            <div key={j.id} className="relative pr-6">
-              <span className="font-extrabold text-sm block truncate max-w-[180px]">{j.company}</span>
+            <div key={j.id} className="relative pr-12 flex items-center min-h-[44px]">
+              <span className="font-medium text-[15px] block truncate max-w-[180px]" title={j.company}>{j.company}</span>
               <button
                 onClick={() => handleRemove(j.id)}
-                className="absolute right-0 top-1/2 -translate-y-1/2 text-gray-450 hover:text-rose-600 font-bold text-xs p-1 cursor-pointer"
+                className="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--status-danger)] font-medium text-[14px] rounded-[var(--r-sm)] cursor-pointer"
                 title="Quitar de la comparación"
+                aria-label={`Quitar ${j.company} de la comparación`}
               >
                 ✕
               </button>
             </div>
           ))}
-          {/* Si hay menos de 3 ofertas, añadir slots vacíos */}
           {Array.from({ length: Math.max(0, 3 - localJobs.length) }).map((_, idx) => (
-            <div key={`empty-header-${idx}`} className="text-xs text-gray-350 dark:text-slate-600 font-bold border border-dashed border-gray-200 dark:border-slate-800 p-2 text-center rounded-lg">
-              Vacío (Añade otra)
+            <div key={`empty-header-${idx}`} className="font-mono text-[13px] text-[var(--text-muted)] border border-dashed border-[var(--border-strong)] p-2.5 text-center rounded-[var(--r-sm)]">
+              Vacío
             </div>
           ))}
         </div>
 
         {/* Fila Título */}
         <div className="grid grid-cols-4 gap-4 py-5 px-4 items-center">
-          <div className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">Puesto</div>
+          <div className="font-mono text-[13px] text-[var(--text-muted)]">Puesto</div>
           {localJobs.map((j) => (
-            <div key={j.id} className="font-extrabold text-sm text-gray-900 dark:text-white leading-tight">
+            <div key={j.id} className="font-medium text-[15px] text-[var(--text-primary)] leading-snug">
               {j.title}
             </div>
           ))}
           {Array.from({ length: Math.max(0, 3 - localJobs.length) }).map((_, idx) => (
-            <div key={`empty-title-${idx}`} className="text-gray-300 dark:text-slate-800">-</div>
+            <div key={`empty-title-${idx}`} className="text-[var(--text-muted)]">-</div>
           ))}
         </div>
 
         {/* Fila Salario */}
         <div className="grid grid-cols-4 gap-4 py-5 px-4 items-center">
-          <div className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">Salario</div>
+          <div className="font-mono text-[13px] text-[var(--text-muted)]">Salario</div>
           {localJobs.map((j) => (
-            <div key={j.id} className="font-mono text-sm text-indigo-700 dark:text-indigo-400 font-black">
-              💰 {j.salary || 'Consultar'}
+            <div key={j.id} className="font-mono tabular-nums text-[14px] text-[var(--status-emerald)] font-medium">
+              {j.salary || 'Consultar'}
             </div>
           ))}
           {Array.from({ length: Math.max(0, 3 - localJobs.length) }).map((_, idx) => (
-            <div key={`empty-sal-${idx}`} className="text-gray-300 dark:text-slate-800">-</div>
+            <div key={`empty-sal-${idx}`} className="text-[var(--text-muted)]">-</div>
           ))}
         </div>
 
-        {/* Fila Modalidad */}
+        {/* Fila Ubicación */}
         <div className="grid grid-cols-4 gap-4 py-5 px-4 items-center">
-          <div className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">Ubicación</div>
+          <div className="font-mono text-[13px] text-[var(--text-muted)]">Ubicación</div>
           {localJobs.map((j) => (
-            <div key={j.id} className="text-sm text-gray-700 dark:text-slate-300 font-semibold">
-              📍 {j.location}
+            <div key={j.id} className="text-[14px] text-[var(--text-secondary)] font-medium">
+              {j.location}
             </div>
           ))}
           {Array.from({ length: Math.max(0, 3 - localJobs.length) }).map((_, idx) => (
-            <div key={`empty-loc-${idx}`} className="text-gray-300 dark:text-slate-800">-</div>
+            <div key={`empty-loc-${idx}`} className="text-[var(--text-muted)]">-</div>
           ))}
         </div>
 
         {/* Fila Categoría */}
         <div className="grid grid-cols-4 gap-4 py-5 px-4 items-center">
-          <div className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">Categoría</div>
+          <div className="font-mono text-[13px] text-[var(--text-muted)]">Categoría</div>
           {localJobs.map((j) => (
-            <div key={j.id} className="text-xs font-bold text-gray-600 dark:text-slate-400 uppercase tracking-wider bg-gray-100 dark:bg-slate-800 px-2.5 py-1 rounded-full w-max">
+            <div key={j.id} className="font-mono text-[13px] font-medium text-[var(--text-secondary)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] px-2.5 py-1 rounded-[var(--r-sm)] w-max">
               {j.category || 'General'}
             </div>
           ))}
           {Array.from({ length: Math.max(0, 3 - localJobs.length) }).map((_, idx) => (
-            <div key={`empty-cat-${idx}`} className="text-gray-300 dark:text-slate-800">-</div>
+            <div key={`empty-cat-${idx}`} className="text-[var(--text-muted)]">-</div>
           ))}
         </div>
 
-        {/* Fila Antigüedad */}
+        {/* Fila Publicación */}
         <div className="grid grid-cols-4 gap-4 py-5 px-4 items-center">
-          <div className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">Publicación</div>
+          <div className="font-mono text-[13px] text-[var(--text-muted)]">Publicación</div>
           {localJobs.map((j) => (
-            <div key={j.id} className="text-xs font-medium text-gray-500 dark:text-slate-400">
-              📅 {getDaysAgo(j.created_at)}
+            <div key={j.id} className="font-mono tabular-nums text-[13px] text-[var(--text-secondary)]">
+              {getDaysAgo(j.created_at)}
             </div>
           ))}
           {Array.from({ length: Math.max(0, 3 - localJobs.length) }).map((_, idx) => (
-            <div key={`empty-date-${idx}`} className="text-gray-300 dark:text-slate-800">-</div>
+            <div key={`empty-date-${idx}`} className="text-[var(--text-muted)]">-</div>
           ))}
         </div>
 
         {/* Fila Descripción */}
         <div className="grid grid-cols-4 gap-4 py-5 px-4 items-start">
-          <div className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">Detalles</div>
+          <div className="font-mono text-[13px] text-[var(--text-muted)]">Detalles</div>
           {localJobs.map((j) => (
-            <div key={j.id} className="text-xs text-gray-500 dark:text-slate-400 leading-relaxed font-sans line-clamp-4">
+            <div key={j.id} className="text-[13px] text-[var(--text-secondary)] leading-relaxed line-clamp-4">
               {j.description_snippet || 'Sin descripción detallada.'}
             </div>
           ))}
           {Array.from({ length: Math.max(0, 3 - localJobs.length) }).map((_, idx) => (
-            <div key={`empty-desc-${idx}`} className="text-gray-300 dark:text-slate-800">-</div>
+            <div key={`empty-desc-${idx}`} className="text-[var(--text-muted)]">-</div>
           ))}
         </div>
 
         {/* Fila Acciones */}
         <div className="grid grid-cols-4 gap-4 py-5 px-4 items-center">
-          <div className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">Acción</div>
+          <div className="font-mono text-[13px] text-[var(--text-muted)]">Acción</div>
           {localJobs.map((j) => {
             const jobSlug = getJobSlug({ ...j, id: j.id });
             return (
               <div key={j.id}>
                 <Link
                   href={`/job/${jobSlug}${queryParam}`}
-                  className="w-full text-center py-2 px-4 bg-indigo-650 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs transition-colors block shadow-sm"
+                  className="btn-primary w-full text-[14px]"
                 >
-                  Ver Oferta 🚀
+                  Ver oferta →
                 </Link>
               </div>
             );
           })}
           {Array.from({ length: Math.max(0, 3 - localJobs.length) }).map((_, idx) => (
-            <div key={`empty-act-${idx}`} className="text-gray-300 dark:text-slate-800">-</div>
+            <div key={`empty-act-${idx}`} className="text-[var(--text-muted)]">-</div>
           ))}
         </div>
-
       </div>
     </div>
   );

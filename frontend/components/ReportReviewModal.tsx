@@ -73,10 +73,10 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
       <button
         type="button"
         onClick={handleOpen}
-        className="text-[11px] text-gray-400 hover:text-red-500 transition-colors flex items-center gap-1 cursor-pointer focus:outline-none"
+        className="text-[13px] text-[var(--text-muted)] hover:text-[var(--status-danger)] transition-colors flex items-center gap-1 cursor-pointer focus:outline-none min-h-[44px]"
         title="Notificar contenido ilícito o difamatorio conforme al Art. 16 de la Ley de Servicios Digitales (DSA)"
       >
-        <span>🚩</span> Reportar
+        Reportar
       </button>
 
       {isOpen && (
@@ -86,33 +86,32 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
             if (e.target === e.currentTarget) handleClose();
           }}
         >
-          <div className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative animate-in zoom-in-95 duration-200 text-left">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-lg)] max-w-lg w-full p-6 shadow-2xl relative animate-in zoom-in-95 duration-200 text-left">
             <button
               type="button"
               onClick={handleClose}
-              className="absolute top-4 right-4 text-gray-400 hover:text-gray-650 dark:hover:text-white text-lg font-bold"
+              className="absolute top-3 right-3 w-11 h-11 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] text-lg font-medium"
               aria-label="Cerrar modal"
             >
               ✕
             </button>
 
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-xl">⚖️</span>
-              <h3 className="text-base font-bold text-gray-900 dark:text-white">
+            <div className="flex items-center gap-2 mb-2 pr-8">
+              <h3 className="text-base font-medium text-[var(--text-primary)]">
                 Notificar contenido ilícito (Art. 16 DSA)
               </h3>
             </div>
 
-            <p className="text-xs text-gray-500 dark:text-slate-400 mb-4 leading-relaxed">
+            <p className="text-[13px] text-[var(--text-secondary)] mb-4 leading-relaxed">
               Mecanismo oficial de Notificación y Retirada conforme al Reglamento (UE) 2022/2065 (Ley de Servicios Digitales). Analizaremos tu solicitud con prontitud y te notificaremos la resolución.
             </p>
 
             {message && (
               <div
-                className={`p-3 rounded-xl text-xs mb-4 ${
+                className={`p-3 rounded-[var(--r-md)] text-[13px] mb-4 ${
                   message.success
-                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-                    : 'bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
+                    ? 'bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[var(--status-emerald)]'
+                    : 'bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[var(--status-danger)]'
                 }`}
               >
                 {message.text}
@@ -121,13 +120,13 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
 
             <form onSubmit={handleSubmit} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-gray-700 dark:text-slate-300 mb-1">
+                <label className="block font-mono text-[13px] font-medium text-[var(--text-muted)] mb-1">
                   Motivo de la infracción *
                 </label>
                 <select
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                  className="w-full min-h-[44px] text-[14px] px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 >
                   <option value="difamacion">Injurias graves o calumnias / Difamación</option>
                   <option value="secretos_empresariales">Revelación de secretos comerciales (Ley 1/2019)</option>
@@ -138,7 +137,7 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-700 dark:text-slate-300 mb-1">
+                <label className="block font-mono text-[13px] font-medium text-[var(--text-muted)] mb-1">
                   Explicación motivada del carácter ilícito *
                 </label>
                 <textarea
@@ -147,12 +146,12 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
                   value={explanation}
                   onChange={(e) => setExplanation(e.target.value)}
                   placeholder="Explica detalladamente por qué consideras que esta opinión infringe la legalidad..."
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-white placeholder-gray-400 focus:ring-2 focus:ring-indigo-500 focus:outline-none resize-none"
+                  className="w-full text-[14px] px-3 py-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none resize-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-700 dark:text-slate-300 mb-1">
+                <label className="block font-mono text-[13px] font-medium text-[var(--text-muted)] mb-1">
                   Tu correo electrónico de contacto *
                 </label>
                 <input
@@ -161,42 +160,42 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
                   value={reporterEmail}
                   onChange={(e) => setReporterEmail(e.target.value)}
                   placeholder="empresa@dominio.com o solicitante@email.com"
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-900 dark:text-white placeholder-gray-400 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                  className="w-full min-h-[44px] text-[14px] px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
-                <span className="text-[10px] text-gray-400 dark:text-slate-500 block mt-0.5">
+                <span className="text-[13px] text-[var(--text-muted)] block mt-1">
                   Requerido para remitirte el acuse de recibo exigido por el Art. 16.5 de la DSA.
                 </span>
               </div>
 
-              <div className="flex items-start gap-2 pt-1">
+              <div className="flex items-start gap-2.5 pt-1">
                 <input
                   type="checkbox"
                   id={`good-faith-${reviewId}`}
                   checked={goodFaith}
                   onChange={(e) => setGoodFaith(e.target.checked)}
-                  className="mt-0.5 h-3.5 w-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                  className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)] cursor-pointer shrink-0"
                 />
-                <label htmlFor={`good-faith-${reviewId}`} className="text-[11px] text-gray-600 dark:text-slate-400 leading-tight cursor-pointer">
+                <label htmlFor={`good-faith-${reviewId}`} className="text-[13px] text-[var(--text-secondary)] leading-snug cursor-pointer">
                   Declaro de buena fe que las alegaciones e informaciones facilitadas en esta notificación son exactas y completas (Art. 16.2.d DSA).
                 </label>
               </div>
 
-              <p className="text-[10px] text-gray-400 dark:text-slate-500 leading-normal">
+              <p className="text-[13px] text-[var(--text-muted)] leading-normal">
                 Tus datos se tratarán únicamente para tramitar la notificación conforme al Reglamento (UE) 2022/2065 (DSA).
               </p>
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-gray-100 dark:border-slate-800">
+              <div className="flex justify-end gap-3 pt-3 border-t border-[var(--border-subtle)]">
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="px-3 py-1.5 text-xs text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white"
+                  className="btn-secondary min-h-[44px] px-4 text-[13px]"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={loading}
-                  className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold text-xs rounded-lg transition-all shadow-sm cursor-pointer"
+                  className="btn-primary min-h-[44px] px-4 text-[13px] disabled:opacity-50 cursor-pointer"
                 >
                   {loading ? 'Enviando...' : 'Enviar notificación legal'}
                 </button>

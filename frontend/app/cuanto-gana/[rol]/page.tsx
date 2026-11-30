@@ -95,56 +95,56 @@ export default async function CuantoGanaRolPage({ params }: Props) {
   };
 
   return (
-    <main className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pt-[calc(var(--nav)+24px)] pb-16">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(occupationJsonLd) }} />
-      <div className="max-w-5xl mx-auto space-y-8">
+      <div className="wrap space-y-8">
         <Breadcrumbs items={breadcrumbItems} />
 
         {/* Answer-First AEO Header */}
-        <header className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
-          <span className="inline-block text-xs font-bold uppercase tracking-wider text-amber-700 bg-amber-50 px-3 py-1 rounded-full mb-3">
-            Guía Salarial España {new Date().getFullYear()}
+        <header className="ledger-card p-6 sm:p-8 space-y-3">
+          <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+            GUÍA SALARIAL ESPAÑA {new Date().getFullYear()}
           </span>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900">
+          <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
             ¿Cuánto gana un {data.role.roleTitle} en España?
           </h1>
-          <p className="mt-4 text-lg text-slate-700 leading-relaxed">
-            Un <strong>{data.role.roleTitle}</strong> en España cobra de media{' '}
-            <strong className="text-indigo-700">{avg.toLocaleString('es-ES')}€ brutos al año</strong>{' '}
-            (unos <strong>{Math.round(avg / 12).toLocaleString('es-ES')}€ brutos/mes</strong> en 12 pagas), según el análisis de{' '}
-            <strong>{data.totalCount} ofertas activas</strong> en el mercado español.
+          <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0 max-w-3xl">
+            Un <strong className="font-medium text-[var(--text-primary)]">{data.role.roleTitle}</strong> en España cobra de media{' '}
+            <strong className="font-mono tabular-nums font-medium text-[var(--status-emerald)]">{avg.toLocaleString('es-ES')}€ brutos al año</strong>{' '}
+            (unos <strong className="font-mono tabular-nums font-medium text-[var(--text-primary)]">{Math.round(avg / 12).toLocaleString('es-ES')}€ brutos/mes</strong> en 12 pagas), según el análisis de{' '}
+            <strong className="font-mono tabular-nums font-medium text-[var(--text-primary)]">{data.totalCount} ofertas activas</strong> en el mercado español.
           </p>
         </header>
 
         {/* Tabla AEO por experiencia */}
-        <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm overflow-x-auto">
-          <h2 className="text-xl font-bold text-slate-900 mb-4">
+        <section className="ledger-card p-6 sm:p-8 overflow-x-auto space-y-4">
+          <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
             Desglose salarial por nivel de experiencia ({data.role.label})
           </h2>
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-left border-collapse text-[14px]">
             <thead>
-              <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                <th className="py-3 pr-4">Nivel</th>
-                <th className="py-3 px-4">Bruto Anual</th>
-                <th className="py-3 pl-4">Bruto Mensual (12 pagas)</th>
+              <tr className="border-b border-[var(--border-strong)] bg-[var(--bg-subtle)] font-mono text-[13px] text-[var(--text-secondary)]">
+                <th className="py-3 px-4 font-medium">Nivel</th>
+                <th className="py-3 px-4 font-medium text-right">Bruto anual</th>
+                <th className="py-3 px-4 font-medium text-right">Bruto mensual (12 pagas)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-800">
+            <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--text-primary)]">
               <tr>
-                <td className="py-3 pr-4 font-semibold">Junior (0-2 años · P25)</td>
-                <td className="py-3 px-4 font-bold text-sky-700">{junior.toLocaleString('es-ES')}€</td>
-                <td className="py-3 pl-4">{Math.round(junior / 12).toLocaleString('es-ES')}€/mes</td>
+                <td className="py-3.5 px-4 font-medium">Junior (0-2 años · P25)</td>
+                <td className="py-3.5 px-4 font-mono tabular-nums text-right text-[var(--text-secondary)]">{junior.toLocaleString('es-ES')}€</td>
+                <td className="py-3.5 px-4 font-mono tabular-nums text-right text-[var(--text-secondary)]">{Math.round(junior / 12).toLocaleString('es-ES')}€/mes</td>
               </tr>
               <tr>
-                <td className="py-3 pr-4 font-semibold">Mid-Level (2-5 años · Mediana)</td>
-                <td className="py-3 px-4 font-bold text-indigo-700">{mid.toLocaleString('es-ES')}€</td>
-                <td className="py-3 pl-4">{Math.round(mid / 12).toLocaleString('es-ES')}€/mes</td>
+                <td className="py-3.5 px-4 font-medium">Mid-Level (2-5 años · Mediana)</td>
+                <td className="py-3.5 px-4 font-mono tabular-nums text-right font-medium text-[var(--accent-primary)]">{mid.toLocaleString('es-ES')}€</td>
+                <td className="py-3.5 px-4 font-mono tabular-nums text-right">{Math.round(mid / 12).toLocaleString('es-ES')}€/mes</td>
               </tr>
               <tr>
-                <td className="py-3 pr-4 font-semibold">Senior / Lead (+5 años · P75)</td>
-                <td className="py-3 px-4 font-bold text-emerald-700">{senior.toLocaleString('es-ES')}€</td>
-                <td className="py-3 pl-4">{Math.round(senior / 12).toLocaleString('es-ES')}€/mes</td>
+                <td className="py-3.5 px-4 font-medium">Senior / Lead (+5 años · P75)</td>
+                <td className="py-3.5 px-4 font-mono tabular-nums text-right font-medium text-[var(--status-emerald)]">{senior.toLocaleString('es-ES')}€</td>
+                <td className="py-3.5 px-4 font-mono tabular-nums text-right">{Math.round(senior / 12).toLocaleString('es-ES')}€/mes</td>
               </tr>
             </tbody>
           </table>
@@ -154,12 +154,12 @@ export default async function CuantoGanaRolPage({ params }: Props) {
 
         {data.jobs.length > 0 && (
           <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold text-slate-900">
+            <div className="flex items-center justify-between gap-4">
+              <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] font-mono tabular-nums m-0">
                 Ofertas activas de {data.role.label} ({data.totalCount})
               </h2>
-              <Link href={`/trabajos/${data.slug}`} className="text-sm font-semibold text-indigo-600 hover:underline">
-                Ver todas &rarr;
+              <Link href={`/trabajos/${data.slug}`} className="link-arrow text-[14px] text-[var(--accent-primary)]">
+                Ver todas →
               </Link>
             </div>
             <div className="grid grid-cols-1 gap-4">

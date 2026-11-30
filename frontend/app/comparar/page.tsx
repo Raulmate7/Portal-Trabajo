@@ -97,70 +97,68 @@ export default function CompararIndexPage() {
   const categories = Array.from(new Set(COMPARISONS_DATA.map(c => c.category)));
 
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950 pb-16">
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(collectionJsonLd) }}
       />
 
-      {/* Hero Header */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950 text-white py-16 px-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.25),transparent_50%)]" />
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold mb-6">
-            ⚖️ Herramienta de Análisis Comparativo
-          </span>
-          <h1 className="text-4xl md:text-5xl font-black mb-4 tracking-tight leading-tight">
-            Directorio de Comparativas Tech
-          </h1>
-          <p className="text-gray-300 text-sm md:text-base max-w-xl mx-auto leading-relaxed">
-            Compara salarios reales, demanda de ofertas activas y porcentaje de teletrabajo entre los lenguajes, frameworks y ciudades de España.
-          </p>
+      {/* Cabecera Operativa */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Comparativas' }
+          ]} />
+          <div className="max-w-3xl space-y-2">
+            <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
+              ANÁLISIS COMPARATIVO · ESPAÑA 2026
+            </span>
+            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+              Directorio de comparativas tech
+            </h1>
+            <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
+              Compara salarios reales, demanda de ofertas activas y porcentaje de teletrabajo entre lenguajes, frameworks y ciudades de España.
+            </p>
+          </div>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-6xl mx-auto px-4 pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Comparativas' }
-        ]} />
-      </div>
-
-      <div className="max-w-6xl mx-auto px-4 py-8 space-y-12">
+      <div className="wrap py-8 space-y-12">
         <AdBanner variant="inline" />
 
         {/* Listado por Categorías */}
         {categories.map((category) => {
           const items = COMPARISONS_DATA.filter(c => c.category === category);
           return (
-            <section key={category} className="space-y-6">
-              <div className="flex items-center gap-3">
-                <h2 className="text-xl md:text-2xl font-black text-gray-900 dark:text-white">
+            <section key={category} className="space-y-5">
+              <div className="flex items-center gap-4">
+                <h2 className="text-[22px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0 shrink-0">
                   {category}
                 </h2>
-                <div className="h-px bg-gray-200 dark:bg-slate-800 flex-grow" />
+                <div className="h-px bg-[var(--border-subtle)] flex-grow" />
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {items.map((item) => (
-                  <Link 
-                    key={item.slug} 
+                  <Link
+                    key={item.slug}
                     href={`/comparar/${item.slug}`}
-                    className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-gray-150 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-indigo-300 dark:hover:border-indigo-600 transition-all flex flex-col justify-between group"
+                    className="ledger-card ledger-card-interactive p-6 flex flex-col justify-between group"
                   >
                     <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-1 rounded-md border border-indigo-100 dark:border-indigo-900 inline-block mb-3">
+                      <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] bg-[var(--accent-tint)] px-2.5 py-0.5 rounded-[var(--r-sm)] border border-[var(--border-accent)] inline-block mb-3">
                         {item.category}
                       </span>
-                      <h3 className="text-lg font-bold text-gray-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors mb-2">
+                      <h3 className="text-[18px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors mb-2 mt-0">
                         {item.title}
                       </h3>
-                      <p className="text-xs text-gray-500 dark:text-slate-400 leading-relaxed mb-4">
+                      <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed mb-4 mt-0">
                         {item.desc}
                       </p>
                     </div>
 
-                    <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1 group-hover:gap-2 transition-all">
+                    <span className="text-[14px] font-medium text-[var(--accent-primary)] inline-flex items-center gap-1">
                       Ver informe comparativo →
                     </span>
                   </Link>
@@ -170,7 +168,7 @@ export default function CompararIndexPage() {
           );
         })}
 
-        <div className="pt-6">
+        <div className="pt-4">
           <AdBanner variant="multiplex" />
         </div>
       </div>

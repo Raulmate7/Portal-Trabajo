@@ -179,109 +179,105 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 
       />
 
-      {/* Hero Section Premium */}
-      <section className="relative bg-slate-900 text-white overflow-hidden py-16 px-4 sm:px-6 lg:px-8 shadow-inner">
-        {/* Background Gradients */}
-        <div className="absolute inset-0 bg-gradient-to-br from-indigo-900 via-slate-950 to-violet-950 z-0" />
-        <div className="absolute inset-0 opacity-35 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-indigo-500/35 via-transparent to-transparent z-0" />
-        
-        <div className="relative max-w-5xl mx-auto text-center z-10">
-          <span className="inline-flex items-center gap-1.5 text-xs text-indigo-300 font-bold bg-indigo-500/10 border border-indigo-500/20 px-3.5 py-1.5 rounded-full mb-6 uppercase tracking-wider animate-pulse">
-            💻 Modalidad Teletrabajo
+      {/* Operate Header */}
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+        <div className="wrap">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+            Modalidad Teletrabajo
           </span>
-          <h1 className="text-4xl sm:text-5xl font-black tracking-tight text-white mb-6 leading-tight">
-            Trabajo Remoto IT para <span className="bg-gradient-to-r from-indigo-400 via-purple-300 to-pink-400 bg-clip-text text-transparent">Programadores y Techs</span>
+          <h1 className="text-3xl sm:text-4xl font-medium tracking-tight text-[var(--text-primary)] mb-3 leading-tight">
+            Trabajo Remoto IT para Programadores y Techs
           </h1>
-          <p className="text-lg sm:text-xl text-indigo-100 max-w-3xl mx-auto leading-relaxed mb-8">
+          <p className="text-[15px] text-[var(--text-secondary)] max-w-3xl leading-relaxed mb-8">
             Encuentra las mejores oportunidades en programación, sistemas y datos 100% remotas de España y del extranjero. Sin desplazamientos, con flexibilidad horaria y conciliación real.
           </p>
 
           {/* Estadísticas */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6 max-w-3xl mx-auto mt-12">
-            <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-sm hover:border-white/20 transition-colors">
-              <p className="text-3xl font-extrabold text-white">{stats.total}</p>
-              <p className="text-xs text-indigo-200 mt-1.5 font-medium uppercase tracking-wider">Vacantes Remotas Activas</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-3xl">
+            <div className="ledger-card p-4 bg-[var(--bg-canvas)]">
+              <p className="text-2xl font-medium font-mono tabular-nums text-[var(--text-primary)]">{stats.total}</p>
+              <p className="text-[13px] text-[var(--text-muted)] mt-1 font-mono uppercase tracking-wider">Vacantes Remotas Activas</p>
             </div>
-            <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-sm hover:border-white/20 transition-colors">
-              <p className="text-3xl font-extrabold text-white">
+            <div className="ledger-card p-4 bg-[var(--bg-canvas)]">
+              <p className="text-2xl font-medium font-mono tabular-nums text-[var(--text-primary)]">
                 {stats.avgSalary ? `${stats.avgSalary.toLocaleString('es-ES')}€` : '42.000€'}
               </p>
-              <p className="text-xs text-indigo-200 mt-1.5 font-medium uppercase tracking-wider">Salario Medio Remoto Anual</p>
+              <p className="text-[13px] text-[var(--text-muted)] mt-1 font-mono uppercase tracking-wider">Salario Medio Remoto Anual</p>
             </div>
-            <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-sm hover:border-white/20 transition-colors col-span-1 sm:col-span-2 md:col-span-1">
-              <p className="text-3xl font-extrabold text-white">Cada 6h</p>
-              <p className="text-xs text-indigo-200 mt-1.5 font-medium uppercase tracking-wider">Actualización de Listado</p>
+            <div className="ledger-card p-4 bg-[var(--bg-canvas)]">
+              <p className="text-2xl font-medium font-mono text-[var(--text-primary)]">Cada 6h</p>
+              <p className="text-[13px] text-[var(--text-muted)] mt-1 font-mono uppercase tracking-wider">Actualización de Listado</p>
             </div>
           </div>
         </div>
-      </section>
+      </header>
 
       {/* Sección de Tecnologías Populares en Remoto (Interlinking SEO) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-4">
-        <div className="text-center max-w-3xl mx-auto mb-8">
-          <h3 className="text-2xl font-extrabold text-gray-900">Buscar Empleo por Tecnología en Remoto 🌍</h3>
-          <p className="text-sm text-gray-500 mt-2">
+      <section className="wrap pt-10 pb-4">
+        <div className="max-w-3xl mb-6">
+          <h3 className="text-xl font-medium text-[var(--text-primary)]">Buscar Empleo por Tecnología en Remoto</h3>
+          <p className="text-[14px] text-[var(--text-secondary)] mt-1">
             Accede de forma directa a las ofertas de teletrabajo de las principales especialidades y tecnologías del sector tecnológico.
           </p>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-5xl mx-auto">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
-            { name: 'React Remoto', href: '/trabajos/react-remoto', emoji: '⚛️' },
-            { name: 'Node.js Remoto', href: '/trabajos/node-remoto', emoji: '🟢' },
-            { name: 'Python Remoto', href: '/trabajos/python-remoto', emoji: '🐍' },
-            { name: 'TypeScript Remoto', href: '/trabajos/typescript-remoto', emoji: '🟦' },
-            { name: 'Java Remoto', href: '/trabajos/java-remoto', emoji: '☕' },
-            { name: 'DevOps Remoto', href: '/trabajos/devops-engineer-remoto', emoji: '☁️' },
-            { name: 'Backend Remoto', href: '/trabajos/backend-remoto', emoji: '⚙️' },
-            { name: 'Frontend Remoto', href: '/trabajos/frontend-remoto', emoji: '🎨' },
+            { name: 'React Remoto', href: '/trabajos/react-remoto' },
+            { name: 'Node.js Remoto', href: '/trabajos/node-remoto' },
+            { name: 'Python Remoto', href: '/trabajos/python-remoto' },
+            { name: 'TypeScript Remoto', href: '/trabajos/typescript-remoto' },
+            { name: 'Java Remoto', href: '/trabajos/java-remoto' },
+            { name: 'DevOps Remoto', href: '/trabajos/devops-engineer-remoto' },
+            { name: 'Backend Remoto', href: '/trabajos/backend-remoto' },
+            { name: 'Frontend Remoto', href: '/trabajos/frontend-remoto' },
           ].map((tech) => (
             <Link
               key={tech.name}
               href={tech.href}
-              className="flex items-center gap-3 p-4 bg-white border border-gray-200 rounded-xl hover:shadow-md hover:border-indigo-200 transition-all group"
+              className="ledger-card ledger-card-interactive flex items-center justify-between p-4 min-h-[44px] group"
             >
-              <span className="text-2xl group-hover:scale-110 transition-transform">{tech.emoji}</span>
-              <span className="text-xs font-bold text-gray-900 group-hover:text-indigo-600 transition-colors">
+              <span className="text-[14px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
                 {tech.name}
               </span>
+              <span className="text-[var(--text-muted)] group-hover:text-[var(--accent-primary)]">→</span>
             </Link>
           ))}
         </div>
       </section>
 
       {/* Guide Section */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="text-center max-w-3xl mx-auto mb-10">
-          <h3 className="text-2xl font-extrabold text-gray-900">Guía: Cómo Triunfar Buscando Empleo Remoto IT 🚀</h3>
-          <p className="text-sm text-gray-500 mt-2">
+      <section className="wrap py-10">
+        <div className="max-w-3xl mb-6">
+          <h3 className="text-xl font-medium text-[var(--text-primary)]">Guía: Cómo Triunfar Buscando Empleo Remoto IT</h3>
+          <p className="text-[14px] text-[var(--text-secondary)] mt-1">
             Trabajar desde casa requiere habilidades específicas. Asegúrate de destacar estas 3 áreas en tu perfil:
           </p>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow">
-            <div className="bg-indigo-50 text-indigo-600 w-12 h-12 rounded-xl flex items-center justify-center font-bold text-lg mb-4">
-              1
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="ledger-card p-6">
+            <div className="bg-[var(--accent-tint)] text-[var(--accent-primary)] w-10 h-10 rounded-[var(--r-sm)] flex items-center justify-center font-mono font-medium text-[15px] mb-4">
+              01
             </div>
-            <h4 className="text-base font-bold text-gray-900 mb-2">Portfolio de GitHub Sólido</h4>
-            <p className="text-xs text-gray-600 leading-relaxed">
+            <h4 className="text-base font-medium text-[var(--text-primary)] mb-2">Portfolio de GitHub Sólido</h4>
+            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
               En remoto tu código habla por ti. Mantén tus repositorios limpios, escribe buenos archivos `README.md` y documenta la arquitectura de tus proyectos personales.
             </p>
           </div>
-          <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow">
-            <div className="bg-violet-50 text-violet-600 w-12 h-12 rounded-xl flex items-center justify-center font-bold text-lg mb-4">
-              2
+          <div className="ledger-card p-6">
+            <div className="bg-[var(--accent-tint)] text-[var(--accent-primary)] w-10 h-10 rounded-[var(--r-sm)] flex items-center justify-center font-mono font-medium text-[15px] mb-4">
+              02
             </div>
-            <h4 className="text-base font-bold text-gray-900 mb-2">Comunicación Asíncrona Eficiente</h4>
-            <p className="text-xs text-gray-600 leading-relaxed">
+            <h4 className="text-base font-medium text-[var(--text-primary)] mb-2">Comunicación Asíncrona Eficiente</h4>
+            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
               La comunicación escrita es la columna vertebral de los equipos remotos. Demuestra que eres capaz de estructurar tus reportes, crear issues descriptivos y redactar de forma clara.
             </p>
           </div>
-          <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow">
-            <div className="bg-pink-50 text-pink-600 w-12 h-12 rounded-xl flex items-center justify-center font-bold text-lg mb-4">
-              3
+          <div className="ledger-card p-6">
+            <div className="bg-[var(--accent-tint)] text-[var(--accent-primary)] w-10 h-10 rounded-[var(--r-sm)] flex items-center justify-center font-mono font-medium text-[15px] mb-4">
+              03
             </div>
-            <h4 className="text-base font-bold text-gray-900 mb-2">Herramientas de Colaboración</h4>
-            <p className="text-xs text-gray-600 leading-relaxed">
+            <h4 className="text-base font-medium text-[var(--text-primary)] mb-2">Herramientas de Colaboración</h4>
+            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
               Familiarízate con herramientas de gestión ágil (Jira, Trello, Linear) y control de versiones. Las empresas valoran mucho que sepas organizarte de forma autónoma.
             </p>
           </div>
@@ -289,13 +285,13 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
       </section>
 
       {/* Main Content Layout */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-gray-150">
+      <div className="wrap py-8 border-t border-[var(--border-subtle)]">
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
           
           {/* Resultados de Ofertas */}
           <div className="lg:col-span-3 space-y-4">
-            <h3 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-              <span>💼</span> Ofertas de Teletrabajo IT Recientes
+            <h3 className="text-xl font-medium text-[var(--text-primary)] mb-6">
+              Ofertas de Teletrabajo IT Recientes
             </h3>
             
             {jobs && jobs.length > 0 ? (
@@ -311,18 +307,18 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
                   {validPage > 1 ? (
                     <Link
                       href={`/trabajo-remoto?page=${validPage - 1}`}
-                      className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors shadow-sm"
+                      className="btn-secondary min-h-[44px] px-4 flex items-center text-[14px]"
                     >
                       ← Anterior
                     </Link>
                   ) : (
                     <div />
                   )}
-                  <span className="text-sm text-gray-500 font-medium font-sans">Página {validPage}</span>
+                  <span className="text-[14px] text-[var(--text-muted)] font-mono tabular-nums">Página {validPage}</span>
                   {jobs.length === 30 ? (
                     <Link
                       href={`/trabajo-remoto?page=${validPage + 1}`}
-                      className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors shadow-sm"
+                      className="btn-secondary min-h-[44px] px-4 flex items-center text-[14px]"
                     >
                       Siguiente →
                     </Link>
@@ -332,11 +328,10 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
                 </div>
               </>
             ) : (
-              <div className="text-center py-20 bg-white rounded-2xl border border-gray-200 border-dashed">
-                <span className="text-4xl">🤷‍♂️</span>
-                <h3 className="text-lg font-bold text-gray-900 mt-4">No hay más ofertas remotas</h3>
-                <p className="text-xs text-gray-500 mt-1">Vuelve más tarde para ver nuevas actualizaciones.</p>
-                <Link href="/" className="inline-block mt-6 text-sm font-semibold text-indigo-600 hover:underline">
+              <div className="ledger-card text-center py-16 px-6">
+                <h3 className="text-lg font-medium text-[var(--text-primary)]">No hay más ofertas remotas</h3>
+                <p className="text-[14px] text-[var(--text-secondary)] mt-1">Vuelve más tarde para ver nuevas actualizaciones.</p>
+                <Link href="/" className="link-arrow inline-block mt-6 text-[14px] font-medium">
                   Volver al buscador principal &rarr;
                 </Link>
               </div>

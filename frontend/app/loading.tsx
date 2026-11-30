@@ -20,7 +20,7 @@ function JobCardSkeleton() {
           </div>
         </div>
         {/* Botón CTA */}
-        <div className="h-9 w-24 bg-indigo-100 dark:bg-indigo-950/30 rounded-lg shrink-0" />
+        <div className="h-9 w-24 bg-[var(--bg-subtle)] rounded-lg shrink-0" />
       </div>
     </div>
   );
@@ -28,9 +28,9 @@ function JobCardSkeleton() {
 
 export default function HomeLoading() {
   return (
-    <main className="min-h-screen bg-gray-50 dark:bg-slate-950">
+    <main className="min-h-screen bg-[var(--bg-canvas)]">
       {/* Hero skeleton */}
-      <div className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-violet-900 py-16">
+      <div className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] py-12">
         <div className="max-w-5xl mx-auto px-4 text-center space-y-4 animate-pulse">
           <div className="h-6 bg-white/10 rounded-full w-64 mx-auto" />
           <div className="h-12 bg-white/10 rounded-xl w-80 mx-auto" />

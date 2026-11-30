@@ -8,6 +8,7 @@ const StickyMobileAd = dynamic(() => import('@/components/StickyMobileAd'), { ss
 const CompareFloatingPill = dynamic(() => import('@/components/CompareFloatingPill'), { ssr: false });
 const InAppNotification = dynamic(() => import('@/components/InAppNotification'), { ssr: false });
 const WelcomeToast = dynamic(() => import('@/components/WelcomeToast'), { ssr: false });
+const DevBreakUiToggle = dynamic(() => import('@/components/DevBreakUiToggle'), { ssr: false });
 
 export default function ClientOnlyWidgets() {
   return (
@@ -18,6 +19,7 @@ export default function ClientOnlyWidgets() {
       <CompareFloatingPill />
       <InAppNotification />
       <WelcomeToast />
+      <DevBreakUiToggle />
     </>
   );
 }
