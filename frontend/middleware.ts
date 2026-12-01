@@ -145,20 +145,15 @@ async function verifyUserSessionEdge(token: string | undefined): Promise<boolean
 }
 
 export async function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
 
-  // 0. Consolidar www.portalempleoit.com / http -> https://portalempleoit.com (301)
-  const reqHost = (request.headers.get('host') || '').toLowerCase();
-  const reqProto = (request.headers.get('x-forwarded-proto') || '').toLowerCase();
+  // 0. Consolidar www.portalempleoit.com -> https://portalempleoit.com (301)
+  const reqHost = (request.headers.get('host') || '').split(':')[0].toLowerCase();
   if (
     (request.method === 'GET' || request.method === 'HEAD') &&
-    (reqHost === 'www.portalempleoit.com' ||
-      (reqHost === 'portalempleoit.com' && reqProto === 'http'))
+    reqHost === 'www.portalempleoit.com'
   ) {
-    const canonicalRedirect = request.nextUrl.clone();
-    canonicalRedirect.protocol = 'https:';
-    canonicalRedirect.host = 'portalempleoit.com';
-    return NextResponse.redirect(canonicalRedirect, 301);
+    return NextResponse.redirect(new URL(`${pathname}${search}`, 'https://portalempleoit.com'), 301);
   }
 
   // 1. Bloqueo en profundidad de archivos sensibles, dotfiles y backups (Vector 33)
@@ -234,9 +229,8 @@ export async function middleware(request: NextRequest) {
     /^\/(trabajos|salarios|empresas|glosario|certificaciones)(\/|$)/i.test(pathname) &&
     pathname !== pathname.toLowerCase()
   ) {
-    const lowerUrl = request.nextUrl.clone();
-    lowerUrl.pathname = pathname.toLowerCase();
-    return NextResponse.redirect(lowerUrl, 301);
+    const base = reqHost === 'portalempleoit.com' ? 'https://portalempleoit.com' : request.nextUrl.origin;
+    return NextResponse.redirect(new URL(`${pathname.toLowerCase()}${search}`, base), 301);
   }
 
   // SEO-057: Consolidar /trabajos/:sector?lang=en -> /en/trabajos/:sector con 301
@@ -244,10 +238,11 @@ export async function middleware(request: NextRequest) {
     /^\/trabajos\/[^/]+$/i.test(pathname) &&
     request.nextUrl.searchParams.get('lang') === 'en'
   ) {
-    const enUrl = request.nextUrl.clone();
-    enUrl.pathname = `/en${pathname.toLowerCase()}`;
-    enUrl.searchParams.delete('lang');
-    return NextResponse.redirect(enUrl, 301);
+    const cleanParams = new URLSearchParams(request.nextUrl.searchParams);
+    cleanParams.delete('lang');
+    const qs = cleanParams.toString();
+    const base = reqHost === 'portalempleoit.com' ? 'https://portalempleoit.com' : request.nextUrl.origin;
+    return NextResponse.redirect(new URL(`/en${pathname.toLowerCase()}${qs ? `?${qs}` : ''}`, base), 301);
   }
 
   // 3. Control centralizado y criptográfico de acceso para rutas administrativas (SEC-018)
