@@ -260,8 +260,9 @@ const getCompaniesBySector = cache(async (
   salaryMin?: number | null,
   salaryMax?: number | null
 ): Promise<CompanyRow[]> => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     let sql = `
       SELECT company, COUNT(*) as count, AVG(CASE WHEN salary_min >= 12000 AND salary_max <= 150000 THEN (salary_min + salary_max)/2 ELSE NULL END) as average_salary
       FROM jobs 
@@ -385,7 +386,7 @@ const getCompaniesBySector = cache(async (
     console.error("Error cargando empresas de la BD:", error);
     return [];
   } finally {
-    client.release();
+    client?.release();
   }
 });
 
@@ -419,14 +420,20 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   return {
     title: `${title} | Portal Trabajo`,
     description,
+    robots: {
+      index: totalCompanies > 0,
+      follow: true,
+    },
     alternates: {
       canonical: `${BASE_URL}/trabajos/${sectorSlug}/empresas${queryParam}`,
-      languages: {
-        'es-ES': `${BASE_URL}/trabajos/${sectorSlug}/empresas`,
-        'en': `${BASE_URL}/trabajos/${sectorSlug}/empresas?lang=en`,
-        'x-default': `${BASE_URL}/trabajos/${sectorSlug}/empresas`,
-      }
-    }
+      ...(totalCompanies > 0 ? {
+        languages: {
+          'es-ES': `${BASE_URL}/trabajos/${sectorSlug}/empresas`,
+          'en': `${BASE_URL}/trabajos/${sectorSlug}/empresas?lang=en`,
+          'x-default': `${BASE_URL}/trabajos/${sectorSlug}/empresas`,
+        },
+      } : {}),
+    },
   };
 }
 

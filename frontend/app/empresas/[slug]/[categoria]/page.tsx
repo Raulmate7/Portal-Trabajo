@@ -6,6 +6,7 @@ import Breadcrumbs from "@/components/Breadcrumbs";
 import Link from "next/link";
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import ShareButton from "@/components/ShareButton";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { getJobSlug, slugify } from "@/lib/slug";
@@ -128,10 +129,11 @@ const displayNameMapEn: Record<string, string> = {
   'cobol': 'COBOL'
 };
 
-async function getJobsByCompanyAndCategory(companySlug: string, catKey: string) {
+const getJobsByCompanyAndCategory = cache(async (companySlug: string, catKey: string) => {
   const dbCategory = categorySlugMap[catKey];
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     // 1. Obtener todas las empresas distintas
     const resCompanies = await client.query(
       "SELECT DISTINCT company FROM jobs WHERE is_active = TRUE AND company IS NOT NULL AND company != 'Desconocida'"
@@ -176,13 +178,14 @@ async function getJobsByCompanyAndCategory(companySlug: string, catKey: string) 
     console.error("Error cargando ofertas de la empresa por categoria/tecnologia:", error);
     return [];
   } finally {
-    client.release();
+    client?.release();
   }
-}
+});
 
-async function getCompanyName(companySlug: string) {
-  const client = await pool.connect();
+const getCompanyName = cache(async (companySlug: string) => {
+  let client;
   try {
+    client = await pool.connect();
     const resCompanies = await client.query(
       "SELECT DISTINCT company FROM jobs WHERE company IS NOT NULL AND company != 'Desconocida'"
     );
@@ -194,9 +197,9 @@ async function getCompanyName(companySlug: string) {
     console.error("Error cargando nombre de la empresa:", error);
     return null;
   } finally {
-    client.release();
+    client?.release();
   }
-}
+});
 
 function calculateCategoryStats(jobs: Job[]) {
   let countWithSalary = 0;
@@ -287,13 +290,19 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   return {
     title: titleSeo,
     description: description,
+    robots: {
+      index: totalJobs > 0,
+      follow: true,
+    },
     alternates: {
       canonical: `${BASE_URL}/empresas/${slug}/${categoria}${queryParam}`,
-      languages: {
-        'es-ES': `${BASE_URL}/empresas/${slug}/${categoria}`,
-        'en': `${BASE_URL}/empresas/${slug}/${categoria}?lang=en`,
-        'x-default': `${BASE_URL}/empresas/${slug}/${categoria}`,
-      }
+      ...(totalJobs > 0 ? {
+        languages: {
+          'es-ES': `${BASE_URL}/empresas/${slug}/${categoria}`,
+          'en': `${BASE_URL}/empresas/${slug}/${categoria}?lang=en`,
+          'x-default': `${BASE_URL}/empresas/${slug}/${categoria}`,
+        },
+      } : {}),
     },
     openGraph: {
       title: isEnglish ? `${categoryPretty} Openings at ${companyName}` : `${categoryPretty} en ${companyName} - Vacantes Recientes`,

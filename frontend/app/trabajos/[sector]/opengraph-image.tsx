@@ -95,6 +95,10 @@ function parseSector(sectorSlug: string) {
   let experiencia = '';
   let contrato = '';
 
+  if (tec.includes('-hibrido')) {
+    tec = tec.replace('-hibrido', '');
+  }
+
   for (const suffix of Object.keys(EXPERIENCE_SUFFIXES)) {
     if (tec.endsWith(`-${suffix}`)) {
       experiencia = suffix;
@@ -138,8 +142,9 @@ function parseSector(sectorSlug: string) {
 }
 
 async function getJobsData(tec: string, ciudad: string, dbCategory: string | undefined, experiencia: string, contrato: string) {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     let sql = "SELECT salary, location, title, description_snippet FROM jobs WHERE is_active = TRUE";
     const paramsQuery: any[] = [];
     let paramIndex = 1;
@@ -202,13 +207,14 @@ async function getJobsData(tec: string, ciudad: string, dbCategory: string | und
       paramsQuery.push(...contractKeywords.map(k => `%${k}%`));
     }
 
+    sql += ' ORDER BY created_at DESC LIMIT 250';
     const result = await client.query(sql, paramsQuery);
     return result.rows;
   } catch (error) {
     console.error("Error loading jobs for dynamic OG category:", error);
     return [];
   } finally {
-    client.release();
+    client?.release();
   }
 }
 
@@ -262,174 +268,175 @@ export default async function Image({ params }: Props) {
     : 'en España';
 
   const title = `Empleo de ${categoriaBonita}${expLabel}${contractLabel}`;
+  const safeLocLabel = locLabel.length > 42 ? `${locLabel.slice(0, 39)}...` : locLabel;
+  const safeTitle = title.length > 70 ? `${title.slice(0, 67)}...` : title;
 
-  return new ImageResponse(
-    (
-      <div
-        style={{
-          height: '100%',
-          width: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          background: 'linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #2e1065 100%)',
-          padding: '80px',
-          fontFamily: 'sans-serif',
-          color: 'white',
-        }}
-      >
-        {/* Decoraciones de fondo */}
+  try {
+    return new ImageResponse(
+      (
         <div
           style={{
-            position: 'absolute',
-            top: '-150px',
-            right: '-150px',
-            width: '450px',
-            height: '450px',
-            borderRadius: '50%',
-            background: 'rgba(99, 102, 241, 0.15)',
-            filter: 'blur(50px)',
-          }}
-        />
-        <div
-          style={{
-            position: 'absolute',
-            bottom: '-100px',
-            left: '-100px',
-            width: '350px',
-            height: '350px',
-            borderRadius: '50%',
-            background: 'rgba(139, 92, 246, 0.1)',
-            filter: 'blur(40px)',
-          }}
-        />
-
-        {/* Cabecera / Logo */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-          }}
-        >
-          <span style={{ fontSize: '32px' }}>🚀</span>
-          <span
-            style={{
-              fontSize: '28px',
-              fontWeight: 800,
-              letterSpacing: '1px',
-              background: 'linear-gradient(to right, #818cf8, #c084fc)',
-              backgroundClip: 'text',
-              color: 'transparent',
-            }}
-          >
-            PORTAL TRABAJO IT
-          </span>
-        </div>
-
-        {/* Titulo y localización */}
-        <div
-          style={{
+            height: '100%',
+            width: '100%',
             display: 'flex',
             flexDirection: 'column',
-            gap: '12px',
-            maxWidth: '1000px',
-            margin: '20px 0',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            background: 'linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #2e1065 100%)',
+            padding: '80px',
+            fontFamily: 'sans-serif',
+            color: 'white',
           }}
         >
-          <span
-            style={{
-              fontSize: '20px',
-              fontWeight: 700,
-              color: '#818cf8',
-              letterSpacing: '2px',
-              textTransform: 'uppercase',
-            }}
-          >
-            Ofertas de Empleo {locLabel}
-          </span>
-          <h1
-            style={{
-              fontSize: '56px',
-              fontWeight: 900,
-              lineHeight: 1.15,
-              color: 'white',
-              margin: 0,
-              padding: 0,
-            }}
-          >
-            {title}
-          </h1>
-        </div>
-
-        {/* Fila inferior con info */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '24px',
-            width: '100%',
-          }}
-        >
+          {/* Cabecera / Logo */}
           <div
             style={{
-              display: 'flex',
-              flexDirection: 'column',
-              background: 'rgba(255, 255, 255, 0.06)',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
-              borderRadius: '16px',
-              padding: '16px 28px',
-              minWidth: '220px',
-            }}
-          >
-            <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 650, textTransform: 'uppercase', marginBottom: '4px' }}>
-              💰 Salario Medio
-            </span>
-            <span style={{ fontSize: '28px', fontWeight: 800, color: '#fbbf24' }}>
-              {averageSalary}
-            </span>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              background: 'rgba(255, 255, 255, 0.06)',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
-              borderRadius: '16px',
-              padding: '16px 28px',
-              minWidth: '220px',
-            }}
-          >
-            <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 650, textTransform: 'uppercase', marginBottom: '4px' }}>
-              💼 Ofertas Activas
-            </span>
-            <span style={{ fontSize: '28px', fontWeight: 800, color: '#34d399' }}>
-              {totalJobs} {totalJobs === 1 ? 'vacante' : 'vacantes'}
-            </span>
-          </div>
-
-          <div
-            style={{
-              marginLeft: 'auto',
               display: 'flex',
               alignItems: 'center',
-              background: 'linear-gradient(to right, #4f46e5, #7c3aed)',
-              borderRadius: '12px',
-              padding: '16px 32px',
-              fontSize: '20px',
-              fontWeight: 700,
-              boxShadow: '0 4px 12px rgba(79, 70, 229, 0.3)',
+              gap: '12px',
             }}
           >
-            Explorar Canal →
+            <span
+              style={{
+                fontSize: '28px',
+                fontWeight: 800,
+                letterSpacing: '1px',
+                color: '#a5b4fc',
+              }}
+            >
+              PORTAL EMPLEO IT
+            </span>
+          </div>
+
+          {/* Titulo y localización */}
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+              maxWidth: '1000px',
+              margin: '20px 0',
+            }}
+          >
+            <span
+              style={{
+                fontSize: '20px',
+                fontWeight: 700,
+                color: '#818cf8',
+                letterSpacing: '2px',
+                textTransform: 'uppercase',
+              }}
+            >
+              Ofertas de Empleo {safeLocLabel}
+            </span>
+            <h1
+              style={{
+                fontSize: '56px',
+                fontWeight: 900,
+                lineHeight: 1.15,
+                color: 'white',
+                margin: 0,
+                padding: 0,
+              }}
+            >
+              {safeTitle}
+            </h1>
+          </div>
+
+          {/* Fila inferior con info */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '24px',
+              width: '100%',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                background: 'rgba(255, 255, 255, 0.06)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                borderRadius: '16px',
+                padding: '16px 28px',
+                minWidth: '220px',
+              }}
+            >
+              <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 650, textTransform: 'uppercase', marginBottom: '4px' }}>
+                Salario Medio
+              </span>
+              <span style={{ fontSize: '28px', fontWeight: 800, color: '#fbbf24' }}>
+                {averageSalary}
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                background: 'rgba(255, 255, 255, 0.06)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                borderRadius: '16px',
+                padding: '16px 28px',
+                minWidth: '220px',
+              }}
+            >
+              <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 650, textTransform: 'uppercase', marginBottom: '4px' }}>
+                Ofertas Activas
+              </span>
+              <span style={{ fontSize: '28px', fontWeight: 800, color: '#34d399' }}>
+                {totalJobs} {totalJobs === 1 ? 'vacante' : 'vacantes'}
+              </span>
+            </div>
+
+            <div
+              style={{
+                marginLeft: 'auto',
+                display: 'flex',
+                alignItems: 'center',
+                background: 'linear-gradient(to right, #4f46e5, #7c3aed)',
+                borderRadius: '12px',
+                padding: '16px 32px',
+                fontSize: '20px',
+                fontWeight: 700,
+              }}
+            >
+              Explorar Ofertas →
+            </div>
           </div>
         </div>
-      </div>
-    ),
-    {
-      ...size,
-    }
-  );
+      ),
+      {
+        ...size,
+      }
+    );
+  } catch (error) {
+    console.error('Error rendering OG image for sector:', sectorSlug, error);
+    return new ImageResponse(
+      (
+        <div
+          style={{
+            height: '100%',
+            width: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center',
+            padding: '80px',
+            background: '#0f172a',
+            color: 'white',
+            fontFamily: 'sans-serif',
+          }}
+        >
+          <span style={{ fontSize: '28px', color: '#818cf8', marginBottom: '16px' }}>
+            PORTAL EMPLEO IT
+          </span>
+          <span style={{ fontSize: '52px', fontWeight: 800 }}>
+            {safeTitle}
+          </span>
+        </div>
+      ),
+      { ...size }
+    );
+  }
 }

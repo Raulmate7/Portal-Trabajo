@@ -383,8 +383,9 @@ const getJobsCount = cache(async (
   salaryMin?: number | null,
   salaryMax?: number | null
 ): Promise<number> => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     let sql = "SELECT COUNT(*) as count FROM jobs WHERE is_active = TRUE";
     const paramsQuery: any[] = [];
     let paramIndex = 1;
@@ -498,7 +499,7 @@ const getJobsCount = cache(async (
     console.error("Error cargando conteo de BD:", error);
     return 0;
   } finally {
-    client.release();
+    client?.release();
   }
 });
 
@@ -611,7 +612,7 @@ export async function generateMetadata({ params, searchParams }: { params: Param
       : `${descBase} ${isPaged ? ` (Página ${validPage})` : ''}`,
     alternates: {
       canonical: effectiveCanonical,
-      ...(!isPaged ? {
+      ...(!isPaged && !isThinPage ? {
         languages: {
           'es-ES': `${BASE_URL}/trabajos/${sectorSlug}`,
           'en': `${BASE_URL}/en/trabajos/${sectorSlug}`,
@@ -658,8 +659,9 @@ const getJobs = cache(async (
 ) => {
   const limit = 20;
   const offset = (page - 1) * limit;
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     let sql = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, created_at, url_source, description_snippet, category, is_featured FROM jobs WHERE is_active = TRUE";
     const paramsQuery: any[] = [];
     let paramIndex = 1;
@@ -776,7 +778,7 @@ const getJobs = cache(async (
     console.error("Error cargando ofertas de BD:", error);
     return [];
   } finally {
-    client.release();
+    client?.release();
   }
 });
 
@@ -1015,10 +1017,11 @@ export default async function SectorPage({
     : `${categoriaBonita}${modLabel}${expLabel}${contractLabel}${salaryLabel}`;
 
   const queryParam = isEnglish ? '?lang=en' : '';
+  const sectorPrefix = isEnglish ? '/en/trabajos' : '/trabajos';
 
   const breadcrumbItems = [
-    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
-    { label: isEnglish ? 'Jobs' : 'Trabajos', href: `/trabajos/informatica-tecnologia${queryParam}` },
+    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
+    { label: isEnglish ? 'Jobs' : 'Trabajos', href: `${sectorPrefix}/informatica-tecnologia` },
     { label: tituloMostrado }
   ];
 
@@ -1026,35 +1029,40 @@ export default async function SectorPage({
 
   const rawRelatedLinks: { label: string, href: string }[] = [];
   const tLabel = displayNameMapUsed[tec] || tec.charAt(0).toUpperCase() + tec.slice(1);
+  const isCleanCity = ciudad && ciudad.length <= 25 && !ciudad.includes(' or ');
+  const allowCombinatorialLinks = totalCount >= 5 && (!ciudad || isCleanCity);
 
   if (ciudad) {
     const cLabel = ciudad.charAt(0).toUpperCase() + ciudad.slice(1);
+    const citySlug = ciudad.replace(/\s+/g, '-');
     
     // 1. Otras tecnologías en esta misma ciudad (5 enlaces)
-    const tecsToUse = ['react', 'node', 'python', 'java', 'backend', 'frontend', 'data', 'cloud', 'mobile'].filter(t => t !== tec).slice(0, 5);
-    for (const t of tecsToUse) {
-      const otherTLabel = displayNameMapUsed[t] || t.charAt(0).toUpperCase() + t.slice(1);
-      rawRelatedLinks.push({
-        label: isEnglish ? `${otherTLabel} in ${cLabel}` : `${otherTLabel} en ${cLabel}`,
-        href: ciudad === 'remoto' ? `/trabajos/${t}-remoto${queryParam}` : `/trabajos/${t}-en-${ciudad.replace(/\s+/g, '-')}${queryParam}`
-      });
+    if (isCleanCity) {
+      const tecsToUse = ['react', 'node', 'python', 'java', 'backend', 'frontend', 'data', 'cloud', 'mobile'].filter(t => t !== tec).slice(0, 5);
+      for (const t of tecsToUse) {
+        const otherTLabel = displayNameMapUsed[t] || t.charAt(0).toUpperCase() + t.slice(1);
+        rawRelatedLinks.push({
+          label: isEnglish ? `${otherTLabel} in ${cLabel}` : `${otherTLabel} en ${cLabel}`,
+          href: ciudad === 'remoto' ? `${sectorPrefix}/${t}-remoto` : `${sectorPrefix}/${t}-en-${citySlug}`
+        });
+      }
     }
 
-    // 2. Experiencia en esta misma ciudad (2 enlaces)
-    rawRelatedLinks.push({
-      label: isEnglish ? `Junior ${tLabel} in ${cLabel}` : `${tLabel} Junior en ${cLabel}`,
-      href: `/trabajos/${tec}-junior-en-${ciudad.replace(/\s+/g, '-')}${queryParam}`
-    });
-    rawRelatedLinks.push({
-      label: isEnglish ? `Senior ${tLabel} in ${cLabel}` : `${tLabel} Senior en ${cLabel}`,
-      href: `/trabajos/${tec}-senior-en-${ciudad.replace(/\s+/g, '-')}${queryParam}`
-    });
-
-    // 3. Modalidad en esta misma ciudad (1 enlace)
-    rawRelatedLinks.push({
-      label: isEnglish ? `Hybrid ${tLabel} in ${cLabel}` : `${tLabel} Híbrido en ${cLabel}`,
-      href: `/trabajos/${tec}-hibrido-en-${ciudad.replace(/\s+/g, '-')}${queryParam}`
-    });
+    // 2. Experiencia y modalidad en esta misma ciudad (solo si la página actual no es thin y la ciudad es limpia)
+    if (allowCombinatorialLinks) {
+      rawRelatedLinks.push({
+        label: isEnglish ? `Junior ${tLabel} in ${cLabel}` : `${tLabel} Junior en ${cLabel}`,
+        href: `${sectorPrefix}/${tec}-junior-en-${citySlug}`
+      });
+      rawRelatedLinks.push({
+        label: isEnglish ? `Senior ${tLabel} in ${cLabel}` : `${tLabel} Senior en ${cLabel}`,
+        href: `${sectorPrefix}/${tec}-senior-en-${citySlug}`
+      });
+      rawRelatedLinks.push({
+        label: isEnglish ? `Hybrid ${tLabel} in ${cLabel}` : `${tLabel} Híbrido en ${cLabel}`,
+        href: `${sectorPrefix}/${tec}-hibrido-en-${citySlug}`
+      });
+    }
 
     // 4. Esta misma tecnología en otras ciudades principales (4 enlaces)
     const citiesToUse = ['madrid', 'barcelona', 'valencia', 'sevilla', 'malaga'].filter(c => c !== ciudad.toLowerCase()).slice(0, 4);
@@ -1062,7 +1070,7 @@ export default async function SectorPage({
       const otherCLabel = c.charAt(0).toUpperCase() + c.slice(1);
       rawRelatedLinks.push({
         label: isEnglish ? `${tLabel} in ${otherCLabel}` : `${tLabel} en ${otherCLabel}`,
-        href: `/trabajos/${tec}-en-${c}${queryParam}`
+        href: `${sectorPrefix}/${tec}-en-${c}`
       });
     }
   } else {
@@ -1073,25 +1081,27 @@ export default async function SectorPage({
       const otherCLabel = c.charAt(0).toUpperCase() + c.slice(1);
       rawRelatedLinks.push({
         label: isEnglish ? `${tLabel} in ${otherCLabel}` : `${tLabel} en ${otherCLabel}`,
-        href: c === 'remoto' ? `/trabajos/${tec}-remoto${queryParam}` : `/trabajos/${tec}-en-${c}${queryParam}`
+        href: c === 'remoto' ? `${sectorPrefix}/${tec}-remoto` : `${sectorPrefix}/${tec}-en-${c}`
       });
     }
 
     // 2. Por experiencia (2 enlaces)
-    rawRelatedLinks.push({
-      label: isEnglish ? `Junior ${tLabel}` : `${tLabel} Junior`,
-      href: `/trabajos/${tec}-junior${queryParam}`
-    });
-    rawRelatedLinks.push({
-      label: isEnglish ? `Senior ${tLabel}` : `${tLabel} Senior`,
-      href: `/trabajos/${tec}-senior${queryParam}`
-    });
+    if (allowCombinatorialLinks) {
+      rawRelatedLinks.push({
+        label: isEnglish ? `Junior ${tLabel}` : `${tLabel} Junior`,
+        href: `${sectorPrefix}/${tec}-junior`
+      });
+      rawRelatedLinks.push({
+        label: isEnglish ? `Senior ${tLabel}` : `${tLabel} Senior`,
+        href: `${sectorPrefix}/${tec}-senior`
+      });
 
-    // 3. Por modalidad híbrida (1 enlace)
-    rawRelatedLinks.push({
-      label: isEnglish ? `Hybrid ${tLabel}` : `${tLabel} Híbrido`,
-      href: `/trabajos/${tec}-hibrido${queryParam}`
-    });
+      // 3. Por modalidad híbrida (1 enlace)
+      rawRelatedLinks.push({
+        label: isEnglish ? `Hybrid ${tLabel}` : `${tLabel} Híbrido`,
+        href: `${sectorPrefix}/${tec}-hibrido`
+      });
+    }
 
     // 4. Otras tecnologías relacionadas (3 enlaces)
     const relatedTecs = tec === 'backend' 
@@ -1104,22 +1114,22 @@ export default async function SectorPage({
       const otherTLabel = displayNameMapUsed[t] || t.charAt(0).toUpperCase() + t.slice(1);
       rawRelatedLinks.push({
         label: isEnglish ? `${otherTLabel} Jobs` : `Trabajo de ${otherTLabel}`,
-        href: `/trabajos/${t}${queryParam}`
+        href: `${sectorPrefix}/${t}`
       });
     }
   }
 
   // Filtrar relatedLinks contra seo_category_metrics para no pasar PageRank a landings thin/noindex
-  const candidateSlugs = rawRelatedLinks.map((l) =>
-    l.href.replace(/^\/trabajos\//, '').split('?')[0].toLowerCase()
-  );
+  const extractSectorSlug = (href: string) =>
+    href.replace(/^\/(?:en\/)?trabajos\//, '').split('?')[0].toLowerCase();
+  const candidateSlugs = rawRelatedLinks.map((l) => extractSectorSlug(l.href));
   const indexableSet = await getIndexableSectorSlugsSet(candidateSlugs);
   const relatedLinks = indexableSet
-    ? rawRelatedLinks.filter((l) => {
-        const s = l.href.replace(/^\/trabajos\//, '').split('?')[0].toLowerCase();
-        return indexableSet.has(s);
-      })
-    : rawRelatedLinks;
+    ? rawRelatedLinks.filter((l) => indexableSet.has(extractSectorSlug(l.href)))
+    : rawRelatedLinks.filter((l) => {
+        const s = extractSectorSlug(l.href);
+        return !s.includes('-junior') && !s.includes('-senior') && !s.includes('-hibrido');
+      });
 
   const breadcrumbJsonLd = {
     '@context': 'https://schema.org',
@@ -1378,7 +1388,7 @@ export default async function SectorPage({
                   <div className="col-span-full flex justify-between items-center pt-6 border-t border-[var(--border-subtle)]">
                     {validPage > 1 ? (
                       <Link
-                        href={`/trabajos/${sector}?page=${validPage - 1}${queryParam ? `&lang=en` : ''}`}
+                        href={`${sectorPrefix}/${sectorSlug}?page=${validPage - 1}`}
                         className="btn-secondary text-[14px]"
                       >
                         {isEnglish ? '← Previous' : '← Anterior'}
@@ -1389,9 +1399,9 @@ export default async function SectorPage({
                     <span className="font-mono tabular-nums text-[13px] text-[var(--text-muted)]">
                       {isEnglish ? `Page ${validPage}` : `Página ${validPage}`}
                     </span>
-                    {jobs.length === 20 ? (
+                    {!isFallback && jobs.length === 20 ? (
                       <Link
-                        href={`/trabajos/${sector}?page=${validPage + 1}${queryParam ? `&lang=en` : ''}`}
+                        href={`${sectorPrefix}/${sectorSlug}?page=${validPage + 1}`}
                         className="btn-secondary text-[14px]"
                       >
                         {isEnglish ? 'Next →' : 'Siguiente →'}

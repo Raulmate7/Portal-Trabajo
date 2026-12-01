@@ -19,8 +19,9 @@ async function getSalaryStatsForTechCityAndLevel(techSlug: string, citySlug: str
   const levelInfo = DISPLAY_LEVELS[levelSlug];
   if (!techInfo || !levelInfo) return null;
 
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     let sql = `
       SELECT salary
       FROM jobs
@@ -112,7 +113,7 @@ async function getSalaryStatsForTechCityAndLevel(techSlug: string, citySlug: str
     console.error(`Error calculating salary stats for ${techSlug} in ${citySlug} for level ${levelSlug}:`, error);
     return null;
   } finally {
-    client.release();
+    client?.release();
   }
 }
 
@@ -120,8 +121,9 @@ async function getRecentJobs(techLabel: string, citySlug: string, levelSlug: str
   const levelInfo = DISPLAY_LEVELS[levelSlug];
   if (!levelInfo) return [];
 
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     let sql = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max FROM jobs WHERE is_active = TRUE AND title ILIKE $1";
     const params = [`%${techLabel}%`];
     let paramIndex = 2;
@@ -153,7 +155,7 @@ async function getRecentJobs(techLabel: string, citySlug: string, levelSlug: str
     console.error("Error fetching jobs for level salary page:", error);
     return [];
   } finally {
-    client.release();
+    client?.release();
   }
 }
 

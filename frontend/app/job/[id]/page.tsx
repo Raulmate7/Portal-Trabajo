@@ -12,7 +12,8 @@ import AdBanner from '@/components/AdBanner';
 import PushSubscribe from '@/components/PushSubscribe';
 import { ReferralWidget } from '@/components/Widgets';
 import Breadcrumbs from '@/components/Breadcrumbs';
-import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { BASE_URL, CITIES, safeJsonLdString } from '@/lib/constants';
+import { getIndexableSectorSlugsSet } from '@/lib/seoInsights';
 import { getJobSlug, getNumericId, slugify } from '@/lib/slug';
 import SaveJobButton from '@/components/SaveJobButton';
 import ReactionButton from '@/components/ReactionButton';
@@ -613,9 +614,16 @@ export default async function JobPage({ params, searchParams }: Props) {
   const locationSlug = isRemoteLoc ? 'remoto' : (parsedCitySlug && !/^[0-9a-f]{4}$/i.test(parsedCitySlug) ? parsedCitySlug : 'espana');
   
   const queryParam = isEnglish ? '?lang=en' : '';
-  const sectorUrl = detectedTec ? `/trabajos/${detectedTec}${queryParam}` : null;
-  const sectorLocationUrl = detectedTec 
-    ? (isRemoteLoc ? `/trabajos/${detectedTec}-remoto${queryParam}` : `/trabajos/${detectedTec}-en-${locationSlug}${queryParam}`)
+  const sectorPrefix = isEnglish ? '/en/trabajos' : '/trabajos';
+  const sectorUrl = detectedTec ? `${sectorPrefix}/${detectedTec}` : null;
+  const rawLocationSectorSlug = detectedTec
+    ? (isRemoteLoc ? `${detectedTec}-remoto` : (CITIES.includes(locationSlug) ? `${detectedTec}-en-${locationSlug}` : null))
+    : null;
+  const indexableLocSet = rawLocationSectorSlug
+    ? await getIndexableSectorSlugsSet([rawLocationSectorSlug])
+    : null;
+  const sectorLocationUrl = rawLocationSectorSlug && (!indexableLocSet || indexableLocSet.has(rawLocationSectorSlug))
+    ? `${sectorPrefix}/${rawLocationSectorSlug}`
     : null;
 
   const textForInference = `${job.title} ${job.description_snippet || ''}`.toLowerCase();
