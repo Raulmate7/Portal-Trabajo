@@ -248,7 +248,7 @@ class FreshnessAgent(BaseAgentRunner):
                 SELECT id, category, normalized_city, impressions_count, clicks_count
                 FROM jobs
                 WHERE is_active = 0
-                  AND COALESCE(expired_at, updated_at) < %s
+                  AND COALESCE(expired_at, created_at) < %s
                   AND (is_featured = 0 OR is_featured IS NULL)
                 LIMIT 500
                 """,
@@ -279,7 +279,7 @@ class FreshnessAgent(BaseAgentRunner):
                 """
                 DELETE FROM jobs
                 WHERE is_active = 0
-                  AND COALESCE(expired_at, updated_at) < %s
+                  AND COALESCE(expired_at, created_at) < %s
                   AND (is_featured = 0 OR is_featured IS NULL)
                   AND NOT EXISTS (
                       SELECT 1 FROM user_saved_jobs usj WHERE usj.job_id = CAST(jobs.id AS CHAR)
@@ -293,7 +293,7 @@ class FreshnessAgent(BaseAgentRunner):
                 """
                 DELETE FROM jobs
                 WHERE is_active = 0
-                  AND COALESCE(expired_at, updated_at) < %s
+                  AND COALESCE(expired_at, created_at) < %s
                   AND (is_featured = 0 OR is_featured IS NULL)
                 """,
                 (grace_cutoff,),

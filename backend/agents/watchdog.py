@@ -219,7 +219,7 @@ class WatchdogAgent(BaseAgentRunner):
             try:
                 import monitor_search_console
 
-                monitor_search_console.main()
+                monitor_search_console.monitor_gsc_and_indexation()
                 seo_audit_ran = True
             except Exception as seo_exc:
                 record_agent_event(
