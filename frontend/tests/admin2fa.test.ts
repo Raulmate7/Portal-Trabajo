@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createAdmin2faChallenge,
+  createTrustedDeviceToken,
   decodeBase32,
   generateTotpCode,
+  TRUSTED_DEVICE_TTL_MS,
   verifyAdmin2faChallenge,
   verifyTotpCode,
+  verifyTrustedDeviceToken,
 } from '../lib/admin2fa';
 
 // RFC 6238 SHA-1 test vector ("12345678901234567890" en Base32)
@@ -143,4 +146,78 @@ test('Rechaza firma manipulada o reto caducado', async () => {
   });
   assert.equal(expired.valid, false);
   assert.equal(expired.reason, 'expired');
+});
+
+test('Dispositivo de confianza válido 30 días y revocable por caducidad, versión o cambio de clave', () => {
+  const now = 1_700_000_400_000;
+  const pwd = 'super_secret_admin_password';
+  const token = createTrustedDeviceToken({
+    secretKey: APP_SECRET,
+    adminPassword: pwd,
+    version: 1,
+    nowMs: now,
+  });
+
+  // Válido en el día 29
+  assert.equal(
+    verifyTrustedDeviceToken({
+      token,
+      secretKey: APP_SECRET,
+      adminPassword: pwd,
+      minVersion: 1,
+      revokeBeforeMs: 0,
+      nowMs: now + 29 * 24 * 60 * 60 * 1000,
+    }),
+    true
+  );
+
+  // Caducado tras 30 días
+  assert.equal(
+    verifyTrustedDeviceToken({
+      token,
+      secretKey: APP_SECRET,
+      adminPassword: pwd,
+      minVersion: 1,
+      revokeBeforeMs: 0,
+      nowMs: now + TRUSTED_DEVICE_TTL_MS + 1000,
+    }),
+    false
+  );
+
+  // Inválido si cambia ADMIN_PASSWORD
+  assert.equal(
+    verifyTrustedDeviceToken({
+      token,
+      secretKey: APP_SECRET,
+      adminPassword: 'new_rotated_password',
+      minVersion: 1,
+      revokeBeforeMs: 0,
+      nowMs: now + 1000,
+    }),
+    false
+  );
+
+  // Inválido si sube session_version o revokeAllAdminSessions
+  assert.equal(
+    verifyTrustedDeviceToken({
+      token,
+      secretKey: APP_SECRET,
+      adminPassword: pwd,
+      minVersion: 2,
+      revokeBeforeMs: 0,
+      nowMs: now + 1000,
+    }),
+    false
+  );
+  assert.equal(
+    verifyTrustedDeviceToken({
+      token,
+      secretKey: APP_SECRET,
+      adminPassword: pwd,
+      minVersion: 1,
+      revokeBeforeMs: now,
+      nowMs: now + 1000,
+    }),
+    false
+  );
 });

@@ -5,6 +5,9 @@ const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const MAX_CHALLENGE_ATTEMPTS = 3;
 const CHALLENGE_TTL_SECONDS = 5 * 60;
 const TOTP_STEP_SECONDS = 30;
+export const TRUSTED_DEVICE_TTL_DAYS = 30;
+export const TRUSTED_DEVICE_TTL_MS = TRUSTED_DEVICE_TTL_DAYS * 24 * 60 * 60 * 1000;
+export const TRUSTED_DEVICE_TTL_SECONDS = TRUSTED_DEVICE_TTL_DAYS * 24 * 60 * 60;
 
 interface LocalChallengeState {
   attempts: number;
@@ -399,4 +402,76 @@ export async function verifyAdmin2faChallenge(params: {
   // Limpiar registro temporal de TOTP usado solo en memoria tras TTL automático
   void matchedTotpStep;
   return { valid: true, method: matchedMethod };
+}
+
+function getPasswordEpochTag(adminPassword: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(`trusted_pwd_epoch:${adminPassword}`)
+    .digest('hex')
+    .slice(0, 12);
+}
+
+/**
+ * Emite un token firmado de dispositivo de confianza válido 30 días.
+ * Vincula fecha, versión de seguridad global y huella de la contraseña actual.
+ */
+export function createTrustedDeviceToken(params: {
+  secretKey: string;
+  adminPassword: string;
+  version: number;
+  nowMs?: number;
+}): string {
+  const nowMs = params.nowMs ?? Date.now();
+  const deviceId = crypto.randomBytes(16).toString('hex');
+  const pwdTag = getPasswordEpochTag(params.adminPassword);
+  const sig = crypto
+    .createHmac('sha256', params.secretKey)
+    .update(`admin_trusted:${nowMs}:${params.version}:${deviceId}:${pwdTag}`)
+    .digest('hex');
+  return `${nowMs}.${params.version}.${deviceId}.${sig}`;
+}
+
+export function verifyTrustedDeviceToken(params: {
+  token: string | undefined | null;
+  secretKey: string;
+  adminPassword: string;
+  minVersion: number;
+  revokeBeforeMs: number;
+  nowMs?: number;
+}): boolean {
+  const { token, secretKey, adminPassword, minVersion, revokeBeforeMs } = params;
+  const nowMs = params.nowMs ?? Date.now();
+  if (!token || typeof token !== 'string') return false;
+
+  const parts = token.split('.');
+  if (parts.length !== 4) return false;
+
+  const [tsStr, verStr, deviceId, sig] = parts;
+  const issuedAt = Number(tsStr);
+  const version = Number(verStr);
+  if (
+    !Number.isFinite(issuedAt) ||
+    !Number.isFinite(version) ||
+    !/^[a-f0-9]{32}$/.test(deviceId) ||
+    !/^[a-f0-9]{64}$/.test(sig)
+  ) {
+    return false;
+  }
+
+  if (nowMs < issuedAt || nowMs - issuedAt > TRUSTED_DEVICE_TTL_MS) {
+    return false;
+  }
+  if (issuedAt <= revokeBeforeMs || version < minVersion) {
+    return false;
+  }
+
+  const pwdTag = getPasswordEpochTag(adminPassword);
+  const expectedSig = crypto
+    .createHmac('sha256', secretKey)
+    .update(`admin_trusted:${tsStr}:${verStr}:${deviceId}:${pwdTag}`)
+    .digest('hex');
+
+  if (sig.length !== expectedSig.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(sig, 'utf8'), Buffer.from(expectedSig, 'utf8'));
 }

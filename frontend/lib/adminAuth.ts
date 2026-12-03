@@ -1,5 +1,9 @@
 import crypto from 'crypto';
 import pool from '@/lib/db';
+import {
+  createTrustedDeviceToken,
+  verifyTrustedDeviceToken,
+} from '@/lib/admin2fa';
 
 // Registro en memoria de sesiones revocadas (token o JTI -> timestamp de expiración)
 const revokedSessions = new Map<string, number>();
@@ -271,4 +275,35 @@ export async function verifyAdminSessionTokenAsync(token: string | undefined | n
     // Si falla consulta secundaria tras validar firma, se mantiene el chequeo en memoria
   }
   return true;
+}
+
+export async function createAdminTrustedDeviceTokenAsync(): Promise<string> {
+  const state = await loadSecurityState();
+  const secretKey = getSessionSecret();
+  const adminPassword = process.env.ADMIN_PASSWORD || secretKey;
+  return createTrustedDeviceToken({
+    secretKey,
+    adminPassword,
+    version: state.version,
+  });
+}
+
+export async function verifyAdminTrustedDeviceTokenAsync(
+  token: string | undefined | null
+): Promise<boolean> {
+  if (!token) return false;
+  try {
+    const state = await loadSecurityState();
+    const secretKey = getSessionSecret();
+    const adminPassword = process.env.ADMIN_PASSWORD || secretKey;
+    return verifyTrustedDeviceToken({
+      token,
+      secretKey,
+      adminPassword,
+      minVersion: state.version,
+      revokeBeforeMs: state.revokeBefore,
+    });
+  } catch {
+    return false;
+  }
 }

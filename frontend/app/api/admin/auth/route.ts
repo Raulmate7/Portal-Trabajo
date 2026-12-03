@@ -2,14 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import {
   createAdminSessionTokenAsync,
+  createAdminTrustedDeviceTokenAsync,
   recordAdminAuditLog,
   revokeAdminSessionAsync,
+  verifyAdminTrustedDeviceTokenAsync,
 } from '@/lib/adminAuth';
 import {
   createAdmin2faChallenge,
   get2faCapabilities,
   notifyTelegramBackupTotpUsed,
   sendTelegramAdmin2faCode,
+  TRUSTED_DEVICE_TTL_SECONDS,
   verifyAdmin2faChallenge,
 } from '@/lib/admin2fa';
 import { adminAuthLimiter, getClientIp } from '@/lib/rate-limit';
@@ -76,6 +79,7 @@ export async function POST(request: NextRequest) {
   let password = '';
   let challengeToken = '';
   let code = '';
+  let trustDevice = false;
   const contentType = request.headers.get('content-type') || '';
 
   if (contentType.includes('application/json')) {
@@ -83,11 +87,14 @@ export async function POST(request: NextRequest) {
     password = (body.password || '').toString();
     challengeToken = (body.challengeToken || '').toString();
     code = (body.code || body.otp || '').toString();
+    trustDevice = Boolean(body.trustDevice);
   } else if (contentType.includes('application/x-www-form-urlencoded') || contentType.includes('multipart/form-data')) {
     const formData = await request.formData().catch(() => null);
     password = (formData?.get('password') || '').toString();
     challengeToken = (formData?.get('challengeToken') || '').toString();
     code = (formData?.get('code') || formData?.get('otp') || '').toString();
+    const rawTrust = (formData?.get('trustDevice') || '').toString().toLowerCase();
+    trustDevice = rawTrust === 'true' || rawTrust === 'on' || rawTrust === '1';
   }
 
   const secretKey = process.env.ADMIN_SESSION_SECRET || adminPassword;
@@ -150,16 +157,30 @@ export async function POST(request: NextRequest) {
       clientIp,
       userAgent,
       success: true,
-      details: `Inicio de sesión administrativo válido (2FA vía ${verifyRes.method})`,
+      details: `Inicio de sesión administrativo válido (2FA vía ${verifyRes.method}, trusted=${trustDevice})`,
     });
 
     if (verifyRes.method === 'totp') {
       void notifyTelegramBackupTotpUsed();
     }
 
-    return issueAdminSessionResponse('Autenticación 2FA completada.', {
+    const response = await issueAdminSessionResponse('Autenticación 2FA completada.', {
       method: verifyRes.method,
+      trustedDeviceSet: trustDevice,
     });
+
+    if (trustDevice) {
+      const trustedToken = await createAdminTrustedDeviceTokenAsync();
+      response.cookies.set('admin_trusted_device', trustedToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'strict',
+        path: '/',
+        maxAge: TRUSTED_DEVICE_TTL_SECONDS,
+      });
+    }
+
+    return response;
   }
 
   // Paso 1: Validación de contraseña en tiempo constante
@@ -182,6 +203,21 @@ export async function POST(request: NextRequest) {
     await logSecurityEvent('SECURITY_WARN', 'admin_auth_invalid_password', { clientIp });
     await new Promise((resolve) => setTimeout(resolve, 250));
     return NextResponse.json({ success: false, error: 'Contraseña incorrecta.' }, { status: 401 });
+  }
+
+  const trustedCookie = request.cookies.get('admin_trusted_device')?.value;
+  if (await verifyAdminTrustedDeviceTokenAsync(trustedCookie)) {
+    await adminAuthLimiter.resetAsync(clientIp);
+    await recordAdminAuditLog({
+      eventType: 'admin_login_success',
+      clientIp,
+      userAgent,
+      success: true,
+      details: 'Inicio de sesión administrativo (dispositivo de confianza 30d)',
+    });
+    return issueAdminSessionResponse('Autenticación exitosa en dispositivo de confianza.', {
+      method: 'trusted_device',
+    });
   }
 
   const caps = get2faCapabilities();

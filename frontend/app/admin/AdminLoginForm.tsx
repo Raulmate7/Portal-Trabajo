@@ -14,6 +14,7 @@ export default function AdminLoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [challenge, setChallenge] = useState<ChallengeMeta | null>(null);
   const [code, setCode] = useState('');
+  const [trustDevice, setTrustDevice] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -87,6 +88,7 @@ export default function AdminLoginForm() {
         body: JSON.stringify({
           challengeToken: challenge.challengeToken,
           code: cleanCode,
+          trustDevice,
         }),
       });
 
@@ -119,6 +121,7 @@ export default function AdminLoginForm() {
   const passwordId = `${baseId}-password`;
   const otpId = `${baseId}-otp`;
   const otpHintId = `${baseId}-otp-hint`;
+  const trustDeviceId = `${baseId}-trust-device`;
 
   return (
     <main className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] p-4">
@@ -237,6 +240,28 @@ export default function AdminLoginForm() {
                 }}
                 className="w-full min-h-[52px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] font-mono text-[20px] tracking-[0.35em] text-center focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
               />
+            </div>
+
+            <div className="flex items-start gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-3">
+              <input
+                id={trustDeviceId}
+                name="trustDevice"
+                type="checkbox"
+                checked={trustDevice}
+                onChange={(e) => setTrustDevice(e.target.checked)}
+                className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--accent-primary)] cursor-pointer"
+              />
+              <div className="space-y-0.5">
+                <label
+                  htmlFor={trustDeviceId}
+                  className="block text-[13px] font-medium text-[var(--text-primary)] cursor-pointer"
+                >
+                  Confiar en este dispositivo durante 30 días
+                </label>
+                <p className="text-[12px] text-[var(--text-secondary)]">
+                  Seguirá pidiendo contraseña al entrar, pero no el código 2FA hasta pasados 30 días. Desmárcalo en equipos compartidos.
+                </p>
+              </div>
             </div>
 
             <button
