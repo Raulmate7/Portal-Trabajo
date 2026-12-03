@@ -174,13 +174,16 @@ export async function middleware(request: NextRequest) {
   const isMutatingMethod = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(request.method);
   const isServerAction = Boolean(request.headers.get('next-action'));
   const isWebhook = pathname.startsWith('/api/webhooks/');
+  const isInternalRevalidate = pathname === '/api/internal/revalidate';
 
   if ((isServerAction || isMutatingMethod) && !isWebhook) {
     const allowedHosts = getAllowedHosts();
     const origin = request.headers.get('origin');
     const referer = request.headers.get('referer');
     const secFetchSite = request.headers.get('sec-fetch-site');
-    const hasAuthBearer = Boolean(request.headers.get('authorization'));
+    const hasAuthBearer = Boolean(
+      request.headers.get('authorization') || (isInternalRevalidate && request.headers.get('x-cron-secret'))
+    );
 
     if (origin) {
       try {

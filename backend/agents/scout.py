@@ -28,7 +28,11 @@ def trigger_internal_revalidate(paths: list[str] | None = None) -> bool:
         resp = requests.post(
             local_url,
             json=payload,
-            headers={"x-cron-secret": cron_secret, "Content-Type": "application/json"},
+            headers={
+                "Authorization": f"Bearer {cron_secret}",
+                "x-cron-secret": cron_secret,
+                "Content-Type": "application/json",
+            },
             timeout=5,
         )
         return resp.status_code == 200
