@@ -81,7 +81,7 @@ jobs:
             cd "$APP_DIR"
             git reset --hard "$PREV_COMMIT"
             cd "${APP_DIR}/frontend"
-            npm ci --omit=dev
+            npm ci
             npm run build
             pm2 reload portal-trabajo --update-env
             echo "✅ Rollback completado sobre ${PREV_COMMIT}."
@@ -101,7 +101,7 @@ jobs:
           fi
 
           cd "${APP_DIR}/frontend"
-          npm ci --omit=dev
+          npm ci
           npm run build
 
           if pm2 show portal-trabajo >/dev/null 2>&1; then

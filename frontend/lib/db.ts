@@ -381,13 +381,29 @@ const pool = {
     }
     
     let connection: mysql.PoolConnection | null = null;
+    let connectionPromise: Promise<mysql.PoolConnection> | null = null;
+    let released = false;
     // BUG-022: seguimiento de transaccion abierta para hacer ROLLBACK automatico en release()
     let inTx = false;
     const ensureConnection = async (): Promise<mysql.PoolConnection> => {
-      if (!connection) {
-        connection = await poolConnection!.getConnection();
+      if (connection) return connection;
+      if (!connectionPromise) {
+        connectionPromise = poolConnection!
+          .getConnection()
+          .then((conn) => {
+            if (released) {
+              conn.release();
+              throw new Error('Connection released before acquisition completed');
+            }
+            connection = conn;
+            return conn;
+          })
+          .catch((err) => {
+            connectionPromise = null;
+            throw err;
+          });
       }
-      return connection;
+      return connectionPromise;
     };
     return {
       async query(sql: string, params: any[] = []) {
@@ -399,12 +415,14 @@ const pool = {
         return result;
       },
       release() {
+        released = true;
         const conn = connection;
+        connection = null;
+        connectionPromise = null;
         if (!conn) {
           inTx = false;
           return;
         }
-        connection = null;
         if (inTx) {
           inTx = false;
           // Fire-and-forget: nunca devolver al pool una conexion con locks/cambios pendientes
