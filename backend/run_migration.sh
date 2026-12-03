@@ -2,8 +2,12 @@
 # Ir al directorio donde reside este script
 cd "$(dirname "$0")"
 
-# Archivo de log local con permisos restrictivos (VULN-29)
-LOG_FILE="migration_log.txt"
+# Archivo de log fuera del árbol Git con permisos restrictivos (VULN-29)
+if [ -d "/var/log/portal_empleo" ] && [ -w "/var/log/portal_empleo" ]; then
+    LOG_FILE="/var/log/portal_empleo/migration_log.txt"
+else
+    LOG_FILE="${PORTAL_RUNTIME_DIR:-/tmp}/portal_migration_log.txt"
+fi
 touch "$LOG_FILE"
 chmod 600 "$LOG_FILE" 2>/dev/null || true
 

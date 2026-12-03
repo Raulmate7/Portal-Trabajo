@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 # Añadimos el directorio actual al path para importar el parseador de salarios
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from logic.salary_parser import parse_salary
+from logic.runtime_paths import get_runtime_dir
 
 load_dotenv()
 
@@ -168,9 +169,8 @@ def main():
         city_salary_stats.sort(key=lambda x: x[2], reverse=True)
         print("Salarios por ciudad calculados.")
 
-        # 6. Escribir el informe a Markdown
-        marketing_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'marketing')
-        os.makedirs(marketing_dir, exist_ok=True)
+        # 6. Escribir el informe a Markdown en directorio runtime (fuera del árbol Git)
+        marketing_dir = get_runtime_dir('marketing')
         report_path = os.path.join(marketing_dir, 'informe_mercado_it.md')
         
         with open(report_path, 'w', encoding='utf-8') as f:

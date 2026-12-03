@@ -1,0 +1,153 @@
+name: Deploy to ecosierraserver (Tailscale + Auto-Rollback)
+
+on:
+  workflow_run:
+    workflows: ["CI Workflow"]
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Verify Tailscale OAuth secrets are configured
+        id: check_secrets
+        env:
+          TS_CLIENT_ID: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+          TS_SECRET: ${{ secrets.TAILSCALE_OAUTH_SECRET }}
+        run: |
+          if [ -z "$TS_CLIENT_ID" ] || [ -z "$TS_SECRET" ]; then
+            echo "❌ Faltan secrets TAILSCALE_OAUTH_CLIENT_ID / TAILSCALE_OAUTH_SECRET en GitHub Actions."
+            exit 1
+          fi
+
+      - name: Connect to Tailscale (ephemeral node)
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TAILSCALE_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Deploy on ecosierraserver with Auto-Rollback
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST || '100.121.196.18' }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER || 'ecosierra' }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID }}
+        run: |
+          set -euo pipefail
+
+          notify_telegram() {
+            local msg="$1"
+            if [ -n "${TELEGRAM_TOKEN:-}" ] && [ -n "${TELEGRAM_ADMIN_ID:-}" ]; then
+              curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+                -d "chat_id=${TELEGRAM_ADMIN_ID}" \
+                --data-urlencode "text=${msg}" >/dev/null || true
+            fi
+          }
+
+          if ssh -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s <<'REMOTE_SCRIPT'
+          set -euo pipefail
+          export PATH="$HOME/.nvm/versions/node/$(ls -1 "$HOME/.nvm/versions/node" 2>/dev/null | tail -n 1)/bin:$HOME/.local/bin:/usr/local/bin:$PATH"
+
+          APP_DIR="/var/www/proyecto_empleo"
+          cd "$APP_DIR"
+
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "❌ Árbol Git sucio en ${APP_DIR}. Abortando despliegue para no perder cambios locales."
+            git status --short
+            exit 1
+          fi
+
+          PREV_COMMIT="$(git rev-parse HEAD)"
+          echo "📌 Commit previo: ${PREV_COMMIT}"
+
+          rollback() {
+            echo "🔄 Ejecutando AUTO-ROLLBACK a ${PREV_COMMIT}..."
+            cd "$APP_DIR"
+            git reset --hard "$PREV_COMMIT"
+            cd "${APP_DIR}/frontend"
+            npm ci --omit=dev
+            npm run build
+            pm2 reload portal-trabajo --update-env
+            echo "✅ Rollback completado sobre ${PREV_COMMIT}."
+          }
+
+          trap 'rollback' ERR
+
+          git fetch origin main
+          git reset --hard origin/main
+          NEW_COMMIT="$(git rev-parse HEAD)"
+          echo "📥 Actualizado a commit: ${NEW_COMMIT}"
+
+          if [ -x "${APP_DIR}/backend/venv/bin/python3" ]; then
+            "${APP_DIR}/backend/venv/bin/python3" "${APP_DIR}/backend/consolidate_production_schema.py"
+          else
+            python3 "${APP_DIR}/backend/consolidate_production_schema.py"
+          fi
+
+          cd "${APP_DIR}/frontend"
+          npm ci --omit=dev
+          npm run build
+
+          if pm2 show portal-trabajo >/dev/null 2>&1; then
+            pm2 reload portal-trabajo --update-env
+          else
+            pm2 start npm --name "portal-trabajo" -- run start
+          fi
+          pm2 save
+
+          if systemctl list-unit-files portal-agents.service >/dev/null 2>&1 && systemctl is-enabled portal-agents.service >/dev/null 2>&1; then
+            sudo systemctl restart portal-agents.service || true
+          fi
+
+          HEALTH_SECRET=""
+          if [ -f "${APP_DIR}/frontend/.env.local" ]; then
+            HEALTH_SECRET="$(grep -E '^(HEALTH_CHECK_SECRET|CRON_SECRET)=' "${APP_DIR}/frontend/.env.local" | head -n 1 | cut -d '=' -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//' || true)"
+          fi
+
+          HEALTH_OK=0
+          for attempt in 1 2 3; do
+            sleep 5
+            if [ -n "$HEALTH_SECRET" ]; then
+              if curl -fsS -H "x-health-secret: ${HEALTH_SECRET}" "http://127.0.0.1:3000/api/health/deep" >/dev/null; then
+                HEALTH_OK=1
+                break
+              fi
+            else
+              if curl -fsS "http://127.0.0.1:3000/api/health" >/dev/null; then
+                HEALTH_OK=1
+                break
+              fi
+            fi
+            echo "⏳ Intento ${attempt}/3 fallido contra healthcheck local..."
+          done
+
+          if [ "$HEALTH_OK" -ne 1 ]; then
+            echo "❌ Healthcheck fallido tras 3 intentos."
+            false
+          fi
+
+          trap - ERR
+          echo "✅ Despliegue verificado correctamente en ${NEW_COMMIT}."
+          REMOTE_SCRIPT
+          then
+            notify_telegram "✅ Despliegue automático completado en ecosierraserver (${GITHUB_SHA:0:7})."
+          else
+            notify_telegram "🚨 Fallo en despliegue (${GITHUB_SHA:0:7}) en ecosierraserver. Ejecutado auto-rollback al commit previo."
+            exit 1
+          fi

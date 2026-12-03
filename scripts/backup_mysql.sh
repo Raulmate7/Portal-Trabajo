@@ -2,21 +2,32 @@
 # ==============================================================================
 # SCRIPT DE COPIA DE SEGURIDAD AUTOMÁTICA DE MYSQL (PORTAL TRABAJO IT)
 # ==============================================================================
-# Realiza un volcado comprimido de la base de datos 'portal_empleo' y elimina
-# automáticamente los respaldos con más de 7 días de antigüedad.
+# Realiza un volcado comprimido de la base de datos 'portal_empleo', lo cifra
+# con age, genera manifiesto SHA-256, replica externamente con rclone (Cloudflare R2)
+# y elimina automáticamente respaldos locales con más de 30 días de antigüedad.
 #
 # Para programar ejecución diaria a las 03:00 AM en el servidor:
 # crontab -e
-# 0 3 * * * /var/www/proyecto_empleo/scripts/backup_mysql.sh >> /var/log/backup_mysql.log 2>&1
+# 0 3 * * * /var/www/proyecto_empleo/scripts/backup_mysql.sh >> /var/log/portal_empleo/backup_mysql.log 2>&1
 # ==============================================================================
 
 set -euo pipefail
 umask 077
 
+# 0. Cargar entorno dedicado de backups si existe (/etc/proyecto_empleo/backup.env)
+BACKUP_ENV_FILE="${BACKUP_ENV_FILE:-/etc/proyecto_empleo/backup.env}"
+if [ -f "$BACKUP_ENV_FILE" ]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "$BACKUP_ENV_FILE"
+    set +a
+fi
+
 # 1. Configuración de Base de Datos y Rutas (SEC-041: priorizar /etc/proyecto_empleo/backup.my.cnf)
 DEDICATED_CNF="/etc/proyecto_empleo/backup.my.cnf"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENV_FILE="${SCRIPT_DIR}/../frontend/.env.local"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+ENV_FILE="${ENV_FILE:-${SCRIPT_DIR}/../frontend/.env.local}"
+BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
 
 if [ -f "$DEDICATED_CNF" ]; then
     MYSQL_CNF_TEMP="$DEDICATED_CNF"
@@ -55,11 +66,6 @@ user=${DB_USER}
 password=${DB_PASS}
 EOF
 fi
-[client]
-user=${DB_USER}
-password=${DB_PASS}
-host=${DB_HOST}
-EOF
 
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/proyecto_empleo/mysql}"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
@@ -113,16 +119,20 @@ chmod 600 "${FINAL_BACKUP}.sha256"
 FILE_SIZE=$(du -h "$FINAL_BACKUP" | cut -f1)
 echo "✅ Copia de seguridad completada y verificada: $FINAL_BACKUP ($FILE_SIZE)"
 
-# 5. Replicación externa segura opcional (p. ej. rclone hacia S3/B2 cifrado)
-if [ -n "${BACKUP_REMOTE_DEST:-}" ] && command -v rclone >/dev/null 2>&1; then
+# 5. Replicación externa segura (rclone hacia Cloudflare R2 cifrado)
+if [ -n "${BACKUP_REMOTE_DEST:-}" ]; then
+    if ! command -v rclone >/dev/null 2>&1; then
+        echo "❌ Error: BACKUP_REMOTE_DEST configurado (${BACKUP_REMOTE_DEST}) pero 'rclone' no está instalado."
+        exit 1
+    fi
     rclone copy "$FINAL_BACKUP" "$BACKUP_REMOTE_DEST"
     rclone copy "${FINAL_BACKUP}.sha256" "$BACKUP_REMOTE_DEST"
     echo "☁️ Copia replicada en destino externo: $BACKUP_REMOTE_DEST"
 fi
 
-# 6. Política de retención: Eliminar respaldos y manifiestos con más de 7 días
-echo "🧹 Limpiando copias de seguridad de más de 7 días..."
-find "$BACKUP_DIR" -type f \( -name "${DB_NAME}_*.sql.gz" -o -name "${DB_NAME}_*.sql.gz.age" -o -name "${DB_NAME}_*.sql.gz.gpg" -o -name "${DB_NAME}_*.sha256" \) -mtime +7 -delete
+# 6. Política de retención local: Eliminar respaldos y manifiestos con más de BACKUP_RETENTION_DAYS días (30 por defecto)
+echo "🧹 Limpiando copias de seguridad locales de más de ${BACKUP_RETENTION_DAYS} días..."
+find "$BACKUP_DIR" -type f \( -name "${DB_NAME}_*.sql.gz" -o -name "${DB_NAME}_*.sql.gz.age" -o -name "${DB_NAME}_*.sql.gz.gpg" -o -name "${DB_NAME}_*.sha256" \) -mtime "+${BACKUP_RETENTION_DAYS}" -delete
 
 echo "📊 Estado del directorio de backups:"
 ls -lh "$BACKUP_DIR"

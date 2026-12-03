@@ -1,0 +1,25 @@
+---
+title: Canales de Difusión Activos y Conectores Futuros
+tags: [negocio, mensajeria, telegram, email, push]
+updated: 2026-12-01
+status: activo
+---
+
+# 📲 Canales de Difusión y Ventana de Notificaciones
+
+Volver a [[00_INDICE]].
+
+## 1. Canal Privado de Administración (Telegram Admin)
+- **Ventana activa:** `12:00 – 20:00` (`Europe/Madrid`). Incluye Parte Diario a las `13:00`, alertas de mantenimiento, falsos negativos (`flagged_ai`) e hitos SEO.
+- **Modo silencioso (`20:00 – 12:00`):** Todo evento se encola en `agent_events` (`telegram_delivery = 'queued_window'`) para consolidarse a las `12:00`.
+- **Única excepción nocturna:** Caída total P0 de `https://portalempleoit.com`.
+- **Comandos firmados por `TELEGRAM_ADMIN_ID`:** `/status`, `/pause`, `/resume`, `/run` y botones inline de aprobación.
+
+## 2. Canales Públicos y de Usuarios Activos
+1. **Telegram público:** `telegram_bot.py` y `telegram_digest.py`.
+2. **Email transaccional y alertas:** `mailer.py` (lunes 08:00), `send_custom_alerts.py`, `send_welcome_onboarding.py`, `send_reactivation.py`, `send_instant_featured_alerts.py`, `send_streak_reminder.py`, `send_saved_jobs_reminder.py`, `send_referral_notifications.py`.
+   - **Regla RGPD obligatoria:** Excluir siempre `confirmed_at IS NULL`, `is_active = FALSE`, `email_suppression_list` y `users.email_notifications_enabled = FALSE`, usando tokens `v2.` (`tracking.py`).
+3. **Web Push:** `send_push_notifications.py` (OneSignal).
+
+## 3. Conectores Sociales Desacoplados (`is_enabled = FALSE`)
+- LinkedIn (`linkedin_bot.py`), Bluesky (`bluesky_bot.py`), Mastodon (`mastodon_bot.py`), Pinterest (`pinterest_bot.py`), Threads (`threads_bot.py`), YouTube Shorts (`youtube_shorts_bot.py`), TikTok (`tiktok_bot.py`), Podcast (`generate_podcast_script.py`) y Notas de prensa (`generate_press_release.py`) quedan desactivados por defecto tras interfaz `SocialChannelAdapter` para evitar ruido y consumo de cuota hasta su activación comercial.

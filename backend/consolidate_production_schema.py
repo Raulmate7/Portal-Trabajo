@@ -12,6 +12,7 @@ import urllib.request
 import urllib.error
 from dotenv import load_dotenv
 
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 load_dotenv()
 
 def get_executor():
@@ -589,7 +590,7 @@ def _run_migration_steps(execute):
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
 
-    print("\n📦 [27/27] Verificando tabla 'expired_jobs_tombstones' (HTTP 410 / 301)...")
+    print("\n📦 [27/34] Verificando tabla 'expired_jobs_tombstones' (HTTP 410 / 301)...")
     execute("""
         CREATE TABLE IF NOT EXISTS expired_jobs_tombstones (
             job_id VARCHAR(255) PRIMARY KEY,
@@ -599,6 +600,190 @@ def _run_migration_steps(execute):
             INDEX idx_tombstones_expired (expired_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
+
+    print("\n📦 [28/34] Verificando tabla 'agent_registry' (oficina 24/7)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS agent_registry (
+            agent_key VARCHAR(50) PRIMARY KEY,
+            display_name VARCHAR(100) NOT NULL,
+            role_title VARCHAR(120) NOT NULL,
+            motor_type ENUM('deterministic', 'hybrid_llm', 'calibrated_judge') NOT NULL,
+            status ENUM('idle', 'running', 'error', 'paused', 'sleeping') NOT NULL DEFAULT 'idle',
+            is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+            schedule_spec VARCHAR(100) NULL,
+            current_task VARCHAR(255) NULL,
+            lock_token VARCHAR(64) NULL,
+            lock_expires_at TIMESTAMP NULL,
+            last_run_at TIMESTAMP NULL,
+            last_success_at TIMESTAMP NULL,
+            last_error_message TEXT NULL,
+            consecutive_failures INT NOT NULL DEFAULT 0,
+            total_runs INT NOT NULL DEFAULT 0,
+            total_xp BIGINT NOT NULL DEFAULT 0,
+            level INT NOT NULL DEFAULT 1,
+            desk_zone VARCHAR(40) NOT NULL DEFAULT 'ops',
+            sprite_key VARCHAR(50) NOT NULL DEFAULT 'bot_default',
+            config_json JSON NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [29/34] Verificando tabla 'agent_runs' (historial de ejecuciones)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS agent_runs (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            agent_key VARCHAR(50) NOT NULL,
+            trigger_type ENUM('schedule', 'event', 'manual_telegram', 'manual_admin', 'autofix_dryrun') NOT NULL DEFAULT 'schedule',
+            started_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+            finished_at TIMESTAMP(3) NULL,
+            duration_ms INT NULL,
+            status ENUM('running', 'success', 'partial', 'error', 'timeout', 'skipped_budget') NOT NULL DEFAULT 'running',
+            items_processed INT NOT NULL DEFAULT 0,
+            items_succeeded INT NOT NULL DEFAULT 0,
+            items_failed INT NOT NULL DEFAULT 0,
+            llm_provider VARCHAR(50) NULL,
+            llm_model VARCHAR(100) NULL,
+            tokens_in INT NOT NULL DEFAULT 0,
+            tokens_out INT NOT NULL DEFAULT 0,
+            estimated_cost_usd DECIMAL(10, 6) NOT NULL DEFAULT 0.000000,
+            xp_gained INT NOT NULL DEFAULT 0,
+            metrics_json JSON NULL,
+            error_trace TEXT NULL,
+            INDEX idx_agent_runs_key_started (agent_key, started_at DESC),
+            INDEX idx_agent_runs_status_started (status, started_at DESC)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [30/34] Verificando tabla 'agent_events' (eventos y cola silenciosa)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS agent_events (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            run_id BIGINT NULL,
+            agent_key VARCHAR(50) NOT NULL,
+            severity ENUM('info', 'warn', 'error', 'critical_p0') NOT NULL DEFAULT 'info',
+            event_type VARCHAR(80) NOT NULL,
+            title VARCHAR(255) NOT NULL,
+            details_json JSON NULL,
+            requires_human_review BOOLEAN NOT NULL DEFAULT FALSE,
+            review_status ENUM('not_needed', 'pending', 'approved', 'rejected') NOT NULL DEFAULT 'not_needed',
+            telegram_delivery ENUM('not_needed', 'queued_window', 'sent_immediate', 'sent_digest') NOT NULL DEFAULT 'not_needed',
+            telegram_sent_at TIMESTAMP NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_events_delivery (telegram_delivery, severity, created_at),
+            INDEX idx_events_review (requires_human_review, review_status, created_at DESC)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [31/34] Verificando tabla 'agent_daily_budgets' (control anti-bucle/cuotas)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS agent_daily_budgets (
+            budget_date DATE NOT NULL,
+            scope_key VARCHAR(80) NOT NULL,
+            max_runs INT NOT NULL DEFAULT 50,
+            used_runs INT NOT NULL DEFAULT 0,
+            max_requests INT NOT NULL DEFAULT 0,
+            used_requests INT NOT NULL DEFAULT 0,
+            max_tokens INT NOT NULL DEFAULT 0,
+            used_tokens INT NOT NULL DEFAULT 0,
+            max_cost_usd DECIMAL(8, 4) NOT NULL DEFAULT 0.0000,
+            used_cost_usd DECIMAL(8, 4) NOT NULL DEFAULT 0.0000,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (budget_date, scope_key)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [32/34] Verificando tabla 'agent_content_drafts' (trazabilidad editorial/Juez IA)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS agent_content_drafts (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            content_kind ENUM('news_post', 'evergreen_guide', 'trends_report', 'refresh_rewrite') NOT NULL,
+            slug VARCHAR(255) NOT NULL,
+            title VARCHAR(500) NOT NULL,
+            excerpt TEXT NOT NULL,
+            content_md MEDIUMTEXT NOT NULL,
+            source_facts_json JSON NULL,
+            judge_score TINYINT UNSIGNED NULL,
+            judge_rubric_json JSON NULL,
+            rewrite_attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+            status ENUM('pending_judge', 'rewrite_requested', 'auto_published', 'rejected_quality', 'manual_published') NOT NULL DEFAULT 'pending_judge',
+            published_at TIMESTAMP NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_drafts_status_created (status, created_at DESC),
+            INDEX idx_drafts_slug (slug)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [33/34] Verificando tabla 'blog_post_metrics_daily' (métricas blog + GSC)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS blog_post_metrics_daily (
+            slug VARCHAR(255) NOT NULL,
+            metric_date DATE NOT NULL,
+            internal_views INT NOT NULL DEFAULT 0,
+            cta_job_clicks INT NOT NULL DEFAULT 0,
+            gsc_impressions INT NOT NULL DEFAULT 0,
+            gsc_clicks INT NOT NULL DEFAULT 0,
+            gsc_avg_position DECIMAL(5, 2) NULL,
+            PRIMARY KEY (slug, metric_date),
+            INDEX idx_blog_metrics_date (metric_date DESC)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [34/34] Verificando tabla 'blog_tombstones' (redirecciones 301/410 del Podador)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS blog_tombstones (
+            slug VARCHAR(255) PRIMARY KEY,
+            route_prefix ENUM('blog', 'noticias') NOT NULL DEFAULT 'noticias',
+            http_action ENUM('301', '410') NOT NULL DEFAULT '410',
+            redirect_to VARCHAR(500) NULL,
+            pruned_reason VARCHAR(255) NOT NULL,
+            pruned_stage TINYINT UNSIGNED NOT NULL DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n🧩 Aplicando columnas aditivas de observabilidad, moderación y SEO en 'jobs' y 'blog_posts'...")
+    ensure_column("jobs", "enriched_at", "TIMESTAMP NULL")
+    ensure_column("jobs", "enrichment_version", "TINYINT UNSIGNED NOT NULL DEFAULT 0")
+    ensure_column("jobs", "last_link_check_at", "TIMESTAMP NULL")
+    ensure_column("jobs", "link_fail_count", "TINYINT UNSIGNED NOT NULL DEFAULT 0")
+    ensure_column("jobs", "archived_reason", "VARCHAR(80) NULL")
+    ensure_column(
+        "jobs",
+        "moderation_status",
+        "ENUM('auto_scraper', 'auto_paid', 'pending_ai', 'auto_approved_ai', 'flagged_ai', 'manual_approved', 'manual_rejected') NOT NULL DEFAULT 'auto_scraper'",
+    )
+    ensure_column("jobs", "moderation_notes", "TEXT NULL")
+
+    ensure_column("blog_posts", "post_type", "ENUM('evergreen', 'news', 'trends') NOT NULL DEFAULT 'evergreen'")
+    ensure_column("blog_posts", "is_protected", "BOOLEAN NOT NULL DEFAULT FALSE")
+    ensure_column("blog_posts", "views_count", "INT UNSIGNED NOT NULL DEFAULT 0")
+    ensure_column("blog_posts", "cta_clicks_count", "INT UNSIGNED NOT NULL DEFAULT 0")
+    ensure_column("blog_posts", "gsc_impressions_28d", "INT UNSIGNED NOT NULL DEFAULT 0")
+    ensure_column("blog_posts", "gsc_clicks_28d", "INT UNSIGNED NOT NULL DEFAULT 0")
+    ensure_column("blog_posts", "gsc_position_28d", "DECIMAL(5,2) NULL")
+    ensure_column("blog_posts", "quality_score", "TINYINT UNSIGNED NULL")
+    ensure_column("blog_posts", "last_pruner_eval_at", "TIMESTAMP NULL")
+
+    print("\n🤖 Registrando catálogo inicial de los 8 agentes en 'agent_registry' (idempotente)...")
+    agent_seeds = [
+        ("scout", "Agente Rastreo", "Ingesta determinista de ofertas IT", "deterministic", "0 */4 * * *", "ingesta", "bot_scout"),
+        ("enricher", "Agente Enriquecedor", "Extracción de skills, modalidad y salarios", "hybrid_llm", "on_event:scout", "ingesta", "bot_enricher"),
+        ("freshness", "Agente Frescura", "Verificación asíncrona de enlaces, caducidad y RGPD", "deterministic", "0 4 * * *", "ingesta", "bot_freshness"),
+        ("seo_writer", "Agente Redactor SEO", "Actualidad IT y guías basadas en datos reales", "hybrid_llm", "30 10 * * 1,3,5", "editorial", "bot_writer"),
+        ("quality_gate", "Agente Validador / Juez IA", "Rúbrica editorial y moderación de ofertas", "calibrated_judge", "on_event:draft_or_job", "editorial", "bot_judge"),
+        ("blog_pruner", "Agente Podador SEO", "Optimización adaptativa con Google Search Console", "hybrid_llm", "0 5 * * 0", "editorial", "bot_pruner"),
+        ("watchdog_maintainer", "Agente Vigía y Mantenimiento", "Salud SRE, sitemaps, R2 y autoreparación Modo B/A", "hybrid_llm", "*/15 * * * *", "sre", "bot_watchdog"),
+        ("messenger", "Agente Mensajero y Difusión", "Telegram Admin (12-20h), Email y OneSignal", "deterministic", "continuous+digest_13h", "comms", "bot_messenger"),
+    ]
+    for agent_key, display_name, role_title, motor_type, schedule_spec, desk_zone, sprite_key in agent_seeds:
+        execute(
+            """
+            INSERT IGNORE INTO agent_registry (
+                agent_key, display_name, role_title, motor_type, schedule_spec, desk_zone, sprite_key
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            (agent_key, display_name, role_title, motor_type, schedule_spec, desk_zone, sprite_key),
+        )
 
     print("\n⚡ Optimizando índices de rendimiento (idempotente vía INFORMATION_SCHEMA, FUNC-036/037)...")
     indexes = [
@@ -614,8 +799,12 @@ def _run_migration_steps(execute):
         ("jobs", "idx_jobs_seniority_active", "CREATE INDEX idx_jobs_seniority_active ON jobs (seniority_level, is_active, created_at DESC)"),
         ("jobs", "idx_jobs_expired_at", "CREATE INDEX idx_jobs_expired_at ON jobs (is_active, expired_at)"),
         ("jobs", "idx_jobs_company_id", "CREATE INDEX idx_jobs_company_id ON jobs (company_id)"),
+        ("jobs", "idx_jobs_moderation_status", "CREATE INDEX idx_jobs_moderation_status ON jobs (moderation_status, is_active, created_at DESC)"),
+        ("jobs", "idx_jobs_enrichment", "CREATE INDEX idx_jobs_enrichment ON jobs (is_active, enriched_at, enrichment_version)"),
+        ("jobs", "idx_jobs_link_check", "CREATE INDEX idx_jobs_link_check ON jobs (is_active, last_link_check_at)"),
         ("jobs", "ft_jobs_search", "CREATE FULLTEXT INDEX ft_jobs_search ON jobs (title, company, description_snippet)"),
         ("subscribers", "idx_subscribers_user_id", "CREATE INDEX idx_subscribers_user_id ON subscribers (user_id)"),
+        ("blog_posts", "idx_blog_post_type_date", "CREATE INDEX idx_blog_post_type_date ON blog_posts (post_type, date DESC)"),
     ]
     for table_name, idx_name, idx_sql in indexes:
         try:

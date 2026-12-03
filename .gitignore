@@ -34,12 +34,20 @@ frontend/tsconfig.tsbuildinfo
 *.sha256
 ecosier2_PortalEmpleo.sql
 !backend/*.sql
+!backend/sql/*.sql
 backups/
 *.docx
 
-# Logs & temp
+# Logs, runtime & temp
 *_log.txt
 log.txt
+migration_log.txt
+*.bak
+*.orig
+*.tmp
+.runtime/
+backend/press_releases/press_release_*.md
+press_releases/press_release_*.md
 scratch/
 */scratch/
 Navegador/

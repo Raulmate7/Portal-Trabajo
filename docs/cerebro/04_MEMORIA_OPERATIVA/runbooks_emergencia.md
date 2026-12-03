@@ -1,0 +1,36 @@
+---
+title: Runbooks de Emergencia — ecosierraserver
+tags: [runbook, sre, emergencia, r2, mysql]
+updated: 2026-12-01
+status: activo
+---
+
+# 🚨 Runbooks de Emergencia (`ecosierraserver`)
+
+Volver a [[00_INDICE]].
+
+## 1. Web caída (`502` / `503` o alerta P0)
+1. Verificar túnel y proxy: `sudo systemctl status cloudflared nginx mysql redis-server --no-pager`
+2. Verificar Next.js: `pm2 status` y `pm2 logs portal-trabajo --lines 100`
+3. Probar en local: `curl -i http://127.0.0.1:3000/api/health`
+4. Si falló tras un despliegue reciente: `git log -n 5 --oneline` y revertir al commit previo + `npm run build` + `pm2 reload portal-trabajo`.
+
+## 2. Disco `/` cerca del 100 %
+1. Revisar uso real: `df -h` y `du -xhd1 /var/log /var/lib/portal_empleo /var/backups /var/www/proyecto_empleo`
+2. Verificar LV libres: `sudo vgs && sudo lvs` (hay ~828 GB sin asignar en `nvme0n1p3`).
+3. Si procede ampliar `/`: `sudo lvextend -r -L +50G /dev/<vg>/<lv>` (en caliente, sin reiniciar).
+4. **Prohibido** tocar o montar `/dev/sda1` (HDD secundario NTFS) sin validación manual del propietario.
+
+## 3. Restauración de Backup Cifrado (`age` + Cloudflare R2)
+1. Descargar desde R2 (en equipo con clave privada `age` o restaurando en entorno seguro):
+   `rclone copy r2:portal-empleo-backups/mysql/<archivo>.sql.gz.age ./`
+   `rclone copy r2:portal-empleo-backups/mysql/<archivo>.sql.gz.age.sha256 ./`
+2. Verificar integridad: `sha256sum -c <archivo>.sql.gz.age.sha256`
+3. Descifrar y verificar stream gzip: `age -d -i <clave_privada.txt> <archivo>.sql.gz.age | gzip -t`
+4. Restaurar sobre BD temporal de prueba antes de tocar producción:
+   `age -d -i <clave_privada.txt> <archivo>.sql.gz.age | gunzip | mysql -u root -p portal_backup_verify`
+
+## 4. Rotación de Secretos ante Sospecha de Fuga
+1. Seguir el protocolo de [RAT_EIPD_BRECHAS_RGPD.md](file:///home/raul/proyecto_empleo/docs/legal/RAT_EIPD_BRECHAS_RGPD.md).
+2. Rotar en `/var/www/proyecto_empleo/frontend/.env.local` y `backend/.env`: `ADMIN_SESSION_SECRET`, `USER_SESSION_SECRET`, `CRON_SECRET`, `HEALTH_CHECK_SECRET`, `TRACKING_HMAC_SECRET`, `STRIPE_WEBHOOK_SECRET`.
+3. Recargar `pm2 reload portal-trabajo --update-env` y reiniciar `portal-agents.service`.

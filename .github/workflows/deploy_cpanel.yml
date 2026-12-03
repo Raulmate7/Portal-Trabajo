@@ -1,9 +1,9 @@
-name: Deploy Backend to cPanel
+name: Deploy Backend to cPanel (DESACTIVADO - Legado)
 
+# Desactivado en Fase 1: Raiola cPanel ya no aloja el portal ni el backend.
+# El despliegue autónomo hacia ecosierraserver se realiza vía .github/workflows/deploy_server.yml.
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 permissions:
   contents: read

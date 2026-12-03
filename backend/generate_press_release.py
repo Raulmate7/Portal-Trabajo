@@ -3,6 +3,8 @@ import logging
 import json
 from datetime import datetime
 
+from logic.runtime_paths import get_runtime_dir
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -40,8 +42,7 @@ def generate_press_release():
         logger.warning('Press release template not found, skipping generation.')
         return
     markdown = render_markdown(data, template_path)
-    output_dir = os.path.join(os.path.dirname(__file__), 'press_releases')
-    os.makedirs(output_dir, exist_ok=True)
+    output_dir = get_runtime_dir('press_releases')
     filename = f"press_release_{data['date']}.md"
     output_path = os.path.join(output_dir, filename)
     with open(output_path, 'w') as f:
