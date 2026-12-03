@@ -282,7 +282,8 @@ class FreshnessAgent(BaseAgentRunner):
                   AND COALESCE(expired_at, created_at) < %s
                   AND (is_featured = 0 OR is_featured IS NULL)
                   AND NOT EXISTS (
-                      SELECT 1 FROM user_saved_jobs usj WHERE usj.job_id = CAST(jobs.id AS CHAR)
+                      SELECT 1 FROM user_saved_jobs usj
+                      WHERE usj.job_id COLLATE utf8mb4_unicode_ci = CAST(jobs.id AS CHAR) COLLATE utf8mb4_unicode_ci
                   )
                 """,
                 (recirculation_cutoff,),
@@ -303,7 +304,8 @@ class FreshnessAgent(BaseAgentRunner):
             cur.execute(
                 """
                 DELETE usj FROM user_saved_jobs usj
-                LEFT JOIN jobs j ON CAST(j.id AS CHAR) = usj.job_id
+                LEFT JOIN jobs j
+                  ON CAST(j.id AS CHAR) COLLATE utf8mb4_unicode_ci = usj.job_id COLLATE utf8mb4_unicode_ci
                 WHERE j.id IS NULL
                 """
             )
