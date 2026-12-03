@@ -11,19 +11,23 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from agents.blog_pruner import BlogPrunerAgent
+from agents.enricher import EnricherAgent
 from agents.freshness import FreshnessAgent
 from agents.messenger import MessengerAgent
+from agents.quality_gate import QualityGateAgent
 from agents.scout import ScoutAgent
+from agents.seo_writer import SeoWriterAgent
 from agents.watchdog import WatchdogAgent
 
 
 AGENT_REGISTRY_MAP = {
     "scout": ScoutAgent,
-    "enricher": None,  # Fase 3
+    "enricher": EnricherAgent,
     "freshness": FreshnessAgent,
-    "seo_writer": None,  # Fase 3
-    "quality_gate": None,  # Fase 3
-    "blog_pruner": None,  # Fase 3
+    "seo_writer": SeoWriterAgent,
+    "quality_gate": QualityGateAgent,
+    "blog_pruner": BlogPrunerAgent,
     "watchdog_maintainer": WatchdogAgent,
     "messenger": MessengerAgent,
 }

@@ -57,18 +57,26 @@ def is_in_active_window(now_madrid: datetime | None = None) -> bool:
     return WINDOW_START_HOUR <= dt.hour < WINDOW_END_HOUR
 
 
-def send_telegram_admin(token: str, admin_chat_id: str, text_html: str) -> bool:
+def send_telegram_admin(
+    token: str,
+    admin_chat_id: str,
+    text_html: str,
+    reply_markup: dict[str, Any] | None = None,
+) -> bool:
     if not token or not admin_chat_id:
         return False
+    payload: dict[str, Any] = {
+        "chat_id": admin_chat_id,
+        "text": text_html[:4000],
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
     try:
         resp = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
-            json={
-                "chat_id": admin_chat_id,
-                "text": text_html[:4000],
-                "parse_mode": "HTML",
-                "disable_web_page_preview": True,
-            },
+            json=payload,
             timeout=10,
         )
         return resp.status_code == 200 and bool(resp.json().get("ok"))
@@ -136,6 +144,63 @@ class MessengerAgent(BaseAgentRunner):
             uid = int(upd.get("update_id", 0))
             if uid > max_update_id:
                 max_update_id = uid
+
+            cb = upd.get("callback_query")
+            if cb:
+                cb_sender = str((cb.get("from") or {}).get("id") or "")
+                cb_data = str(cb.get("data") or "")
+                if cb_sender == str(admin_id).strip() and (
+                    cb_data.startswith("flagged_approve:") or cb_data.startswith("flagged_reject:")
+                ):
+                    action_kind, target_job_id = cb_data.split(":", 1)
+                    if action_kind == "flagged_approve":
+                        with context.conn.cursor() as cur:
+                            cur.execute(
+                                "UPDATE jobs SET is_active = 1, moderation_status = 'manual_approved' WHERE id = %s",
+                                (target_job_id,),
+                            )
+                            cur.execute(
+                                """
+                                UPDATE agent_events SET review_status = 'approved'
+                                WHERE event_type = 'offer_flagged_ai'
+                                  AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = %s
+                                """,
+                                (target_job_id,),
+                            )
+                        try:
+                            from agents.scout import trigger_internal_revalidate
+
+                            trigger_internal_revalidate(["/", "/trabajos/informatica-tecnologia", "/sitemaps/jobs-today.xml"])
+                        except Exception:
+                            pass
+                        cb_reply = "✅ Oferta aprobada manualmente y publicada."
+                    else:
+                        with context.conn.cursor() as cur:
+                            cur.execute(
+                                "UPDATE jobs SET is_active = 0, moderation_status = 'manual_rejected' WHERE id = %s",
+                                (target_job_id,),
+                            )
+                            cur.execute(
+                                """
+                                UPDATE agent_events SET review_status = 'rejected'
+                                WHERE event_type = 'offer_flagged_ai'
+                                  AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = %s
+                                """,
+                                (target_job_id,),
+                            )
+                        cb_reply = "🗑️ Oferta descartada en moderación."
+                    try:
+                        requests.post(
+                            f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                            json={"callback_query_id": cb.get("id"), "text": cb_reply},
+                            timeout=6,
+                        )
+                    except Exception:
+                        pass
+                    send_telegram_admin(token, admin_id, f"{cb_reply} (<code>{html.escape(target_job_id)}</code>)")
+                    handled += 1
+                continue
+
             msg = upd.get("message") or {}
             sender_id = str((msg.get("from") or {}).get("id") or (msg.get("chat") or {}).get("id") or "")
             text = (msg.get("text") or "").strip()
@@ -243,7 +308,7 @@ class MessengerAgent(BaseAgentRunner):
         with context.conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id, severity, agent_key, title, created_at
+                SELECT id, severity, agent_key, event_type, title, details_json
                 FROM agent_events
                 WHERE telegram_delivery = 'queued_window'
                   AND severity != 'critical_p0'
@@ -254,13 +319,39 @@ class MessengerAgent(BaseAgentRunner):
             queued_rows = cur.fetchall()
 
         if queued_rows:
-            lines = ["📬 <b>Resumen de eventos en cola (Oficina 24/7)</b>"]
-            ev_ids = []
-            for ev_id, sev, ag, ttl, _ts in queued_rows:
+            digest_lines = ["📬 <b>Resumen de eventos en cola (Oficina 24/7)</b>"]
+            ev_ids: list[int] = []
+            for ev_id, sev, ag, ev_type, ttl, raw_details in queued_rows:
                 ev_ids.append(ev_id)
+                if ev_type == "offer_flagged_ai":
+                    details = {}
+                    if raw_details:
+                        try:
+                            details = json.loads(raw_details) if isinstance(raw_details, str) else dict(raw_details)
+                        except Exception:
+                            details = {}
+                    jid = str(details.get("job_id") or "")
+                    reason = str(details.get("reason") or "Revisión manual sugerida")
+                    if jid:
+                        markup = {
+                            "inline_keyboard": [[
+                                {"text": "✅ Aprobar igualmente", "callback_data": f"flagged_approve:{jid}"},
+                                {"text": "🗑️ Descartar", "callback_data": f"flagged_reject:{jid}"},
+                            ]]
+                        }
+                        send_telegram_admin(
+                            token,
+                            admin_id,
+                            f"⚠️ <b>Cuarentena IA (posible falso negativo)</b>\n"
+                            f"{html.escape(str(ttl))}\n"
+                            f"Motivo: <i>{html.escape(reason[:180])}</i>",
+                            reply_markup=markup,
+                        )
+                        continue
                 icon = "🔴" if sev == "error" else ("⚠️" if sev == "warn" else "ℹ️")
-                lines.append(f"{icon} <code>{html.escape(str(ag))}</code>: {html.escape(str(ttl))}")
-            if send_telegram_admin(token, admin_id, "\n".join(lines)):
+                digest_lines.append(f"{icon} <code>{html.escape(str(ag))}</code>: {html.escape(str(ttl))}")
+
+            if len(digest_lines) == 1 or send_telegram_admin(token, admin_id, "\n".join(digest_lines)):
                 ph = ", ".join(["%s"] * len(ev_ids))
                 with context.conn.cursor() as cur:
                     cur.execute(

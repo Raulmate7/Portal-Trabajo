@@ -1,7 +1,8 @@
 import { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
-import { getPostBySlug, getBlogPosts } from '@/lib/blog';
+import { getPostBySlug, getBlogPosts, getBlogTombstone } from '@/lib/blog';
+import ContentMetricsTracker from '@/components/ContentMetricsTracker';
 import { getClusterBySlug } from '@/lib/blog-clusters';
 import AdBanner from '@/components/AdBanner';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
@@ -185,6 +186,10 @@ export default async function BlogPostPage({ params }: Props) {
   const post = await getPostBySlug(resolvedParams.slug);
 
   if (!post) {
+    const tomb = await getBlogTombstone(resolvedParams.slug);
+    if (tomb?.httpAction === '301' && tomb.redirectTo) {
+      permanentRedirect(tomb.redirectTo);
+    }
     notFound();
   }
 
@@ -498,6 +503,7 @@ export default async function BlogPostPage({ params }: Props) {
         </div>
       </div>
       <StickyDesktopAd />
+      <ContentMetricsTracker slug={resolvedParams.slug} />
     </main>
   );
 }

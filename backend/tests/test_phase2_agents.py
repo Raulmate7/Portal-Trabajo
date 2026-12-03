@@ -292,7 +292,7 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         cursor = FakeCursor(
             fetchall_queue=[
                 [],  # p0_rows
-                [(201, "warn", "freshness", "45 enlaces muertos", "2026-06-15 04:00:00")],  # queued_rows
+                [(201, "warn", "freshness", "dead_links", "45 enlaces muertos", None)],  # queued_rows
                 [("success", 12), ("error", 1)],  # agent_runs 24h breakdown
             ],
             fetchone_queue=[

@@ -69,6 +69,7 @@ jobs:
           PYTHONPATH=backend python -m pytest \
             backend/tests/test_phase1_infrastructure.py \
             backend/tests/test_phase2_agents.py \
+            backend/tests/test_phase3_intelligence.py \
             backend/tests/test_migrations.py \
             backend/tests/test_job_spider.py \
             backend/tests/test_social_bots.py \

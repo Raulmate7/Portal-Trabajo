@@ -168,6 +168,7 @@ class ScoutAgent(BaseAgentRunner):
 
         revalidated = False
         indexed = False
+        enriched_triggered = False
         if new_jobs > 0:
             try:
                 import index_new_jobs
@@ -177,6 +178,19 @@ class ScoutAgent(BaseAgentRunner):
             except Exception as idx_exc:
                 sources_failed["indexing"] = str(idx_exc)[:150]
             revalidated = trigger_internal_revalidate()
+            if context.trigger_type != "autofix_dryrun":
+                try:
+                    py_bin = str(BACKEND_DIR / "venv" / "bin" / "python3")
+                    if not os.path.exists(py_bin):
+                        py_bin = sys.executable
+                    subprocess.Popen(
+                        ["nice", "-n", "10", py_bin, "-m", "agents.cli", "--run", "enricher", "--trigger", "event"],
+                        cwd=str(BACKEND_DIR),
+                        start_new_session=True,
+                    )
+                    enriched_triggered = True
+                except Exception:
+                    enriched_triggered = False
 
         if sources_failed:
             record_agent_event(

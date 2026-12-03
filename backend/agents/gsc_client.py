@@ -1,0 +1,177 @@
+"""Conector ligero de solo lectura para Google Search Console API (cryptography + httpx)."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import time
+from dataclasses import dataclass
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import quote, urlparse
+
+import httpx
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding
+
+
+GSC_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly"
+TOKEN_URI = "https://oauth2.googleapis.com/token"
+
+
+@dataclass
+class GscPageMetric:
+    slug: str
+    route_prefix: str
+    impressions: int
+    clicks: int
+    avg_position: Optional[float]
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _load_service_account_info() -> Optional[dict[str, Any]]:
+    raw = (os.getenv("GSC_CREDENTIALS") or os.getenv("GOOGLE_INDEXING_CREDENTIALS") or "").strip()
+    if not raw:
+        return None
+    if raw.startswith("{"):
+        try:
+            data = json.loads(raw)
+            return data if isinstance(data, dict) else None
+        except Exception:
+            return None
+    path = Path(raw)
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else None
+        except Exception:
+            return None
+    return None
+
+
+def _build_signed_jwt(creds: dict[str, Any]) -> str:
+    now = int(time.time())
+    header = {"alg": "RS256", "typ": "JWT"}
+    claims = {
+        "iss": creds["client_email"],
+        "scope": GSC_SCOPE,
+        "aud": TOKEN_URI,
+        "iat": now,
+        "exp": now + 3600,
+    }
+    signing_input = (
+        f"{_b64url(json.dumps(header, separators=(',', ':')).encode('utf-8'))}."
+        f"{_b64url(json.dumps(claims, separators=(',', ':')).encode('utf-8'))}"
+    )
+    private_key = serialization.load_pem_private_key(
+        creds["private_key"].encode("utf-8"),
+        password=None,
+    )
+    signature = private_key.sign(signing_input.encode("utf-8"), padding.PKCS1v15(), hashes.SHA256())
+    return f"{signing_input}.{_b64url(signature)}"
+
+
+def fetch_gsc_editorial_metrics(days: int = 28) -> Optional[dict[str, GscPageMetric]]:
+    """Consulta impresiones, clics y posición media en GSC de los últimos `days` días.
+
+    Devuelve None si las credenciales aún no están configuradas.
+    """
+    creds = _load_service_account_info()
+    if not creds or not creds.get("client_email") or not creds.get("private_key"):
+        return None
+
+    site_url = (os.getenv("GSC_SITE_URL") or "https://portalempleoit.com/").strip()
+    end_dt = date.today()
+    start_dt = end_dt - timedelta(days=max(1, days))
+
+    assertion = _build_signed_jwt(creds)
+    token_resp = httpx.post(
+        TOKEN_URI,
+        data={
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": assertion,
+        },
+        timeout=15.0,
+    )
+    token_resp.raise_for_status()
+    access_token = token_resp.json()["access_token"]
+
+    encoded_site = quote(site_url, safe="")
+    query_url = f"https://www.googleapis.com/webmasters/v3/sites/{encoded_site}/searchAnalytics/query"
+    payload = {
+        "startDate": start_dt.isoformat(),
+        "endDate": end_dt.isoformat(),
+        "dimensions": ["page"],
+        "rowLimit": 2000,
+        "dimensionFilterGroups": [
+            {
+                "groupType": "and",
+                "filters": [
+                    {
+                        "dimension": "page",
+                        "operator": "includingRegex",
+                        "expression": "/(blog|noticias)/[^/?#]+",
+                    }
+                ],
+            }
+        ],
+    }
+    gsc_resp = httpx.post(
+        query_url,
+        headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
+        json=payload,
+        timeout=25.0,
+    )
+    gsc_resp.raise_for_status()
+    rows = gsc_resp.json().get("rows") or []
+
+    metrics_by_slug: dict[str, GscPageMetric] = {}
+    for row in rows:
+        keys = row.get("keys") or []
+        if not keys:
+            continue
+        parsed = urlparse(str(keys[0]))
+        parts = [seg for seg in parsed.path.strip("/").split("/") if seg]
+        if len(parts) < 2 or parts[0] not in ("blog", "noticias"):
+            continue
+        route_prefix = parts[0]
+        slug = parts[1].lower()
+        impressions = int(round(float(row.get("impressions") or 0)))
+        clicks = int(round(float(row.get("clicks") or 0)))
+        pos = row.get("position")
+        avg_pos = round(float(pos), 2) if pos is not None else None
+
+        existing = metrics_by_slug.get(slug)
+        if existing:
+            tot_imp = existing.impressions + impressions
+            tot_clk = existing.clicks + clicks
+            weighted_pos = None
+            if existing.avg_position is not None and avg_pos is not None and tot_imp > 0:
+                weighted_pos = round(
+                    ((existing.avg_position * existing.impressions) + (avg_pos * impressions)) / tot_imp,
+                    2,
+                )
+            else:
+                weighted_pos = existing.avg_position if existing.avg_position is not None else avg_pos
+            metrics_by_slug[slug] = GscPageMetric(
+                slug=slug,
+                route_prefix=route_prefix,
+                impressions=tot_imp,
+                clicks=tot_clk,
+                avg_position=weighted_pos,
+            )
+        else:
+            metrics_by_slug[slug] = GscPageMetric(
+                slug=slug,
+                route_prefix=route_prefix,
+                impressions=impressions,
+                clicks=clicks,
+                avg_position=avg_pos,
+            )
+
+    return metrics_by_slug

@@ -46,12 +46,17 @@ class AgentScheduleRule:
     every_minutes: int | None = None
     hours: tuple[int, ...] | None = None
     minute: int = 0
+    weekdays: tuple[int, ...] | None = None
 
 
 SCHEDULE_RULES: tuple[AgentScheduleRule, ...] = (
     AgentScheduleRule("watchdog_maintainer", timeout_sec=180, every_minutes=15),
     AgentScheduleRule("scout", timeout_sec=900, hours=(2, 6, 10, 14, 18, 22), minute=0),
     AgentScheduleRule("freshness", timeout_sec=420, hours=(4,), minute=0),
+    AgentScheduleRule("seo_writer", timeout_sec=600, hours=(10,), minute=30, weekdays=(0, 2, 4)),
+    AgentScheduleRule("seo_writer", timeout_sec=600, hours=(11,), minute=0, weekdays=(3,)),
+    AgentScheduleRule("quality_gate", timeout_sec=420, every_minutes=30),
+    AgentScheduleRule("blog_pruner", timeout_sec=420, hours=(5,), minute=0, weekdays=(6,)),
     AgentScheduleRule("messenger", timeout_sec=300, every_minutes=1),
 )
 
@@ -71,6 +76,8 @@ class AgentOrchestrator:
         self.running = False
 
     def _slot_key(self, rule: AgentScheduleRule, now: datetime) -> str | None:
+        if rule.weekdays is not None and now.weekday() not in rule.weekdays:
+            return None
         if rule.every_minutes is not None:
             if rule.every_minutes == 1:
                 return now.strftime("%Y-%m-%d %H:%M")
@@ -115,10 +122,11 @@ class AgentOrchestrator:
     def tick(self, now: datetime | None = None) -> None:
         self._reap_finished()
         current = now or datetime.now(MADRID_TZ)
-        for rule in SCHEDULE_RULES:
+        for idx, rule in enumerate(SCHEDULE_RULES):
             slot = self._slot_key(rule, current)
-            if slot and self.last_slot_dispatched.get(rule.agent_key) != slot:
-                self.last_slot_dispatched[rule.agent_key] = slot
+            rule_key = f"{idx}:{rule.agent_key}"
+            if slot and self.last_slot_dispatched.get(rule_key) != slot:
+                self.last_slot_dispatched[rule_key] = slot
                 self._spawn(rule.agent_key, "schedule", rule.timeout_sec)
 
     def run_forever(self) -> int:

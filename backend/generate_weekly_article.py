@@ -240,7 +240,7 @@ def generate_article_with_gemini(api_key, topic):
     Realiza una petición HTTP a la API de Gemini para generar un artículo estructurado
     de más de 2000 palabras en formato JSON mediante Structured Outputs.
     """
-    model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    model_name = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
     
     prompt = f"""

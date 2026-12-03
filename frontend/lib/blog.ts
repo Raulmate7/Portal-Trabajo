@@ -2866,6 +2866,31 @@ export const BLOG_POSTS: BlogPost[] = STATIC_BLOG_POSTS.map(post => {
   };
 });
 
+export interface BlogTombstone {
+  httpAction: '301' | '410';
+  redirectTo: string | null;
+}
+
+export async function getBlogTombstone(slug: string): Promise<BlogTombstone | null> {
+  try {
+    const res = await pool.query(
+      `SELECT http_action AS httpAction, redirect_to AS redirectTo
+       FROM blog_tombstones
+       WHERE slug = $1
+       LIMIT 1`,
+      [slug]
+    );
+    const row = res.rows?.[0];
+    if (!row) return null;
+    return {
+      httpAction: row.httpAction === '301' ? '301' : '410',
+      redirectTo: row.redirectTo || null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export const getBlogPosts = cache(async (): Promise<BlogPost[]> => {
   const currentYear = new Date().getFullYear().toString();
   const mergedMap = new Map<string, BlogPost>();
@@ -2892,6 +2917,16 @@ export const getBlogPosts = cache(async (): Promise<BlogPost[]> => {
           isEvergreen,
         });
       }
+    }
+    try {
+      const tombRes = await pool.query("SELECT slug FROM blog_tombstones");
+      for (const t of tombRes.rows || []) {
+        if (t?.slug) {
+          mergedMap.delete(t.slug);
+        }
+      }
+    } catch {
+      // Tabla blog_tombstones opcional si aún no migró
     }
   } catch (error) {
     console.error("Error fetching blog posts from DB, using fallback:", error);

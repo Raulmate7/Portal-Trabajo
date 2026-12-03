@@ -1,7 +1,8 @@
 import { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
-import { getPostBySlug, getBlogPosts } from '@/lib/blog';
+import { getPostBySlug, getBlogPosts, getBlogTombstone } from '@/lib/blog';
+import ContentMetricsTracker from '@/components/ContentMetricsTracker';
 import AdBanner from '@/components/AdBanner';
 import SubscribeForm from '@/components/SubscribeForm';
 import PushSubscribe from '@/components/PushSubscribe';
@@ -127,6 +128,10 @@ export default async function NewsDetailPage({ params }: Props) {
   const post = await getPostBySlug(resolvedParams.slug);
 
   if (!post) {
+    const tomb = await getBlogTombstone(resolvedParams.slug);
+    if (tomb?.httpAction === '301' && tomb.redirectTo) {
+      permanentRedirect(tomb.redirectTo);
+    }
     notFound();
   }
 
@@ -297,6 +302,7 @@ export default async function NewsDetailPage({ params }: Props) {
           </div>
         </div>
       </div>
+      <ContentMetricsTracker slug={resolvedParams.slug} />
     </main>
   );
 }

@@ -36,7 +36,7 @@ def generate_podcast_episode():
         slug = f"podcast-mercado-it-{date_str}"
         title = f"Podcast El Mercado IT: Episodio [{date_str}] — {total_jobs} Vacantes Analizadas"
 
-        model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        model_name = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
         prompt = f"""
 Escribe el guion para un episodio de podcast de 5 minutos titulado 'El Mercado IT'.

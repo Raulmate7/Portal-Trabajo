@@ -127,7 +127,13 @@ export async function GET() {
   const client = await pool.connect();
   try {
     const newsRes = await client.query(
-      "SELECT slug, date FROM blog_posts WHERE slug LIKE 'tendencias-%' OR author = 'Sistema de Tendencias IT' ORDER BY date DESC LIMIT 500"
+      `SELECT bp.slug, bp.date
+       FROM blog_posts bp
+       LEFT JOIN blog_tombstones bt ON bt.slug COLLATE utf8mb4_unicode_ci = bp.slug COLLATE utf8mb4_unicode_ci
+       WHERE bt.slug IS NULL
+         AND (bp.slug LIKE 'tendencias-%' OR bp.author = 'Sistema de Tendencias IT')
+       ORDER BY bp.date DESC
+       LIMIT 500`
     );
     const seen = new Set(entries.map((e) => e.url));
     for (const row of newsRes.rows || []) {
