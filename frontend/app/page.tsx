@@ -621,7 +621,10 @@ export default async function Home({ searchParams }: Props) {
 
               <div className="space-y-4">
                 <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
-                  <h3 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] font-mono tabular-nums m-0">
+                  <h3
+                    data-search-results-count={jobs.length}
+                    className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] font-mono tabular-nums m-0"
+                  >
                     {jobs.length === 0
                       ? (isEnglish ? 'No results' : 'Sin resultados')
                       : (isEnglish

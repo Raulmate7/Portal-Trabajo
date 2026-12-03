@@ -1,15 +1,16 @@
 """Tests de contrato para Preparación de Métricas Privadas (esquema, permisos, rollup y orchestrator)."""
 
+import gzip
 import json
 import os
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
 from consolidate_production_schema import _run_migration_steps
-from agents.metrics_rollup import export_ai_snapshot, rollup_daily_analytics
+from agents.metrics_rollup import backfill_nginx_logs, export_ai_snapshot, rollup_daily_analytics
 from agents.orchestrator import AgentOrchestrator, MADRID_TZ
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -140,6 +141,44 @@ class TestPhase5PrepMetrics(unittest.TestCase):
             self.assertTrue(md_file.is_file())
             loaded = json.loads(json_file.read_text(encoding="utf-8"))
             self.assertEqual(loaded["top_pages_30d"][0]["path"], "/trabajo-remoto")
+
+    def test_backfill_nginx_logs_parses_14d_filters_bots_and_is_idempotent(self):
+        cur_first = FakeCursor(fetchone_vals=[None])
+        conn_first = FakeConn(cur_first)
+        ts_recent = datetime.now(timezone.utc).strftime("%d/%b/%Y:%H:%M:%S +0000")
+
+        log_lines = "\n".join(
+            [
+                f'198.51.100.10 - - [{ts_recent}] "GET /trabajo-remoto?utm_source=telegram HTTP/1.1" 200 4500 "-" "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1"',
+                f'198.51.100.11 - - [{ts_recent}] "GET /?q=python%20senior HTTP/1.1" 200 8100 "https://www.google.es/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0"',
+                f'198.51.100.12 - - [{ts_recent}] "GET /job/foo/opengraph-image HTTP/1.1" 200 1200 "-" "Mozilla/5.0 (compatible; AhrefsBot/7.0)"',
+                f'198.51.100.13 - - [{ts_recent}] "GET /admin/oficina HTTP/1.1" 200 1200 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0"',
+            ]
+        ) + "\n"
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            (Path(tmpdir) / "access.log").write_text(log_lines, encoding="utf-8")
+            with gzip.open(Path(tmpdir) / "access.log.1.gz", "wt", encoding="utf-8") as gz:
+                gz.write(
+                    f'198.51.100.14 - - [{ts_recent}] "GET /salarios HTTP/1.1" 200 3200 "https://t.me/canal" "Mozilla/5.0 (Linux; Android 14; Mobile)"\n'
+                )
+
+            res = backfill_nginx_logs(conn_first, days=14, log_dir=tmpdir)
+
+        self.assertFalse(res["skipped"])
+        self.assertEqual(res["parsed_requests"], 3)
+        self.assertEqual(res["daily_page_rows"], 3)
+        self.assertEqual(res["daily_search_rows"], 1)
+        self.assertTrue(conn_first.committed)
+        sql_blob = "\n".join(sql for sql, _ in cur_first.executed)
+        self.assertNotIn("198.51.100", sql_blob)
+
+        # Segunda ejecución sin force debe omitirse (idempotente)
+        cur_second = FakeCursor(fetchone_vals=[("2026-12-04T00:00:00+01:00",)])
+        conn_second = FakeConn(cur_second)
+        res2 = backfill_nginx_logs(conn_second, days=14, log_dir="/nonexistent")
+        self.assertTrue(res2["skipped"])
+        self.assertEqual(res2["reason"], "already_done")
 
 
 if __name__ == "__main__":

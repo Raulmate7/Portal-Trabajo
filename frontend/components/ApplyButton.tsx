@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { subscribeUser } from '@/app/actions';
-import { sendSafeGAEvent } from '@/lib/analytics';
+import { sendSafeGAEvent, trackPortalMetric } from '@/lib/analytics';
 
 
 interface ApplyButtonProps {
@@ -37,6 +37,10 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
   };
 
   const handleDirectRedirect = () => {
+    trackPortalMetric({
+      eventType: 'apply_click',
+      entitySlug: jobId ? String(jobId) : undefined,
+    });
     sendSafeGAEvent({ event: 'click_apply', value: 'direct', company, job_title: title });
     if (jobId) {
       const queryParam = isEnglish ? '?lang=en' : '';
@@ -90,6 +94,10 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
     if (result.success) {
       setStatus('success');
       setMessage(isEnglish ? 'Subscribed successfully! Redirecting...' : '¡Suscrito correctamente! Redirigiendo...');
+      trackPortalMetric({
+        eventType: 'apply_click',
+        entitySlug: jobId ? String(jobId) : undefined,
+      });
       // Disparar eventos de conversión en GA4 con consentimiento verificado
       sendSafeGAEvent({ event: 'newsletter_signup', value: 'apply_modal', company, job_title: title });
       sendSafeGAEvent({ event: 'generate_lead', value: 'apply_modal', company, job_title: title });

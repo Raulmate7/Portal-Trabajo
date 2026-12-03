@@ -9,10 +9,12 @@ const CompareFloatingPill = dynamic(() => import('@/components/CompareFloatingPi
 const InAppNotification = dynamic(() => import('@/components/InAppNotification'), { ssr: false });
 const WelcomeToast = dynamic(() => import('@/components/WelcomeToast'), { ssr: false });
 const DevBreakUiToggle = dynamic(() => import('@/components/DevBreakUiToggle'), { ssr: false });
+const SiteMetricsTracker = dynamic(() => import('@/components/SiteMetricsTracker'), { ssr: false });
 
 export default function ClientOnlyWidgets() {
   return (
     <>
+      <SiteMetricsTracker />
       <CookieBanner />
       <ExitIntentPopup />
       <StickyMobileAd />

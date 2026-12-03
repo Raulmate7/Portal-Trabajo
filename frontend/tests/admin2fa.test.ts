@@ -127,7 +127,8 @@ test('Respaldo TOTP funciona si Telegram falla y evita reuso en la misma ventana
 test('Rechaza firma manipulada o reto caducado', async () => {
   const now = 1_700_000_300_000;
   const challenge = createAdmin2faChallenge(APP_SECRET, now);
-  const tampered = `${challenge.challengeToken.slice(0, -1)}f`;
+  const lastChar = challenge.challengeToken.endsWith('f') ? '0' : 'f';
+  const tampered = `${challenge.challengeToken.slice(0, -1)}${lastChar}`;
 
   const badSig = await verifyAdmin2faChallenge({
     challengeToken: tampered,

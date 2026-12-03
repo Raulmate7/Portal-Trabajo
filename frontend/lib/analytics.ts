@@ -33,3 +33,40 @@ export function sendSafeGAEvent(payload: Record<string, any>) {
   }
 }
 
+export interface PortalMetricPayload {
+  eventType?: 'pageview' | 'apply_click' | 'cta_click' | 'search' | 'checkout_start';
+  path?: string;
+  entitySlug?: string;
+  query?: string;
+  zeroResults?: boolean;
+  referrer?: string;
+  utmSource?: string;
+  utmMedium?: string;
+}
+
+/**
+ * Envía telemetría propia 100 % anónima y sin cookies (/api/metrics/collect).
+ */
+export function trackPortalMetric(payload: PortalMetricPayload): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const body = JSON.stringify({
+      ...payload,
+      path: payload.path || window.location.pathname || '/',
+    });
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      const blob = new Blob([body], { type: 'text/plain;charset=UTF-8' });
+      const sent = navigator.sendBeacon('/api/metrics/collect', blob);
+      if (sent) return;
+    }
+    void fetch('/api/metrics/collect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // Nunca interrumpir navegación por telemetría
+  }
+}
+

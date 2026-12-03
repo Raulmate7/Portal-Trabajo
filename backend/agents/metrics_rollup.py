@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import gzip
+import hashlib
 import json
+import os
+import re
+import secrets
 import sys
-from datetime import datetime
+from collections import defaultdict
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse, urlsplit
 from zoneinfo import ZoneInfo
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -19,6 +26,32 @@ from logic.runtime_paths import get_runtime_dir
 
 MADRID_TZ = ZoneInfo("Europe/Madrid")
 
+_NGINX_LINE_RE = re.compile(
+    r'^(\S+) \S+ \S+ \[([^\]]+)\] "([A-Z]+) ([^ ]+) [^"]*" (\d{3}) \S+ "([^"]*)" "([^"]*)"'
+)
+_BOT_UA_RE = re.compile(
+    r"bot|crawl|spider|slurp|bingpreview|headless|playwright|puppeteer|curl|wget|"
+    r"python-requests|python-urllib|httpx|aiohttp|go-http-client|lighthouse|pagespeed|"
+    r"semrush|ahrefs|mj12bot|dotbot|yandex|baiduspider|facebookexternalhit|twitterbot|"
+    r"discordbot|telegrambot|slackbot|whatsapp|applebot|gptbot|claudebot|oai-searchbot|"
+    r"bytespider|petalbot",
+    re.IGNORECASE,
+)
+_STATIC_EXT_RE = re.compile(
+    r"\.(?:css|js|mjs|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|xml|txt|json|pdf)$",
+    re.IGNORECASE,
+)
+_EXCLUDED_PREFIXES = ("/admin", "/api/", "/_next/", "/redirect/", "/sitemaps/")
+_EXCLUDED_EXACT = {"/robots.txt", "/sitemap.xml", "/manifest.webmanifest", "/feed.xml", "/favicon.ico"}
+_MONETIZATION_PATHS = {
+    "/publicar-oferta",
+    "/precios",
+    "/informe-mercado-it",
+    "/talento-premium",
+    "/publicidad",
+    "/afiliados-empresa",
+}
+
 
 def _upsert_state(cur: Any, key: str, value: str) -> None:
     cur.execute(
@@ -29,6 +62,234 @@ def _upsert_state(cur: Any, key: str, value: str) -> None:
         """,
         (key, value),
     )
+
+
+def _normalize_path(raw_path: str) -> str:
+    clean = (raw_path or "/").split("?", 1)[0].split("#", 1)[0].strip()
+    if not clean.startswith("/"):
+        return "/"
+    while "//" in clean:
+        clean = clean.replace("//", "/")
+    if len(clean) > 1 and clean.endswith("/"):
+        clean = clean.rstrip("/") or "/"
+    return clean[:255]
+
+
+def _is_excluded_path(path: str) -> bool:
+    low = path.lower()
+    if low in _EXCLUDED_EXACT:
+        return True
+    if any(low.startswith(p) for p in _EXCLUDED_PREFIXES):
+        return True
+    if low.endswith("/opengraph-image") or low.endswith("/twitter-image"):
+        return True
+    if _STATIC_EXT_RE.search(low):
+        return True
+    return False
+
+
+def _classify_route_group(path: str) -> str:
+    low = path.lower()
+    if low in ("/", "/en"):
+        return "home"
+    if low.startswith("/job/") or low.startswith("/ofertas/"):
+        return "job"
+    if low.startswith("/blog/") or low.startswith("/noticias/") or low in ("/blog", "/noticias", "/tendencias"):
+        return "editorial"
+    if low.startswith("/trabajo/") or low.startswith("/trabajo-") or low.startswith("/trabajos/") or low.startswith("/empleo-tech/"):
+        return "pseo_jobs"
+    if low == "/salarios" or low.startswith("/salarios/"):
+        return "salaries"
+    if low == "/glosario" or low.startswith("/glosario/"):
+        return "glossary"
+    if any(low.startswith(p) for p in ("/comparar", "/convertirse", "/entrevistas", "/certificaciones", "/test-nivel")):
+        return "resources"
+    if low in _MONETIZATION_PATHS:
+        return "monetization"
+    return "other"
+
+
+def _classify_device(ua: str) -> str:
+    low = (ua or "").lower()
+    if not low:
+        return "unknown"
+    if any(k in low for k in ("ipad", "tablet", "playbook", "silk")) or ("android" in low and "mobile" not in low):
+        return "tablet"
+    if any(k in low for k in ("mobi", "iphone", "ipod", "windows phone")):
+        return "mobile"
+    if any(k in low for k in ("windows", "macintosh", "linux", "x11", "cros")):
+        return "desktop"
+    return "unknown"
+
+
+def _normalize_referrer(raw_ref: str) -> str:
+    if not raw_ref or raw_ref == "-":
+        return "direct"
+    try:
+        host = (urlparse(raw_ref).hostname or "").lower().removeprefix("www.")
+    except Exception:
+        return "direct"
+    if not host or host == "portalempleoit.com" or host.endswith(".portalempleoit.com"):
+        return "direct"
+    if host == "google.com" or host.startswith("google.") or host.endswith(".google.com"):
+        return "google"
+    if "bing.com" in host:
+        return "bing"
+    if host in ("t.co", "x.com") or host.endswith("twitter.com"):
+        return "x"
+    if "linkedin.com" in host or host == "lnkd.in":
+        return "linkedin"
+    if host == "t.me" or "telegram." in host:
+        return "telegram"
+    return host[:120]
+
+
+def _normalize_search_query(raw_q: str) -> str | None:
+    q = re.sub(r"\s+", " ", (raw_q or "").lower()).strip()[:160]
+    if len(q) < 2 or "@" in q or q.startswith("http://") or q.startswith("https://"):
+        return None
+    return q
+
+
+def _iter_nginx_lines(log_dir: Path):
+    if not log_dir.is_dir():
+        return
+    files = sorted(log_dir.glob("access.log*"))
+    for fp in files:
+        if not fp.is_file():
+            continue
+        try:
+            if fp.suffix == ".gz":
+                with gzip.open(fp, "rt", encoding="utf-8", errors="ignore") as fh:
+                    yield from fh
+            else:
+                with fp.open("r", encoding="utf-8", errors="ignore") as fh:
+                    yield from fh
+        except OSError:
+            continue
+
+
+def backfill_nginx_logs(
+    conn: Any,
+    days: int = 14,
+    log_dir: str = "/var/log/nginx",
+    force: bool = False,
+) -> dict[str, Any]:
+    """Importa de forma idempotente y sin PII los últimos N días de access.log de Nginx."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT state_value FROM metrics_ingest_state WHERE state_key = 'nginx_backfill_v1_done' LIMIT 1"
+        )
+        row = cur.fetchone()
+        if row and row[0] and not force:
+            return {"skipped": True, "reason": "already_done", "done_at": row[0]}
+
+    now_madrid = datetime.now(MADRID_TZ)
+    cutoff = now_madrid - timedelta(days=days)
+    ephemeral_salt = secrets.token_hex(16)
+
+    page_counts: dict[tuple[str, str], dict[str, Any]] = {}
+    source_counts: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    search_counts: dict[tuple[str, str], int] = defaultdict(int)
+    parsed_lines = 0
+
+    for line in _iter_nginx_lines(Path(log_dir)):
+        m = _NGINX_LINE_RE.match(line)
+        if not m:
+            continue
+        ip, ts_raw, method, target, status, ref_raw, ua = m.groups()
+        if method != "GET" or status not in ("200", "304"):
+            continue
+        if len(ua.strip()) < 10 or _BOT_UA_RE.search(ua):
+            continue
+
+        try:
+            dt = datetime.strptime(ts_raw, "%d/%b/%Y:%H:%M:%S %z").astimezone(MADRID_TZ)
+        except ValueError:
+            continue
+        if dt < cutoff:
+            continue
+
+        split = urlsplit(target)
+        path = _normalize_path(split.path)
+        if _is_excluded_path(path):
+            continue
+
+        parsed_lines += 1
+        date_str = dt.strftime("%Y-%m-%d")
+        route_group = _classify_route_group(path)
+        visitor_hash = hashlib.sha256(f"{ip}|{ua[:160]}|{date_str}|{ephemeral_salt}".encode("utf-8")).hexdigest()
+
+        pkey = (date_str, path)
+        if pkey not in page_counts:
+            page_counts[pkey] = {"route_group": route_group, "views": 0, "uniques": set()}
+        page_counts[pkey]["views"] += 1
+        page_counts[pkey]["uniques"].add(visitor_hash)
+
+        qs = parse_qs(split.query, keep_blank_values=False)
+        utm_source = re.sub(r"[^a-z0-9._-]", "", (qs.get("utm_source", [""])[0] or "").lower())[:80]
+        utm_medium = re.sub(r"[^a-z0-9._-]", "", (qs.get("utm_medium", [""])[0] or "").lower())[:80]
+        source = utm_source or _normalize_referrer(ref_raw)
+        device = _classify_device(ua)
+
+        skey = (date_str, source, utm_medium, device)
+        if skey not in source_counts:
+            source_counts[skey] = {"views": 0, "uniques": set()}
+        source_counts[skey]["views"] += 1
+        source_counts[skey]["uniques"].add(visitor_hash)
+
+        if "q" in qs and qs["q"]:
+            q_norm = _normalize_search_query(qs["q"][0])
+            if q_norm:
+                search_counts[(date_str, q_norm)] += 1
+
+    with conn.cursor() as cur:
+        for (date_str, path), info in page_counts.items():
+            cur.execute(
+                """
+                INSERT INTO analytics_daily_pages (metric_date, path, route_group, views, unique_visitors)
+                VALUES (%s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE
+                    route_group = VALUES(route_group),
+                    views = GREATEST(views, VALUES(views)),
+                    unique_visitors = GREATEST(unique_visitors, VALUES(unique_visitors))
+                """,
+                (date_str, path, info["route_group"], info["views"], len(info["uniques"])),
+            )
+
+        for (date_str, source, medium, device), info in source_counts.items():
+            cur.execute(
+                """
+                INSERT INTO analytics_daily_sources (metric_date, source, medium, device_type, country_code, views, unique_visitors)
+                VALUES (%s, %s, %s, %s, 'XX', %s, %s)
+                ON DUPLICATE KEY UPDATE
+                    views = GREATEST(views, VALUES(views)),
+                    unique_visitors = GREATEST(unique_visitors, VALUES(unique_visitors))
+                """,
+                (date_str, source, medium, device, info["views"], len(info["uniques"])),
+            )
+
+        for (date_str, q_norm), cnt in search_counts.items():
+            cur.execute(
+                """
+                INSERT INTO analytics_daily_searches (metric_date, query_norm, searches_count, zero_results_count)
+                VALUES (%s, %s, %s, 0)
+                ON DUPLICATE KEY UPDATE
+                    searches_count = GREATEST(searches_count, VALUES(searches_count))
+                """,
+                (date_str, q_norm, cnt),
+            )
+
+        _upsert_state(cur, "nginx_backfill_v1_done", now_madrid.isoformat())
+
+    conn.commit()
+    return {
+        "skipped": False,
+        "parsed_requests": parsed_lines,
+        "daily_page_rows": len(page_counts),
+        "daily_source_rows": len(source_counts),
+        "daily_search_rows": len(search_counts),
+    }
 
 
 def rollup_daily_analytics(conn: Any) -> dict[str, int]:
@@ -50,8 +311,8 @@ def rollup_daily_analytics(conn: Any) -> dict[str, int]:
             GROUP BY DATE(created_at), path
             ON DUPLICATE KEY UPDATE
                 route_group = VALUES(route_group),
-                views = VALUES(views),
-                unique_visitors = VALUES(unique_visitors),
+                views = GREATEST(views, VALUES(views)),
+                unique_visitors = GREATEST(unique_visitors, VALUES(unique_visitors)),
                 apply_clicks = VALUES(apply_clicks),
                 cta_clicks = VALUES(cta_clicks)
             """
@@ -74,8 +335,8 @@ def rollup_daily_analytics(conn: Any) -> dict[str, int]:
               AND created_at >= DATE_SUB(CURDATE(), INTERVAL 2 DAY)
             GROUP BY DATE(created_at), source, utm_medium, device_type, country_code
             ON DUPLICATE KEY UPDATE
-                views = VALUES(views),
-                unique_visitors = VALUES(unique_visitors)
+                views = GREATEST(views, VALUES(views)),
+                unique_visitors = GREATEST(unique_visitors, VALUES(unique_visitors))
             """
         )
         sources_rows = int(cur.rowcount or 0)
@@ -95,7 +356,7 @@ def rollup_daily_analytics(conn: Any) -> dict[str, int]:
               AND created_at >= DATE_SUB(CURDATE(), INTERVAL 2 DAY)
             GROUP BY DATE(created_at), query_norm
             ON DUPLICATE KEY UPDATE
-                searches_count = VALUES(searches_count),
+                searches_count = GREATEST(searches_count, VALUES(searches_count)),
                 zero_results_count = VALUES(zero_results_count)
             """
         )
@@ -200,25 +461,36 @@ def export_ai_snapshot(conn: Any) -> dict[str, Any]:
     return payload
 
 
-def run_once() -> dict[str, Any]:
+def run_once(backfill: bool = True, force_backfill: bool = False) -> dict[str, Any]:
     load_agent_environment()
     conn = get_agents_db_connection(autocommit=False)
     try:
+        backfill_res = (
+            backfill_nginx_logs(conn, days=14, force=force_backfill)
+            if backfill
+            else {"skipped": True}
+        )
         rollup = rollup_daily_analytics(conn)
         snapshot = export_ai_snapshot(conn)
-        return {"rollup": rollup, "overview_30d": snapshot["overview_30d"]}
+        return {
+            "backfill": backfill_res,
+            "rollup": rollup,
+            "overview_30d": snapshot["overview_30d"],
+        }
     finally:
         conn.close()
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Rollup determinista de métricas sin PII")
-    parser.add_argument("--once", action="store_true", help="Ejecuta rollup, purga 30d y snapshot para IAs")
+    parser.add_argument("--once", action="store_true", help="Ejecuta backfill pendiente, rollup, purga 30d y snapshot")
+    parser.add_argument("--backfill-nginx", action="store_true", help="Ejecuta importación de los últimos 14 días de Nginx")
+    parser.add_argument("--force-backfill", action="store_true", help="Fuerza reimportación idempotente de Nginx")
     args = parser.parse_args(argv)
-    if not args.once:
+    if not args.once and not args.backfill_nginx:
         parser.print_help()
         return 2
-    res = run_once()
+    res = run_once(backfill=True, force_backfill=args.force_backfill)
     print(json.dumps(res, ensure_ascii=False))
     return 0
 

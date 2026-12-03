@@ -1,0 +1,202 @@
+import crypto from 'crypto';
+
+export type MetricEventType =
+  | 'pageview'
+  | 'apply_click'
+  | 'cta_click'
+  | 'search'
+  | 'checkout_start';
+
+export type MetricDeviceType = 'mobile' | 'tablet' | 'desktop' | 'unknown';
+
+const EXCLUDED_PREFIXES = ['/admin', '/api/', '/_next/', '/redirect/'];
+const EXCLUDED_EXACT = new Set([
+  '/robots.txt',
+  '/sitemap.xml',
+  '/manifest.webmanifest',
+  '/feed.xml',
+  '/favicon.ico',
+]);
+const STATIC_EXT_RE = /\.(?:css|js|mjs|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|xml|txt|json|pdf)$/i;
+const BOT_UA_RE =
+  /bot|crawl|spider|slurp|bingpreview|headless|playwright|puppeteer|curl|wget|python-requests|python-urllib|httpx|aiohttp|go-http-client|lighthouse|pagespeed|semrush|ahrefs|mj12bot|dotbot|yandex|baiduspider|facebookexternalhit|twitterbot|discordbot|telegrambot|slackbot|whatsapp|applebot|gptbot|claudebot|oai-searchbot|bytespider|petalbot/i;
+
+const MONETIZATION_PATHS = new Set([
+  '/publicar-oferta',
+  '/precios',
+  '/informe-mercado-it',
+  '/talento-premium',
+  '/publicidad',
+  '/afiliados-empresa',
+]);
+
+// Sal aleatoria en RAM rotada por día (nunca se persiste en BD ni en disco)
+const dailyEphemeralSalts = new Map<string, string>();
+
+export function getMadridDateKey(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Madrid',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+export function computeDailyVisitorHash(
+  ip: string,
+  userAgent: string,
+  dateKey: string = getMadridDateKey()
+): string {
+  let salt = dailyEphemeralSalts.get(dateKey);
+  if (!salt) {
+    dailyEphemeralSalts.clear();
+    salt = crypto.randomBytes(16).toString('hex');
+    dailyEphemeralSalts.set(dateKey, salt);
+  }
+  return crypto
+    .createHash('sha256')
+    .update(`${ip}|${userAgent.slice(0, 200)}|${salt}`)
+    .digest('hex');
+}
+
+export function normalizeMetricsPath(rawPath: string | null | undefined): string {
+  if (!rawPath || typeof rawPath !== 'string') return '/';
+  const withoutQuery = rawPath.split('?')[0].split('#')[0].trim();
+  if (!withoutQuery.startsWith('/')) return '/';
+  const collapsed = withoutQuery.replace(/\/{2,}/g, '/');
+  if (collapsed.length > 1 && collapsed.endsWith('/')) {
+    return collapsed.slice(0, 255).replace(/\/+$/, '') || '/';
+  }
+  return collapsed.slice(0, 255) || '/';
+}
+
+export function isExcludedMetricsPath(rawPath: string | null | undefined): boolean {
+  const path = normalizeMetricsPath(rawPath).toLowerCase();
+  if (EXCLUDED_EXACT.has(path)) return true;
+  if (EXCLUDED_PREFIXES.some((p) => path.startsWith(p))) return true;
+  if (path.endsWith('/opengraph-image') || path.endsWith('/twitter-image')) return true;
+  if (path.startsWith('/sitemaps/')) return true;
+  if (STATIC_EXT_RE.test(path)) return true;
+  return false;
+}
+
+export function classifyRouteGroup(rawPath: string): {
+  routeGroup: string;
+  entitySlug: string | null;
+} {
+  const path = normalizeMetricsPath(rawPath).toLowerCase();
+
+  if (path === '/' || path === '/en') {
+    return { routeGroup: 'home', entitySlug: null };
+  }
+  if (path.startsWith('/job/') || path.startsWith('/ofertas/')) {
+    const slug = path.split('/').filter(Boolean).pop() || null;
+    return { routeGroup: 'job', entitySlug: slug ? slug.slice(0, 180) : null };
+  }
+  if (path.startsWith('/blog/') || path.startsWith('/noticias/')) {
+    const slug = path.split('/').filter(Boolean).pop() || null;
+    return { routeGroup: 'editorial', entitySlug: slug ? slug.slice(0, 180) : null };
+  }
+  if (path === '/blog' || path === '/noticias' || path === '/tendencias') {
+    return { routeGroup: 'editorial', entitySlug: path.slice(1) };
+  }
+  if (
+    path.startsWith('/trabajo/') ||
+    path.startsWith('/trabajo-') ||
+    path.startsWith('/trabajos/') ||
+    path.startsWith('/empleo-tech/')
+  ) {
+    const slug = path.slice(1).replace(/\//g, ':').slice(0, 180) || null;
+    return { routeGroup: 'pseo_jobs', entitySlug: slug };
+  }
+  if (path === '/salarios' || path.startsWith('/salarios/')) {
+    const slug = path.split('/').filter(Boolean).slice(1).join(':') || 'index';
+    return { routeGroup: 'salaries', entitySlug: slug.slice(0, 180) };
+  }
+  if (path === '/glosario' || path.startsWith('/glosario/')) {
+    const slug = path.split('/').filter(Boolean).slice(1).join(':') || 'index';
+    return { routeGroup: 'glossary', entitySlug: slug.slice(0, 180) };
+  }
+  if (
+    path.startsWith('/comparar') ||
+    path.startsWith('/convertirse') ||
+    path.startsWith('/entrevistas') ||
+    path.startsWith('/certificaciones') ||
+    path.startsWith('/test-nivel')
+  ) {
+    const slug = path.slice(1).replace(/\//g, ':').slice(0, 180) || null;
+    return { routeGroup: 'resources', entitySlug: slug };
+  }
+  if (MONETIZATION_PATHS.has(path)) {
+    return { routeGroup: 'monetization', entitySlug: path.slice(1) };
+  }
+  return { routeGroup: 'other', entitySlug: null };
+}
+
+export function isLikelyBotUserAgent(ua: string | null | undefined): boolean {
+  if (!ua || typeof ua !== 'string' || ua.trim().length < 10) return true;
+  return BOT_UA_RE.test(ua);
+}
+
+export function classifyDeviceType(ua: string | null | undefined): MetricDeviceType {
+  if (!ua) return 'unknown';
+  const lower = ua.toLowerCase();
+  if (/ipad|tablet|playbook|silk/.test(lower) || (/android/.test(lower) && !/mobile/.test(lower))) {
+    return 'tablet';
+  }
+  if (/mobi|iphone|ipod|windows phone/.test(lower)) {
+    return 'mobile';
+  }
+  if (/windows|macintosh|linux|x11|cros/.test(lower)) {
+    return 'desktop';
+  }
+  return 'unknown';
+}
+
+export function normalizeReferrerHost(rawReferrer: string | null | undefined): string {
+  if (!rawReferrer || typeof rawReferrer !== 'string') return 'direct';
+  try {
+    const host = new URL(rawReferrer).hostname.toLowerCase().replace(/^www\./, '');
+    if (!host || host === 'portalempleoit.com' || host.endsWith('.portalempleoit.com')) {
+      return 'direct';
+    }
+    if (host === 'google.com' || host.startsWith('google.') || host.endsWith('.google.com')) {
+      return 'google';
+    }
+    if (host.includes('bing.com')) return 'bing';
+    if (host === 't.co' || host === 'x.com' || host.endsWith('twitter.com')) return 'x';
+    if (host.includes('linkedin.com') || host === 'lnkd.in') return 'linkedin';
+    if (host === 't.me' || host.includes('telegram.')) return 'telegram';
+    return host.slice(0, 120);
+  } catch {
+    return 'direct';
+  }
+}
+
+export function normalizeSearchQuery(rawQuery: string | null | undefined): string | null {
+  if (!rawQuery || typeof rawQuery !== 'string') return null;
+  const cleaned = rawQuery
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+  if (cleaned.length < 2) return null;
+  // Evitar registrar emails o URLs accidentales pegadas en la caja de búsqueda
+  if (cleaned.includes('@') || /^https?:\/\//i.test(cleaned)) return null;
+  return cleaned;
+}
+
+export function sanitizeUtmTag(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '')
+    .slice(0, 80);
+}
+
+export function sanitizeCountryCode(raw: string | null | undefined): string {
+  if (!raw || typeof raw !== 'string') return 'XX';
+  const upper = raw.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(upper) ? upper : 'XX';
+}
