@@ -7,7 +7,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:2fa": "rm -rf /tmp/fe-2fa-test && npx tsc --module commonjs --moduleResolution node --target es2022 --esModuleInterop --skipLibCheck --strict --outDir /tmp/fe-2fa-test lib/admin2fa.ts lib/rate-limit.ts tests/admin2fa.test.ts && echo '{\"type\":\"commonjs\"}' > /tmp/fe-2fa-test/package.json && node --test /tmp/fe-2fa-test/tests/admin2fa.test.js && rm -rf /tmp/fe-2fa-test"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",

@@ -41,6 +41,10 @@ jobs:
         working-directory: frontend
         run: npx tsc --noEmit
 
+      - name: Run Admin 2FA unit tests
+        working-directory: frontend
+        run: npm run test:2fa
+
       - name: Next.js build
         working-directory: frontend
         run: npm run build

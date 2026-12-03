@@ -43,7 +43,7 @@ function encodeRespCommand(args: string[]): string {
   return out;
 }
 
-async function execLocalRedisCommands(redisUrl: string, commands: string[][]): Promise<Array<number | string | null>> {
+export async function execLocalRedisCommands(redisUrl: string, commands: string[][]): Promise<Array<number | string | null>> {
   const parsed = new URL(redisUrl);
   const host = parsed.hostname || '127.0.0.1';
   const port = Number(parsed.port) || 6379;

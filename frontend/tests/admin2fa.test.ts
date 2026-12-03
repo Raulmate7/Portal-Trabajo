@@ -1,0 +1,146 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createAdmin2faChallenge,
+  decodeBase32,
+  generateTotpCode,
+  verifyAdmin2faChallenge,
+  verifyTotpCode,
+} from '../lib/admin2fa';
+
+// RFC 6238 SHA-1 test vector ("12345678901234567890" en Base32)
+const RFC_SECRET_B32 = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+const APP_SECRET = 'test_admin_session_secret_32chars_min';
+
+test('RFC 6238 Base32 decode y vector TOTP oficial', () => {
+  const decoded = decodeBase32(RFC_SECRET_B32).toString('utf8');
+  assert.equal(decoded, '12345678901234567890');
+
+  // En t=59s RFC 6238 SHA-1 da 94287082 -> 6 dígitos = 287082
+  const code = generateTotpCode(RFC_SECRET_B32, 59_000);
+  assert.equal(code, '287082');
+
+  // Tolerancia de ±1 ventana (30s)
+  assert.equal(verifyTotpCode(RFC_SECRET_B32, '287082', 1, 59_000).valid, true);
+  assert.equal(verifyTotpCode(RFC_SECRET_B32, '287082', 1, 75_000).valid, true);
+  assert.equal(verifyTotpCode(RFC_SECRET_B32, '287082', 1, 150_000).valid, false);
+});
+
+test('OTP Telegram: aprueba código correcto una sola vez y bloquea replay', async () => {
+  const now = 1_700_000_000_000;
+  const challenge = createAdmin2faChallenge(APP_SECRET, now);
+
+  const ok = await verifyAdmin2faChallenge({
+    challengeToken: challenge.challengeToken,
+    code: challenge.otpCode,
+    secretKey: APP_SECRET,
+    totpSecret: RFC_SECRET_B32,
+    nowMs: now + 10_000,
+  });
+  assert.equal(ok.valid, true);
+  assert.equal(ok.method, 'telegram');
+
+  const replay = await verifyAdmin2faChallenge({
+    challengeToken: challenge.challengeToken,
+    code: challenge.otpCode,
+    secretKey: APP_SECRET,
+    totpSecret: RFC_SECRET_B32,
+    nowMs: now + 15_000,
+  });
+  assert.equal(replay.valid, false);
+  assert.equal(replay.reason, 'already_used');
+});
+
+test('Bloquea reto tras 3 códigos incorrectos aunque luego se envíe el bueno', async () => {
+  const now = 1_700_000_100_000;
+  const challenge = createAdmin2faChallenge(APP_SECRET, now);
+  const wrongCode = challenge.otpCode === '000000' ? '111111' : '000000';
+
+  const a1 = await verifyAdmin2faChallenge({
+    challengeToken: challenge.challengeToken,
+    code: wrongCode,
+    secretKey: APP_SECRET,
+    nowMs: now + 1000,
+  });
+  assert.equal(a1.valid, false);
+  assert.equal(a1.attemptsRemaining, 2);
+
+  const a2 = await verifyAdmin2faChallenge({
+    challengeToken: challenge.challengeToken,
+    code: wrongCode,
+    secretKey: APP_SECRET,
+    nowMs: now + 2000,
+  });
+  assert.equal(a2.valid, false);
+  assert.equal(a2.attemptsRemaining, 1);
+
+  const a3 = await verifyAdmin2faChallenge({
+    challengeToken: challenge.challengeToken,
+    code: wrongCode,
+    secretKey: APP_SECRET,
+    nowMs: now + 3000,
+  });
+  assert.equal(a3.valid, false);
+  assert.equal(a3.attemptsRemaining, 0);
+
+  const afterLock = await verifyAdmin2faChallenge({
+    challengeToken: challenge.challengeToken,
+    code: challenge.otpCode,
+    secretKey: APP_SECRET,
+    nowMs: now + 4000,
+  });
+  assert.equal(afterLock.valid, false);
+  assert.equal(afterLock.reason, 'already_used');
+});
+
+test('Respaldo TOTP funciona si Telegram falla y evita reuso en la misma ventana', async () => {
+  const now = 1_700_000_200_000;
+  const challenge1 = createAdmin2faChallenge(APP_SECRET, now);
+  const totpCode = generateTotpCode(RFC_SECRET_B32, now);
+
+  const backupOk = await verifyAdmin2faChallenge({
+    challengeToken: challenge1.challengeToken,
+    code: totpCode,
+    secretKey: APP_SECRET,
+    totpSecret: RFC_SECRET_B32,
+    nowMs: now,
+  });
+  assert.equal(backupOk.valid, true);
+  assert.equal(backupOk.method, 'totp');
+
+  // Reusar exactamente el mismo TOTP en un segundo reto dentro de la misma ventana debe rechazarse
+  const challenge2 = createAdmin2faChallenge(APP_SECRET, now + 5000);
+  const totpReplay = await verifyAdmin2faChallenge({
+    challengeToken: challenge2.challengeToken,
+    code: totpCode,
+    secretKey: APP_SECRET,
+    totpSecret: RFC_SECRET_B32,
+    nowMs: now + 5000,
+  });
+  assert.equal(totpReplay.valid, false);
+  assert.equal(totpReplay.reason, 'totp_replayed');
+});
+
+test('Rechaza firma manipulada o reto caducado', async () => {
+  const now = 1_700_000_300_000;
+  const challenge = createAdmin2faChallenge(APP_SECRET, now);
+  const tampered = `${challenge.challengeToken.slice(0, -1)}f`;
+
+  const badSig = await verifyAdmin2faChallenge({
+    challengeToken: tampered,
+    code: challenge.otpCode,
+    secretKey: APP_SECRET,
+    nowMs: now + 1000,
+  });
+  assert.equal(badSig.valid, false);
+  assert.equal(badSig.reason, 'invalid_signature');
+
+  const expired = await verifyAdmin2faChallenge({
+    challengeToken: challenge.challengeToken,
+    code: challenge.otpCode,
+    secretKey: APP_SECRET,
+    nowMs: now + 6 * 60 * 1000,
+  });
+  assert.equal(expired.valid, false);
+  assert.equal(expired.reason, 'expired');
+});
