@@ -209,6 +209,9 @@ def run_sandbox_dryrun_and_tests(rel_path: str, fn_name: str, patched_code: str)
             tmp_backend,
             ignore=shutil.ignore_patterns("venv", "__pycache__", ".pytest_cache", "*.pyc"),
         )
+        scripts_dir = REPO_ROOT / "scripts"
+        if scripts_dir.is_dir():
+            shutil.copytree(scripts_dir, Path(tmp_dir) / "scripts")
         target_file = tmp_backend / rel_path
         target_file.write_text(patched_code, encoding="utf-8")
 
