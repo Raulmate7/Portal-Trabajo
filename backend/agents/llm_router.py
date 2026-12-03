@@ -26,23 +26,26 @@ PROFILE_CALIBRATED_JUDGE = "CALIBRATED_JUDGE"
 
 DEFAULT_CHAINS: dict[str, tuple[str, ...]] = {
     PROFILE_FAST_STRUCTURED: (
-        "groq:llama-3.3-70b-versatile",
-        "groq:qwen/qwen3-32b",
+        "groq:qwen/qwen3.8-27b",
+        "groq:openai/gpt-oss-20b",
         "gemini:gemini-3.5-flash-lite",
         "gemini:gemini-3.8-flash",
         "gemini:gemma-4-31b-it",
-        "openrouter:meta-llama/llama-3.3-70b-instruct:free",
+        "openrouter:openrouter/free",
     ),
     PROFILE_EDITORIAL_AND_FORENSICS: (
         "gemini:gemini-4-hydrogen",
         "gemini:gemini-3.8-flash",
-        "groq:llama-3.3-70b-versatile",
-        "openrouter:meta-llama/llama-3.3-70b-instruct:free",
+        "groq:openai/gpt-oss-120b",
+        "groq:qwen/qwen3.8-27b",
+        "openrouter:openrouter/free",
     ),
     PROFILE_CALIBRATED_JUDGE: (
         "gemini_decision:gemini-decision-1",
-        "groq:qwen/qwen3-32b",
+        "groq:qwen/qwen3.8-27b",
+        "groq:openai/gpt-oss-120b",
         "gemini:gemini-3.5-flash-lite",
+        "openrouter:openrouter/free",
     ),
 }
 
@@ -392,7 +395,12 @@ class FreeLLMRouter:
                 return validated, meta
             except Exception as exc:
                 err_txt = str(exc)
-                if "429" in err_txt or "RESOURCE_EXHAUSTED" in err_txt:
+                if (
+                    "429" in err_txt
+                    or "402" in err_txt
+                    or "RESOURCE_EXHAUSTED" in err_txt
+                    or "prepayment" in err_txt.lower()
+                ):
                     self._rate_limited_providers.add(provider)
                 continue
 
@@ -442,7 +450,12 @@ class FreeLLMRouter:
                 )
             except Exception as exc:
                 err_txt = str(exc)
-                if "429" in err_txt or "RESOURCE_EXHAUSTED" in err_txt:
+                if (
+                    "429" in err_txt
+                    or "402" in err_txt
+                    or "RESOURCE_EXHAUSTED" in err_txt
+                    or "prepayment" in err_txt.lower()
+                ):
                     self._rate_limited_providers.add(provider)
                 continue
         return None
