@@ -215,6 +215,10 @@ class CursorWrapper:
             if n_sub > 0:
                 returning_requested = True
 
+        # 6. Escapar '%' literales (ej. LIKE '%@deleted.local') cuando pymysql formatea vars
+        if vars:
+            mysql_query = re.sub(r'(?<!%)%(?![%s(])', '%%', mysql_query)
+
         return mysql_query, vars, returning_requested
 
     def _run_with_mapped_errors(self, fn, *args):

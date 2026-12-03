@@ -70,30 +70,35 @@ def run_reactivation():
     # 2. SELECCIONAR SUSCRIPTORES PARA REACTIVACIÓN (inactivos >= 30 días y sin aperturas en 30 días)
     limit_date_30 = datetime.now() - timedelta(days=30)
 
-    cur.execute("""
-        SELECT email, tech_keywords FROM subscribers 
-        WHERE (last_sent_at < %s OR (last_sent_at IS NULL AND created_at < %s))
-          AND (onboarding_stage IS NULL OR onboarding_stage >= 2)
-          AND email IS NOT NULL
-          AND email NOT LIKE '%@deleted.local'
-          AND is_active = TRUE
-          AND confirmed_at IS NOT NULL
-          AND (frequency IS NULL OR frequency != 'once')
-          AND NOT EXISTS (
-            SELECT 1 FROM email_suppression_list esl
-            WHERE esl.email_hash = SHA2(LOWER(TRIM(subscribers.email)), 256)
-          )
-          AND NOT EXISTS (
-            SELECT 1 FROM users u
-            WHERE u.email = subscribers.email
-              AND u.email_notifications_enabled = FALSE
-          )
-          AND email NOT IN (
-              SELECT DISTINCT email FROM email_tracking WHERE opened_at > %s
-          )
-    """, (limit_date_30, limit_date_30, limit_date_30))
-    
-    pending_reactivation = cur.fetchall()
+    try:
+        cur.execute("""
+            SELECT email, tech_keywords FROM subscribers 
+            WHERE (last_sent_at < %s OR (last_sent_at IS NULL AND created_at < %s))
+              AND (onboarding_stage IS NULL OR onboarding_stage >= 2)
+              AND email IS NOT NULL
+              AND email NOT LIKE '%%@deleted.local'
+              AND is_active = TRUE
+              AND confirmed_at IS NOT NULL
+              AND (frequency IS NULL OR frequency != 'once')
+              AND NOT EXISTS (
+                SELECT 1 FROM email_suppression_list esl
+                WHERE esl.email_hash = SHA2(LOWER(TRIM(subscribers.email)), 256)
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM users u
+                WHERE u.email = subscribers.email
+                  AND u.email_notifications_enabled = FALSE
+              )
+              AND email NOT IN (
+                  SELECT DISTINCT email FROM email_tracking WHERE opened_at > %s
+              )
+        """, (limit_date_30, limit_date_30, limit_date_30))
+        pending_reactivation = cur.fetchall()
+    except Exception as e:
+        print(f"❌ Error consultando suscriptores para reactivación: {e}")
+        cur.close()
+        conn.close()
+        return
     
     if not pending_reactivation:
         print("💤 No hay suscriptores pendientes de reactivación.")

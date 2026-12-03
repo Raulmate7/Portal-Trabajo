@@ -1,0 +1,249 @@
+"""Agente 7 (base Fase 2): Vigía (watchdog_maintainer en modo observabilidad 0 tokens)."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import requests
+
+from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
+from agents.db import build_agent_database_url, record_agent_event
+
+
+MADRID_TZ = ZoneInfo("Europe/Madrid")
+
+
+class WatchdogAgent(BaseAgentRunner):
+    """Monitoriza salud web, BD, Redis, túnel público, disco NVMe, backups R2 y SEO."""
+
+    agent_key = "watchdog_maintainer"
+    lock_ttl_seconds = 300
+    default_max_runs_per_day = 120  # Cada 15 min = 96/día + manuales
+
+    def _check_local_web(self) -> dict[str, Any]:
+        health_url = os.getenv("LOCAL_HEALTH_URL", "http://127.0.0.1:3000/api/health")
+        deep_url = os.getenv("LOCAL_DEEP_HEALTH_URL", "http://127.0.0.1:3000/api/health/deep")
+        secret = os.getenv("HEALTH_CHECK_SECRET") or os.getenv("CRON_SECRET") or ""
+
+        local_ok = False
+        deep_status = "unknown"
+        db_latency_ms = None
+        active_jobs = None
+
+        try:
+            r = requests.get(health_url, timeout=5)
+            local_ok = r.status_code == 200
+        except Exception as exc:
+            return {"local_ok": False, "error": str(exc)[:150]}
+
+        if secret:
+            try:
+                dr = requests.get(deep_url, headers={"x-health-secret": secret}, timeout=8)
+                payload = dr.json() if dr.content else {}
+                deep_status = payload.get("status", f"http_{dr.status_code}")
+                db_latency_ms = payload.get("db_latency_ms")
+                active_jobs = payload.get("active_jobs")
+            except Exception as exc:
+                deep_status = f"error:{str(exc)[:80]}"
+
+        return {
+            "local_ok": local_ok,
+            "deep_status": deep_status,
+            "db_latency_ms": db_latency_ms,
+            "active_jobs": active_jobs,
+        }
+
+    def _check_public_url(self) -> tuple[bool, int | str]:
+        public_url = os.getenv("PUBLIC_HEALTH_URL", "https://portalempleoit.com/api/health")
+        try:
+            r = requests.get(public_url, timeout=10)
+            return r.status_code == 200, r.status_code
+        except Exception as exc:
+            return False, str(exc)[:120]
+
+    def _check_redis(self) -> bool:
+        try:
+            import socket
+
+            host = os.getenv("REDIS_HOST", "127.0.0.1")
+            port = int(os.getenv("REDIS_PORT", "6379"))
+            with socket.create_connection((host, port), timeout=2) as sock:
+                sock.sendall(b"PING\r\n")
+                resp = sock.recv(16)
+                return b"PONG" in resp
+        except Exception:
+            return False
+
+    def _check_disk(self) -> dict[str, Any]:
+        usage = shutil.disk_usage("/")
+        used_pct = round((usage.used / usage.total) * 100, 1) if usage.total else 0.0
+        free_gb = round(usage.free / (1024**3), 2)
+        return {"used_pct": used_pct, "free_gb": free_gb}
+
+    def _check_backups(self) -> dict[str, Any]:
+        backup_dir = Path(os.getenv("BACKUP_DIR", "/var/backups/proyecto_empleo/mysql"))
+        rclone_cfg = Path(os.getenv("RCLONE_CONFIG", "/etc/proyecto_empleo/rclone.conf"))
+        remote_dest = os.getenv("BACKUP_REMOTE_DEST", "r2:portal-empleo-backups/mysql").strip()
+
+        local_ok = False
+        latest_local = None
+        cutoff = time.time() - (26 * 3600)
+
+        if backup_dir.is_dir():
+            age_files = sorted(backup_dir.glob("*.sql.gz.age"), key=lambda p: p.stat().st_mtime, reverse=True)
+            if age_files:
+                latest_local = age_files[0].name
+                local_ok = age_files[0].stat().st_mtime >= cutoff
+
+        r2_ok = None
+        if rclone_cfg.is_file() and remote_dest:
+            try:
+                proc = subprocess.run(
+                    ["rclone", "lsf", "--config", str(rclone_cfg), "--max-age", "26h", remote_dest],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=False,
+                )
+                if proc.returncode == 0:
+                    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip().endswith(".age")]
+                    r2_ok = len(lines) > 0
+                else:
+                    r2_ok = False
+            except Exception:
+                r2_ok = False
+
+        return {"local_age_ok": local_ok, "latest_local": latest_local, "r2_26h_ok": r2_ok}
+
+    def execute(self, context: AgentContext) -> AgentRunResult:
+        db_url = build_agent_database_url()
+        if db_url:
+            os.environ["DATABASE_URL"] = db_url
+
+        checks_done = 0
+        checks_failed = 0
+
+        web_info = self._check_local_web()
+        checks_done += 1
+
+        public_ok, public_detail = self._check_public_url()
+        checks_done += 1
+
+        redis_ok = self._check_redis()
+        checks_done += 1
+
+        disk_info = self._check_disk()
+        checks_done += 1
+
+        backup_info = self._check_backups()
+        checks_done += 1
+
+        # P0: Caída web local o pública (único aviso inmediato 24h)
+        if not web_info.get("local_ok") or not public_ok or web_info.get("deep_status") == "error":
+            checks_failed += 1
+            record_agent_event(
+                context.conn,
+                self.agent_key,
+                "critical_p0",
+                "portal_outage_p0",
+                "CAÍDA P0: portalempleoit.com o MySQL/Next.js no responden correctamente",
+                details={"web": web_info, "public_ok": public_ok, "public_detail": public_detail},
+                run_id=context.run_id,
+                requires_human_review=True,
+                telegram_delivery="queued_window",
+            )
+
+        if not redis_ok:
+            checks_failed += 1
+            record_agent_event(
+                context.conn,
+                self.agent_key,
+                "warn",
+                "redis_unreachable",
+                "Redis (127.0.0.1:6379) no responde a PING",
+                run_id=context.run_id,
+                telegram_delivery="queued_window",
+            )
+
+        if disk_info["used_pct"] >= 92.0:
+            checks_failed += 1
+            record_agent_event(
+                context.conn,
+                self.agent_key,
+                "critical_p0",
+                "disk_critical",
+                f"Disco raíz al {disk_info['used_pct']}% ({disk_info['free_gb']} GB libres)",
+                details=disk_info,
+                run_id=context.run_id,
+                requires_human_review=True,
+                telegram_delivery="queued_window",
+            )
+        elif disk_info["used_pct"] >= 80.0:
+            record_agent_event(
+                context.conn,
+                self.agent_key,
+                "warn",
+                "disk_warning",
+                f"Disco raíz al {disk_info['used_pct']}% ({disk_info['free_gb']} GB libres)",
+                details=disk_info,
+                run_id=context.run_id,
+                telegram_delivery="queued_window",
+            )
+
+        # Chequeo de backups R2/local solo alerta en horario diurno o fallo explícito
+        if backup_info["local_age_ok"] is False or backup_info["r2_26h_ok"] is False:
+            checks_failed += 1
+            record_agent_event(
+                context.conn,
+                self.agent_key,
+                "error",
+                "backup_missing_26h",
+                "Falta backup MySQL cifrado reciente (<26h) en local o Cloudflare R2",
+                details=backup_info,
+                run_id=context.run_id,
+                requires_human_review=True,
+                telegram_delivery="queued_window",
+            )
+
+        # Auditoría diaria SEO/schemas (06:30 o disparo manual)
+        seo_audit_ran = False
+        now_madrid = datetime.now(MADRID_TZ)
+        if context.trigger_type in ("manual_admin", "manual_telegram") or (now_madrid.hour == 6 and 25 <= now_madrid.minute <= 45):
+            try:
+                import monitor_search_console
+
+                monitor_search_console.main()
+                seo_audit_ran = True
+            except Exception as seo_exc:
+                record_agent_event(
+                    context.conn,
+                    self.agent_key,
+                    "warn",
+                    "seo_monitor_failed",
+                    f"Fallo en monitor_search_console: {str(seo_exc)[:140]}",
+                    run_id=context.run_id,
+                    telegram_delivery="queued_window",
+                )
+
+        return AgentRunResult(
+            status="success" if checks_failed == 0 else "partial",
+            items_processed=checks_done,
+            items_succeeded=checks_done - checks_failed,
+            items_failed=checks_failed,
+            metrics={
+                "web": web_info,
+                "public_ok": public_ok,
+                "public_detail": public_detail,
+                "redis_ok": redis_ok,
+                "disk": disk_info,
+                "backups": backup_info,
+                "seo_audit_ran": seo_audit_ran,
+            },
+        )

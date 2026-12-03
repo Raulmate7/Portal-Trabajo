@@ -90,6 +90,15 @@ export default function CookieBanner() {
     }
   };
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.cookieBannerOpen = show ? '1' : '0';
+    window.dispatchEvent(new CustomEvent('cookie_banner_visibility', { detail: { visible: show } }));
+    return () => {
+      document.documentElement.dataset.cookieBannerOpen = '0';
+    };
+  }, [show]);
+
   const notifyConsentUpdate = (prefs: CookiePreferences) => {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('cookie_consent_updated', { detail: prefs }));

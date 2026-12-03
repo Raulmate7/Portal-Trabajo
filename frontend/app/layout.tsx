@@ -95,7 +95,14 @@ export const metadata: Metadata = {
     images: [`${BASE_URL}/og-image.png`],
   },
   icons: {
-    icon: "/favicon.ico",
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
   },
   alternates: {
     canonical: BASE_URL,
@@ -356,11 +363,11 @@ export default async function RootLayout({
           }}
         />
       </head>
-      <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-[var(--accent-tint)] selection:text-[var(--accent-primary)] transition-colors duration-200`}>
-        <Suspense fallback={<div className="fixed top-0 inset-x-0 z-40 h-[var(--nav)] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]" />}>
+      <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased min-h-dvh flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-[var(--accent-tint)] selection:text-[var(--accent-primary)] transition-colors duration-200`}>
+        <Suspense fallback={<div className="fixed top-0 inset-x-0 z-40 h-[var(--nav-total)] pt-[var(--safe-top)] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]" />}>
           <Header defaultLang={systemLang} />
         </Suspense>
-        <div id="top" className="flex-grow pt-[var(--nav)]">
+        <div id="top" className="flex-grow pt-[var(--nav-total)]">
           {children}
         </div>
         <Footer />

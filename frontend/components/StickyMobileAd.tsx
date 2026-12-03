@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import AdBanner from './AdBanner';
 
+const EXCLUDED_PREFIXES = ['/publicar-oferta', '/precios', '/publicidad', '/comparar-ofertas'];
+
 export default function StickyMobileAd() {
   const [isVisible, setIsVisible] = useState(false);
   const pathname = usePathname();
@@ -23,19 +25,21 @@ export default function StickyMobileAd() {
       }
     };
 
-    // Solo mostrar después de 3 segundos de carga si el usuario otorgó consentimiento publicitario (Art. 22.2 LSSI)
-    const timer = setTimeout(() => {
-      const excludedPaths = ['/publicar-oferta', '/precios', '/publicidad'];
-      const isExcluded = excludedPaths.some(path => pathname?.startsWith(path));
+    const isBlockedContext = (): boolean => {
+      const isExcluded = EXCLUDED_PREFIXES.some((path) => pathname?.startsWith(path));
+      const bannerOpen = document.documentElement.dataset.cookieBannerOpen === '1';
+      return isExcluded || bannerOpen;
+    };
 
-      if (!isExcluded && checkAdConsent()) {
+    // Solo mostrar después de 3 segundos de carga si hay consentimiento publicitario y sin banner activo
+    const timer = setTimeout(() => {
+      if (!isBlockedContext() && checkAdConsent()) {
         setIsVisible(true);
       }
     }, 3000);
 
     const onConsent = (event: Event) => {
-      const excludedPaths = ['/publicar-oferta', '/precios', '/publicidad'];
-      if (excludedPaths.some(path => pathname?.startsWith(path))) {
+      if (isBlockedContext()) {
         setIsVisible(false);
         return;
       }
@@ -47,13 +51,31 @@ export default function StickyMobileAd() {
       }
     };
 
+    const onBannerVisibility = (event: Event) => {
+      const customEvent = event as CustomEvent<{ visible?: boolean }>;
+      if (customEvent.detail?.visible) {
+        setIsVisible(false);
+      } else if (!isBlockedContext() && checkAdConsent()) {
+        setIsVisible(true);
+      }
+    };
+
     window.addEventListener('cookie_consent_updated', onConsent);
+    window.addEventListener('cookie_banner_visibility', onBannerVisibility);
 
     return () => {
       clearTimeout(timer);
       window.removeEventListener('cookie_consent_updated', onConsent);
+      window.removeEventListener('cookie_banner_visibility', onBannerVisibility);
     };
   }, [pathname]);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--bottom-sticky-offset', isVisible ? '104px' : '0px');
+    return () => {
+      document.documentElement.style.setProperty('--bottom-sticky-offset', '0px');
+    };
+  }, [isVisible]);
 
   // Si cambia la ruta, resetear visibilidad para la nueva página
   useEffect(() => {
@@ -67,10 +89,11 @@ export default function StickyMobileAd() {
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 bg-[var(--bg-surface)]/95 backdrop-blur-md border-t border-[var(--border-subtle)] shadow-[0_-4px_10px_rgba(0,0,0,0.05)] md:hidden py-2 px-4 transition-all duration-300 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       <div className="max-w-md mx-auto relative flex flex-col items-center">
-        {/* Botón de cierre superior derecho */}
+        {/* Botón de cierre superior derecho (>= 44x44px táctil) */}
         <button
+          type="button"
           onClick={() => setIsVisible(false)}
-          className="absolute -top-8 right-1 w-11 h-11 bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] transition-colors rounded-full flex items-center justify-center text-[var(--text-primary)] text-[14px] font-medium border border-[var(--border-subtle)] cursor-pointer shadow-sm"
+          className="absolute -top-9 right-1 w-11 h-11 bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] transition-colors rounded-full flex items-center justify-center text-[var(--text-primary)] text-[14px] font-medium border border-[var(--border-subtle)] cursor-pointer shadow-sm"
           aria-label="Cerrar Anuncio"
         >
           ✕
@@ -83,11 +106,7 @@ export default function StickyMobileAd() {
 
         {/* Contenedor de Anuncio en modo RAW */}
         <div className="w-full flex justify-center items-center min-h-[50px] max-h-[100px] overflow-hidden">
-          <AdBanner 
-            variant="inline" 
-            slot={slotId} 
-            raw={true}
-          />
+          <AdBanner variant="inline" slot={slotId} raw={true} />
         </div>
       </div>
     </div>

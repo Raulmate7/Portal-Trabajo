@@ -1,0 +1,145 @@
+"""Supervisor ligero 24/7 (portal-agents.service) que lanza los agentes como subprocesos aislados."""
+
+from __future__ import annotations
+
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from agents.db import load_agent_environment
+
+
+MADRID_TZ = ZoneInfo("Europe/Madrid")
+TICK_SECONDS = 15
+
+
+def sd_notify(message: str) -> None:
+    """Notifica a systemd (READY=1, WATCHDOG=1) sin dependencias externas."""
+    notify_socket = os.getenv("NOTIFY_SOCKET")
+    if not notify_socket:
+        return
+    addr = "\0" + notify_socket[1:] if notify_socket.startswith("@") else notify_socket
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.connect(addr)
+            sock.sendall(message.encode("utf-8"))
+    except Exception:
+        pass
+
+
+@dataclass
+class AgentScheduleRule:
+    agent_key: str
+    timeout_sec: int
+    every_minutes: int | None = None
+    hours: tuple[int, ...] | None = None
+    minute: int = 0
+
+
+SCHEDULE_RULES: tuple[AgentScheduleRule, ...] = (
+    AgentScheduleRule("watchdog_maintainer", timeout_sec=180, every_minutes=15),
+    AgentScheduleRule("scout", timeout_sec=900, hours=(2, 6, 10, 14, 18, 22), minute=0),
+    AgentScheduleRule("freshness", timeout_sec=420, hours=(4,), minute=0),
+    AgentScheduleRule("messenger", timeout_sec=300, every_minutes=1),
+)
+
+
+class AgentOrchestrator:
+    """Planifica y ejecuta subprocesos aislados por agente con nice -n 10 y timeout duro."""
+
+    def __init__(self) -> None:
+        load_agent_environment()
+        self.running = True
+        self.active_procs: dict[str, tuple[subprocess.Popen[str], float, int]] = {}
+        self.last_slot_dispatched: dict[str, str] = {}
+        venv_py = BACKEND_DIR / "venv" / "bin" / "python3"
+        self.python_bin = str(venv_py) if venv_py.exists() else sys.executable
+
+    def stop(self, *_args: object) -> None:
+        self.running = False
+
+    def _slot_key(self, rule: AgentScheduleRule, now: datetime) -> str | None:
+        if rule.every_minutes is not None:
+            if rule.every_minutes == 1:
+                return now.strftime("%Y-%m-%d %H:%M")
+            bucket = (now.minute // rule.every_minutes) * rule.every_minutes
+            return f"{now.strftime('%Y-%m-%d %H')}:{bucket:02d}"
+        if rule.hours is not None and now.hour in rule.hours and now.minute >= rule.minute:
+            return f"{now.strftime('%Y-%m-%d')} {now.hour:02d}:{rule.minute:02d}"
+        return None
+
+    def _spawn(self, agent_key: str, trigger: str, timeout_sec: int) -> None:
+        if agent_key in self.active_procs:
+            return
+        cmd = ["nice", "-n", "10", self.python_bin, "-m", "agents.cli", "--run", agent_key, "--trigger", trigger]
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(BACKEND_DIR),
+            env=dict(os.environ),
+            stdout=sys.stdout,
+            stderr=sys.stderr,
+            text=True,
+        )
+        self.active_procs[agent_key] = (proc, time.monotonic(), timeout_sec)
+
+    def _reap_finished(self) -> None:
+        done_keys: list[str] = []
+        for key, (proc, started, timeout_sec) in self.active_procs.items():
+            ret = proc.poll()
+            if ret is not None:
+                done_keys.append(key)
+                if key == "scout" and ret == 0:
+                    # Disparar messenger tras scout para publicar nuevas ofertas si las hubiera
+                    if "messenger" not in self.active_procs:
+                        self._spawn("messenger", "event", 300)
+            elif (time.monotonic() - started) > timeout_sec:
+                print(f"⏱️ Timeout duro ({timeout_sec}s) en subproceso '{key}'. Terminando...")
+                proc.kill()
+                proc.wait(timeout=5)
+                done_keys.append(key)
+        for k in done_keys:
+            self.active_procs.pop(k, None)
+
+    def tick(self, now: datetime | None = None) -> None:
+        self._reap_finished()
+        current = now or datetime.now(MADRID_TZ)
+        for rule in SCHEDULE_RULES:
+            slot = self._slot_key(rule, current)
+            if slot and self.last_slot_dispatched.get(rule.agent_key) != slot:
+                self.last_slot_dispatched[rule.agent_key] = slot
+                self._spawn(rule.agent_key, "schedule", rule.timeout_sec)
+
+    def run_forever(self) -> int:
+        signal.signal(signal.SIGTERM, self.stop)
+        signal.signal(signal.SIGINT, self.stop)
+        sd_notify("READY=1")
+        print("🧭 Supervisor 24/7 (portal-agents) iniciado.")
+
+        while self.running:
+            try:
+                self.tick()
+                sd_notify("WATCHDOG=1")
+            except Exception as exc:
+                print(f"⚠️ Error en bucle del supervisor: {exc}")
+            time.sleep(TICK_SECONDS)
+
+        for key, (proc, _st, _to) in list(self.active_procs.items()):
+            print(f"🛑 Deteniendo subproceso '{key}'...")
+            proc.terminate()
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(AgentOrchestrator().run_forever())

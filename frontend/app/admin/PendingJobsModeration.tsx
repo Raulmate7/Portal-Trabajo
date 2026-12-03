@@ -94,19 +94,20 @@ export default function PendingJobsModeration({
             e.preventDefault();
             fetchPage(1, searchQuery);
           }}
-          className="flex items-center gap-2"
+          className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto"
         >
           <input
             type="search"
+            enterKeyHint="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar título o empresa..."
-            className="min-h-[44px] px-3.5 text-[14px] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+            className="min-h-[44px] w-full sm:w-64 px-3.5 text-[16px] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
           />
           <button
             type="submit"
             disabled={loadingList}
-            className="btn-primary min-h-[44px] px-4 text-[13px] disabled:opacity-50 cursor-pointer"
+            className="btn-primary min-h-[44px] px-4 text-[14px] disabled:opacity-50 cursor-pointer shrink-0"
           >
             {loadingList ? '...' : 'Buscar'}
           </button>
@@ -173,12 +174,12 @@ export default function PendingJobsModeration({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex items-center gap-2.5 w-full lg:w-auto shrink-0">
                   <button
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleAction(job, 'approve')}
-                    className="min-h-[44px] px-4 rounded-[var(--r-btn)] bg-[var(--status-emerald)] hover:opacity-90 text-white text-[13px] font-medium transition-opacity disabled:opacity-50 cursor-pointer"
+                    className="min-h-[44px] w-full lg:w-auto px-4 rounded-[var(--r-btn)] bg-[var(--status-emerald)] hover:opacity-90 text-white text-[13px] font-medium transition-opacity disabled:opacity-50 cursor-pointer"
                   >
                     {isBusy ? 'Procesando...' : '✓ Aprobar y Publicar'}
                   </button>
@@ -186,7 +187,7 @@ export default function PendingJobsModeration({
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleAction(job, 'reject')}
-                    className="min-h-[44px] px-4 rounded-[var(--r-btn)] bg-[var(--status-danger-tint)] hover:opacity-90 text-[var(--status-danger)] border border-[var(--border-subtle)] text-[13px] font-medium transition-opacity disabled:opacity-50 cursor-pointer"
+                    className="min-h-[44px] w-full lg:w-auto px-4 rounded-[var(--r-btn)] bg-[var(--status-danger-tint)] hover:opacity-90 text-[var(--status-danger)] border border-[var(--border-subtle)] text-[13px] font-medium transition-opacity disabled:opacity-50 cursor-pointer"
                   >
                     ✕ Rechazar
                   </button>

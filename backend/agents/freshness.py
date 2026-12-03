@@ -1,0 +1,347 @@
+"""Agente 3: Frescura (freshness) — 100 % Python asíncrono (0 tokens)."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+import time
+from datetime import datetime, timedelta
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+
+from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
+from agents.db import build_agent_database_url, record_agent_event
+from agents.scout import trigger_internal_revalidate
+from logic.slug import get_job_slug
+from logic.ssrf import is_safe_public_url
+
+
+DEFAULT_CHECK_BATCH = 250
+MAX_CONCURRENT_CHECKS = 5
+PER_DOMAIN_MIN_DELAY_SEC = 0.5
+BOT_UA = "PortalTrabajoIT-Bot/1.0 (+https://portalempleoit.com/bot)"
+
+
+async def check_single_url_status(
+    client: httpx.AsyncClient,
+    url: str,
+    domain_locks: dict[str, asyncio.Lock],
+    domain_last_ts: dict[str, float],
+) -> str:
+    """Verifica el estado HTTP de una URL externa respetando anti-SSRF y rate-limit por dominio.
+
+    Retorna: 'alive' | 'dead' (404/410) | 'unknown' (timeout/red/rate-limit).
+    """
+    if not is_safe_public_url(url, resolve_dns=True):
+        return "unknown"
+
+    domain = (urlparse(url).hostname or "").lower()
+    lock = domain_locks.setdefault(domain, asyncio.Lock())
+    async with lock:
+        elapsed = time.monotonic() - domain_last_ts.get(domain, 0.0)
+        if elapsed < PER_DOMAIN_MIN_DELAY_SEC:
+            await asyncio.sleep(PER_DOMAIN_MIN_DELAY_SEC - elapsed)
+        domain_last_ts[domain] = time.monotonic()
+
+    try:
+        resp = await client.head(url, headers={"User-Agent": BOT_UA})
+        if resp.status_code in (404, 410):
+            return "dead"
+        if resp.status_code in (403, 405, 501):
+            get_resp = await client.get(
+                url,
+                headers={"User-Agent": BOT_UA, "Range": "bytes=0-4095"},
+            )
+            if get_resp.status_code in (404, 410):
+                return "dead"
+            if 200 <= get_resp.status_code < 400:
+                return "alive"
+            return "unknown"
+        if 200 <= resp.status_code < 400:
+            return "alive"
+        return "unknown"
+    except Exception:
+        return "unknown"
+
+
+async def verify_urls_batch(rows: list[tuple[str, str]]) -> dict[str, str]:
+    """Comprueba hasta 250 URLs concurrentemente (máx. 5 conexiones simultáneas)."""
+    sem = asyncio.Semaphore(MAX_CONCURRENT_CHECKS)
+    domain_locks: dict[str, asyncio.Lock] = {}
+    domain_last_ts: dict[str, float] = {}
+    results: dict[str, str] = {}
+
+    limits = httpx.Limits(max_connections=MAX_CONCURRENT_CHECKS, max_keepalive_connections=MAX_CONCURRENT_CHECKS)
+    timeout = httpx.Timeout(connect=4.0, read=6.0, write=4.0, pool=4.0)
+
+    async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=True) as client:
+
+        async def _worker(job_id: str, url: str) -> None:
+            async with sem:
+                results[job_id] = await check_single_url_status(client, url, domain_locks, domain_last_ts)
+
+        await asyncio.gather(*(_worker(str(jid), str(u)) for jid, u in rows))
+
+    return results
+
+
+class FreshnessAgent(BaseAgentRunner):
+    """Controla enlaces muertos (2x 404/410), expiración 45d, tombstones 301/410 y retención RGPD."""
+
+    agent_key = "freshness"
+    lock_ttl_seconds = 600
+    default_max_runs_per_day = 12
+
+    def execute(self, context: AgentContext) -> AgentRunResult:
+        db_url = build_agent_database_url()
+        if db_url:
+            os.environ["DATABASE_URL"] = db_url
+
+        conn = context.conn
+        batch_limit = int(context.config.get("check_batch_limit", DEFAULT_CHECK_BATCH))
+        deactivated_dead = 0
+        expired_45d = 0
+        purged_total = 0
+        checked_urls = 0
+        rgpd_ran = False
+
+        with conn.cursor() as cur:
+            # 1. Expirar destacados vencidos
+            cur.execute(
+                """
+                UPDATE jobs
+                SET is_featured = 0
+                WHERE is_featured = 1 AND featured_expires_at IS NOT NULL AND featured_expires_at < NOW()
+                """
+            )
+
+            # 2. Expirar ofertas activas > 45 días (lotes de 40 para respetar cuota Google Indexing)
+            expiration_limit = datetime.now() - timedelta(days=45)
+            cur.execute(
+                """
+                SELECT id, title, title_es, company, location
+                FROM jobs
+                WHERE is_active = 1 AND created_at < %s
+                ORDER BY created_at ASC
+                LIMIT 40
+                """,
+                (expiration_limit,),
+            )
+            expired_rows = cur.fetchall()
+            if expired_rows:
+                exp_ids = [r[0] for r in expired_rows]
+                placeholders = ", ".join(["%s"] * len(exp_ids))
+                cur.execute(
+                    f"""
+                    UPDATE jobs
+                    SET is_active = 0,
+                        expired_at = COALESCE(expired_at, NOW()),
+                        archived_reason = COALESCE(archived_reason, 'expired_45d')
+                    WHERE id IN ({placeholders})
+                    """,
+                    tuple(exp_ids),
+                )
+                expired_45d = len(exp_ids)
+
+                frontend_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
+                url_list = [
+                    f"{frontend_url}/job/{get_job_slug(r[0], r[1], location=r[4], company=r[3], title_es=r[2])}"
+                    for r in expired_rows
+                ]
+                try:
+                    from logic.indexnow import submit_urls_to_indexnow
+
+                    submit_urls_to_indexnow(url_list, frontend_url, timeout=10)
+                except Exception:
+                    pass
+
+            # 3. Chequeo asíncrono rotativo de enlaces (250/día empezando por los menos verificados)
+            cur.execute(
+                """
+                SELECT id, url_source
+                FROM jobs
+                WHERE is_active = 1
+                  AND url_source IS NOT NULL
+                  AND url_source LIKE 'http%%'
+                  AND created_at < NOW() - INTERVAL 3 DAY
+                ORDER BY COALESCE(last_link_check_at, '1970-01-01 00:00:00') ASC, created_at ASC
+                LIMIT %s
+                """,
+                (batch_limit,),
+            )
+            to_check = [(str(r[0]), str(r[1])) for r in cur.fetchall()]
+
+        if to_check:
+            checked_urls = len(to_check)
+            outcomes = asyncio.run(verify_urls_batch(to_check))
+            dead_ids = [jid for jid, st in outcomes.items() if st == "dead"]
+            alive_ids = [jid for jid, st in outcomes.items() if st == "alive"]
+            unknown_ids = [jid for jid, st in outcomes.items() if st == "unknown"]
+
+            with conn.cursor() as cur:
+                if alive_ids:
+                    ph = ", ".join(["%s"] * len(alive_ids))
+                    cur.execute(
+                        f"UPDATE jobs SET link_fail_count = 0, last_link_check_at = NOW() WHERE id IN ({ph})",
+                        tuple(alive_ids),
+                    )
+                if unknown_ids:
+                    ph = ", ".join(["%s"] * len(unknown_ids))
+                    cur.execute(
+                        f"UPDATE jobs SET last_link_check_at = NOW() WHERE id IN ({ph})",
+                        tuple(unknown_ids),
+                    )
+                if dead_ids:
+                    ph = ", ".join(["%s"] * len(dead_ids))
+                    cur.execute(
+                        f"""
+                        UPDATE jobs
+                        SET link_fail_count = link_fail_count + 1,
+                            last_link_check_at = NOW()
+                        WHERE id IN ({ph})
+                        """,
+                        tuple(dead_ids),
+                    )
+                    # Regla estricta de 2 fallos consecutivos 404/410 -> inactiva
+                    cur.execute(
+                        f"""
+                        UPDATE jobs
+                        SET is_active = 0,
+                            expired_at = COALESCE(expired_at, NOW()),
+                            archived_reason = 'dead_link_2x_404'
+                        WHERE id IN ({ph}) AND link_fail_count >= 2
+                        """,
+                        tuple(dead_ids),
+                    )
+                    deactivated_dead = cur.rowcount or 0
+
+        # 4. Tombstones (301/410) y purga por ciclo de vida (+30d / +40d guardadas) y borradores >48h
+        with conn.cursor() as cur:
+            abandoned_limit = datetime.now() - timedelta(hours=48)
+            cur.execute(
+                """
+                DELETE FROM jobs
+                WHERE is_active = 0
+                  AND (is_featured = 0 OR is_featured IS NULL)
+                  AND plan IS NOT NULL AND plan != 'basico'
+                  AND created_at < %s
+                """,
+                (abandoned_limit,),
+            )
+            purged_total += cur.rowcount or 0
+
+            for sponsor_tbl in ("sponsored_jobs", "newsletter_sponsors"):
+                cur.execute(
+                    f"DELETE FROM {sponsor_tbl} WHERE status = 'pendiente' AND created_at < %s",
+                    (abandoned_limit,),
+                )
+                purged_total += cur.rowcount or 0
+
+            recirculation_cutoff = datetime.now() - timedelta(days=30)
+            grace_cutoff = datetime.now() - timedelta(days=40)
+
+            cur.execute(
+                """
+                SELECT id, category, normalized_city, impressions_count, clicks_count
+                FROM jobs
+                WHERE is_active = 0
+                  AND COALESCE(expired_at, updated_at) < %s
+                  AND (is_featured = 0 OR is_featured IS NULL)
+                LIMIT 500
+                """,
+                (recirculation_cutoff,),
+            )
+            tomb_rows = cur.fetchall()
+            if tomb_rows:
+                tomb_inserts = []
+                for j_id, j_cat, j_city, imp_cnt, clk_cnt in tomb_rows:
+                    has_equity = (imp_cnt or 0) >= 500 or (clk_cnt or 0) >= 50
+                    if has_equity:
+                        cat_slug = re.sub(r"[^a-z0-9]+", "-", (j_cat or "informatica-tecnologia").lower()).strip("-") or "informatica-tecnologia"
+                        if j_city == "remoto":
+                            redir = f"/trabajos/{cat_slug}-remoto"
+                        elif j_city:
+                            redir = f"/trabajos/{cat_slug}-en-{j_city}"
+                        else:
+                            redir = f"/trabajos/{cat_slug}"
+                        tomb_inserts.append((str(j_id), "301", redir))
+                    else:
+                        tomb_inserts.append((str(j_id), "410", None))
+                cur.executemany(
+                    "INSERT IGNORE INTO expired_jobs_tombstones (job_id, action, redirect_path) VALUES (%s, %s, %s)",
+                    tomb_inserts,
+                )
+
+            cur.execute(
+                """
+                DELETE FROM jobs
+                WHERE is_active = 0
+                  AND COALESCE(expired_at, updated_at) < %s
+                  AND (is_featured = 0 OR is_featured IS NULL)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM user_saved_jobs usj WHERE usj.job_id = CAST(jobs.id AS CHAR)
+                  )
+                """,
+                (recirculation_cutoff,),
+            )
+            purged_total += cur.rowcount or 0
+
+            cur.execute(
+                """
+                DELETE FROM jobs
+                WHERE is_active = 0
+                  AND COALESCE(expired_at, updated_at) < %s
+                  AND (is_featured = 0 OR is_featured IS NULL)
+                """,
+                (grace_cutoff,),
+            )
+            purged_total += cur.rowcount or 0
+
+            cur.execute(
+                """
+                DELETE usj FROM user_saved_jobs usj
+                LEFT JOIN jobs j ON CAST(j.id AS CHAR) = usj.job_id
+                WHERE j.id IS NULL
+                """
+            )
+            purged_total += cur.rowcount or 0
+
+        # 5. Ciclo semanal RGPD (domingos o disparo manual)
+        if datetime.now().weekday() == 6 or context.trigger_type in ("manual_admin", "manual_telegram"):
+            try:
+                import cleanup_retention
+
+                cleanup_retention.run_retention_cleanup()
+                rgpd_ran = True
+            except Exception as rgpd_exc:
+                record_agent_event(
+                    conn,
+                    self.agent_key,
+                    "warn",
+                    "rgpd_cleanup_failed",
+                    f"Error en cleanup_retention: {str(rgpd_exc)[:140]}",
+                    run_id=context.run_id,
+                    telegram_delivery="queued_window",
+                )
+
+        revalidated = False
+        if deactivated_dead > 0 or expired_45d > 0 or purged_total > 0:
+            revalidated = trigger_internal_revalidate()
+
+        return AgentRunResult(
+            status="success",
+            items_processed=checked_urls + expired_45d,
+            items_succeeded=deactivated_dead + expired_45d + purged_total,
+            items_failed=0,
+            metrics={
+                "checked_urls": checked_urls,
+                "deactivated_dead_2x404": deactivated_dead,
+                "expired_45d": expired_45d,
+                "purged_total": purged_total,
+                "rgpd_retention_ran": rgpd_ran,
+                "revalidated": revalidated,
+            },
+        )

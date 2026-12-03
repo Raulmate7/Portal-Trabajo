@@ -63,13 +63,15 @@ export default async function AdminPage() {
     totalEmailOpens = parseInt(openRes.rows[0]?.count || '0', 10);
 
     // 6. Pending Jobs for Moderation
-    const pendingCountRes = await client.query(`SELECT COUNT(*) AS count FROM jobs WHERE is_active = FALSE`);
+    const pendingCountRes = await client.query(
+      `SELECT COUNT(*) AS count FROM jobs WHERE moderation_status IN ('pending_ai', 'flagged_ai')`
+    );
     totalPendingCount = parseInt(pendingCountRes.rows[0]?.count || '0', 10);
 
     const pendingRes = await client.query(
       `SELECT id, title, company, location, salary, url_source, description_snippet, created_at
        FROM jobs
-       WHERE is_active = FALSE
+       WHERE moderation_status IN ('pending_ai', 'flagged_ai')
        ORDER BY created_at DESC
        LIMIT 50`
     );
@@ -176,7 +178,32 @@ export default async function AdminPage() {
                 Patrocinios Recientes
               </h2>
             </div>
-            <div className="overflow-x-auto">
+            {/* Móvil <640px: Card-Stack | >=640px: Tabla */}
+            <div className="sm:hidden divide-y divide-[var(--border-subtle)]">
+              {sponsoredJobs.length > 0 ? (
+                sponsoredJobs.map((j: any, idx: number) => (
+                  <div key={idx} className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-medium text-[var(--text-primary)] text-[15px]">{j.company_name}</p>
+                        <p className="text-[13px] text-[var(--text-secondary)]">{j.job_title}</p>
+                      </div>
+                      <span className={`shrink-0 inline-block px-2.5 py-0.5 rounded-[var(--r-sm)] font-mono text-[12px] font-medium ${
+                        j.status === 'aprobado'
+                          ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border border-[var(--border-featured)]'
+                          : 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-subtle)]'
+                      }`}>
+                        {j.status}
+                      </span>
+                    </div>
+                    <p className="font-mono text-[12px] text-[var(--accent-primary)] capitalize">Plan: {j.plan}</p>
+                  </div>
+                ))
+              ) : (
+                <p className="p-6 text-center text-[var(--text-muted)] italic text-[14px]">No hay solicitudes de patrocinio aún.</p>
+              )}
+            </div>
+            <div className="hidden sm:block overflow-x-auto">
               <table className="w-full text-left text-[14px] border-collapse">
                 <thead>
                   <tr className="bg-[var(--bg-canvas)] text-[var(--text-muted)] font-medium border-b border-[var(--border-subtle)]">

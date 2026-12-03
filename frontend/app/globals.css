@@ -5,6 +5,12 @@
 :root {
   /* Rhythm & Layout Tokens (/aaaDiseño3 system.md) */
   --nav: 72px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --nav-total: calc(var(--nav) + var(--safe-top));
+  --bottom-sticky-offset: 0px;
   --padt: 120px;
   --padb: 72px;
   --gut: 80px;
@@ -171,7 +177,8 @@ html {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
-  scroll-padding-top: var(--nav);
+  scroll-padding-top: var(--nav-total);
+  scroll-padding-bottom: calc(5rem + var(--safe-bottom));
 }
 
 *, *::before, *::after {

@@ -1,0 +1,404 @@
+"""Agente 8: Mensajero y Difusión (messenger) — Ventana Telegram 12:00-20:00, comandos Admin y canales."""
+
+from __future__ import annotations
+
+import html
+import json
+import os
+import subprocess
+import sys
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import requests
+
+from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
+from agents.db import build_agent_database_url, record_agent_event
+
+
+MADRID_TZ = ZoneInfo("Europe/Madrid")
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+WINDOW_START_HOUR = 12
+WINDOW_END_HOUR = 20  # Activo de 12:00 a 19:59:59 Europe/Madrid
+
+
+@dataclass(frozen=True)
+class SocialChannelAdapter:
+    """Adaptador desacoplado para canales sociales futuros (apagados por defecto)."""
+
+    key: str
+    script_name: str
+    is_enabled: bool = False
+
+
+OPTIONAL_SOCIAL_ADAPTERS: tuple[SocialChannelAdapter, ...] = (
+    SocialChannelAdapter("linkedin", "linkedin_bot.py", is_enabled=False),
+    SocialChannelAdapter("bluesky", "bluesky_bot.py", is_enabled=False),
+    SocialChannelAdapter("mastodon", "mastodon_bot.py", is_enabled=False),
+    SocialChannelAdapter("pinterest", "pinterest_bot.py", is_enabled=False),
+    SocialChannelAdapter("threads", "threads_bot.py", is_enabled=False),
+    SocialChannelAdapter("youtube_shorts", "youtube_shorts_bot.py", is_enabled=False),
+    SocialChannelAdapter("tiktok", "tiktok_bot.py", is_enabled=False),
+    SocialChannelAdapter("podcast", "generate_podcast_script.py", is_enabled=False),
+    SocialChannelAdapter("press_release", "generate_press_release.py", is_enabled=False),
+)
+
+
+def is_in_active_window(now_madrid: datetime | None = None) -> bool:
+    """Devuelve True solo dentro de la ventana 12:00-20:00 Europe/Madrid."""
+    dt = now_madrid or datetime.now(MADRID_TZ)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=MADRID_TZ)
+    else:
+        dt = dt.astimezone(MADRID_TZ)
+    return WINDOW_START_HOUR <= dt.hour < WINDOW_END_HOUR
+
+
+def send_telegram_admin(token: str, admin_chat_id: str, text_html: str) -> bool:
+    if not token or not admin_chat_id:
+        return False
+    try:
+        resp = requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={
+                "chat_id": admin_chat_id,
+                "text": text_html[:4000],
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            },
+            timeout=10,
+        )
+        return resp.status_code == 200 and bool(resp.json().get("ok"))
+    except Exception:
+        return False
+
+
+class MessengerAgent(BaseAgentRunner):
+    """Gestiona Telegram Admin (12-20h + silencio nocturno salvo P0), comandos y canales activos."""
+
+    agent_key = "messenger"
+    lock_ttl_seconds = 300
+    default_max_runs_per_day = 2000  # Polling continuo + triggers
+
+    def _run_legacy_channel(self, script_name: str, env: dict[str, str], timeout_sec: int = 120) -> tuple[bool, str]:
+        python_bin = str(BACKEND_DIR / "venv" / "bin" / "python3")
+        if not os.path.exists(python_bin):
+            python_bin = sys.executable
+        try:
+            proc = subprocess.run(
+                [python_bin, script_name],
+                cwd=str(BACKEND_DIR),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+                check=False,
+            )
+            if proc.returncode == 0:
+                return True, "ok"
+            return False, (proc.stderr or proc.stdout or f"exit {proc.returncode}")[-240:]
+        except subprocess.TimeoutExpired:
+            return False, f"timeout>{timeout_sec}s"
+        except Exception as exc:
+            return False, str(exc)[:180]
+
+    def _process_admin_commands(self, context: AgentContext, token: str, admin_id: str) -> int:
+        if not token or not admin_id:
+            return 0
+        offset = int(context.config.get("telegram_update_offset", 0) or 0)
+        try:
+            resp = requests.get(
+                f"https://api.telegram.org/bot{token}/getUpdates",
+                params={"offset": offset, "timeout": 1, "limit": 20},
+                timeout=6,
+            )
+            data = resp.json()
+        except Exception:
+            return 0
+
+        if not data.get("ok"):
+            return 0
+
+        updates = data.get("result") or []
+        if not updates:
+            return 0
+
+        handled = 0
+        max_update_id = offset - 1
+        python_bin = str(BACKEND_DIR / "venv" / "bin" / "python3")
+        if not os.path.exists(python_bin):
+            python_bin = sys.executable
+
+        for upd in updates:
+            uid = int(upd.get("update_id", 0))
+            if uid > max_update_id:
+                max_update_id = uid
+            msg = upd.get("message") or {}
+            sender_id = str((msg.get("from") or {}).get("id") or (msg.get("chat") or {}).get("id") or "")
+            text = (msg.get("text") or "").strip()
+            if sender_id != str(admin_id).strip() or not text.startswith("/"):
+                continue
+
+            parts = text.split()
+            cmd = parts[0].split("@")[0].lower()
+            arg = parts[1].strip().lower() if len(parts) > 1 else ""
+
+            if cmd == "/status":
+                with context.conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT agent_key, status, is_enabled, consecutive_failures, level FROM agent_registry ORDER BY agent_key"
+                    )
+                    rows = cur.fetchall()
+                    cur.execute("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE")
+                    active_jobs = int(cur.fetchone()[0] or 0)
+                lines = [f"📊 <b>Oficina 24/7 — {active_jobs} ofertas activas</b>"]
+                for k, st, en, fails, lvl in rows:
+                    flag = "🟢" if en and st in ("idle", "running", "sleeping") else ("⏸️" if not en else "🔴")
+                    lines.append(f"{flag} <code>{html.escape(str(k))}</code> · {html.escape(str(st))} (Nv.{lvl}, fallos:{fails})")
+                send_telegram_admin(token, admin_id, "\n".join(lines))
+                handled += 1
+
+            elif cmd == "/pause" and arg:
+                with context.conn.cursor() as cur:
+                    cur.execute("UPDATE agent_registry SET is_enabled = FALSE WHERE agent_key = %s", (arg,))
+                    changed = cur.rowcount
+                reply = f"⏸️ Agente <code>{html.escape(arg)}</code> pausado." if changed else f"❓ Agente desconocido: <code>{html.escape(arg)}</code>"
+                send_telegram_admin(token, admin_id, reply)
+                handled += 1
+
+            elif cmd == "/resume" and arg:
+                with context.conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE agent_registry SET is_enabled = TRUE, status = 'idle', consecutive_failures = 0 WHERE agent_key = %s",
+                        (arg,),
+                    )
+                    changed = cur.rowcount
+                reply = f"▶️ Agente <code>{html.escape(arg)}</code> reanudado." if changed else f"❓ Agente desconocido: <code>{html.escape(arg)}</code>"
+                send_telegram_admin(token, admin_id, reply)
+                handled += 1
+
+            elif cmd == "/run" and arg:
+                with context.conn.cursor() as cur:
+                    cur.execute("SELECT 1 FROM agent_registry WHERE agent_key = %s LIMIT 1", (arg,))
+                    exists = cur.fetchone() is not None
+                if exists:
+                    subprocess.Popen(
+                        [python_bin, "-m", "agents.cli", "--run", arg, "--trigger", "manual_telegram"],
+                        cwd=str(BACKEND_DIR),
+                        start_new_session=True,
+                    )
+                    send_telegram_admin(token, admin_id, f"🚀 Lanzado <code>{html.escape(arg)}</code> en subproceso aislado.")
+                else:
+                    send_telegram_admin(token, admin_id, f"❓ Agente desconocido: <code>{html.escape(arg)}</code>")
+                handled += 1
+
+        if max_update_id >= offset:
+            new_cfg = dict(context.config)
+            new_cfg["telegram_update_offset"] = max_update_id + 1
+            with context.conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE agent_registry SET config_json = %s WHERE agent_key = %s",
+                    (json.dumps(new_cfg), self.agent_key),
+                )
+
+        return handled
+
+    def _deliver_admin_notifications(self, context: AgentContext, token: str, admin_id: str, now_madrid: datetime) -> dict[str, int]:
+        sent_p0 = 0
+        sent_digest = 0
+        daily_sent = 0
+        in_window = is_in_active_window(now_madrid)
+
+        # 1. Excepción absoluta 24h: alertas critical_p0 pendientes
+        with context.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, agent_key, title
+                FROM agent_events
+                WHERE severity = 'critical_p0'
+                  AND telegram_delivery = 'queued_window'
+                ORDER BY created_at ASC
+                LIMIT 10
+                """
+            )
+            p0_rows = cur.fetchall()
+
+        for ev_id, ev_agent, ev_title in p0_rows:
+            msg = f"🚨 <b>ALERTA P0 [{html.escape(str(ev_agent))}]</b>\n{html.escape(str(ev_title))}"
+            if send_telegram_admin(token, admin_id, msg):
+                with context.conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE agent_events SET telegram_delivery = 'sent_immediate', telegram_sent_at = NOW() WHERE id = %s",
+                        (ev_id,),
+                    )
+                sent_p0 += 1
+
+        if not in_window:
+            return {"sent_p0": sent_p0, "sent_digest": 0, "daily_sent": 0}
+
+        # 2. Vaciar cola acumulada dentro de la ventana activa 12:00-20:00
+        with context.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, severity, agent_key, title, created_at
+                FROM agent_events
+                WHERE telegram_delivery = 'queued_window'
+                  AND severity != 'critical_p0'
+                ORDER BY created_at ASC
+                LIMIT 20
+                """
+            )
+            queued_rows = cur.fetchall()
+
+        if queued_rows:
+            lines = ["📬 <b>Resumen de eventos en cola (Oficina 24/7)</b>"]
+            ev_ids = []
+            for ev_id, sev, ag, ttl, _ts in queued_rows:
+                ev_ids.append(ev_id)
+                icon = "🔴" if sev == "error" else ("⚠️" if sev == "warn" else "ℹ️")
+                lines.append(f"{icon} <code>{html.escape(str(ag))}</code>: {html.escape(str(ttl))}")
+            if send_telegram_admin(token, admin_id, "\n".join(lines)):
+                ph = ", ".join(["%s"] * len(ev_ids))
+                with context.conn.cursor() as cur:
+                    cur.execute(
+                        f"UPDATE agent_events SET telegram_delivery = 'sent_digest', telegram_sent_at = NOW() WHERE id IN ({ph})",
+                        tuple(ev_ids),
+                    )
+                sent_digest = len(ev_ids)
+
+        # 3. Parte Diario a las 13:00 (1 vez por día dentro de 13:00-19:59 si no se envió aún hoy)
+        if now_madrid.hour >= 13:
+            today_str = now_madrid.date().isoformat()
+            with context.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT 1 FROM agent_events
+                    WHERE agent_key = 'messenger'
+                      AND event_type = 'daily_digest_sent'
+                      AND DATE(created_at) = %s
+                    LIMIT 1
+                    """,
+                    (today_str,),
+                )
+                already_sent = cur.fetchone() is not None
+
+            if not already_sent:
+                with context.conn.cursor() as cur:
+                    cur.execute("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE")
+                    active_jobs = int(cur.fetchone()[0] or 0)
+                    cur.execute(
+                        "SELECT COUNT(*) FROM jobs WHERE moderation_status IN ('pending_ai', 'flagged_ai')"
+                    )
+                    pending_mod = int(cur.fetchone()[0] or 0)
+                    cur.execute(
+                        """
+                        SELECT status, COUNT(*)
+                        FROM agent_runs
+                        WHERE started_at >= NOW() - INTERVAL 24 HOUR
+                        GROUP BY status
+                        """
+                    )
+                    run_stats = dict(cur.fetchall())
+
+                digest_msg = (
+                    f"☀️ <b>Parte Diario — Portal Trabajo IT ({today_str})</b>\n\n"
+                    f"• Ofertas activas: <b>{active_jobs}</b>\n"
+                    f"• Pendientes moderación: <b>{pending_mod}</b>\n"
+                    f"• Ejecuciones 24h: ✅ {run_stats.get('success', 0)} · "
+                    f"⚠️ {run_stats.get('partial', 0)} · ❌ {run_stats.get('error', 0)}\n"
+                    f"• Gasto IA acumulado: <b>0,00 €</b>"
+                )
+                if send_telegram_admin(token, admin_id, digest_msg):
+                    record_agent_event(
+                        context.conn,
+                        self.agent_key,
+                        "info",
+                        "daily_digest_sent",
+                        f"Parte diario enviado ({today_str})",
+                        run_id=context.run_id,
+                        telegram_delivery="sent_digest",
+                    )
+                    daily_sent = 1
+
+        return {"sent_p0": sent_p0, "sent_digest": sent_digest, "daily_sent": daily_sent}
+
+    def _run_user_channels_if_due(self, context: AgentContext, now_madrid: datetime) -> dict[str, Any]:
+        """Ejecuta canales activos de usuarios según horario o evento de scout."""
+        if context.trigger_type not in ("event", "manual_admin", "manual_telegram") and not context.source_filter:
+            # En polling de 60s normal no dispara envíos masivos salvo que sea franja programada
+            run_channels = now_madrid.hour == 8 and now_madrid.minute == 5
+        else:
+            run_channels = True
+
+        if not run_channels:
+            return {"dispatched": []}
+
+        env = dict(os.environ)
+        db_url = build_agent_database_url()
+        if db_url:
+            env["DATABASE_URL"] = db_url
+
+        active_scripts = [
+            "telegram_bot.py",
+            "send_instant_featured_alerts.py",
+            "send_push_notifications.py",
+        ]
+        if now_madrid.hour == 8 or context.trigger_type in ("manual_admin", "manual_telegram"):
+            active_scripts.extend(
+                [
+                    "telegram_digest.py",
+                    "send_custom_alerts.py",
+                    "send_welcome_onboarding.py",
+                    "send_reactivation.py",
+                    "send_streak_reminder.py",
+                    "send_saved_jobs_reminder.py",
+                    "send_referral_notifications.py",
+                ]
+            )
+            if now_madrid.weekday() == 0:  # Lunes
+                active_scripts.append("mailer.py")
+
+        dispatched: list[str] = []
+        failed: dict[str, str] = {}
+        for script in active_scripts:
+            if context.source_filter and context.source_filter.lower() not in script.lower():
+                continue
+            ok, msg = self._run_legacy_channel(script, env)
+            if ok:
+                dispatched.append(script)
+            else:
+                failed[script] = msg
+
+        disabled_adapters = [a.key for a in OPTIONAL_SOCIAL_ADAPTERS if not a.is_enabled]
+        return {"dispatched": dispatched, "failed": failed, "disabled_social_adapters": disabled_adapters}
+
+    def execute(self, context: AgentContext) -> AgentRunResult:
+        now_madrid = datetime.now(MADRID_TZ)
+        in_window = is_in_active_window(now_madrid)
+        token = os.getenv("TELEGRAM_TOKEN", "").strip()
+        admin_id = os.getenv("TELEGRAM_ADMIN_ID", "").strip()
+
+        cmds = self._process_admin_commands(context, token, admin_id)
+        notif_stats = self._deliver_admin_notifications(context, token, admin_id, now_madrid)
+        channel_stats = self._run_user_channels_if_due(context, now_madrid)
+        failed_channels = channel_stats.get("failed") or {}
+
+        processed = cmds + notif_stats["sent_p0"] + notif_stats["sent_digest"] + len(channel_stats.get("dispatched", [])) + len(failed_channels)
+        succeeded = cmds + notif_stats["sent_p0"] + notif_stats["sent_digest"] + len(channel_stats.get("dispatched", []))
+
+        return AgentRunResult(
+            status="partial" if failed_channels else "success",
+            items_processed=processed,
+            items_succeeded=succeeded,
+            items_failed=len(failed_channels),
+            resting_status="idle" if in_window else "sleeping",
+            metrics={
+                "in_active_window": in_window,
+                "commands_handled": cmds,
+                **notif_stats,
+                **channel_stats,
+            },
+        )

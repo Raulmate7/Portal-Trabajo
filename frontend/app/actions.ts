@@ -679,8 +679,8 @@ export async function submitSponsoredJob(formData: FormData) {
     if (plan === 'basico') {
       const jobId = crypto.randomUUID();
       await client.query(
-        `INSERT INTO jobs (id, title, company, location, salary, description_snippet, url_source, category, is_active, is_featured, plan, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, FALSE, 'basico', NOW())`,
+        `INSERT INTO jobs (id, title, company, location, salary, description_snippet, url_source, category, is_active, is_featured, plan, moderation_status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, FALSE, 'basico', 'pending_ai', NOW())`,
         [
           jobId,
           job_title,

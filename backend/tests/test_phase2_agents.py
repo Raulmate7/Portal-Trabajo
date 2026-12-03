@@ -1,0 +1,412 @@
+import asyncio
+import json
+import os
+import sys
+import unittest
+from datetime import datetime
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+from zoneinfo import ZoneInfo
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+
+from agents.base import (
+    CIRCUIT_BREAKER_THRESHOLD,
+    AgentContext,
+    AgentRunResult,
+    BaseAgentRunner,
+    compute_level,
+    compute_xp_gain,
+)
+from agents.freshness import FreshnessAgent, check_single_url_status
+from agents.messenger import (
+    OPTIONAL_SOCIAL_ADAPTERS,
+    MessengerAgent,
+    is_in_active_window,
+)
+from agents.orchestrator import AgentOrchestrator, AgentScheduleRule, SCHEDULE_RULES
+from agents.scout import ScoutAgent
+from agents.watchdog import WatchdogAgent
+from psycopg2 import CursorWrapper
+
+
+class DummySuccessAgent(BaseAgentRunner):
+    agent_key = "scout"
+    lock_ttl_seconds = 600
+    default_max_runs_per_day = 10
+
+    def execute(self, context: AgentContext) -> AgentRunResult:
+        return AgentRunResult(status="success", items_processed=5, items_succeeded=5, items_failed=0)
+
+
+class DummyErrorAgent(BaseAgentRunner):
+    agent_key = "scout"
+    lock_ttl_seconds = 600
+    default_max_runs_per_day = 10
+
+    def execute(self, context: AgentContext) -> AgentRunResult:
+        raise RuntimeError("boom secret=abc")
+
+
+class FakeCursor:
+    def __init__(self, fetchone_queue=None, fetchall_queue=None, rowcount_queue=None):
+        self.fetchone_queue = list(fetchone_queue or [])
+        self.fetchall_queue = list(fetchall_queue or [])
+        self.rowcount_queue = list(rowcount_queue or [])
+        self.executed: list[tuple[str, object]] = []
+        self.rowcount = 1
+        self.lastrowid = 42
+
+    def execute(self, sql, params=None):
+        self.executed.append((" ".join(sql.split()), params))
+        if self.rowcount_queue:
+            self.rowcount = self.rowcount_queue.pop(0)
+
+    def executemany(self, sql, seq_params):
+        self.executed.append((" ".join(sql.split()), list(seq_params)))
+
+    def fetchone(self):
+        return self.fetchone_queue.pop(0) if self.fetchone_queue else None
+
+    def fetchall(self):
+        return self.fetchall_queue.pop(0) if self.fetchall_queue else []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+
+class FakeConnection:
+    def __init__(self, cursor: FakeCursor):
+        self._cursor = cursor
+        self.closed = False
+
+    def cursor(self):
+        return self._cursor
+
+    def commit(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+
+class TestBaseAgentRunner(unittest.TestCase):
+    def test_xp_and_level_progression(self):
+        self.assertEqual(compute_level(0), 1)
+        self.assertEqual(compute_level(100), 2)
+        self.assertEqual(compute_level(400), 3)
+        self.assertEqual(compute_xp_gain(AgentRunResult(status="success", items_succeeded=15)), 25)
+        self.assertEqual(compute_xp_gain(AgentRunResult(status="error", items_succeeded=50)), 0)
+
+    def test_kill_switch_skips_execution(self):
+        cursor = FakeCursor(fetchone_queue=[(0, "idle", 0, 100, "{}")])
+        conn = FakeConnection(cursor)
+        agent = DummySuccessAgent()
+        with patch("agents.base.get_agents_db_connection", return_value=conn):
+            code = agent.run_lifecycle(trigger_type="schedule")
+        self.assertEqual(code, 0)
+        self.assertTrue(conn.closed)
+        self.assertFalse(any("INSERT INTO agent_runs" in sql for sql, _ in cursor.executed))
+
+    def test_paused_agent_skips_scheduled_run(self):
+        cursor = FakeCursor(fetchone_queue=[(1, "paused", 3, 50, "{}")])
+        conn = FakeConnection(cursor)
+        agent = DummySuccessAgent()
+        with patch("agents.base.get_agents_db_connection", return_value=conn):
+            code = agent.run_lifecycle(trigger_type="schedule")
+        self.assertEqual(code, 0)
+        self.assertFalse(any("INSERT INTO agent_runs" in sql for sql, _ in cursor.executed))
+
+    def test_daily_budget_exhausted_records_skipped_budget(self):
+        cursor = FakeCursor(
+            fetchone_queue=[
+                (1, "idle", 0, 50, "{}"),
+                (10, 10),
+            ]
+        )
+        conn = FakeConnection(cursor)
+        agent = DummySuccessAgent()
+        with patch("agents.base.get_agents_db_connection", return_value=conn):
+            code = agent.run_lifecycle(trigger_type="schedule")
+        self.assertEqual(code, 0)
+        sql_blob = "\n".join(sql for sql, _ in cursor.executed)
+        self.assertIn("skipped_budget", sql_blob)
+        self.assertIn("INSERT INTO agent_events", sql_blob)
+
+    def test_lock_contention_returns_cleanly(self):
+        # UPDATE agent_registry SET lock_token ... devuelve rowcount=0
+        cursor = FakeCursor(
+            fetchone_queue=[(1, "idle", 0, 50, "{}"), (10, 1)],
+            rowcount_queue=[1, 1, 1, 0],
+        )
+        conn = FakeConnection(cursor)
+        agent = DummySuccessAgent()
+        with patch("agents.base.get_agents_db_connection", return_value=conn):
+            code = agent.run_lifecycle(trigger_type="schedule")
+        self.assertEqual(code, 0)
+        self.assertFalse(any("INSERT INTO agent_runs" in sql for sql, _ in cursor.executed))
+
+    def test_success_updates_xp_and_resets_failures(self):
+        cursor = FakeCursor(
+            fetchone_queue=[(1, "idle", 1, 95, '{"tecnoempleo_max_pages": 4}')],
+            rowcount_queue=[1, 1, 1, 1, 1, 1, 1, 1],
+        )
+        # Añadir segunda respuesta fetchone para budget_row
+        cursor.fetchone_queue.insert(1, (10, 0))
+        conn = FakeConnection(cursor)
+        agent = DummySuccessAgent()
+        with patch("agents.base.get_agents_db_connection", return_value=conn):
+            code = agent.run_lifecycle(trigger_type="manual_admin")
+        self.assertEqual(code, 0)
+        update_reg = [p for sql, p in cursor.executed if "UPDATE agent_registry SET status = %s, current_task = NULL" in sql]
+        self.assertEqual(len(update_reg), 1)
+        # 95 XP + (10 + 5) = 110 -> nivel 2
+        self.assertEqual(update_reg[0][:3], ("idle", 110, 2))
+
+    def test_circuit_breaker_trips_at_threshold(self):
+        cursor = FakeCursor(
+            fetchone_queue=[(1, "error", CIRCUIT_BREAKER_THRESHOLD - 1, 200, None), (10, 0)],
+            rowcount_queue=[1, 1, 1, 1, 1, 1, 1, 1],
+        )
+        conn = FakeConnection(cursor)
+        agent = DummyErrorAgent()
+        with patch("agents.base.get_agents_db_connection", return_value=conn):
+            code = agent.run_lifecycle(trigger_type="schedule")
+        self.assertEqual(code, 1)
+        paused_updates = [
+            (sql, params)
+            for sql, params in cursor.executed
+            if "UPDATE agent_registry SET status = %s, current_task = NULL" in sql
+        ]
+        self.assertEqual(len(paused_updates), 1)
+        self.assertEqual(paused_updates[0][1][0], "paused")
+        self.assertEqual(paused_updates[0][1][2], CIRCUIT_BREAKER_THRESHOLD)
+        events = [params for sql, params in cursor.executed if "INSERT INTO agent_events" in sql]
+        self.assertTrue(any(params and params[2] == "error" and params[3] == "circuit_breaker_tripped" for params in events))
+
+
+class TestFreshnessAgent(unittest.TestCase):
+    def test_check_single_url_status_respects_ssrf_and_404_vs_403(self):
+        async def run_cases():
+            locks = {}
+            last_ts = {}
+            client = MagicMock()
+
+            async def fake_head(url, headers=None):
+                if "dead.example" in url:
+                    return SimpleNamespace(status_code=404)
+                if "blocked.example" in url:
+                    return SimpleNamespace(status_code=403)
+                return SimpleNamespace(status_code=200)
+
+            async def fake_get(url, headers=None):
+                return SimpleNamespace(status_code=200)
+
+            client.head = fake_head
+            client.get = fake_get
+
+            with patch("agents.freshness.is_safe_public_url", side_effect=lambda u, resolve_dns=True: "127.0.0.1" not in u):
+                self.assertEqual(
+                    await check_single_url_status(client, "http://127.0.0.1/secret", locks, last_ts),
+                    "unknown",
+                )
+                with patch("agents.freshness.is_safe_public_url", return_value=True):
+                    self.assertEqual(
+                        await check_single_url_status(client, "https://dead.example/job/1", locks, last_ts),
+                        "dead",
+                    )
+                    self.assertEqual(
+                        await check_single_url_status(client, "https://blocked.example/job/2", locks, last_ts),
+                        "alive",
+                    )
+                    self.assertEqual(
+                        await check_single_url_status(client, "https://ok.example/job/3", locks, last_ts),
+                        "alive",
+                    )
+
+        asyncio.run(run_cases())
+
+    def test_freshness_execute_applies_2x_404_rule_and_tombstones(self):
+        cursor = FakeCursor(
+            fetchone_queue=[],
+            fetchall_queue=[
+                [("job-exp-1", "Old Dev", "Dev Viejo", "ACME", "Madrid")],  # >45d expired
+                [("job-dead", "https://example.com/1"), ("job-alive", "https://example.com/2")],  # URL check batch
+                [("job-tomb-1", "Informática", "Madrid", 12, 2)],  # tombstones >30d
+            ],
+            rowcount_queue=[1, 1, 1, 1, 1, 1, 1, 1, 1],
+        )
+        conn = FakeConnection(cursor)
+        ctx = AgentContext(agent_key="freshness", trigger_type="schedule", run_id=10, conn=conn, config={"check_batch": 250})
+        agent = FreshnessAgent()
+
+        with patch("agents.freshness.build_agent_database_url", return_value="mysql://u:p@127.0.0.1/db"), \
+             patch("agents.freshness.verify_urls_batch", return_value={"job-dead": "dead", "job-alive": "alive"}), \
+             patch("agents.freshness.trigger_internal_revalidate", return_value=True), \
+             patch("logic.indexnow.submit_urls_to_indexnow", return_value=None), \
+             patch("cleanup_retention.run_retention_cleanup", return_value={"email_tracking": 2}):
+            result = agent.execute(ctx)
+
+        self.assertEqual(result.status, "success")
+        sql_blob = "\n".join(sql for sql, _ in cursor.executed)
+        self.assertIn("SET link_fail_count = link_fail_count + 1", sql_blob)
+        self.assertIn("archived_reason = 'dead_link_2x_404'", sql_blob)
+        self.assertIn("INSERT IGNORE INTO expired_jobs_tombstones", sql_blob)
+
+
+class TestMessengerAndWatchdogAndScout(unittest.TestCase):
+    def test_madrid_window_boundaries(self):
+        tz = ZoneInfo("Europe/Madrid")
+        self.assertFalse(is_in_active_window(datetime(2026, 6, 15, 11, 59, tzinfo=tz)))
+        self.assertTrue(is_in_active_window(datetime(2026, 6, 15, 12, 0, tzinfo=tz)))
+        self.assertTrue(is_in_active_window(datetime(2026, 6, 15, 19, 59, tzinfo=tz)))
+        self.assertFalse(is_in_active_window(datetime(2026, 6, 15, 20, 0, tzinfo=tz)))
+        self.assertFalse(is_in_active_window(datetime(2026, 6, 15, 3, 30, tzinfo=tz)))
+
+    def test_optional_social_adapters_disabled_by_default(self):
+        self.assertTrue(len(OPTIONAL_SOCIAL_ADAPTERS) >= 9)
+        self.assertTrue(all(not adapter.is_enabled for adapter in OPTIONAL_SOCIAL_ADAPTERS))
+
+    def test_silent_night_queues_normal_events_but_sends_critical_p0(self):
+        cursor = FakeCursor(
+            fetchall_queue=[
+                [(101, "watchdog_maintainer", "Caída MySQL")],  # p0_rows
+            ]
+        )
+        conn = FakeConnection(cursor)
+        ctx = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=5, conn=conn, config={})
+        agent = MessengerAgent()
+        night = datetime(2026, 6, 15, 3, 15, tzinfo=ZoneInfo("Europe/Madrid"))
+
+        with patch("agents.messenger.send_telegram_admin", return_value=True) as mock_send:
+            stats = agent._deliver_admin_notifications(ctx, "tok", "999", night)
+
+        self.assertEqual(stats, {"sent_p0": 1, "sent_digest": 0, "daily_sent": 0})
+        mock_send.assert_called_once()
+        self.assertIn("sent_immediate", "\n".join(sql for sql, _ in cursor.executed))
+
+    def test_daytime_window_flushes_queue_and_sends_daily_digest(self):
+        cursor = FakeCursor(
+            fetchall_queue=[
+                [],  # p0_rows
+                [(201, "warn", "freshness", "45 enlaces muertos", "2026-06-15 04:00:00")],  # queued_rows
+                [("success", 12), ("error", 1)],  # agent_runs 24h breakdown
+            ],
+            fetchone_queue=[
+                None,  # daily_digest_sent not yet sent today
+                (410,),  # active_jobs
+                (3,),  # pending_mod
+            ],
+        )
+        conn = FakeConnection(cursor)
+        ctx = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=6, conn=conn, config={})
+        agent = MessengerAgent()
+        day = datetime(2026, 6, 15, 13, 5, tzinfo=ZoneInfo("Europe/Madrid"))
+
+        with patch("agents.messenger.send_telegram_admin", return_value=True) as mock_send:
+            stats = agent._deliver_admin_notifications(ctx, "tok", "999", day)
+
+        self.assertEqual(stats, {"sent_p0": 0, "sent_digest": 1, "daily_sent": 1})
+        self.assertEqual(mock_send.call_count, 2)
+        sql_blob = "\n".join(sql for sql, _ in cursor.executed)
+        self.assertIn("sent_digest", sql_blob)
+        self.assertIn("daily_digest_sent", sql_blob)
+
+    def test_telegram_admin_commands_auth_and_actions(self):
+        updates_payload = {
+            "ok": True,
+            "result": [
+                {"update_id": 10, "message": {"from": {"id": 111}, "text": "/pause scout"}},  # unauthorized
+                {"update_id": 11, "message": {"from": {"id": 999}, "text": "/pause scout"}},
+                {"update_id": 12, "message": {"from": {"id": 999}, "text": "/resume freshness"}},
+                {"update_id": 13, "message": {"from": {"id": 999}, "text": "/run watchdog_maintainer"}},
+            ],
+        }
+        cursor = FakeCursor(fetchone_queue=[(1,)], rowcount_queue=[1, 1, 1])
+        conn = FakeConnection(cursor)
+        ctx = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=7, conn=conn, config={"telegram_update_offset": 9})
+        agent = MessengerAgent()
+
+        with patch("agents.messenger.requests.get", return_value=SimpleNamespace(json=lambda: updates_payload)), \
+             patch("agents.messenger.send_telegram_admin", return_value=True) as mock_send, \
+             patch("agents.messenger.subprocess.Popen") as mock_popen:
+            handled = agent._process_admin_commands(ctx, "tok", "999")
+
+        self.assertEqual(handled, 3)
+        self.assertEqual(mock_send.call_count, 3)
+        mock_popen.assert_called_once()
+        offset_updates = [p for sql, p in cursor.executed if "SET config_json = %s" in sql]
+        self.assertEqual(json.loads(offset_updates[0][0])["telegram_update_offset"], 14)
+
+    def test_watchdog_emits_critical_p0_on_outage(self):
+        cursor = FakeCursor()
+        conn = FakeConnection(cursor)
+        ctx = AgentContext(agent_key="watchdog_maintainer", trigger_type="schedule", run_id=8, conn=conn, config={})
+        agent = WatchdogAgent()
+
+        with patch.object(agent, "_check_local_web", return_value={"local_ok": False, "deep_status": "error"}), \
+             patch.object(agent, "_check_public_url", return_value=(False, 502)), \
+             patch.object(agent, "_check_redis", return_value=True), \
+             patch.object(agent, "_check_disk", return_value={"used_pct": 40.0, "free_gb": 50.0}), \
+             patch.object(agent, "_check_backups", return_value={"local_age_ok": True, "r2_26h_ok": True}):
+            res = agent.execute(ctx)
+
+        self.assertEqual(res.status, "partial")
+        events = [p for sql, p in cursor.executed if "INSERT INTO agent_events" in sql]
+        self.assertTrue(any(p and p[2] == "critical_p0" and p[3] == "portal_outage_p0" for p in events))
+
+    def test_scout_runs_bounded_sources_and_revalidates(self):
+        cursor = FakeCursor(fetchone_queue=[(100,), (103,), (3,)])
+        conn = FakeConnection(cursor)
+        ctx = AgentContext(agent_key="scout", trigger_type="schedule", run_id=9, conn=conn, config={"tecnoempleo_max_pages": 5})
+        agent = ScoutAgent()
+
+        with patch.object(agent, "_run_python_source", return_value=(2, None)), \
+             patch("scraper_infoempleo.scrape_stratos", return_value=None), \
+             patch.object(agent, "_run_tecnoempleo_bounded", return_value=(True, "ok")) as mock_tec, \
+             patch("index_new_jobs.index_new_jobs", return_value=None), \
+             patch("agents.scout.trigger_internal_revalidate", return_value=True) as mock_rev:
+            res = agent.execute(ctx)
+
+        self.assertEqual(res.status, "success")
+        self.assertEqual(res.items_succeeded, 3)
+        mock_tec.assert_called_once()
+        mock_rev.assert_called_once()
+
+    def test_orchestrator_schedule_rules_and_spawn(self):
+        keys = {r.agent_key: r for r in SCHEDULE_RULES}
+        self.assertEqual(keys["watchdog_maintainer"].every_minutes, 15)
+        self.assertEqual(keys["scout"].hours, (2, 6, 10, 14, 18, 22))
+        self.assertEqual(keys["freshness"].hours, (4,))
+        self.assertEqual(keys["messenger"].every_minutes, 1)
+
+        orch = AgentOrchestrator()
+        rule = AgentScheduleRule("watchdog_maintainer", timeout_sec=180, every_minutes=15)
+        self.assertEqual(orch._slot_key(rule, datetime(2026, 6, 15, 10, 29)), "2026-06-15 10:15")
+        with patch("agents.orchestrator.subprocess.Popen") as mock_popen:
+            orch._spawn("scout", "schedule", 900)
+        cmd = mock_popen.call_args[0][0]
+        self.assertEqual(cmd[:2], ["nice", "-n"])
+        self.assertEqual(cmd[4:8], ["-m", "agents.cli", "--run", "scout"])
+
+    def test_psycopg2_wrapper_escapes_sql_like_literals_with_percent(self):
+        wrapper = CursorWrapper(None, None)
+        translated, out_vars, _ret = wrapper._translate_sql(
+            """
+            SELECT u.id FROM users u
+            WHERE u.email NOT LIKE '%@deleted.local'
+              AND u.is_active = TRUE
+              AND u.role = %s
+            """,
+            ("admin",),
+        )
+        self.assertIn("LIKE '%%@deleted.local'", translated)
+        self.assertIn("u.role = %s", translated)
+        self.assertEqual(out_vars, ("admin",))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,24 @@
+[Unit]
+Description=Portal Trabajo IT — Orquestador Autonomo de Agentes 24/7
+After=network-online.target mysql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=ecosierra
+Group=ecosierra
+WorkingDirectory=/var/www/proyecto_empleo/backend
+Environment=PYTHONUNBUFFERED=1
+Environment=PORTAL_RUNTIME_DIR=/var/lib/portal_empleo/runtime
+ExecStart=/var/www/proyecto_empleo/backend/venv/bin/python3 -m agents.orchestrator
+Restart=always
+RestartSec=10
+WatchdogSec=90
+Nice=5
+MemoryHigh=768M
+MemoryMax=1G
+StandardOutput=append:/var/log/portal_empleo/portal-agents.log
+StandardError=append:/var/log/portal_empleo/portal-agents.log
+
+[Install]
+WantedBy=multi-user.target

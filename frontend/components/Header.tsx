@@ -31,6 +31,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
   const [isOpen, setIsOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [megaOpen, setMegaOpen] = useState(false);
+  const [mobileGroupOpen, setMobileGroupOpen] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<{
     email: string;
     fullName: string | null;
@@ -39,6 +40,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
 
   const loadAuthState = useCallback(async () => {
@@ -70,7 +72,17 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
     setIsOpen(false);
     setMegaOpen(false);
     setUserMenuOpen(false);
+    setMobileGroupOpen(null);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -80,16 +92,20 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
         setUserMenuOpen(false);
       }
     };
-    const handleClickOutside = (e: MouseEvent) => {
-      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+    const handlePointerOutside = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (userMenuRef.current && !userMenuRef.current.contains(target)) {
         setUserMenuOpen(false);
+      }
+      if (headerRef.current && !headerRef.current.contains(target)) {
+        setMegaOpen(false);
       }
     };
     document.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('pointerdown', handlePointerOutside);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('pointerdown', handlePointerOutside);
     };
   }, []);
 
@@ -206,7 +222,8 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
 
   return (
     <header
-      className="fixed top-0 inset-x-0 z-40 h-[var(--nav)] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]"
+      ref={headerRef}
+      className="fixed top-0 inset-x-0 z-40 h-[var(--nav-total)] pt-[var(--safe-top)] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]"
       onMouseLeave={closeMegaWithDelay}
     >
       <div className="wrap h-full flex items-center justify-between gap-4 relative">
@@ -252,6 +269,18 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
                   href={link.href}
                   prefetch={true}
                   aria-current={active ? 'page' : undefined}
+                  aria-expanded={link.hasMega ? megaOpen : undefined}
+                  onClick={(e) => {
+                    if (
+                      link.hasMega &&
+                      typeof window !== 'undefined' &&
+                      window.matchMedia?.('(hover: none)').matches &&
+                      !megaOpen
+                    ) {
+                      e.preventDefault();
+                      setMegaOpen(true);
+                    }
+                  }}
                   className={`relative h-full inline-flex items-center px-3 text-[15px] font-medium whitespace-nowrap transition-colors duration-150 ${
                     active
                       ? 'text-[var(--text-primary)]'
@@ -475,10 +504,10 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
         )}
       </div>
 
-      {/* Mobile & Tablet Full-Screen Sheet (100dvh) */}
+      {/* Mobile & Tablet Full-Screen Sheet (100dvh + overscroll-contain) */}
       {isOpen && (
-        <div className="lg:hidden fixed inset-x-0 top-[var(--nav)] h-[calc(100dvh-var(--nav))] z-50 bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] overflow-y-auto">
-          <div className="wrap py-4 flex flex-col min-h-full justify-between pb-[calc(24px+env(safe-area-inset-bottom))]">
+        <div className="lg:hidden fixed inset-x-0 top-[var(--nav-total)] h-[calc(100dvh-var(--nav-total))] z-50 bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] overflow-y-auto overscroll-y-contain">
+          <div className="wrap py-4 flex flex-col min-h-full justify-between pb-[calc(24px+var(--safe-bottom))]">
             <div>
               <nav aria-label={isEnglish ? 'Mobile navigation' : 'Navegación móvil'}>
                 <ul className="divide-y divide-[var(--border-subtle)]">
@@ -499,27 +528,45 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
                 </ul>
               </nav>
 
-              <div className="mt-6 pt-4 border-t border-[var(--border-subtle)]">
+              <div className="mt-6 pt-4 border-t border-[var(--border-subtle)] space-y-2">
                 <p className="font-mono text-[13px] font-medium text-[var(--text-muted)] mb-2">
-                  {isEnglish ? 'Tools & Guides' : 'Herramientas y Guías'}
+                  {isEnglish ? 'Resources & Tools' : 'Recursos y Herramientas'}
                 </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { label: isEnglish ? 'Comparator' : 'Comparador', href: `/comparar${queryParam}` },
-                    { label: isEnglish ? 'IT Map' : 'Mapa Empleo', href: `/mapa-empleo${queryParam}` },
-                    { label: isEnglish ? 'Interviews' : 'Entrevistas', href: `/entrevistas${queryParam}` },
-                    { label: isEnglish ? 'Blog' : 'Blog', href: `/blog${queryParam}` },
-                  ].map((sub) => (
-                    <Link
-                      key={sub.href}
-                      href={sub.href}
-                      onClick={() => setIsOpen(false)}
-                      className="flex items-center min-h-[44px] px-3 rounded-[var(--r-md)] bg-[var(--bg-subtle)] text-[14px] font-medium text-[var(--text-primary)]"
+                {megaColumns.map((col) => {
+                  const groupOpen = mobileGroupOpen === col.heading;
+                  return (
+                    <div
+                      key={col.heading}
+                      className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] overflow-hidden"
                     >
-                      {sub.label}
-                    </Link>
-                  ))}
-                </div>
+                      <button
+                        type="button"
+                        aria-expanded={groupOpen}
+                        onClick={() => setMobileGroupOpen(groupOpen ? null : col.heading)}
+                        className="w-full min-h-[48px] px-3.5 flex items-center justify-between text-left text-[15px] font-medium text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <span>{col.heading}</span>
+                        <span className="font-mono text-[14px] text-[var(--text-muted)]" aria-hidden="true">
+                          {groupOpen ? '−' : '+'}
+                        </span>
+                      </button>
+                      {groupOpen && (
+                        <div className="px-2 pb-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 border-t border-[var(--border-subtle)] pt-2">
+                          {col.links.map((item) => (
+                            <Link
+                              key={item.href}
+                              href={item.href}
+                              onClick={() => setIsOpen(false)}
+                              className="flex items-center min-h-[44px] px-3 rounded-[var(--r-sm)] bg-[var(--bg-surface)] text-[14px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)]"
+                            >
+                              {item.label}
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 

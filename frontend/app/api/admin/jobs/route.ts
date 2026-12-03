@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
     const offset = (page - 1) * limit;
 
     const params: any[] = [];
-    let whereClause = 'WHERE is_active = FALSE';
+    let whereClause = "WHERE moderation_status IN ('pending_ai', 'flagged_ai')";
     if (q) {
       whereClause += ' AND (LOWER(title) LIKE LOWER($1) OR LOWER(company) LIKE LOWER($2))';
       const pattern = `%${q}%`;
@@ -116,7 +116,10 @@ export async function POST(req: NextRequest) {
       await client.query('BEGIN');
 
       if (action === 'approve') {
-        await client.query(`UPDATE jobs SET is_active = TRUE WHERE id = $1`, [jobId]);
+        await client.query(
+          `UPDATE jobs SET is_active = TRUE, moderation_status = 'manual_approved' WHERE id = $1`,
+          [jobId]
+        );
 
         if (title && company) {
           await client.query(
@@ -127,7 +130,10 @@ export async function POST(req: NextRequest) {
           );
         }
       } else {
-        await client.query(`DELETE FROM jobs WHERE id = $1 AND is_active = FALSE`, [jobId]);
+        await client.query(
+          `DELETE FROM jobs WHERE id = $1 AND (is_active = FALSE OR moderation_status IN ('pending_ai', 'flagged_ai'))`,
+          [jobId]
+        );
 
         if (title && company) {
           await client.query(

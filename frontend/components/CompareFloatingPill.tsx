@@ -29,7 +29,12 @@ export default function CompareFloatingPill() {
   if (!mounted || count === 0) return null;
 
   return (
-    <div className="fixed bottom-20 sm:bottom-6 right-4 sm:right-6 z-[80]">
+    <div
+      className="fixed sm:bottom-6 right-4 sm:right-6 z-[80]"
+      style={{
+        bottom: 'calc(1rem + var(--safe-bottom, 0px) + var(--bottom-sticky-offset, 0px))',
+      }}
+    >
       <Link
         href={`/comparar-ofertas?ids=${ids.join(',')}`}
         className="inline-flex items-center gap-2.5 min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--p-inv-bg)] text-[var(--p-inv-ink)] border border-[var(--border-strong)] shadow-[var(--shadow-overlay)] font-mono text-[13px] font-medium tabular-nums ui-btn-press"

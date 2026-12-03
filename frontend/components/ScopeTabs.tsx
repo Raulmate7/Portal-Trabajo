@@ -16,10 +16,11 @@ export default function ScopeTabs() {
   };
 
   return (
-    <div className="flex space-x-1 rounded-xl bg-gray-200 p-1 mb-6 w-fit">
+    <div className="flex space-x-1 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-1 mb-6 w-fit">
       <button
+        type="button"
         onClick={() => handleTabChange('espana')}
-        className={`w-32 rounded-lg py-2.5 text-sm font-medium leading-5 transition-all
+        className={`min-h-[44px] w-32 rounded-lg px-3 py-2 text-sm font-medium leading-5 transition-all cursor-pointer
           ${currentScope === 'espana' 
             ? 'bg-[var(--bg-surface)] text-[var(--accent-primary)] shadow-sm' 
             : 'text-[var(--text-secondary)] hover:text-[var(--accent-primary)]'
@@ -28,11 +29,12 @@ export default function ScopeTabs() {
         🇪🇸 España
       </button>
       <button
+        type="button"
         onClick={() => handleTabChange('global')}
-        className={`w-32 rounded-lg py-2.5 text-sm font-medium leading-5 transition-all
+        className={`min-h-[44px] w-32 rounded-lg px-3 py-2 text-sm font-medium leading-5 transition-all cursor-pointer
           ${currentScope === 'global' 
-            ? 'bg-white text-blue-700 shadow' 
-            : 'text-gray-600 hover:bg-white/[0.12] hover:text-blue-600'
+            ? 'bg-[var(--bg-surface)] text-[var(--accent-primary)] shadow-sm' 
+            : 'text-[var(--text-secondary)] hover:text-[var(--accent-primary)]'
           }`}
       >
         🌍 Global

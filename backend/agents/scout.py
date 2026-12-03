@@ -1,0 +1,205 @@
+"""Agente 1: Rastreo (scout) — 100 % Python determinista (0 tokens)."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Callable
+
+import requests
+
+from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
+from agents.db import build_agent_database_url, record_agent_event
+
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+
+def trigger_internal_revalidate(paths: list[str] | None = None) -> bool:
+    """Solicita revalidación ISR inmediata en localhost Next.js cuando está disponible."""
+    cron_secret = os.getenv("CRON_SECRET", "").strip()
+    if not cron_secret:
+        return False
+    local_url = os.getenv("INTERNAL_REVALIDATE_URL", "http://127.0.0.1:3000/api/internal/revalidate")
+    payload = {"paths": paths or ["/", "/trabajos/informatica-tecnologia", "/sitemap.xml", "/sitemaps/jobs-today.xml"]}
+    try:
+        resp = requests.post(
+            local_url,
+            json=payload,
+            headers={"x-cron-secret": cron_secret, "Content-Type": "application/json"},
+            timeout=5,
+        )
+        return resp.status_code == 200
+    except Exception:
+        return False
+
+
+class ScoutAgent(BaseAgentRunner):
+    """Ejecuta fuentes de empleo aisladas con timeout, dedup, Indexing y revalidación ISR."""
+
+    agent_key = "scout"
+    lock_ttl_seconds = 900
+    default_max_runs_per_day = 12
+
+    def _run_tecnoempleo_bounded(self, env: dict[str, str], max_pages: int = 5, timeout_sec: int = 180) -> tuple[bool, str]:
+        scrapy_bin = str(BACKEND_DIR / "venv" / "bin" / "scrapy")
+        if not os.path.exists(scrapy_bin):
+            scrapy_bin = "scrapy"
+        env_copy = dict(env)
+        env_copy["TECNOEMPLEO_MAX_PAGES"] = str(max_pages)
+        try:
+            proc = subprocess.run(
+                [
+                    scrapy_bin,
+                    "crawl",
+                    "job_spider",
+                    "-s",
+                    f"CLOSESPIDER_TIMEOUT={max(60, timeout_sec - 30)}",
+                    "-s",
+                    "DOWNLOAD_TIMEOUT=15",
+                    "-s",
+                    "LOG_LEVEL=WARNING",
+                ],
+                cwd=str(BACKEND_DIR),
+                env=env_copy,
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+                check=False,
+            )
+            if proc.returncode == 0:
+                return True, "ok"
+            return False, (proc.stderr or proc.stdout or f"exit {proc.returncode}")[-300:]
+        except subprocess.TimeoutExpired:
+            return False, f"timeout>{timeout_sec}s"
+        except FileNotFoundError:
+            return False, "scrapy_not_found"
+        except Exception as exc:
+            return False, str(exc)[:200]
+
+    def _run_python_source(self, source_name: str, fn: Callable[[], list]) -> tuple[int, str | None]:
+        import main as main_mod
+
+        try:
+            jobs = fn() or []
+            before = len(jobs)
+            main_mod.save_jobs(jobs, source_name)
+            return before, None
+        except Exception as exc:
+            return 0, str(exc)[:200]
+
+    def execute(self, context: AgentContext) -> AgentRunResult:
+        db_url = build_agent_database_url()
+        if db_url:
+            os.environ["DATABASE_URL"] = db_url
+        os.environ.setdefault("SKIP_SYNC_TRANSLATION", "true")
+
+        from scrapers.himalayas import get_himalayas_jobs
+        from scrapers.jobfluent import get_jobfluent_jobs
+        from scrapers.pythonorg import get_pythonorg_jobs
+        from scrapers.remoteok import get_remoteok_jobs
+        from scrapers.remotive import get_remotive_jobs
+        from scrapers.workingnomads import get_workingnomads_jobs
+        from scrapers.wwr import get_wwr_jobs
+        import scraper_infoempleo
+
+        with context.conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE")
+            active_before = int(cur.fetchone()[0] or 0)
+
+        source_map: dict[str, Callable[[], list]] = {
+            "JobFluent": get_jobfluent_jobs,
+            "RemoteOK": get_remoteok_jobs,
+            "WorkingNomads": get_workingnomads_jobs,
+            "WeWorkRemotely": get_wwr_jobs,
+            "Remotive": get_remotive_jobs,
+            "Himalayas": get_himalayas_jobs,
+            "Python.org": get_pythonorg_jobs,
+        }
+
+        sources_ok: list[str] = []
+        sources_failed: dict[str, str] = {}
+        fetched_total = 0
+
+        for name, fn in source_map.items():
+            if context.source_filter and context.source_filter.lower() != name.lower():
+                continue
+            count, err = self._run_python_source(name, fn)
+            if err:
+                sources_failed[name] = err
+            else:
+                sources_ok.append(name)
+                fetched_total += count
+
+        if not context.source_filter or context.source_filter.lower() == "stratos":
+            try:
+                scraper_infoempleo.scrape_stratos()
+                sources_ok.append("Stratos")
+            except Exception as exc:
+                sources_failed["Stratos"] = str(exc)[:200]
+
+        if not context.source_filter or context.source_filter.lower() == "tecnoempleo":
+            max_pages = int(context.config.get("tecnoempleo_max_pages", 5))
+            ok_tec, err_tec = self._run_tecnoempleo_bounded(dict(os.environ), max_pages=max_pages, timeout_sec=180)
+            if ok_tec:
+                sources_ok.append("Tecnoempleo")
+            else:
+                sources_failed["Tecnoempleo"] = err_tec
+
+        with context.conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE")
+            active_after = int(cur.fetchone()[0] or 0)
+            cur.execute(
+                """
+                SELECT COUNT(*) FROM jobs
+                WHERE is_active = TRUE AND moderation_status = 'auto_scraper'
+                  AND created_at >= NOW() - INTERVAL 10 MINUTE
+                """
+            )
+            inserted_recent = int(cur.fetchone()[0] or 0)
+
+        new_jobs = max(0, active_after - active_before, inserted_recent)
+
+        revalidated = False
+        indexed = False
+        if new_jobs > 0:
+            try:
+                import index_new_jobs
+
+                index_new_jobs.index_new_jobs()
+                indexed = True
+            except Exception as idx_exc:
+                sources_failed["indexing"] = str(idx_exc)[:150]
+            revalidated = trigger_internal_revalidate()
+
+        if sources_failed:
+            record_agent_event(
+                context.conn,
+                self.agent_key,
+                "warn",
+                "scout_partial_source_failure",
+                f"Scout completado con fallos en {len(sources_failed)} fuente(s)",
+                details={"sources_failed": sources_failed, "sources_ok": sources_ok},
+                run_id=context.run_id,
+                telegram_delivery="queued_window" if not sources_ok else "not_needed",
+            )
+
+        status = "success" if sources_ok and not sources_failed else ("partial" if sources_ok else "error")
+        return AgentRunResult(
+            status=status,
+            items_processed=fetched_total,
+            items_succeeded=new_jobs,
+            items_failed=len(sources_failed),
+            metrics={
+                "sources_ok": sources_ok,
+                "sources_failed": sources_failed,
+                "active_before": active_before,
+                "active_after": active_after,
+                "new_jobs": new_jobs,
+                "indexed": indexed,
+                "revalidated": revalidated,
+            },
+            error_message="; ".join(f"{k}:{v}" for k, v in sources_failed.items()) if status == "error" else None,
+        )
