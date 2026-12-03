@@ -125,12 +125,14 @@ class ScoutAgent(BaseAgentRunner):
 
         sources_ok: list[str] = []
         sources_failed: dict[str, str] = {}
+        source_counts: dict[str, int] = {}
         fetched_total = 0
 
         for name, fn in source_map.items():
             if context.source_filter and context.source_filter.lower() != name.lower():
                 continue
             count, err = self._run_python_source(name, fn)
+            source_counts[name] = count
             if err:
                 sources_failed[name] = err
             else:
@@ -213,6 +215,7 @@ class ScoutAgent(BaseAgentRunner):
             metrics={
                 "sources_ok": sources_ok,
                 "sources_failed": sources_failed,
+                "source_counts": source_counts,
                 "active_before": active_before,
                 "active_after": active_after,
                 "new_jobs": new_jobs,

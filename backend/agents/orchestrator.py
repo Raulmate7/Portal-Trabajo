@@ -18,7 +18,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from agents.db import load_agent_environment
+from agents.db import get_agents_db_connection, load_agent_environment
 
 
 MADRID_TZ = ZoneInfo("Europe/Madrid")
@@ -119,8 +119,44 @@ class AgentOrchestrator:
         for k in done_keys:
             self.active_procs.pop(k, None)
 
+    def _poll_manual_requests(self) -> None:
+        """Lanza ejecuciones manuales solicitadas desde /admin/oficina sin exponer shell desde Next.js."""
+        try:
+            conn = get_agents_db_connection(autocommit=True)
+        except Exception:
+            return
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, agent_key
+                    FROM agent_events
+                    WHERE event_type = 'manual_run_requested'
+                      AND review_status = 'pending'
+                    ORDER BY id ASC
+                    LIMIT 5
+                    """
+                )
+                rows = cur.fetchall()
+                for ev_id, ag_key in rows:
+                    cur.execute(
+                        "UPDATE agent_events SET review_status = 'approved' WHERE id = %s AND review_status = 'pending'",
+                        (ev_id,),
+                    )
+                    if cur.rowcount:
+                        rule_to = next((r.timeout_sec for r in SCHEDULE_RULES if r.agent_key == ag_key), 600)
+                        self._spawn(str(ag_key), "manual_admin", rule_to)
+        except Exception:
+            pass
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
     def tick(self, now: datetime | None = None) -> None:
         self._reap_finished()
+        self._poll_manual_requests()
         current = now or datetime.now(MADRID_TZ)
         for idx, rule in enumerate(SCHEDULE_RULES):
             slot = self._slot_key(rule, current)

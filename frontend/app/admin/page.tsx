@@ -110,7 +110,10 @@ export default async function AdminPage() {
             <h1 className="text-2xl font-medium tracking-tight text-[var(--text-primary)]">Panel de Control IT</h1>
             <p className="text-[var(--text-secondary)] text-[14px]">Consolidado en tiempo real de monetización, registros e email tracking.</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Link href="/admin/oficina" className="btn-primary min-h-[44px] px-5 flex items-center text-[13px]">
+              🏢 La Oficina 24/7
+            </Link>
             <Link href="/" className="btn-secondary min-h-[44px] px-5 flex items-center text-[13px]">
               Volver al Portal
             </Link>

@@ -232,6 +232,27 @@ class WatchdogAgent(BaseAgentRunner):
                     telegram_delivery="queued_window",
                 )
 
+        # Mantenimiento híbrido Modo B / Modo A
+        maintenance_summary: dict[str, Any] = {}
+        try:
+            from agents.maintainer import run_maintenance_cycle
+
+            maintenance_summary = run_maintenance_cycle(
+                context.conn,
+                trigger_type=context.trigger_type,
+                source_filter=context.source_filter,
+            )
+        except Exception as maint_exc:
+            record_agent_event(
+                context.conn,
+                self.agent_key,
+                "warn",
+                "maintainer_cycle_error",
+                f"Error en ciclo Modo B/A: {str(maint_exc)[:140]}",
+                run_id=context.run_id,
+                telegram_delivery="queued_window",
+            )
+
         return AgentRunResult(
             status="success" if checks_failed == 0 else "partial",
             items_processed=checks_done,
@@ -245,5 +266,6 @@ class WatchdogAgent(BaseAgentRunner):
                 "disk": disk_info,
                 "backups": backup_info,
                 "seo_audit_ran": seo_audit_ran,
+                "maintenance": maintenance_summary,
             },
         )
