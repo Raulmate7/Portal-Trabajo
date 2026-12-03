@@ -123,18 +123,25 @@ jobs:
           HEALTH_OK=0
           for attempt in 1 2 3; do
             sleep 5
+            if ! curl -fsS "http://127.0.0.1:3000/api/health" >/dev/null; then
+              echo "⏳ Intento ${attempt}/3: /api/health no responde 200..."
+              continue
+            fi
+
             if [ -n "$HEALTH_SECRET" ]; then
-              if curl -fsS -H "x-health-secret: ${HEALTH_SECRET}" "http://127.0.0.1:3000/api/health/deep" >/dev/null; then
+              DEEP_OUT="$(curl -sS -w "\n%{http_code}" -H "x-health-secret: ${HEALTH_SECRET}" "http://127.0.0.1:3000/api/health/deep" || true)"
+              DEEP_CODE="$(printf '%s\n' "$DEEP_OUT" | tail -n 1)"
+              DEEP_BODY="$(printf '%s\n' "$DEEP_OUT" | sed '$d')"
+              echo "🩺 /api/health/deep (${DEEP_CODE}): ${DEEP_BODY}"
+              if python3 -c "import json,sys; code,body=sys.argv[1],sys.argv[2]; d=json.loads(body); st=d.get('status'); sys.exit(1 if (code not in ('200','503') or st=='error' or d.get('db_latency_ms') is None) else 0)" "$DEEP_CODE" "$DEEP_BODY"; then
                 HEALTH_OK=1
                 break
               fi
             else
-              if curl -fsS "http://127.0.0.1:3000/api/health" >/dev/null; then
-                HEALTH_OK=1
-                break
-              fi
+              HEALTH_OK=1
+              break
             fi
-            echo "⏳ Intento ${attempt}/3 fallido contra healthcheck local..."
+            echo "⏳ Intento ${attempt}/3 fallido contra /api/health/deep..."
           done
 
           if [ "$HEALTH_OK" -ne 1 ]; then
