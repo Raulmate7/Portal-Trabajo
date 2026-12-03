@@ -48,3 +48,4 @@ bleach==6.4.0
 httpx==0.28.1
 google-genai>=3.5.0
 pydantic>=2.10.0
+pytest>=8.0.0
