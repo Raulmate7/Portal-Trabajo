@@ -307,3 +307,38 @@ export async function verifyAdminTrustedDeviceTokenAsync(
     return false;
   }
 }
+
+export function isUserAdminAccount(
+  email: string | null | undefined,
+  role?: string | null
+): boolean {
+  if (role === 'admin') return true;
+  const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  if (!adminEmail || !email) return false;
+  return email.trim().toLowerCase() === adminEmail;
+}
+
+/**
+ * Determina exclusivamente en servidor si el navegador actual pertenece al administrador
+ * (por sesión de cuenta ADMIN_EMAIL/admin, cookie admin_session o dispositivo confiable 30d).
+ */
+export async function hasAdminShortcutAccessAsync(params: {
+  email?: string | null;
+  role?: string | null;
+  adminSessionToken?: string | null;
+  trustedDeviceToken?: string | null;
+}): Promise<boolean> {
+  if (isUserAdminAccount(params.email, params.role)) {
+    return true;
+  }
+  if (params.adminSessionToken && (await verifyAdminSessionTokenAsync(params.adminSessionToken))) {
+    return true;
+  }
+  if (
+    params.trustedDeviceToken &&
+    (await verifyAdminTrustedDeviceTokenAsync(params.trustedDeviceToken))
+  ) {
+    return true;
+  }
+  return false;
+}

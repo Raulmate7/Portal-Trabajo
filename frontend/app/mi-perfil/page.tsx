@@ -80,6 +80,7 @@ function MiPerfilContent() {
   // Saved Jobs & Streak
   const [savedJobs, setSavedJobs] = useState<SavedJob[]>([]);
   const [streakCount, setStreakCount] = useState(0);
+  const [showAdminShortcut, setShowAdminShortcut] = useState(false);
 
   // Alert Preferences States
   const [selectedTechs, setSelectedTechs] = useState<string[]>([]);
@@ -151,6 +152,7 @@ function MiPerfilContent() {
       const res = await fetch('/api/auth/me', { cache: 'no-store' });
       const data = await res.json();
       if (data?.authenticated && data?.user) {
+        setShowAdminShortcut(Boolean(data?.showAdminShortcut));
         setAuthMode('session');
         setAuthenticated(true);
         setFullName(data.user.fullName || '');
@@ -855,6 +857,28 @@ function MiPerfilContent() {
 
             {/* Columna Derecha: Racha y Referidos */}
             <div className="lg:col-span-1 space-y-5">
+              {showAdminShortcut && (
+                <div className="ui-card rounded-xl p-5 space-y-3 border border-[var(--border-accent)] bg-[var(--accent-tint)]/30">
+                  <h3 className="font-semibold text-[var(--text-primary)] text-sm">🛡️ Administración Privada</h3>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Acceso directo exclusivo para tu cuenta/dispositivo.
+                  </p>
+                  <div className="grid grid-cols-1 gap-2">
+                    <Link
+                      href="/admin"
+                      className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white font-medium text-sm transition-colors"
+                    >
+                      Panel Admin →
+                    </Link>
+                    <Link
+                      href="/admin/oficina"
+                      className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)] font-medium text-sm transition-colors"
+                    >
+                      🏢 La Oficina 24/7
+                    </Link>
+                  </div>
+                </div>
+              )}
               <div className="ui-card rounded-xl p-5 space-y-3.5">
                 <h3 className="font-semibold text-[var(--text-primary)] text-sm">Racha de Visitas Diarias</h3>
                 <div className="flex items-baseline gap-2">

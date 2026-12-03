@@ -87,10 +87,10 @@ class AgentOrchestrator:
             return f"{now.strftime('%Y-%m-%d')} {now.hour:02d}:{rule.minute:02d}"
         return None
 
-    def _spawn(self, agent_key: str, trigger: str, timeout_sec: int) -> None:
-        if agent_key in self.active_procs:
+    def _spawn_cmd(self, proc_key: str, cmd_args: list[str], timeout_sec: int) -> None:
+        if proc_key in self.active_procs:
             return
-        cmd = ["nice", "-n", "10", self.python_bin, "-m", "agents.cli", "--run", agent_key, "--trigger", trigger]
+        cmd = ["nice", "-n", "10", self.python_bin, *cmd_args]
         proc = subprocess.Popen(
             cmd,
             cwd=str(BACKEND_DIR),
@@ -99,7 +99,17 @@ class AgentOrchestrator:
             stderr=sys.stderr,
             text=True,
         )
-        self.active_procs[agent_key] = (proc, time.monotonic(), timeout_sec)
+        self.active_procs[proc_key] = (proc, time.monotonic(), timeout_sec)
+
+    def _spawn(self, agent_key: str, trigger: str, timeout_sec: int) -> None:
+        self._spawn_cmd(
+            agent_key,
+            ["-m", "agents.cli", "--run", agent_key, "--trigger", trigger],
+            timeout_sec,
+        )
+
+    def _spawn_module(self, proc_key: str, module: str, args: list[str], timeout_sec: int) -> None:
+        self._spawn_cmd(proc_key, ["-m", module, *args], timeout_sec)
 
     def _reap_finished(self) -> None:
         done_keys: list[str] = []
@@ -164,6 +174,13 @@ class AgentOrchestrator:
             if slot and self.last_slot_dispatched.get(rule_key) != slot:
                 self.last_slot_dispatched[rule_key] = slot
                 self._spawn(rule.agent_key, "schedule", rule.timeout_sec)
+
+        # Rollup diario determinista de métricas sin PII (03:30 Europe/Madrid)
+        if current.hour == 3 and current.minute >= 30:
+            rollup_slot = current.strftime("%Y-%m-%d 03:30")
+            if self.last_slot_dispatched.get("sys:metrics_rollup") != rollup_slot:
+                self.last_slot_dispatched["sys:metrics_rollup"] = rollup_slot
+                self._spawn_module("metrics_rollup", "agents.metrics_rollup", ["--once"], 300)
 
     def run_forever(self) -> int:
         signal.signal(signal.SIGTERM, self.stop)

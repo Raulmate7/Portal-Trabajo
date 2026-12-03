@@ -37,6 +37,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
     fullName: string | null;
     emailNotificationsEnabled: boolean;
   } | null>(null);
+  const [showAdminShortcut, setShowAdminShortcut] = useState(false);
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -47,6 +48,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
     try {
       const res = await fetch('/api/auth/me', { cache: 'no-store' });
       const data = await res.json();
+      setShowAdminShortcut(Boolean(data?.showAdminShortcut));
       if (data?.authenticated && data?.user) {
         setAuthUser({
           email: data.user.email,
@@ -58,6 +60,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
       }
     } catch {
       setAuthUser(null);
+      setShowAdminShortcut(false);
     }
   }, []);
 
@@ -328,6 +331,16 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
 
           <UserStreak lang={lang} />
 
+          {showAdminShortcut && (
+            <Link
+              href="/admin"
+              title="Acceso privado a Administración"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-[var(--r-md)] border border-[var(--border-accent)] bg-[var(--accent-tint)] text-[14px] font-medium text-[var(--accent-primary)] hover:opacity-90 whitespace-nowrap"
+            >
+              <span>🛡️ Admin</span>
+            </Link>
+          )}
+
           {authUser ? (
             <div className="relative" ref={userMenuRef}>
               <button
@@ -360,6 +373,24 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
                         : 'Alertas: Desactivadas'}
                     </p>
                   </div>
+                  {showAdminShortcut && (
+                    <div className="mb-1 pb-1 border-b border-[var(--border-subtle)] space-y-0.5">
+                      <Link
+                        href="/admin"
+                        onClick={() => setUserMenuOpen(false)}
+                        className="flex items-center min-h-[44px] px-3 rounded-[var(--r-sm)] text-[14px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-tint)]"
+                      >
+                        🛡️ Panel Admin
+                      </Link>
+                      <Link
+                        href="/admin/oficina"
+                        onClick={() => setUserMenuOpen(false)}
+                        className="flex items-center min-h-[44px] px-3 rounded-[var(--r-sm)] text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                      >
+                        🏢 La Oficina 24/7
+                      </Link>
+                    </div>
+                  )}
                   <Link
                     href={`/mi-perfil${queryParam}`}
                     onClick={() => setUserMenuOpen(false)}
@@ -403,6 +434,16 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
 
         {/* Tablet (640px-1023px) & Mobile (<640px) Controls */}
         <div className="flex lg:hidden items-center gap-2 shrink-0">
+          {showAdminShortcut && (
+            <Link
+              href="/admin"
+              aria-label="Panel Administración"
+              title="Panel Administración"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[var(--accent-primary)] text-[16px]"
+            >
+              🛡️
+            </Link>
+          )}
           {authUser && (
             <Link
               href={`/ofertas-guardadas${queryParam}`}
@@ -571,6 +612,25 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
             </div>
 
             <div className="mt-8 pt-4 border-t border-[var(--border-subtle)] space-y-3">
+              {showAdminShortcut && (
+                <div className="grid grid-cols-2 gap-2">
+                  <Link
+                    href="/admin"
+                    onClick={() => setIsOpen(false)}
+                    className="inline-flex items-center justify-center min-h-[44px] px-3 rounded-[var(--r-md)] bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[var(--accent-primary)] text-[14px] font-medium"
+                  >
+                    🛡️ Panel Admin
+                  </Link>
+                  <Link
+                    href="/admin/oficina"
+                    onClick={() => setIsOpen(false)}
+                    className="inline-flex items-center justify-center min-h-[44px] px-3 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[14px] font-medium"
+                  >
+                    🏢 Oficina 24/7
+                  </Link>
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-2 sm:hidden">
                 <UserStreak lang={lang} />
               </div>

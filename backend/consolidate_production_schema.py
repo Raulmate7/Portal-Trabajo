@@ -728,7 +728,7 @@ def _run_migration_steps(execute):
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
 
-    print("\n📦 [34/34] Verificando tabla 'blog_tombstones' (redirecciones 301/410 del Podador)...")
+    print("\n📦 [34/40] Verificando tabla 'blog_tombstones' (redirecciones 301/410 del Podador)...")
     execute("""
         CREATE TABLE IF NOT EXISTS blog_tombstones (
             slug VARCHAR(255) PRIMARY KEY,
@@ -739,6 +739,160 @@ def _run_migration_steps(execute):
             pruned_stage TINYINT UNSIGNED NOT NULL DEFAULT 1,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [35/40] Verificando tabla 'analytics_events_raw' (crudo sin PII/cookies, retención 30d)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS analytics_events_raw (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            event_type ENUM('pageview', 'apply_click', 'cta_click', 'search', 'checkout_start') NOT NULL DEFAULT 'pageview',
+            route_group VARCHAR(48) NOT NULL DEFAULT 'other',
+            path VARCHAR(255) NOT NULL,
+            entity_slug VARCHAR(180) NULL,
+            referrer_host VARCHAR(120) NOT NULL DEFAULT 'direct',
+            utm_source VARCHAR(80) NOT NULL DEFAULT '',
+            utm_medium VARCHAR(80) NOT NULL DEFAULT '',
+            device_type ENUM('mobile', 'tablet', 'desktop', 'unknown') NOT NULL DEFAULT 'unknown',
+            country_code CHAR(2) NOT NULL DEFAULT 'XX',
+            visitor_day_hash CHAR(64) NOT NULL,
+            search_zero_results BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_aer_created (created_at),
+            INDEX idx_aer_date_path (created_at, path),
+            INDEX idx_aer_type_created (event_type, created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [36/40] Verificando tabla 'analytics_daily_pages' (histórico por URL)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS analytics_daily_pages (
+            metric_date DATE NOT NULL,
+            path VARCHAR(255) NOT NULL,
+            route_group VARCHAR(48) NOT NULL DEFAULT 'other',
+            views INT UNSIGNED NOT NULL DEFAULT 0,
+            unique_visitors INT UNSIGNED NOT NULL DEFAULT 0,
+            apply_clicks INT UNSIGNED NOT NULL DEFAULT 0,
+            cta_clicks INT UNSIGNED NOT NULL DEFAULT 0,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (metric_date, path),
+            INDEX idx_adp_route_date (route_group, metric_date DESC),
+            INDEX idx_adp_views (metric_date DESC, views DESC)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [37/40] Verificando tabla 'analytics_daily_sources' (fuentes, dispositivos y países)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS analytics_daily_sources (
+            metric_date DATE NOT NULL,
+            source VARCHAR(120) NOT NULL,
+            medium VARCHAR(80) NOT NULL DEFAULT '',
+            device_type ENUM('mobile', 'tablet', 'desktop', 'unknown') NOT NULL DEFAULT 'unknown',
+            country_code CHAR(2) NOT NULL DEFAULT 'XX',
+            views INT UNSIGNED NOT NULL DEFAULT 0,
+            unique_visitors INT UNSIGNED NOT NULL DEFAULT 0,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (metric_date, source, medium, device_type, country_code),
+            INDEX idx_ads_date (metric_date DESC)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [38/40] Verificando tabla 'analytics_daily_searches' (búsquedas y huecos sin resultados)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS analytics_daily_searches (
+            metric_date DATE NOT NULL,
+            query_norm VARCHAR(160) NOT NULL,
+            searches_count INT UNSIGNED NOT NULL DEFAULT 0,
+            zero_results_count INT UNSIGNED NOT NULL DEFAULT 0,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (metric_date, query_norm),
+            INDEX idx_adq_date (metric_date DESC)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [39/40] Verificando tabla 'payments_ledger' (libro contable unificado sin PII)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS payments_ledger (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            provider ENUM('stripe', 'paypal', 'adsense', 'affiliate', 'manual') NOT NULL DEFAULT 'stripe',
+            provider_event_id VARCHAR(128) NOT NULL UNIQUE,
+            product_line ENUM('sponsored_job', 'newsletter_sponsor', 'market_report', 'premium_candidate', 'adsense', 'affiliate', 'other') NOT NULL DEFAULT 'other',
+            amount_gross_cents INT NOT NULL DEFAULT 0,
+            fee_cents INT NOT NULL DEFAULT 0,
+            amount_net_cents INT NOT NULL DEFAULT 0,
+            currency CHAR(3) NOT NULL DEFAULT 'EUR',
+            status ENUM('succeeded', 'refunded', 'failed', 'disputed') NOT NULL DEFAULT 'succeeded',
+            customer_hash CHAR(64) NULL,
+            metadata_json JSON NULL,
+            occurred_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_pl_occurred (occurred_at DESC),
+            INDEX idx_pl_provider_line (provider, product_line, occurred_at DESC)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [40/40] Verificando tabla 'metrics_ingest_state' (cursores idempotentes de rollup/backfill)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS metrics_ingest_state (
+            state_key VARCHAR(80) PRIMARY KEY,
+            state_value VARCHAR(500) NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n👁️ Creando/actualizando vistas SQL agregadas sin PII para IAs (v_ai_*)...")
+    execute("""
+        CREATE OR REPLACE VIEW v_ai_overview_30d AS
+        SELECT
+            COUNT(DISTINCT metric_date) AS active_days,
+            COALESCE(SUM(views), 0) AS total_views,
+            COALESCE(SUM(unique_visitors), 0) AS sum_daily_uniques,
+            COALESCE(SUM(apply_clicks), 0) AS total_apply_clicks,
+            COALESCE(SUM(cta_clicks), 0) AS total_cta_clicks
+        FROM analytics_daily_pages
+        WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY);
+    """)
+    execute("""
+        CREATE OR REPLACE VIEW v_ai_top_pages_30d AS
+        SELECT
+            route_group,
+            path,
+            SUM(views) AS views_30d,
+            SUM(unique_visitors) AS uniques_30d,
+            SUM(apply_clicks) AS apply_clicks_30d,
+            SUM(cta_clicks) AS cta_clicks_30d
+        FROM analytics_daily_pages
+        WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+        GROUP BY route_group, path
+        ORDER BY views_30d DESC
+        LIMIT 100;
+    """)
+    execute("""
+        CREATE OR REPLACE VIEW v_ai_search_gaps_30d AS
+        SELECT
+            query_norm,
+            SUM(searches_count) AS searches_30d,
+            SUM(zero_results_count) AS zero_results_30d
+        FROM analytics_daily_searches
+        WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+        GROUP BY query_norm
+        ORDER BY zero_results_30d DESC, searches_30d DESC
+        LIMIT 100;
+    """)
+    execute("""
+        CREATE OR REPLACE VIEW v_ai_revenue_monthly AS
+        SELECT
+            DATE_FORMAT(occurred_at, '%Y-%m') AS month_ym,
+            provider,
+            product_line,
+            status,
+            currency,
+            COUNT(*) AS transactions_count,
+            COALESCE(SUM(amount_gross_cents), 0) AS gross_cents,
+            COALESCE(SUM(fee_cents), 0) AS fee_cents,
+            COALESCE(SUM(amount_net_cents), 0) AS net_cents
+        FROM payments_ledger
+        GROUP BY DATE_FORMAT(occurred_at, '%Y-%m'), provider, product_line, status, currency
+        ORDER BY month_ym DESC;
     """)
 
     print("\n🧩 Aplicando columnas aditivas de observabilidad, moderación y SEO en 'jobs' y 'blog_posts'...")

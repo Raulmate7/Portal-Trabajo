@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
 import crypto from 'crypto';
 import { z } from 'zod';
 import pool from '@/lib/db';
+import { hasAdminShortcutAccessAsync } from '@/lib/adminAuth';
 import { getClientIp } from '@/lib/rate-limit';
 import {
   createAndPersistUserSession,
@@ -34,11 +36,25 @@ const patchMeSchema = z.object({
 
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
+  const cookieStore = await cookies();
+  const adminSessionToken = cookieStore.get('admin_session')?.value;
+  const trustedDeviceToken = cookieStore.get('admin_trusted_device')?.value;
+
+  const showAdminShortcut = await hasAdminShortcutAccessAsync({
+    email: user?.email,
+    role: user?.role,
+    adminSessionToken,
+    trustedDeviceToken,
+  });
+
   if (!user) {
     const strict = request.nextUrl.searchParams.get('strict') === '1';
     return NextResponse.json(
-      { authenticated: false, user: null },
-      { status: strict ? 401 : 200 }
+      { authenticated: false, user: null, showAdminShortcut },
+      {
+        status: strict ? 401 : 200,
+        headers: { 'Cache-Control': 'private, no-store' },
+      }
     );
   }
 
@@ -67,26 +83,30 @@ export async function GET(request: NextRequest) {
       savedJobsCount = Number(savedRes.rows[0]?.total || 0);
     } catch {}
 
-    return NextResponse.json({
-      authenticated: true,
-      user: {
-        uuid: user.uuid,
-        email: user.email,
-        fullName: user.fullName,
-        role: user.role,
-        emailVerified: user.emailVerified,
-        emailNotificationsEnabled: user.emailNotificationsEnabled,
-        emailConsentUpdatedAt: user.emailConsentUpdatedAt,
+    return NextResponse.json(
+      {
+        authenticated: true,
+        showAdminShortcut,
+        user: {
+          uuid: user.uuid,
+          email: user.email,
+          fullName: user.fullName,
+          role: user.role,
+          emailVerified: user.emailVerified,
+          emailNotificationsEnabled: user.emailNotificationsEnabled,
+          emailConsentUpdatedAt: user.emailConsentUpdatedAt,
+        },
+        preferences: subscriberPrefs || {
+          tech_keywords: '',
+          location_pref: 'Remoto/España',
+          frequency: 'weekly',
+          tech_keywords_json: null,
+          referrals_count: 0,
+        },
+        savedJobsCount,
       },
-      preferences: subscriberPrefs || {
-        tech_keywords: '',
-        location_pref: 'Remoto/España',
-        frequency: 'weekly',
-        tech_keywords_json: null,
-        referrals_count: 0,
-      },
-      savedJobsCount,
-    });
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } finally {
     client.release();
   }

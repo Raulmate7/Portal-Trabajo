@@ -93,4 +93,42 @@ GRANT SELECT, DELETE ON user_password_resets TO 'portal_agents'@'localhost';
 GRANT SELECT, DELETE ON review_reports TO 'portal_agents'@'127.0.0.1';
 GRANT SELECT, DELETE ON review_reports TO 'portal_agents'@'localhost';
 
+-- Analítica propia sin PII (rollup diario y purga 30d; solo lectura financiera en payments_ledger)
+GRANT SELECT, INSERT, UPDATE, DELETE ON analytics_events_raw TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON analytics_events_raw TO 'portal_agents'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON analytics_daily_pages TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON analytics_daily_pages TO 'portal_agents'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON analytics_daily_sources TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON analytics_daily_sources TO 'portal_agents'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON analytics_daily_searches TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON analytics_daily_searches TO 'portal_agents'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON metrics_ingest_state TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON metrics_ingest_state TO 'portal_agents'@'localhost';
+GRANT SELECT ON payments_ledger TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT ON payments_ledger TO 'portal_agents'@'localhost';
+GRANT SELECT ON v_ai_overview_30d TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT ON v_ai_overview_30d TO 'portal_agents'@'localhost';
+GRANT SELECT ON v_ai_top_pages_30d TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT ON v_ai_top_pages_30d TO 'portal_agents'@'localhost';
+GRANT SELECT ON v_ai_search_gaps_30d TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT ON v_ai_search_gaps_30d TO 'portal_agents'@'localhost';
+GRANT SELECT ON v_ai_revenue_monthly TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT ON v_ai_revenue_monthly TO 'portal_agents'@'localhost';
+
+-- 5. Usuario exclusivo de solo lectura sin PII para IAs / herramientas de análisis
+CREATE USER IF NOT EXISTS 'portal_analyst'@'127.0.0.1' IDENTIFIED BY 'CHANGE_ME_ANALYST_PASSWORD';
+CREATE USER IF NOT EXISTS 'portal_analyst'@'localhost' IDENTIFIED BY 'CHANGE_ME_ANALYST_PASSWORD';
+GRANT SELECT ON v_ai_overview_30d TO 'portal_analyst'@'127.0.0.1';
+GRANT SELECT ON v_ai_overview_30d TO 'portal_analyst'@'localhost';
+GRANT SELECT ON v_ai_top_pages_30d TO 'portal_analyst'@'127.0.0.1';
+GRANT SELECT ON v_ai_top_pages_30d TO 'portal_analyst'@'localhost';
+GRANT SELECT ON v_ai_search_gaps_30d TO 'portal_analyst'@'127.0.0.1';
+GRANT SELECT ON v_ai_search_gaps_30d TO 'portal_analyst'@'localhost';
+GRANT SELECT ON v_ai_revenue_monthly TO 'portal_analyst'@'127.0.0.1';
+GRANT SELECT ON v_ai_revenue_monthly TO 'portal_analyst'@'localhost';
+GRANT SELECT ON blog_post_metrics_daily TO 'portal_analyst'@'127.0.0.1';
+GRANT SELECT ON blog_post_metrics_daily TO 'portal_analyst'@'localhost';
+GRANT SELECT ON seo_category_metrics TO 'portal_analyst'@'127.0.0.1';
+GRANT SELECT ON seo_category_metrics TO 'portal_analyst'@'localhost';
+
 FLUSH PRIVILEGES;
