@@ -48,11 +48,28 @@ DEFAULT_CHAINS: dict[str, tuple[str, ...]] = {
 
 DEFAULT_PROVIDER_LIMITS: dict[str, tuple[int, int]] = {
     # (max_requests_per_day, max_tokens_per_day) — Free Tier conservador, coste 0,00 €
-    "gemini": (400, 400_000),
-    "gemini_decision": (600, 800_000),
+    "gemini": (30, 120_000),
+    "gemini_decision": (50, 200_000),
     "groq": (800, 450_000),
     "openrouter": (180, 200_000),
 }
+
+
+def get_provider_limits(provider: str) -> tuple[int, int]:
+    """Devuelve (max_requests, max_tokens) respetando overrides por variables de entorno."""
+    base_req, base_tok = DEFAULT_PROVIDER_LIMITS.get(provider, (200, 150_000))
+    env_key = provider.upper()
+    req_raw = os.getenv(f"LLM_MAX_REQ_{env_key}", "").strip()
+    tok_raw = os.getenv(f"LLM_MAX_TOK_{env_key}", "").strip()
+    try:
+        req = max(1, int(req_raw)) if req_raw else base_req
+    except ValueError:
+        req = base_req
+    try:
+        tok = max(1000, int(tok_raw)) if tok_raw else base_tok
+    except ValueError:
+        tok = base_tok
+    return req, tok
 
 _EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
@@ -171,7 +188,7 @@ class FreeLLMRouter:
             return True
         today = date.today().isoformat()
         scope_key = f"llm:{provider}:{profile}"[:80]
-        max_req, max_tok = DEFAULT_PROVIDER_LIMITS.get(provider, (200, 150_000))
+        max_req, max_tok = get_provider_limits(provider)
         with self.conn.cursor() as cur:
             cur.execute(
                 """
@@ -193,7 +210,9 @@ class FreeLLMRouter:
             row = cur.fetchone()
             if not row:
                 return True
-            limit_req, used_req, limit_tok, used_tok = [int(x or 0) for x in row]
+            row_req, used_req, row_tok, used_tok = [int(x or 0) for x in row]
+            limit_req = min(row_req, max_req) if row_req > 0 else max_req
+            limit_tok = min(row_tok, max_tok) if row_tok > 0 else max_tok
             if (limit_req > 0 and used_req >= limit_req) or (limit_tok > 0 and used_tok >= limit_tok):
                 record_agent_event(
                     self.conn,

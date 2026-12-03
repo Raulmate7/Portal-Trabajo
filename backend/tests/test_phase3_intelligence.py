@@ -19,6 +19,7 @@ from agents.llm_router import (
     PROFILE_CALIBRATED_JUDGE,
     PROFILE_FAST_STRUCTURED,
     FreeLLMRouter,
+    get_provider_limits,
     is_model_allowed,
     wrap_untrusted_input,
 )
@@ -295,9 +296,43 @@ class TestPhase3Agents(unittest.TestCase):
         sql_blob = "\n".join(s for s, _ in cursor.executed)
         self.assertIn("moderation_status = 'manual_approved'", sql_blob)
 
+    def test_conservative_gemini_daily_limits_and_env_override(self):
+        self.assertEqual(get_provider_limits("gemini")[0], 30)
+        self.assertEqual(get_provider_limits("gemini_decision")[0], 50)
+        with patch.dict(os.environ, {"LLM_MAX_REQ_GEMINI": "15", "LLM_MAX_TOK_GEMINI": "50000"}):
+            self.assertEqual(get_provider_limits("gemini"), (15, 50000))
+
     def test_gsc_client_graceful_none_without_credentials(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertIsNone(fetch_gsc_editorial_metrics())
+
+    def test_gsc_client_falls_back_to_sc_domain_on_403(self):
+        creds_json = json.dumps({"client_email": "sa@example.iam.gserviceaccount.com", "private_key": "dummy"})
+
+        def fake_post(url, **_kwargs):
+            resp = MagicMock()
+            if "oauth2.googleapis.com/token" in url:
+                resp.status_code = 200
+                resp.json.return_value = {"access_token": "tok"}
+                return resp
+            if "sc-domain%3Aportalempleoit.com" in url:
+                resp.status_code = 200
+                resp.json.return_value = {
+                    "rows": [{"keys": ["https://portalempleoit.com/blog/test-slug"], "impressions": 42, "clicks": 3, "position": 14.2}]
+                }
+                return resp
+            resp.status_code = 403
+            resp.raise_for_status.side_effect = RuntimeError("403 forbidden")
+            return resp
+
+        with patch.dict(os.environ, {"GSC_CREDENTIALS": creds_json, "GSC_SITE_URL": "https://portalempleoit.com/"}), \
+             patch("agents.gsc_client._build_signed_jwt", return_value="jwt"), \
+             patch("agents.gsc_client.httpx.post", side_effect=fake_post):
+            res = fetch_gsc_editorial_metrics(days=28)
+
+        self.assertIsNotNone(res)
+        self.assertIn("test-slug", res)
+        self.assertEqual(res["test-slug"].impressions, 42)
 
 
 if __name__ == "__main__":

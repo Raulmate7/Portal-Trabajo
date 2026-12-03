@@ -76,16 +76,34 @@ def _build_signed_jwt(creds: dict[str, Any]) -> str:
     return f"{signing_input}.{_b64url(signature)}"
 
 
+def _candidate_site_urls(configured_site: str) -> list[str]:
+    primary = (configured_site or "https://portalempleoit.com/").strip()
+    candidates = [primary]
+    if primary.startswith("http://") or primary.startswith("https://"):
+        host = (urlparse(primary).hostname or "").lower().removeprefix("www.")
+        if host:
+            alt = f"sc-domain:{host}"
+            if alt not in candidates:
+                candidates.append(alt)
+    elif primary.startswith("sc-domain:"):
+        domain = primary.split("sc-domain:", 1)[1].strip()
+        if domain:
+            alt = f"https://{domain}/"
+            if alt not in candidates:
+                candidates.append(alt)
+    return candidates
+
+
 def fetch_gsc_editorial_metrics(days: int = 28) -> Optional[dict[str, GscPageMetric]]:
     """Consulta impresiones, clics y posición media en GSC de los últimos `days` días.
 
-    Devuelve None si las credenciales aún no están configuradas.
+    Si la propiedad configurada devuelve 403/404 o vacío, prueba automáticamente el formato alternativo
+    (`sc-domain:` vs URL-prefix). Devuelve None si las credenciales aún no están configuradas.
     """
     creds = _load_service_account_info()
     if not creds or not creds.get("client_email") or not creds.get("private_key"):
         return None
 
-    site_url = (os.getenv("GSC_SITE_URL") or "https://portalempleoit.com/").strip()
     end_dt = date.today()
     start_dt = end_dt - timedelta(days=max(1, days))
 
@@ -101,8 +119,6 @@ def fetch_gsc_editorial_metrics(days: int = 28) -> Optional[dict[str, GscPageMet
     token_resp.raise_for_status()
     access_token = token_resp.json()["access_token"]
 
-    encoded_site = quote(site_url, safe="")
-    query_url = f"https://www.googleapis.com/webmasters/v3/sites/{encoded_site}/searchAnalytics/query"
     payload = {
         "startDate": start_dt.isoformat(),
         "endDate": end_dt.isoformat(),
@@ -121,14 +137,34 @@ def fetch_gsc_editorial_metrics(days: int = 28) -> Optional[dict[str, GscPageMet
             }
         ],
     }
-    gsc_resp = httpx.post(
-        query_url,
-        headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
-        json=payload,
-        timeout=25.0,
-    )
-    gsc_resp.raise_for_status()
-    rows = gsc_resp.json().get("rows") or []
+
+    rows: list[dict[str, Any]] = []
+    any_success = False
+    last_error: Optional[Exception] = None
+
+    for candidate in _candidate_site_urls(os.getenv("GSC_SITE_URL", "https://portalempleoit.com/")):
+        encoded_site = quote(candidate, safe="")
+        query_url = f"https://www.googleapis.com/webmasters/v3/sites/{encoded_site}/searchAnalytics/query"
+        gsc_resp = httpx.post(
+            query_url,
+            headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
+            json=payload,
+            timeout=25.0,
+        )
+        if gsc_resp.status_code in (403, 404):
+            try:
+                gsc_resp.raise_for_status()
+            except Exception as exc:
+                last_error = exc
+            continue
+        gsc_resp.raise_for_status()
+        any_success = True
+        rows = gsc_resp.json().get("rows") or []
+        if rows:
+            break
+
+    if not any_success and last_error is not None:
+        raise last_error
 
     metrics_by_slug: dict[str, GscPageMetric] = {}
     for row in rows:
