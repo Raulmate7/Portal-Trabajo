@@ -323,7 +323,6 @@ export async function GET(req: NextRequest) {
           `SELECT slug, title, post_type, views_count, cta_clicks_count,
                   gsc_impressions_28d, gsc_clicks_28d, gsc_position_28d
            FROM blog_posts
-           WHERE is_published = TRUE
            ORDER BY gsc_impressions_28d DESC, views_count DESC
            LIMIT 15`
         ),
