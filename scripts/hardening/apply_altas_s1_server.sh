@@ -78,15 +78,18 @@ fi
 unset MYSQL_HOST MYSQL_PORT MYSQL_DATABASE MYSQL_USER MYSQL_PASSWORD || true
 "${MYSQL_ROOT_CMD[@]}" <<'SQL'
 REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'portal_user'@'localhost';
-GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.* TO 'portal_user'@'localhost';
--- El runtime web conserva CREATE solo para los CREATE TABLE IF NOT EXISTS heredados (ya consolidados en el esquema)
-GRANT CREATE ON portal_empleo.* TO 'portal_user'@'localhost';
--- Tablas de auditoría inmutables: solo lectura/inserción desde la web
-REVOKE UPDATE, DELETE ON portal_empleo.consent_audit_log FROM 'portal_user'@'localhost';
-REVOKE UPDATE, DELETE ON portal_empleo.admin_audit_logs FROM 'portal_user'@'localhost';
-REVOKE UPDATE, DELETE ON portal_empleo.payments_ledger FROM 'portal_user'@'localhost';
-FLUSH PRIVILEGES;
+-- Privilegio mínimo por defecto a nivel BD: solo SELECT, INSERT y CREATE (para IF NOT EXISTS heredados), sin UPDATE/DELETE/DROP/ALTER/PROCESS
+GRANT SELECT, INSERT, CREATE ON portal_empleo.* TO 'portal_user'@'localhost';
 SQL
+# En MySQL 8 un REVOKE de tabla no anula un GRANT ON bd.*; por eso concedemos UPDATE/DELETE solo a tablas operativas excluyendo auditoría inmutable
+"${MYSQL_ROOT_CMD[@]}" -NBe "
+  SELECT CONCAT('GRANT UPDATE, DELETE ON portal_empleo.\`', table_name, '\` TO ''portal_user''@''localhost'';')
+  FROM information_schema.tables
+  WHERE table_schema = 'portal_empleo'
+    AND table_type = 'BASE TABLE'
+    AND table_name NOT IN ('consent_audit_log', 'admin_audit_logs', 'payments_ledger');
+" | "${MYSQL_ROOT_CMD[@]}"
+"${MYSQL_ROOT_CMD[@]}" -e "FLUSH PRIVILEGES;"
 # SEC-2026-007: la credencial de portal_user sale de backend/.env (los agentes usan agents_db.env)
 BE=/var/www/proyecto_empleo/backend/.env
 cp -a "$BE" "${BE}.bak.sec007"
