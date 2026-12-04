@@ -70,9 +70,12 @@ if [ ! -f "$MIG_ENV" ]; then
   chown ecosierra:ecosierra "$MIG_ENV"; chmod 0600 "$MIG_ENV"
 fi
 # El esquema debe estar consolidado con el migrator ANTES de recortar a portal_user
-set -a; . "$MIG_ENV"; set +a
-sudo -u ecosierra env -u MYSQL_PWD DATABASE_URL="" MYSQL_HOST="$MYSQL_HOST" MYSQL_PORT="$MYSQL_PORT" MYSQL_DATABASE="$MYSQL_DATABASE" MYSQL_USER="$MYSQL_USER" MYSQL_PASSWORD="$MYSQL_PASSWORD" \
-  "$APP_DIR/backend/venv/bin/python3" "$APP_DIR/backend/consolidate_production_schema.py" >/dev/null
+(
+  set -a; . "$MIG_ENV"; set +a
+  sudo -u ecosierra env -u MYSQL_PWD DATABASE_URL="" MYSQL_HOST="$MYSQL_HOST" MYSQL_PORT="$MYSQL_PORT" MYSQL_DATABASE="$MYSQL_DATABASE" MYSQL_USER="$MYSQL_USER" MYSQL_PASSWORD="$MYSQL_PASSWORD" \
+    "$APP_DIR/backend/venv/bin/python3" "$APP_DIR/backend/consolidate_production_schema.py" >/dev/null
+)
+unset MYSQL_HOST MYSQL_PORT MYSQL_DATABASE MYSQL_USER MYSQL_PASSWORD || true
 "${MYSQL_ROOT_CMD[@]}" <<'SQL'
 REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'portal_user'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.* TO 'portal_user'@'localhost';
