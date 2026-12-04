@@ -22,6 +22,7 @@ from agents.freshness import FreshnessAgent, check_single_url_status
 from agents.messenger import (
     OPTIONAL_SOCIAL_ADAPTERS,
     MessengerAgent,
+    get_due_queued_digest_slot,
     is_in_active_window,
 )
 from agents.orchestrator import AgentOrchestrator, AgentScheduleRule, SCHEDULE_RULES
@@ -288,11 +289,10 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         mock_send.assert_called_once()
         self.assertIn("sent_immediate", "\n".join(sql for sql, _ in cursor.executed))
 
-    def test_daytime_window_flushes_queue_and_sends_daily_digest(self):
+    def test_daytime_window_sends_daily_digest_without_midafternoon_queue_flush(self):
         cursor = FakeCursor(
             fetchall_queue=[
                 [],  # p0_rows
-                [(201, "warn", "freshness", "dead_links", "45 enlaces muertos", None)],  # queued_rows
                 [("success", 12), ("error", 1)],  # agent_runs 24h breakdown
             ],
             fetchone_queue=[
@@ -309,11 +309,53 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         with patch("agents.messenger.send_telegram_admin", return_value=True) as mock_send:
             stats = agent._deliver_admin_notifications(ctx, "tok", "999", day)
 
-        self.assertEqual(stats, {"sent_p0": 0, "sent_digest": 1, "daily_sent": 1})
-        self.assertEqual(mock_send.call_count, 2)
+        # A las 13:05 no toca resumen en cola (solo 12:00 y 20:00), únicamente Parte Diario
+        self.assertEqual(stats, {"sent_p0": 0, "sent_digest": 0, "daily_sent": 1})
+        self.assertEqual(mock_send.call_count, 1)
         sql_blob = "\n".join(sql for sql, _ in cursor.executed)
-        self.assertIn("sent_digest", sql_blob)
         self.assertIn("daily_digest_sent", sql_blob)
+
+    def test_queued_digest_runs_only_at_12_00_and_20_00_with_dedup(self):
+        tz = ZoneInfo("Europe/Madrid")
+        self.assertEqual(get_due_queued_digest_slot(datetime(2026, 6, 15, 12, 0, tzinfo=tz)), ("2026-06-15_12:00", "12:00"))
+        self.assertEqual(get_due_queued_digest_slot(datetime(2026, 6, 15, 20, 2, tzinfo=tz)), ("2026-06-15_20:00", "20:00"))
+        self.assertIsNone(get_due_queued_digest_slot(datetime(2026, 6, 15, 12, 20, tzinfo=tz)))
+        self.assertIsNone(get_due_queued_digest_slot(datetime(2026, 6, 15, 15, 0, tzinfo=tz)))
+
+        # A las 20:02 sí vacía la cola pendiente y agrupa duplicados aunque ya haya terminado la ventana diurna
+        cursor_20 = FakeCursor(
+            fetchall_queue=[
+                [],  # p0_rows
+                [
+                    (301, "warn", "freshness", "dead_links", "45 enlaces muertos", None),
+                    (302, "warn", "freshness", "dead_links", "45 enlaces muertos", None),
+                ],
+            ],
+            fetchone_queue=[
+                ("2026-06-15_12:00",),  # slot actual 20:00 aún no enviado
+            ],
+        )
+        ctx_20 = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=10, conn=FakeConnection(cursor_20), config={})
+        agent = MessengerAgent()
+        sent_msgs = []
+        with patch("agents.messenger.send_telegram_admin", side_effect=lambda _t, _c, msg: sent_msgs.append(msg) or True):
+            stats_20 = agent._deliver_admin_notifications(ctx_20, "tok", "999", datetime(2026, 6, 15, 20, 2, tzinfo=tz))
+
+        self.assertEqual(stats_20, {"sent_p0": 0, "sent_digest": 2, "daily_sent": 0})
+        self.assertEqual(len(sent_msgs), 1)
+        self.assertIn("(20:00 · Oficina 24/7)", sent_msgs[0])
+        self.assertIn("(×2)", sent_msgs[0])
+
+        # Si el mismo slot 20:00 vuelve a ejecutarse en 20:03, no reenvía ni consulta cola
+        cursor_dup = FakeCursor(
+            fetchall_queue=[[]],  # p0_rows
+            fetchone_queue=[("2026-06-15_20:00",)],
+        )
+        ctx_dup = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=11, conn=FakeConnection(cursor_dup), config={})
+        with patch("agents.messenger.send_telegram_admin", return_value=True) as mock_dup:
+            stats_dup = agent._deliver_admin_notifications(ctx_dup, "tok", "999", datetime(2026, 6, 15, 20, 3, tzinfo=tz))
+        self.assertEqual(stats_dup, {"sent_p0": 0, "sent_digest": 0, "daily_sent": 0})
+        mock_dup.assert_not_called()
 
     def test_telegram_admin_commands_auth_and_actions(self):
         updates_payload = {

@@ -23,6 +23,8 @@ MADRID_TZ = ZoneInfo("Europe/Madrid")
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 WINDOW_START_HOUR = 12
 WINDOW_END_HOUR = 20  # Activo de 12:00 a 19:59:59 Europe/Madrid
+QUEUED_DIGEST_HOURS = (12, 20)
+QUEUED_DIGEST_WINDOW_MINUTES = 15  # Margen de entrega en 12:00-12:14 y 20:00-20:14 Europe/Madrid
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,19 @@ def is_in_active_window(now_madrid: datetime | None = None) -> bool:
     else:
         dt = dt.astimezone(MADRID_TZ)
     return WINDOW_START_HOUR <= dt.hour < WINDOW_END_HOUR
+
+
+def get_due_queued_digest_slot(now_madrid: datetime | None = None) -> tuple[str, str] | None:
+    """Devuelve (slot_key, label) solo en las dos entregas diarias de cola (12:00 y 20:00 Europe/Madrid)."""
+    dt = now_madrid or datetime.now(MADRID_TZ)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=MADRID_TZ)
+    else:
+        dt = dt.astimezone(MADRID_TZ)
+    if dt.hour in QUEUED_DIGEST_HOURS and 0 <= dt.minute < QUEUED_DIGEST_WINDOW_MINUTES:
+        label = f"{dt.hour:02d}:00"
+        return f"{dt.date().isoformat()}_{label}", label
+    return None
 
 
 def send_telegram_admin(
@@ -276,6 +291,7 @@ class MessengerAgent(BaseAgentRunner):
         sent_digest = 0
         daily_sent = 0
         in_window = is_in_active_window(now_madrid)
+        due_slot = get_due_queued_digest_slot(now_madrid)
 
         # 1. Excepción absoluta 24h: alertas critical_p0 pendientes
         with context.conn.cursor() as cur:
@@ -301,64 +317,109 @@ class MessengerAgent(BaseAgentRunner):
                     )
                 sent_p0 += 1
 
-        if not in_window:
+        if not in_window and due_slot is None:
             return {"sent_p0": sent_p0, "sent_digest": 0, "daily_sent": 0}
 
-        # 2. Vaciar cola acumulada dentro de la ventana activa 12:00-20:00
-        with context.conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, severity, agent_key, event_type, title, details_json
-                FROM agent_events
-                WHERE telegram_delivery = 'queued_window'
-                  AND severity != 'critical_p0'
-                ORDER BY created_at ASC
-                LIMIT 20
-                """
-            )
-            queued_rows = cur.fetchall()
-
-        if queued_rows:
-            digest_lines = ["📬 <b>Resumen de eventos en cola (Oficina 24/7)</b>"]
-            ev_ids: list[int] = []
-            for ev_id, sev, ag, ev_type, ttl, raw_details in queued_rows:
-                ev_ids.append(ev_id)
-                if ev_type == "offer_flagged_ai":
-                    details = {}
-                    if raw_details:
-                        try:
-                            details = json.loads(raw_details) if isinstance(raw_details, str) else dict(raw_details)
-                        except Exception:
-                            details = {}
-                    jid = str(details.get("job_id") or "")
-                    reason = str(details.get("reason") or "Revisión manual sugerida")
-                    if jid:
-                        markup = {
-                            "inline_keyboard": [[
-                                {"text": "✅ Aprobar igualmente", "callback_data": f"flagged_approve:{jid}"},
-                                {"text": "🗑️ Descartar", "callback_data": f"flagged_reject:{jid}"},
-                            ]]
-                        }
-                        send_telegram_admin(
-                            token,
-                            admin_id,
-                            f"⚠️ <b>Cuarentena IA (posible falso negativo)</b>\n"
-                            f"{html.escape(str(ttl))}\n"
-                            f"Motivo: <i>{html.escape(reason[:180])}</i>",
-                            reply_markup=markup,
-                        )
-                        continue
-                icon = "🔴" if sev == "error" else ("⚠️" if sev == "warn" else "ℹ️")
-                digest_lines.append(f"{icon} <code>{html.escape(str(ag))}</code>: {html.escape(str(ttl))}")
-
-            if len(digest_lines) == 1 or send_telegram_admin(token, admin_id, "\n".join(digest_lines)):
-                ph = ", ".join(["%s"] * len(ev_ids))
+        # 2. Vaciar cola acumulada únicamente en las dos entregas diarias programadas (12:00 y 20:00 Madrid)
+        if due_slot is not None:
+            slot_key, slot_label = due_slot
+            slot_already_sent = False
+            try:
                 with context.conn.cursor() as cur:
                     cur.execute(
-                        f"UPDATE agent_events SET telegram_delivery = 'sent_digest', telegram_sent_at = NOW() WHERE id IN ({ph})",
-                        tuple(ev_ids),
+                        "SELECT state_value FROM metrics_ingest_state WHERE state_key = 'last_queued_digest_slot' LIMIT 1"
                     )
-                sent_digest = len(ev_ids)
+                    slot_row = cur.fetchone()
+                    slot_already_sent = bool(slot_row and str(slot_row[0]) == slot_key)
+            except Exception:
+                slot_already_sent = False
+
+            if not slot_already_sent:
+                with context.conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT id, severity, agent_key, event_type, title, details_json
+                        FROM agent_events
+                        WHERE telegram_delivery = 'queued_window'
+                          AND severity != 'critical_p0'
+                        ORDER BY created_at ASC
+                        LIMIT 100
+                        """
+                    )
+                    queued_rows = cur.fetchall()
+
+                digest_ok = True
+                if queued_rows:
+                    digest_lines = [f"📬 <b>Resumen de eventos en cola ({slot_label} · Oficina 24/7)</b>"]
+                    ev_ids: list[int] = []
+                    grouped: dict[tuple[str, str, str], int] = {}
+                    grouped_order: list[tuple[str, str, str]] = []
+                    for ev_id, sev, ag, ev_type, ttl, raw_details in queued_rows:
+                        ev_ids.append(ev_id)
+                        if ev_type == "offer_flagged_ai":
+                            details = {}
+                            if raw_details:
+                                try:
+                                    details = json.loads(raw_details) if isinstance(raw_details, str) else dict(raw_details)
+                                except Exception:
+                                    details = {}
+                            jid = str(details.get("job_id") or "")
+                            reason = str(details.get("reason") or "Revisión manual sugerida")
+                            if jid:
+                                markup = {
+                                    "inline_keyboard": [[
+                                        {"text": "✅ Aprobar igualmente", "callback_data": f"flagged_approve:{jid}"},
+                                        {"text": "🗑️ Descartar", "callback_data": f"flagged_reject:{jid}"},
+                                    ]]
+                                }
+                                send_telegram_admin(
+                                    token,
+                                    admin_id,
+                                    f"⚠️ <b>Cuarentena IA (posible falso negativo)</b>\n"
+                                    f"{html.escape(str(ttl))}\n"
+                                    f"Motivo: <i>{html.escape(reason[:180])}</i>",
+                                    reply_markup=markup,
+                                )
+                                continue
+                        gkey = (str(sev or "info"), str(ag or ""), str(ttl or ""))
+                        if gkey not in grouped:
+                            grouped[gkey] = 0
+                            grouped_order.append(gkey)
+                        grouped[gkey] += 1
+
+                    for gkey in grouped_order:
+                        sev, ag, ttl = gkey
+                        count = grouped[gkey]
+                        icon = "🔴" if sev == "error" else ("⚠️" if sev == "warn" else "ℹ️")
+                        suffix = f" (×{count})" if count > 1 else ""
+                        digest_lines.append(f"{icon} <code>{html.escape(ag)}</code>: {html.escape(ttl)}{suffix}")
+
+                    digest_ok = len(digest_lines) == 1 or send_telegram_admin(token, admin_id, "\n".join(digest_lines))
+                    if digest_ok:
+                        ph = ", ".join(["%s"] * len(ev_ids))
+                        with context.conn.cursor() as cur:
+                            cur.execute(
+                                f"UPDATE agent_events SET telegram_delivery = 'sent_digest', telegram_sent_at = NOW() WHERE id IN ({ph})",
+                                tuple(ev_ids),
+                            )
+                        sent_digest = len(ev_ids)
+
+                if digest_ok:
+                    try:
+                        with context.conn.cursor() as cur:
+                            cur.execute(
+                                """
+                                INSERT INTO metrics_ingest_state (state_key, state_value)
+                                VALUES ('last_queued_digest_slot', %s)
+                                ON DUPLICATE KEY UPDATE state_value = VALUES(state_value)
+                                """,
+                                (slot_key,),
+                            )
+                    except Exception:
+                        pass
+
+        if not in_window:
+            return {"sent_p0": sent_p0, "sent_digest": sent_digest, "daily_sent": 0}
 
         # 3. Parte Diario a las 13:00 (1 vez por día dentro de 13:00-19:59 si no se envió aún hoy)
         if now_madrid.hour >= 13:
