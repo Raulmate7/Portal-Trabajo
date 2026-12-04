@@ -4,6 +4,7 @@ import {
   createTrustedDeviceToken,
   verifyTrustedDeviceToken,
 } from '@/lib/admin2fa';
+import { getAdminPasswordEpochMaterial } from '@/lib/adminPassword';
 
 // Registro en memoria de sesiones revocadas (token o JTI -> timestamp de expiración)
 const revokedSessions = new Map<string, number>();
@@ -12,9 +13,10 @@ let currentSessionVersion: number = 1;
 let securityTablesReady = false;
 
 function getSessionSecret(): string {
-  const secret = process.env.ADMIN_SESSION_SECRET || process.env.ADMIN_PASSWORD;
-  if (!secret) {
-    throw new Error('Configuración de seguridad de administración no inicializada (se requiere ADMIN_SESSION_SECRET o ADMIN_PASSWORD)');
+  // SEC-2026-016: ADMIN_PASSWORD ya no se usa como clave HMAC de sesión
+  const secret = process.env.ADMIN_SESSION_SECRET;
+  if (!secret || secret.trim().length < 32) {
+    throw new Error('Configuración de seguridad de administración no inicializada (se requiere ADMIN_SESSION_SECRET de >= 32 caracteres)');
   }
   return secret;
 }
@@ -182,7 +184,7 @@ export async function recordAdminAuditLog(params: {
   details?: string;
 }): Promise<void> {
   await ensureAdminSecurityTables();
-  const salt = process.env.ADMIN_SESSION_SECRET || process.env.ADMIN_PASSWORD || 'admin_audit';
+  const salt = getSessionSecret();
   const ipHash = crypto.createHash('sha256').update(`${params.clientIp}:${salt}`).digest('hex');
   const ua = (params.userAgent || '').slice(0, 250);
   const details = (params.details || '').slice(0, 250);
@@ -280,7 +282,7 @@ export async function verifyAdminSessionTokenAsync(token: string | undefined | n
 export async function createAdminTrustedDeviceTokenAsync(): Promise<string> {
   const state = await loadSecurityState();
   const secretKey = getSessionSecret();
-  const adminPassword = process.env.ADMIN_PASSWORD || secretKey;
+  const adminPassword = getAdminPasswordEpochMaterial() || secretKey;
   return createTrustedDeviceToken({
     secretKey,
     adminPassword,
@@ -295,7 +297,7 @@ export async function verifyAdminTrustedDeviceTokenAsync(
   try {
     const state = await loadSecurityState();
     const secretKey = getSessionSecret();
-    const adminPassword = process.env.ADMIN_PASSWORD || secretKey;
+    const adminPassword = getAdminPasswordEpochMaterial() || secretKey;
     return verifyTrustedDeviceToken({
       token,
       secretKey,

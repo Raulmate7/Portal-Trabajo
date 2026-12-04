@@ -1,3 +1,4 @@
+import { resolveDomainSecret } from '@/lib/secrets';
 import crypto from 'crypto';
 import pool from '@/lib/db';
 import {
@@ -22,7 +23,7 @@ export function hashCustomerRef(rawRef: string | null | undefined): string | nul
   if (!rawRef || typeof rawRef !== 'string') return null;
   const normalized = rawRef.trim().toLowerCase();
   if (!normalized) return null;
-  const salt = process.env.ADMIN_SESSION_SECRET || process.env.ADMIN_PASSWORD || 'ledger_salt';
+  const salt = resolveDomainSecret('ledger_ref', ['ADMIN_SESSION_SECRET']);
   return crypto.createHash('sha256').update(`${normalized}:${salt}`).digest('hex');
 }
 

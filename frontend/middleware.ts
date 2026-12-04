@@ -17,7 +17,7 @@ function buildDefaultCsp(nonce: string): string {
 }
 
 function buildAdminCsp(nonce: string): string {
-  return `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests;`;
+  return `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests;`;
 }
 
 function getAllowedHosts(): Set<string> {
@@ -51,8 +51,9 @@ function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | null {
  */
 async function verifyAdminSessionEdge(token: string | undefined): Promise<boolean> {
   if (!token || !token.includes('.')) return false;
-  const secret = process.env.ADMIN_SESSION_SECRET || process.env.ADMIN_PASSWORD;
-  if (!secret || secret.trim() === '') return false;
+  // SEC-2026-016: sin fallback a ADMIN_PASSWORD; se exige ADMIN_SESSION_SECRET propio (>= 32 caracteres)
+  const secret = process.env.ADMIN_SESSION_SECRET;
+  if (!secret || secret.trim().length < 32) return false;
 
   const parts = token.split('.');
   // Soporta {ts}.{jti}.{sig} (3 partes) y {ts}.{ver}.{jti}.{sig} (4 partes)

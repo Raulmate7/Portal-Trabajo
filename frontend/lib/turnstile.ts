@@ -1,11 +1,19 @@
+import { logSecurityEvent } from './securityLogger';
+
 /**
- * SEC-052: Verificación centralizada de Cloudflare Turnstile en servidor.
- * Cuando TURNSTILE_SECRET_KEY está configurada en entorno, exige un token válido.
+ * SEC-052 & SEC-2026-015: Verificación centralizada de Cloudflare Turnstile en servidor.
+ * Fail-Closed estricto en producción si falta TURNSTILE_SECRET_KEY.
  */
 export async function verifyTurnstileToken(token: string | null | undefined, clientIp: string): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY;
   if (!secret || secret.trim() === '') {
-    return true;
+    if (process.env.NODE_ENV === 'production') {
+      await logSecurityEvent('SECURITY_CRITICAL', 'turnstile_secret_missing', {
+        reason: 'TURNSTILE_SECRET_KEY no configurada en producción; verificación anti-bot denegada (fail-closed).',
+      });
+      return false;
+    }
+    return process.env.TURNSTILE_BYPASS_DEV === 'true';
   }
 
   const cleanToken = (token || '').trim();

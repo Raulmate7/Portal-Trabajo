@@ -5,11 +5,10 @@ import crypto from 'crypto';
  * (sin sal estática predecible).
  */
 export function hashClientIp(clientIp: string): string {
+  // SEC-2026-019: en producción solo IP_HASH_SECRET dedicado (sin reutilizar secretos de otros dominios)
   const secret =
     process.env.IP_HASH_SECRET ||
-    process.env.USER_SESSION_SECRET ||
-    process.env.ADMIN_SESSION_SECRET ||
-    process.env.APP_SECRET ||
+    (process.env.NODE_ENV === 'production' ? '' : process.env.USER_SESSION_SECRET || process.env.APP_SECRET) ||
     '';
 
   if (!secret || secret.trim().length < 16) {

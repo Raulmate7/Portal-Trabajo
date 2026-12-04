@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -71,8 +73,99 @@ def _is_safe_scraper_relpath(rel_path: str) -> bool:
     return norm in {spec[0] for spec in SCRAPER_SOURCE_MAP.values()}
 
 
+_ALLOWED_EXACT_IMPORTS = frozenset({
+    "json",
+    "re",
+    "datetime",
+    "time",
+    "html",
+    "math",
+    "typing",
+    "urllib.parse",
+    "bs4",
+    "defusedxml.ElementTree",
+})
+
+_ALLOWED_FROM_MODULES = frozenset({
+    "json",
+    "re",
+    "datetime",
+    "time",
+    "html",
+    "math",
+    "typing",
+    "urllib.parse",
+    "bs4",
+    "defusedxml.ElementTree",
+    "logic.ssrf",
+    "logic.scraper_http",
+    "logic.tdm",
+    "logic.salary_parser",
+    "logic.privacy",
+})
+
+_ALLOWED_SUBMODULE_FROM: dict[str, frozenset[str]] = {
+    "urllib": frozenset({"parse"}),
+    "defusedxml": frozenset({"ElementTree"}),
+    "logic": frozenset({"ssrf", "scraper_http", "tdm", "salary_parser", "privacy"}),
+}
+
+_FORBIDDEN_AST_NAMES = frozenset({
+    "eval",
+    "exec",
+    "compile",
+    "__import__",
+    "open",
+    "getattr",
+    "setattr",
+    "delattr",
+    "globals",
+    "locals",
+    "vars",
+    "dir",
+    "breakpoint",
+    "input",
+    "type",
+    "object",
+    "memoryview",
+    "staticmethod",
+    "classmethod",
+    "property",
+    "super",
+    "help",
+    "exit",
+    "quit",
+    "license",
+    "credits",
+    "copyright",
+    "__builtins__",
+})
+
+_FORBIDDEN_AST_ATTRS = frozenset({
+    "gi_frame",
+    "gi_code",
+    "cr_frame",
+    "cr_code",
+    "ag_frame",
+    "f_globals",
+    "f_locals",
+    "f_builtins",
+    "f_back",
+    "func_globals",
+    "func_code",
+    "system",
+    "popen",
+    "spawn",
+    "execv",
+    "execve",
+    "fork",
+})
+
+
 def _validate_patched_python(code: str, fn_name: str) -> tuple[bool, str]:
-    """Valida sintaxis AST, presencia de la función objetivo y ausencia de llamadas peligrosas."""
+    """SEC-2026-054: Valida sintaxis AST mediante lista blanca estricta de imports y bloqueo de escapes."""
+    if not isinstance(code, str) or len(code) > 25000:
+        return False, "Parche vacío o supera 25000 caracteres"
     try:
         tree = ast.parse(code)
     except SyntaxError as exc:
@@ -83,19 +176,102 @@ def _validate_patched_python(code: str, fn_name: str) -> tuple[bool, str]:
         return False, f"Falta la función esperada '{fn_name}'"
 
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
+        if isinstance(node, ast.AsyncFunctionDef):
+            return False, f"Definición async no permitida en scraper sandbox: {node.name}"
+        elif isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name.split(".")[0] in {"subprocess", "os", "ctypes", "shutil", "socket"}:
+                if alias.name not in _ALLOWED_EXACT_IMPORTS:
                     return False, f"Import prohibido en scraper sandbox: {alias.name}"
         elif isinstance(node, ast.ImportFrom):
-            mod = (node.module or "").split(".")[0]
-            if mod in {"subprocess", "os", "ctypes", "shutil", "socket"}:
-                return False, f"ImportFrom prohibido en scraper sandbox: {node.module}"
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            if node.func.id in {"eval", "exec", "compile", "__import__"}:
-                return False, f"Llamada peligrosa prohibida: {node.func.id}"
+            mod = node.module or ""
+            if node.level != 0 or not mod:
+                return False, f"ImportFrom relativo no permitido en scraper sandbox: {mod}"
+            if any(a.name == "*" for a in node.names):
+                return False, f"ImportFrom con comodín '*' prohibido: {mod}"
+            if mod in _ALLOWED_FROM_MODULES:
+                continue
+            allowed_sub = _ALLOWED_SUBMODULE_FROM.get(mod)
+            if allowed_sub and all(a.name in allowed_sub for a in node.names):
+                continue
+            return False, f"ImportFrom prohibido en scraper sandbox: {mod}"
+        elif isinstance(node, ast.Attribute):
+            if node.attr.startswith("__") or node.attr in _FORBIDDEN_AST_ATTRS:
+                return False, f"Atributo dunder/introspección prohibido en scraper sandbox: {node.attr}"
+        elif isinstance(node, ast.Name):
+            if node.id.startswith("__") or node.id in _FORBIDDEN_AST_NAMES:
+                return False, f"Llamada o identificador peligroso prohibido: {node.id}"
 
     return True, "ok"
+
+
+def _build_clean_sandbox_env(tmp_dir: str, tmp_backend: Path) -> dict[str, str]:
+    """Entorno de subproceso limpio sin credenciales, tokens ni variables de servidor."""
+    runtime_tmp = Path(tmp_dir) / "runtime"
+    runtime_tmp.mkdir(parents=True, exist_ok=True)
+    return {
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "PYTHONPATH": str(tmp_backend),
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "HOME": tmp_dir,
+        "TMPDIR": tmp_dir,
+        "PORTAL_RUNTIME_DIR": str(runtime_tmp),
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+
+
+def _build_sandbox_cmd(
+    cmd: list[str],
+    tmp_dir: str,
+    tmp_backend: Path,
+    py_bin: str,
+    allow_network: bool,
+) -> tuple[list[str], str]:
+    """Envuelve el comando en bubblewrap (bwrap) cuando está disponible en el sistema."""
+    bwrap_bin = shutil.which("bwrap")
+    if not bwrap_bin:
+        require_bwrap = (
+            os.getenv("REQUIRE_BWRAP_SANDBOX", "").lower() == "true"
+            or Path("/etc/proyecto_empleo/agents_db.env").exists()
+        )
+        if require_bwrap:
+            raise RuntimeError("Sandbox bubblewrap (bwrap) requerido en producción pero no encontrado")
+        return cmd, str(tmp_backend)
+
+    wrapped: list[str] = [
+        bwrap_bin,
+        "--die-with-parent",
+        "--new-session",
+        "--unshare-pid",
+        "--unshare-ipc",
+        "--unshare-uts",
+    ]
+    if not allow_network:
+        wrapped.append("--unshare-net")
+
+    for sys_ro in ("/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc/ssl", "/etc/ca-certificates", "/etc/alternatives"):
+        if os.path.exists(sys_ro):
+            wrapped.extend(["--ro-bind", sys_ro, sys_ro])
+    if allow_network and os.path.exists("/etc/resolv.conf"):
+        wrapped.extend(["--ro-bind", "/etc/resolv.conf", "/etc/resolv.conf"])
+
+    venv_dir = BACKEND_DIR / "venv"
+    if venv_dir.is_dir():
+        wrapped.extend(["--ro-bind", str(venv_dir), str(venv_dir)])
+    py_prefix = str(Path(py_bin).resolve().parent.parent)
+    if os.path.isdir(py_prefix) and not py_prefix.startswith(("/usr", str(venv_dir))):
+        wrapped.extend(["--ro-bind", py_prefix, py_prefix])
+
+    wrapped.extend([
+        "--proc", "/proc",
+        "--dev", "/dev",
+        "--tmpfs", "/tmp",
+        "--bind", tmp_dir, tmp_dir,
+        "--ro-bind", str(tmp_backend), str(tmp_backend),
+        "--chdir", str(tmp_backend if allow_network else tmp_dir),
+    ])
+    wrapped.extend(cmd)
+    return wrapped, str(tmp_backend)
 
 
 def _consume_autofix_budget(conn: Any, component: str) -> bool:
@@ -224,20 +400,27 @@ def run_sandbox_dryrun_and_tests(rel_path: str, fn_name: str, patched_code: str)
             "print(json.dumps({'count': len(valid)})); "
             "sys.exit(0 if len(valid) > 0 else 2)"
         )
-        env = dict(os.environ)
-        env["PYTHONPATH"] = str(tmp_backend)
-        env.pop("DATABASE_URL", None)
+        env = _build_clean_sandbox_env(tmp_dir, tmp_backend)
 
         try:
-            proc_dry = subprocess.run(
+            dry_cmd, dry_cwd = _build_sandbox_cmd(
                 [py_bin, "-c", dryrun_code],
-                cwd=str(tmp_backend),
+                tmp_dir=tmp_dir,
+                tmp_backend=tmp_backend,
+                py_bin=py_bin,
+                allow_network=True,
+            )
+            proc_dry = subprocess.run(
+                dry_cmd,
+                cwd=dry_cwd,
                 env=env,
                 capture_output=True,
                 text=True,
                 timeout=45,
                 check=False,
             )
+        except RuntimeError as sb_err:
+            return False, str(sb_err)
         except subprocess.TimeoutExpired:
             return False, "Timeout en --dry-run aislado"
 
@@ -246,15 +429,24 @@ def run_sandbox_dryrun_and_tests(rel_path: str, fn_name: str, patched_code: str)
             return False, f"Dry-run sin ofertas válidas: {err}"
 
         try:
-            proc_test = subprocess.run(
+            pytest_cmd, _ = _build_sandbox_cmd(
                 [
                     py_bin,
                     "-m",
                     "pytest",
+                    "-o",
+                    f"cache_dir={tmp_dir}/pytest_cache",
                     str(tmp_backend / "tests" / "test_phase1_infrastructure.py"),
                     str(tmp_backend / "tests" / "test_phase3_intelligence.py"),
                     "-q",
                 ],
+                tmp_dir=tmp_dir,
+                tmp_backend=tmp_backend,
+                py_bin=py_bin,
+                allow_network=False,
+            )
+            proc_test = subprocess.run(
+                pytest_cmd,
                 cwd=str(Path(tmp_dir)),
                 env=env,
                 capture_output=True,
@@ -262,6 +454,8 @@ def run_sandbox_dryrun_and_tests(rel_path: str, fn_name: str, patched_code: str)
                 timeout=60,
                 check=False,
             )
+        except RuntimeError as sb_err:
+            return False, str(sb_err)
         except subprocess.TimeoutExpired:
             return False, "Timeout en pytest sandbox"
 
@@ -381,32 +575,57 @@ def execute_mode_b_for_scraper(
     if not ok:
         return False, {"reason": "sandbox_failed", "detail": detail, "forensics": str(forensics_file)}
 
-    backup_path = _forensics_dir() / f"backup_{Path(rel_path).name}_{ts}.py"
-    backup_path.write_text(original_code, encoding="utf-8")
-    target_path.write_text(patch_obj.patched_code, encoding="utf-8")
+    # SEC-2026-054: Nunca sobrescribir código en producción sin aprobación humana.
+    # Guardar candidato en runtime/forensics y abrir propuesta revisable (PR autofix/* + alerta admin).
+    candidate_path = _forensics_dir() / f"candidate_{Path(rel_path).name}_{ts}.py"
+    candidate_path.write_text(patch_obj.patched_code, encoding="utf-8")
+    patch_sha256 = hashlib.sha256(patch_obj.patched_code.encode("utf-8")).hexdigest()
+
+    branch_name = f"autofix/mode-b-{source_name.lower()}-{datetime.now(MADRID_TZ).strftime('%Y%m%d%H%M')}"[:60]
+    pr_url = _open_github_autofix_pr(
+        branch_name=branch_name,
+        pm_rel_path=f"backend/{rel_path}",
+        pm_content=patch_obj.patched_code,
+        title=f"[Mode B Candidate] {rel_path}: {patch_obj.diagnosis[:60]}",
+        body=(
+            f"Candidato validado en sandbox aislado para `backend/{rel_path}` (SHA-256: `{patch_sha256}`).\n\n"
+            f"**Diagnóstico:** {sanitize_pii_for_llm(patch_obj.diagnosis)}\n\n"
+            f"**Dry-run:** `{detail}`\n\n"
+            "⚠️ Requiere revisión y merge manual antes de aplicarse en producción."
+        ),
+    )
 
     record_agent_event(
         conn,
         "watchdog_maintainer",
-        "info",
-        "mode_b_applied",
-        f"Modo B reparó {rel_path} tras superar --dry-run y pytest ({patch_obj.diagnosis[:120]})",
+        "warn",
+        "mode_b_proposal_ready",
+        f"Modo B validó candidato para {rel_path} (requiere aprobación humana)",
         details={
             "source": source_name,
             "rel_path": rel_path,
-            "backup_path": str(backup_path),
+            "candidate_path": str(candidate_path),
+            "patch_sha256": patch_sha256,
+            "pr_url": pr_url,
             "forensics_path": str(forensics_file),
             "provider": meta.provider,
             "model": meta.model,
             "dryrun_detail": detail,
         },
+        requires_human_review=True,
         telegram_delivery="queued_window",
     )
-    return True, {"mode": "mode_b_applied", "rel_path": rel_path, "backup_path": str(backup_path)}
+    return True, {
+        "mode": "mode_b_proposal_ready",
+        "rel_path": rel_path,
+        "candidate_path": str(candidate_path),
+        "patch_sha256": patch_sha256,
+        "pr_url": pr_url,
+    }
 
 
 def _open_github_autofix_pr(branch_name: str, pm_rel_path: str, pm_content: str, title: str, body: str) -> Optional[str]:
-    """Crea una rama autofix/* en worktree temporal, sube el post-mortem y abre PR sin auto-merge."""
+    """Crea una rama autofix/* en worktree temporal y abre PR sin exponer el PAT en argv."""
     pat = (os.getenv("GITHUB_AUTOFIX_PAT") or os.getenv("GITHUB_TOKEN") or "").strip()
     if not pat:
         return None
@@ -414,9 +633,22 @@ def _open_github_autofix_pr(branch_name: str, pm_rel_path: str, pm_content: str,
     repo_slug = (os.getenv("GITHUB_REPOSITORY") or "Raulmate7/Portal-Trabajo").strip()
     with tempfile.TemporaryDirectory(prefix="portal_mode_a_") as tmp_dir:
         tmp_repo = Path(tmp_dir) / "repo"
-        clone_url = f"https://x-access-token:{pat}@github.com/{repo_slug}.git"
+        askpass_script = Path(tmp_dir) / "git_askpass.sh"
+        askpass_script.write_text(
+            "#!/bin/sh\ncase \"$1\" in\n*Username*) printf '%s\\n' 'x-access-token' ;;\n*) printf '%s\\n' \"$PORTAL_GIT_ASKPASS_TOKEN\" ;;\nesac\n",
+            encoding="utf-8",
+        )
+        os.chmod(askpass_script, stat.S_IRWXU)
+        git_env = {
+            **os.environ,
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_ASKPASS": str(askpass_script),
+            "PORTAL_GIT_ASKPASS_TOKEN": pat,
+        }
+        clone_url = f"https://github.com/{repo_slug}.git"
         res_clone = subprocess.run(
             ["git", "clone", "--depth", "1", clone_url, str(tmp_repo)],
+            env=git_env,
             capture_output=True,
             text=True,
             timeout=45,
@@ -425,18 +657,19 @@ def _open_github_autofix_pr(branch_name: str, pm_rel_path: str, pm_content: str,
         if res_clone.returncode != 0:
             return None
 
-        subprocess.run(["git", "checkout", "-b", branch_name], cwd=str(tmp_repo), check=False, capture_output=True)
-        subprocess.run(["git", "config", "user.name", "Portal SRE Watchdog"], cwd=str(tmp_repo), check=False, capture_output=True)
-        subprocess.run(["git", "config", "user.email", "sre-bot@portalempleoit.com"], cwd=str(tmp_repo), check=False, capture_output=True)
+        subprocess.run(["git", "checkout", "-b", branch_name], cwd=str(tmp_repo), env=git_env, check=False, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Portal SRE Watchdog"], cwd=str(tmp_repo), env=git_env, check=False, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "sre-bot@portalempleoit.com"], cwd=str(tmp_repo), env=git_env, check=False, capture_output=True)
 
         pm_file = tmp_repo / pm_rel_path
         pm_file.parent.mkdir(parents=True, exist_ok=True)
         pm_file.write_text(pm_content, encoding="utf-8")
 
-        subprocess.run(["git", "add", pm_rel_path], cwd=str(tmp_repo), check=False, capture_output=True)
+        subprocess.run(["git", "add", pm_rel_path], cwd=str(tmp_repo), env=git_env, check=False, capture_output=True)
         res_commit = subprocess.run(
-            ["git", "commit", "-m", f"docs(postmortem): {title[:60]}"],
+            ["git", "commit", "-m", f"docs(autofix): {title[:60]}"],
             cwd=str(tmp_repo),
+            env=git_env,
             capture_output=True,
             text=True,
             check=False,
@@ -447,6 +680,7 @@ def _open_github_autofix_pr(branch_name: str, pm_rel_path: str, pm_content: str,
         res_push = subprocess.run(
             ["git", "push", "-u", "origin", branch_name],
             cwd=str(tmp_repo),
+            env=git_env,
             capture_output=True,
             text=True,
             timeout=45,

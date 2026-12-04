@@ -103,7 +103,19 @@ class WatchdogAgent(BaseAgentRunner):
                 local_ok = age_files[0].stat().st_mtime >= cutoff
 
         r2_ok = None
-        if rclone_cfg.is_file() and remote_dest:
+        status_file = Path(os.getenv("BACKUP_STATUS_FILE", "/var/lib/portal_empleo/backup_status.json"))
+        if status_file.is_file():
+            try:
+                st_data = json.loads(status_file.read_text(encoding="utf-8"))
+                ts_epoch = float(st_data.get("ts_epoch") or 0)
+                if ts_epoch >= cutoff and st_data.get("r2_synced") is True:
+                    r2_ok = True
+                elif ts_epoch < cutoff:
+                    r2_ok = False
+            except Exception:
+                pass
+
+        if r2_ok is None and rclone_cfg.is_file() and os.access(rclone_cfg, os.R_OK) and remote_dest:
             try:
                 proc = subprocess.run(
                     ["rclone", "lsf", "--config", str(rclone_cfg), "--max-age", "26h", remote_dest],

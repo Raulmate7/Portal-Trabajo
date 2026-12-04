@@ -15,8 +15,11 @@ import {
   TRUSTED_DEVICE_TTL_SECONDS,
   verifyAdmin2faChallenge,
 } from '@/lib/admin2fa';
-import { adminAuthLimiter, getClientIp } from '@/lib/rate-limit';
+import { adminAuthLimiter, adminAuthGlobalLimiter, adminChallengeGlobalLimiter, getClientIp } from '@/lib/rate-limit';
 import { logSecurityEvent } from '@/lib/securityLogger';
+import { checkAdminPassword } from '@/lib/adminPassword';
+import { hashClientIp } from '@/lib/ipHash';
+import { verifyTurnstileToken } from '@/lib/turnstile';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,10 +69,28 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const adminPassword = process.env.ADMIN_PASSWORD;
+  const adminSecret = process.env.ADMIN_SESSION_SECRET;
+  if (!adminSecret || adminSecret.trim().length < 32) {
+    return NextResponse.json(
+      { success: false, error: 'El panel de administración no tiene una clave de sesión segura configurada en el servidor.' },
+      { status: 503 }
+    );
+  }
 
+  // SEC-2026-017: límite global independiente de la IP (rotación de IPs / botnets)
+  const globalLimit = await adminAuthGlobalLimiter.limitAsync('global');
+  if (!globalLimit.success) {
+    await logSecurityEvent('SECURITY_CRITICAL', 'admin_auth_global_rate_limited', { distributedAttackSuspected: true });
+    const retryAfterSec = Math.max(1, Math.ceil((globalLimit.reset - Date.now()) / 1000));
+    return NextResponse.json(
+      { success: false, error: 'Acceso temporalmente bloqueado por actividad anómala. Inténtalo más tarde.' },
+      { status: 429, headers: { 'Retry-After': String(retryAfterSec) } }
+    );
+  }
+
+  const passwordProbe = checkAdminPassword('');
   // Fail-closed estricto: Si no hay contraseña configurada en el entorno, bloquear todo acceso
-  if (!adminPassword || adminPassword.trim() === '') {
+  if (!passwordProbe.configured) {
     return NextResponse.json(
       { success: false, error: 'El panel de administración no tiene una contraseña configurada en el servidor.' },
       { status: 503 }
@@ -80,6 +101,7 @@ export async function POST(request: NextRequest) {
   let challengeToken = '';
   let code = '';
   let trustDevice = false;
+  let turnstileToken = '';
   const contentType = request.headers.get('content-type') || '';
 
   if (contentType.includes('application/json')) {
@@ -88,6 +110,7 @@ export async function POST(request: NextRequest) {
     challengeToken = (body.challengeToken || '').toString();
     code = (body.code || body.otp || '').toString();
     trustDevice = Boolean(body.trustDevice);
+    turnstileToken = (body.turnstileToken || body['cf-turnstile-response'] || '').toString();
   } else if (contentType.includes('application/x-www-form-urlencoded') || contentType.includes('multipart/form-data')) {
     const formData = await request.formData().catch(() => null);
     password = (formData?.get('password') || '').toString();
@@ -95,9 +118,31 @@ export async function POST(request: NextRequest) {
     code = (formData?.get('code') || formData?.get('otp') || '').toString();
     const rawTrust = (formData?.get('trustDevice') || '').toString().toLowerCase();
     trustDevice = rawTrust === 'true' || rawTrust === 'on' || rawTrust === '1';
+    turnstileToken = (formData?.get('turnstileToken') || formData?.get('cf-turnstile-response') || '').toString();
   }
 
-  const secretKey = process.env.ADMIN_SESSION_SECRET || adminPassword;
+  // SEC-2026-017: exigir Cloudflare Turnstile en /admin tras el primer intento previo en la ventana
+  const isRetryAttempt = rateLimitResult.remaining < rateLimitResult.limit - 1;
+  if (!challengeToken && isRetryAttempt) {
+    const turnstileOk = await verifyTurnstileToken(turnstileToken, clientIp);
+    if (!turnstileOk) {
+      return NextResponse.json(
+        {
+          success: false,
+          requiresTurnstile: true,
+          error: 'Completa la verificación anti-bot (Turnstile) antes de volver a intentarlo.',
+        },
+        { status: 400 }
+      );
+    }
+  }
+
+  // SEC-2026-017: el reto 2FA queda vinculado criptográficamente a IP y User-Agent de quien superó el paso 1
+  const uaFingerprint = crypto.createHash('sha256').update(userAgent || '').digest('hex').slice(0, 16);
+  const secretKey = crypto
+    .createHmac('sha256', adminSecret.trim())
+    .update(`admin2fa-bind:${hashClientIp(clientIp)}:${uaFingerprint}`)
+    .digest('hex');
 
   // Paso 2: Verificación del código 2FA (Telegram OTP o respaldo TOTP)
   if (challengeToken) {
@@ -188,9 +233,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Contraseña requerida.' }, { status: 400 });
   }
 
-  const inputHash = crypto.createHash('sha256').update(password).digest();
-  const targetHash = crypto.createHash('sha256').update(adminPassword).digest();
-  const isValid = crypto.timingSafeEqual(inputHash, targetHash);
+  const passwordCheck = checkAdminPassword(password);
+  const isValid = passwordCheck.configured && passwordCheck.valid;
+  if (passwordCheck.configured && passwordCheck.legacyPlaintext && isValid) {
+    await logSecurityEvent('SECURITY_CRITICAL', 'admin_password_plaintext_legacy', {
+      action: 'Define ADMIN_PASSWORD_HASH (scripts/hash-admin-password.mjs) y elimina ADMIN_PASSWORD',
+    });
+  }
 
   if (!isValid) {
     await recordAdminAuditLog({
@@ -202,7 +251,7 @@ export async function POST(request: NextRequest) {
     });
     await logSecurityEvent('SECURITY_WARN', 'admin_auth_invalid_password', { clientIp });
     await new Promise((resolve) => setTimeout(resolve, 250));
-    return NextResponse.json({ success: false, error: 'Contraseña incorrecta.' }, { status: 401 });
+    return NextResponse.json({ success: false, requiresTurnstile: true, error: 'Contraseña incorrecta.' }, { status: 401 });
   }
 
   const trustedCookie = request.cookies.get('admin_trusted_device')?.value;
@@ -241,6 +290,16 @@ export async function POST(request: NextRequest) {
       details: 'Inicio de sesión administrativo (entorno local sin 2FA)',
     });
     return issueAdminSessionResponse('Autenticación exitosa.');
+  }
+
+  // SEC-2026-017: máximo 3 códigos 2FA emitidos / 5 min en total (anti-inundación de Telegram)
+  const issueLimit = await adminChallengeGlobalLimiter.limitAsync('global');
+  if (!issueLimit.success) {
+    await logSecurityEvent('SECURITY_CRITICAL', 'admin_2fa_issue_global_rate_limited', { clientIp });
+    return NextResponse.json(
+      { success: false, error: 'Se han emitido demasiados códigos recientemente. Espera unos minutos.' },
+      { status: 429, headers: { 'Retry-After': String(Math.max(1, Math.ceil((issueLimit.reset - Date.now()) / 1000))) } }
+    );
   }
 
   const challenge = createAdmin2faChallenge(secretKey);

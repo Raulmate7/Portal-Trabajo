@@ -839,6 +839,42 @@ def _run_migration_steps(execute):
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
 
+    print("\n🔐 [SEC-2026-006] Tablas de seguridad de administración y tokens revocados (antes DDL en caliente en runtime web)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS admin_security_state (
+            id TINYINT PRIMARY KEY,
+            session_version INT NOT NULL DEFAULT 1,
+            global_revoke_before BIGINT NOT NULL DEFAULT 0,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """)
+    execute("INSERT IGNORE INTO admin_security_state (id, session_version, global_revoke_before) VALUES (1, 1, 0)")
+    execute("""
+        CREATE TABLE IF NOT EXISTS revoked_admin_sessions (
+            jti VARCHAR(64) PRIMARY KEY,
+            expires_at BIGINT NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """)
+    execute("""
+        CREATE TABLE IF NOT EXISTS admin_audit_logs (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            event_type VARCHAR(64) NOT NULL,
+            ip_hash VARCHAR(64) NOT NULL,
+            user_agent VARCHAR(255) NULL,
+            success BOOLEAN NOT NULL DEFAULT FALSE,
+            details VARCHAR(255) NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_admin_audit_created (created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """)
+    execute("""
+        CREATE TABLE IF NOT EXISTS revoked_magic_tokens (
+            jti VARCHAR(64) PRIMARY KEY,
+            expires_at BIGINT NOT NULL,
+            INDEX idx_revoked_magic_exp (expires_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """)
+
     print("\n👁️ Creando/actualizando vistas SQL agregadas sin PII para IAs (v_ai_*)...")
     execute("""
         CREATE OR REPLACE VIEW v_ai_overview_30d AS

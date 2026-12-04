@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import TurnstileWidget from '@/components/TurnstileWidget';
 
 function UnsubscribeContent() {
   const searchParams = useSearchParams();
@@ -18,6 +19,7 @@ function UnsubscribeContent() {
   const [manualEmail, setManualEmail] = useState('');
   const [manualLoading, setManualLoading] = useState(false);
   const [manualMessage, setManualMessage] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
   const autoTriggeredRef = useRef(false);
 
   // LEG-013: Baja efectiva en un solo paso cuando el enlace contiene email + token HMAC válido (Art. 7.3 RGPD)
@@ -57,7 +59,7 @@ function UnsubscribeContent() {
       const res = await fetch('/api/unsubscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: manualEmail.trim(), action: 'request_link' }),
+        body: JSON.stringify({ email: manualEmail.trim(), action: 'request_link', turnstileToken }),
       });
       const data = await res.json();
       setManualMessage(data.message || data.error || 'Petición enviada.');
@@ -194,6 +196,7 @@ function UnsubscribeContent() {
                   placeholder="tu@email.com"
                   className="w-full min-h-[48px] text-[16px] px-3.5 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
+                <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
                 <button
                   type="submit"
                   disabled={manualLoading}

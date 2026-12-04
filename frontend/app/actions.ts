@@ -8,7 +8,7 @@ import { encryptReferralCode } from '@/lib/referral';
 import { isSafePublicUrl } from '@/lib/urlSafety';
 import { isSafePublicUrlWithDns } from '@/lib/urlSafetyServer';
 import { hashClientIp } from '@/lib/ipHash';
-import { RateLimiter } from '@/lib/rate-limit';
+import { RateLimiter, pickClientIpFromHeaders } from '@/lib/rate-limit';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 import { z } from 'zod';
 
@@ -18,15 +18,7 @@ const actionLimitersByWindow = new Map<number, RateLimiter>();
 async function getActionClientIp(): Promise<string> {
   try {
     const reqHeaders = await headers();
-    const cfIp = reqHeaders.get('cf-connecting-ip');
-    if (cfIp) return cfIp.trim();
-    const realIp = reqHeaders.get('x-real-ip');
-    if (realIp) return realIp.trim();
-    const forwarded = reqHeaders.get('x-forwarded-for');
-    if (forwarded) {
-      const parts = forwarded.split(',').map(s => s.trim()).filter(Boolean);
-      if (parts.length > 0) return parts[parts.length - 1];
-    }
+    return pickClientIpFromHeaders((name) => reqHeaders.get(name));
   } catch {
     // Edge case if headers() is invoked in test context
   }

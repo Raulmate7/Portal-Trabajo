@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import TurnstileWidget from '@/components/TurnstileWidget';
 
 interface ChallengeMeta {
   challengeToken: string;
@@ -15,6 +16,8 @@ export default function AdminLoginForm() {
   const [challenge, setChallenge] = useState<ChallengeMeta | null>(null);
   const [code, setCode] = useState('');
   const [trustDevice, setTrustDevice] = useState(true);
+  const [requiresTurnstile, setRequiresTurnstile] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -40,7 +43,10 @@ export default function AdminLoginForm() {
       const res = await fetch('/api/admin/auth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({
+          password,
+          ...(requiresTurnstile && turnstileToken ? { turnstileToken } : {}),
+        }),
       });
 
       const data = await res.json();
@@ -59,6 +65,9 @@ export default function AdminLoginForm() {
         return;
       }
 
+      if (data.requiresTurnstile || !res.ok) {
+        setRequiresTurnstile(true);
+      }
       setError(data.error || 'Acceso denegado.');
     } catch {
       setError('Error de comunicación con el servidor.');
@@ -191,6 +200,10 @@ export default function AdminLoginForm() {
                 </button>
               </div>
             </div>
+            {requiresTurnstile && (
+              <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
+            )}
+
             <button
               type="submit"
               disabled={loading}
@@ -263,6 +276,10 @@ export default function AdminLoginForm() {
                 </p>
               </div>
             </div>
+
+            {requiresTurnstile && (
+              <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
+            )}
 
             <button
               type="submit"

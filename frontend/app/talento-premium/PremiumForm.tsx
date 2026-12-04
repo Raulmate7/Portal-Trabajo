@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { submitPremiumLead } from "@/app/actions";
 import Link from "next/link";
+import TurnstileWidget from "@/components/TurnstileWidget";
 
 export default function PremiumForm() {
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
@@ -172,6 +173,8 @@ export default function PremiumForm() {
             </li>
           </ul>
         </div>
+
+        <TurnstileWidget className="flex justify-center" theme="dark" />
 
         <button
           type="submit"

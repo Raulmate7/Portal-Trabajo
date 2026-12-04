@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { actionsRateLimiter, getClientIp } from '@/lib/rate-limit';
+import { resolveDomainSecret } from '@/lib/secrets';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,12 +13,8 @@ interface ServerStreakState {
 }
 
 function getStreakSecret(): string {
-  return (
-    process.env.ADMIN_SESSION_SECRET ||
-    process.env.UNSUBSCRIBE_SECRET ||
-    process.env.CRON_SECRET ||
-    'local_streak_fallback_key'
-  );
+  // SEC-2026-019: secreto dedicado para la cookie anónima de racha (nunca ADMIN_SESSION_SECRET)
+  return resolveDomainSecret('streak_cookie', ['STREAK_COOKIE_SECRET']);
 }
 
 function signState(state: ServerStreakState): string {

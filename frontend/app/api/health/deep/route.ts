@@ -13,7 +13,7 @@ function safeCompareSecret(provided: string, expected: string): boolean {
 }
 
 export async function GET(request: NextRequest) {
-  const expectedSecret = process.env.HEALTH_CHECK_SECRET || process.env.CRON_SECRET || '';
+  const expectedSecret = process.env.HEALTH_CHECK_SECRET || (process.env.NODE_ENV === 'production' ? '' : process.env.CRON_SECRET) || '';
   if (!expectedSecret) {
     return NextResponse.json({ error: 'Health check secret not configured' }, { status: 503 });
   }

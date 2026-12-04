@@ -181,7 +181,7 @@ export class RateLimiter {
         };
       } catch (redisErr) {
         console.error(`❌ Error Redis local en RateLimiter(${this.name}):`, redisErr);
-        if (this.failClosed && process.env.RATE_LIMIT_FAIL_CLOSED === 'true') {
+        if (this.failClosed && isFailClosedEnabled()) {
           return { success: false, limit: this.maxRequests, remaining: 0, reset: Date.now() + this.windowMs };
         }
       }
@@ -299,6 +299,9 @@ export const trackClickLimiter = new RateLimiter(60000, 30, 'track_click'); // 3
 export const vacantesWidgetLimiter = new RateLimiter(60000, 30, 'widget_vacantes'); // 30 req / min
 export const checkoutLimiter = new RateLimiter(60000, 5, 'checkout', true); // 5 req / min
 export const adminAuthLimiter = new RateLimiter(15 * 60 * 1000, 5, 'admin_auth', true); // 5 intentos / 15 min
+// SEC-2026-017: limitadores globales independientes de IP (anti rotación de IPs)
+export const adminAuthGlobalLimiter = new RateLimiter(15 * 60 * 1000, 20, 'admin_auth_global', true); // 20 envíos / 15 min en total
+export const adminChallengeGlobalLimiter = new RateLimiter(5 * 60 * 1000, 3, 'admin_2fa_issue_global', true); // 3 códigos / 5 min en total
 export const adminActionLimiter = new RateLimiter(60000, 30, 'admin_action'); // 30 req / min
 export const companyLogoLimiter = new RateLimiter(60000, 60, 'company_logo'); // 60 req / min
 export const jobsApiLimiter = new RateLimiter(60000, 60, 'jobs_api'); // 60 req / min
@@ -332,19 +335,32 @@ export function rateLimitResponse(
   });
 }
 
-export function getClientIp(request: Request): string {
-  const nextReq = request as any;
-  if (nextReq.ip && typeof nextReq.ip === 'string') {
-    return nextReq.ip.trim();
-  }
+/**
+ * SEC-2026-018: En producción el rate limiting falla cerrado por defecto salvo RATE_LIMIT_FAIL_CLOSED=false.
+ */
+export function isFailClosedEnabled(): boolean {
+  const flag = process.env.RATE_LIMIT_FAIL_CLOSED;
+  if (process.env.NODE_ENV === 'production') return flag !== 'false';
+  return flag === 'true';
+}
 
-  const cfIp = request.headers.get('cf-connecting-ip');
+/**
+ * SEC-2026-018: Selección de IP cliente a partir de cabeceras.
+ * Prioriza `x-verified-client-ip`, que Nginx fija sobrescribiendo cualquier valor del cliente
+ * (el puerto de Next.js escucha solo en loopback). Los fallbacks heredados se mantienen para
+ * entornos sin Nginx actualizado y para desarrollo.
+ */
+export function pickClientIpFromHeaders(get: (name: string) => string | null | undefined): string {
+  const verified = get('x-verified-client-ip');
+  if (verified && verified.trim()) return verified.trim();
+
+  const cfIp = get('cf-connecting-ip');
   if (cfIp) return cfIp.trim();
 
-  const realIp = request.headers.get('x-real-ip');
+  const realIp = get('x-real-ip');
   if (realIp) return realIp.trim();
 
-  const forwardedFor = request.headers.get('x-forwarded-for');
+  const forwardedFor = get('x-forwarded-for');
   if (forwardedFor) {
     const ips = forwardedFor.split(',').map(s => s.trim()).filter(Boolean);
     if (ips.length > 0) {
@@ -353,4 +369,12 @@ export function getClientIp(request: Request): string {
   }
 
   return '127.0.0.1';
+}
+
+export function getClientIp(request: Request): string {
+  const nextReq = request as any;
+  if (nextReq.ip && typeof nextReq.ip === 'string') {
+    return nextReq.ip.trim();
+  }
+  return pickClientIpFromHeaders((name) => request.headers.get(name));
 }

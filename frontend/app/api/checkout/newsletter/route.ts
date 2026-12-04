@@ -6,6 +6,7 @@ import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
 import { BASE_URL } from '@/lib/constants';
 import { isValidApiOrigin } from '@/lib/urlSafety';
 import { verifyTurnstileToken } from '@/lib/turnstile';
+import { NEWSLETTER_SPONSOR_AMOUNT_CENTS } from '@/lib/pricingPlans';
 
 export async function POST(request: Request) {
   // VULN-30: Validación estricta de origen permitido (CORS/CSRF prevention)
@@ -72,7 +73,7 @@ export async function POST(request: Request) {
     }
 
     // 2. Determinar precio y datos del producto
-    const unitAmount = 4900; // 49€ (+21% IVA aplicable) por patrocinio de newsletter
+    const unitAmount = NEWSLETTER_SPONSOR_AMOUNT_CENTS; // 49€ (+21% IVA aplicable) por patrocinio de newsletter
     const planName = 'Patrocinio de Newsletter - Portal Trabajo IT';
     const planDesc = `Inclusión destacada de tu empresa/producto/oferta en la próxima edición semanal del boletín para profesionales IT (+21% IVA aplicable).`;
 

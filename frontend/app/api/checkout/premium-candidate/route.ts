@@ -5,6 +5,7 @@ import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
 import { BASE_URL } from '@/lib/constants';
 import { isValidApiOrigin } from '@/lib/urlSafety';
 import { verifyTurnstileToken } from '@/lib/turnstile';
+import { PREMIUM_CANDIDATE_AMOUNT_CENTS } from '@/lib/pricingPlans';
 
 export async function POST(request: Request) {
   // VULN-30: Validación estricta de origen permitido (CORS/CSRF prevention)
@@ -72,7 +73,7 @@ export async function POST(request: Request) {
               name: 'Acceso Candidato Premium - Portal Trabajo IT',
               description: 'Alertas de empleo instantáneas, visualización prioritaria de ofertas 24h antes, y acceso completo a salarios históricos (4,99 €/mes IVA incluido).',
             },
-            unit_amount: 499, // 4.99€ al mes
+            unit_amount: PREMIUM_CANDIDATE_AMOUNT_CENTS, // 4.99€ al mes
             recurring: {
               interval: 'month',
             },

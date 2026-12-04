@@ -3,7 +3,7 @@ import crypto from 'crypto';
 function getReportTokenSecret(): string {
   // VULN-08: Se elimina terminantemente la reutilización de STRIPE_SECRET_KEY o CRON_SECRET.
   // Se exige un secreto criptográfico dedicado exclusivamente para firma de tokens de descarga (Key Separation).
-  const secret = process.env.REPORT_TOKEN_SECRET || process.env.REPORT_DOWNLOAD_SECRET || process.env.MAGIC_LINK_SECRET;
+  const secret = process.env.REPORT_TOKEN_SECRET || process.env.REPORT_DOWNLOAD_SECRET;
   if (!secret || secret.length < 32) {
     if (process.env.NODE_ENV === 'production') {
       throw new Error('Configuración de seguridad incompleta: REPORT_TOKEN_SECRET debe estar definido con al menos 32 caracteres');

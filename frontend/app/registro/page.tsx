@@ -4,6 +4,7 @@ import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { LEGAL_CONFIG } from '@/lib/legalConfig';
+import TurnstileWidget from '@/components/TurnstileWidget';
 
 const TECH_OPTIONS = [
   'React',
@@ -38,6 +39,7 @@ function RegisterContent() {
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
 
   const passwordHasLength = password.length >= 8;
   const passwordHasLetterAndNumber = /[a-zA-Z]/.test(password) && /\d/.test(password);
@@ -80,6 +82,7 @@ function RegisterContent() {
           techKeywords: selectedTechs.length > 0 ? selectedTechs.join(',') : 'todas',
           locationPref: remoteOnly ? 'remoto' : 'Remoto/España',
           frequency,
+          turnstileToken,
         }),
       });
       const data = await res.json();
@@ -338,6 +341,8 @@ function RegisterContent() {
               {errorMsg}
             </div>
           )}
+
+          <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
 
           <button
             type="submit"

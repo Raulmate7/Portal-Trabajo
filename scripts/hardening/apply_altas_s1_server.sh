@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Aplica en ecosierraserver las partes de infraestructura de SEC-2026-004, 005, 006 y 007.
+# EJECUTAR COMO ROOT:  sudo bash scripts/hardening/apply_altas_s1_server.sh
+# Requiere acceso por Tailscale activo (no se cierra la sesión actual). Es idempotente.
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "Ejecuta con sudo/root"; exit 1; }
+APP_DIR="${APP_DIR:-/var/www/proyecto_empleo}"
+
+echo "== SEC-2026-005: Nginx (Host, IP real, X-Forwarded-Proto) =="
+SITE=/etc/nginx/sites-available/proyecto_empleo
+cp -a "$SITE" "${SITE}.bak.$(date +%s)"
+install -m 0644 "$APP_DIR/deploy/nginx/proyecto_empleo.conf" "$SITE"
+if nginx -t; then
+  systemctl reload nginx
+  curl -fsS -H 'Host: portalempleoit.com' http://127.0.0.1/api/health >/dev/null && echo "Nginx OK"
+  if curl -sS -o /dev/null -w '%{http_code}' -H 'Host: evil.example' http://127.0.0.1/ | grep -qE '^(000|444)$'; then echo "Host ajeno descartado"; fi
+else
+  echo "nginx -t falló: restaurando"; cp -a "$(ls -t ${SITE}.bak.* | head -1)" "$SITE"; exit 1
+fi
+
+echo "== SEC-2026-004: SSH + fail2ban =="
+[ -s /home/ecosierra/.ssh/authorized_keys ] || { echo "ecosierra no tiene clave pública: abortando SSH"; exit 1; }
+cat > /etc/ssh/sshd_config.d/99-hardening.conf <<'CONF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+X11Forwarding no
+MaxAuthTries 3
+LoginGraceTime 30
+AllowUsers ecosierra
+CONF
+sshd -t && systemctl reload ssh
+# SSH solo por Tailscale (la regla 'Anywhere on tailscale0' ya permite todo en esa interfaz)
+ufw delete allow OpenSSH >/dev/null 2>&1 || true
+ufw delete allow 22/tcp >/dev/null 2>&1 || true
+ufw reload
+if ! command -v fail2ban-client >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get install -y fail2ban; fi
+cat > /etc/fail2ban/jail.d/sshd.local <<'CONF'
+[sshd]
+enabled = true
+backend = systemd
+maxretry = 3
+findtime = 10m
+bantime = 1h
+ignoreip = 127.0.0.1/8 ::1 100.64.0.0/10
+CONF
+systemctl enable --now fail2ban && systemctl restart fail2ban
+fail2ban-client status sshd || true
+
+echo "== SEC-2026-006 / 007: MySQL mínimo privilegio y credenciales separadas =="
+MIG_ENV=/etc/proyecto_empleo/migrator_db.env
+if [ ! -f "$MIG_ENV" ]; then
+  MIG_PASS="$(openssl rand -hex 24)"
+  mysql -e "CREATE USER IF NOT EXISTS 'portal_migrator'@'localhost' IDENTIFIED BY '${MIG_PASS}'; ALTER USER 'portal_migrator'@'localhost' IDENTIFIED BY '${MIG_PASS}'; GRANT ALL PRIVILEGES ON portal_empleo.* TO 'portal_migrator'@'localhost';"
+  umask 077
+  printf 'MYSQL_HOST=127.0.0.1\nMYSQL_PORT=3306\nMYSQL_DATABASE=portal_empleo\nMYSQL_USER=portal_migrator\nMYSQL_PASSWORD=%s\n' "$MIG_PASS" > "$MIG_ENV"
+  chown ecosierra:ecosierra "$MIG_ENV"; chmod 0600 "$MIG_ENV"
+fi
+# El esquema debe estar consolidado con el migrator ANTES de recortar a portal_user
+set -a; . "$MIG_ENV"; set +a
+sudo -u ecosierra -E env MYSQL_HOST="$MYSQL_HOST" MYSQL_PORT="$MYSQL_PORT" MYSQL_DATABASE="$MYSQL_DATABASE" MYSQL_USER="$MYSQL_USER" MYSQL_PASSWORD="$MYSQL_PASSWORD" \
+  "$APP_DIR/backend/venv/bin/python3" "$APP_DIR/backend/consolidate_production_schema.py" >/dev/null
+mysql <<'SQL'
+REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'portal_user'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.* TO 'portal_user'@'localhost';
+-- El runtime web conserva CREATE solo para los CREATE TABLE IF NOT EXISTS heredados (ya consolidados en el esquema)
+GRANT CREATE ON portal_empleo.* TO 'portal_user'@'localhost';
+-- Tablas de auditoría inmutables: solo lectura/inserción desde la web
+REVOKE UPDATE, DELETE ON portal_empleo.consent_audit_log FROM 'portal_user'@'localhost';
+REVOKE UPDATE, DELETE ON portal_empleo.admin_audit_logs FROM 'portal_user'@'localhost';
+REVOKE UPDATE, DELETE ON portal_empleo.payments_ledger FROM 'portal_user'@'localhost';
+FLUSH PRIVILEGES;
+SQL
+# SEC-2026-007: la credencial de portal_user sale de backend/.env (los agentes usan agents_db.env)
+BE=/var/www/proyecto_empleo/backend/.env
+cp -a "$BE" "${BE}.bak.sec007"
+sed -i -E '/^(MYSQL_USER|MYSQL_PASSWORD|DATABASE_URL)=/d' "$BE"
+chmod 0640 "$BE"; chown ecosierra:portal-agents "$BE"
+mysql -e "SHOW GRANTS FOR 'portal_user'@'localhost';"
+systemctl restart portal-agents.service
+sleep 3; systemctl is-active portal-agents.service portal-web.service
+echo "HECHO. Backup de backend/.env: ${BE}.bak.sec007 (bórralo tras verificar; contiene la credencial antigua)."

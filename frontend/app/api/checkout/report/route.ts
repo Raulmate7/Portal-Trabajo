@@ -4,6 +4,7 @@ import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
 import { BASE_URL } from '@/lib/constants';
 import { isValidApiOrigin } from '@/lib/urlSafety';
 import { verifyTurnstileToken } from '@/lib/turnstile';
+import { MARKET_REPORT_PLANS } from '@/lib/pricingPlans';
 
 export async function POST(request: Request) {
   // VULN-30: Validación estricta de origen permitido (CORS/CSRF prevention)
@@ -43,12 +44,12 @@ export async function POST(request: Request) {
 
     const selectedType = type === 'enterprise' ? 'enterprise' : 'full';
     
-    let unitAmount = 999; // 9,99€ IVA incluido (Reporte Completo)
+    let unitAmount: number = MARKET_REPORT_PLANS.full.unitAmountCents; // 9,99€ IVA incluido (Reporte Completo)
     let productName = 'Informe de Mercado IT Completo - Portal Trabajo IT';
     let productDesc = 'Estadísticas detalladas de salarios reales, ciudades y stacks tecnológicos en España (PDF completo, IVA incluido).';
 
     if (selectedType === 'enterprise') {
-      unitAmount = 4900; // 49€ + IVA (Reporte de Empresa)
+      unitAmount = MARKET_REPORT_PLANS.enterprise.unitAmountCents; // 49€ + IVA (Reporte de Empresa)
       productName = 'Informe de Mercado IT Custom (Empresas) - Portal Trabajo IT';
       productDesc = 'Datos históricos completos, segmentación tecnológica específica de tu competencia e informes de contratación en España (+21% IVA aplicable).';
     }

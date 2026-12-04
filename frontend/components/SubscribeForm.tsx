@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { subscribeUser } from '@/app/actions';
 import { sendSafeGAEvent, hasAnalyticsConsent } from '@/lib/analytics';
 import RgpdFirstLayerNotice from '@/components/RgpdFirstLayerNotice';
+import TurnstileWidget from '@/components/TurnstileWidget';
 
 
 const TECH_OPTIONS = [
@@ -276,6 +277,8 @@ export default function SubscribeForm({
             includeMarketingCheckbox={true}
             dark={true}
           />
+
+          <TurnstileWidget className="flex justify-center" />
 
           <button
             type="submit"

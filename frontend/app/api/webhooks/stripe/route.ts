@@ -13,6 +13,13 @@ import {
   mapStripeMetadataToProductLine,
   recordPaymentLedgerEntry,
 } from '@/lib/paymentsLedger';
+import {
+  getExpectedJobPlanAmountCents,
+  getExpectedMarketReportAmountCents,
+  isValidPaidAmount,
+  NEWSLETTER_SPONSOR_AMOUNT_CENTS,
+  PREMIUM_CANDIDATE_AMOUNT_CENTS,
+} from '@/lib/pricingPlans';
 
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
@@ -109,9 +116,15 @@ export async function POST(request: Request) {
     // --- Caso A: Patrocinio directo de Newsletter ---
     if (type === 'newsletter_sponsor') {
       const sponsorId = session.metadata?.sponsorId;
-      // VULN-04: Validar importe mínimo esperado (49.00€ = 4900 céntimos) sin devolver 400 para evitar tormenta de reintentos
-      if (session.amount_total && session.amount_total < 4900) {
-        console.warn(`🚨 DISCREPANCIA FINANCIERA: Monto insuficiente para newsletter_sponsor: recibido ${session.amount_total}, esperado 4900.`);
+      // VULN-04 & SEC-2026-029: Validar importe mínimo esperado (bloqueando amount_total === 0 / null) sin devolver 400
+      if (!isValidPaidAmount(session.amount_total, NEWSLETTER_SPONSOR_AMOUNT_CENTS)) {
+        await logSecurityEvent('SECURITY_CRITICAL', 'stripe_underpaid_session', {
+          sessionId: session.id,
+          type: 'newsletter_sponsor',
+          sponsorId: sponsorId || null,
+          amountTotal: session.amount_total,
+          expectedAmount: NEWSLETTER_SPONSOR_AMOUNT_CENTS,
+        });
         return NextResponse.json({ received: true, status: 'rejected_underpaid' });
       }
 
@@ -147,9 +160,14 @@ export async function POST(request: Request) {
     } 
     // --- Caso B: Suscripción de Candidato Premium ---
     else if (type === 'premium_candidate') {
-      // VULN-04: Validar importe mínimo esperado (4.99€ = 499 céntimos) sin provocar tormenta de reintentos
-      if (session.amount_total && session.amount_total < 499) {
-        console.warn(`🚨 DISCREPANCIA FINANCIERA: Monto insuficiente para candidato premium: recibido ${session.amount_total}, esperado 499.`);
+      // VULN-04 & SEC-2026-029: Validar importe mínimo esperado (4.99€ = 499 céntimos, bloqueando 0/null)
+      if (!isValidPaidAmount(session.amount_total, PREMIUM_CANDIDATE_AMOUNT_CENTS)) {
+        await logSecurityEvent('SECURITY_CRITICAL', 'stripe_underpaid_session', {
+          sessionId: session.id,
+          type: 'premium_candidate',
+          amountTotal: session.amount_total,
+          expectedAmount: PREMIUM_CANDIDATE_AMOUNT_CENTS,
+        });
         return NextResponse.json({ received: true, status: 'rejected_underpaid' });
       }
 
@@ -226,11 +244,17 @@ export async function POST(request: Request) {
     else if (type === 'market_report') {
       const customerEmail = (session.customer_details?.email || session.metadata?.email || '').toLowerCase().trim();
       const plan = session.metadata?.plan || 'full';
-      const expectedReportAmount = plan === 'enterprise' ? 4900 : 990;
+      const expectedReportAmount = getExpectedMarketReportAmountCents(plan);
 
-      // VULN-04: Mitigación de tormenta de reintentos por 400
-      if (session.amount_total && session.amount_total < expectedReportAmount) {
-        console.warn(`🚨 DISCREPANCIA FINANCIERA: Monto insuficiente para Informe de Mercado (${plan}): recibido ${session.amount_total}, esperado ${expectedReportAmount}`);
+      // VULN-04 & SEC-2026-029: Fuente única (999 céntimos full / 4900 enterprise) + rechazo de 0/null
+      if (!isValidPaidAmount(session.amount_total, expectedReportAmount)) {
+        await logSecurityEvent('SECURITY_CRITICAL', 'stripe_underpaid_session', {
+          sessionId: session.id,
+          type: 'market_report',
+          plan,
+          amountTotal: session.amount_total,
+          expectedAmount: expectedReportAmount,
+        });
         return NextResponse.json({ received: true, status: 'rejected_underpaid' });
       }
 
@@ -293,14 +317,19 @@ export async function POST(request: Request) {
       const jobId = session.metadata?.jobId;
       const plan = session.metadata?.plan || 'destacado_30d';
 
-      // Validar importe según el plan solicitado
-      let expectedJobAmount = 1900;
-      if (plan === 'destacado_basico') expectedJobAmount = 900;
-      else if (plan === 'destacado_enterprise') expectedJobAmount = 4900;
+      // Validar importe según matriz centralizada de planes
+      const expectedJobAmount = getExpectedJobPlanAmountCents(plan);
 
-      // VULN-04: Mitigación de tormenta de reintentos por 400
-      if (session.amount_total && session.amount_total < expectedJobAmount) {
-        console.warn(`🚨 DISCREPANCIA FINANCIERA: Monto insuficiente para activar oferta ID ${jobId} (Plan ${plan}): recibido ${session.amount_total}, esperado ${expectedJobAmount}`);
+      // VULN-04 & SEC-2026-029: Bloquear amount_total === 0 / null / inferior sin provocar reintentos 400
+      if (!isValidPaidAmount(session.amount_total, expectedJobAmount)) {
+        await logSecurityEvent('SECURITY_CRITICAL', 'stripe_underpaid_session', {
+          sessionId: session.id,
+          type: type || 'sponsored_job',
+          jobId: jobId || null,
+          plan,
+          amountTotal: session.amount_total,
+          expectedAmount: expectedJobAmount,
+        });
         return NextResponse.json({ received: true, status: 'rejected_underpaid' });
       }
 

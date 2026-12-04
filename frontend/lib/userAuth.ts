@@ -1,3 +1,4 @@
+import { resolveDomainSecret } from '@/lib/secrets';
 import crypto from 'crypto';
 import { cookies } from 'next/headers';
 import pool from '@/lib/db';
@@ -88,9 +89,7 @@ export interface AuthenticatedUser {
 function getUserSessionSecret(): string {
   const secret =
     process.env.USER_SESSION_SECRET ||
-    process.env.APP_SECRET ||
-    process.env.UNSUBSCRIBE_SECRET ||
-    process.env.CRON_SECRET;
+    (process.env.NODE_ENV === 'production' ? undefined : process.env.APP_SECRET);
 
   if (!secret || secret.trim().length < 16) {
     throw new Error(
@@ -254,7 +253,7 @@ export async function createAndPersistUserSession(params: {
     params.rememberMe ?? true
   );
 
-  const ipSalt = process.env.APP_SECRET || 'user_session_ip';
+  const ipSalt = resolveDomainSecret('user_session_ip', ['IP_HASH_SECRET', 'APP_SECRET']);
   const ipHash = params.clientIp
     ? crypto.createHash('sha256').update(`${params.clientIp}:${ipSalt}`).digest('hex')
     : null;

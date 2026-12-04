@@ -76,6 +76,24 @@ jobs:
           PREV_COMMIT="$(git rev-parse HEAD)"
           echo "📌 Commit previo: ${PREV_COMMIT}"
 
+          reload_frontend() {
+            if getent group portal-web >/dev/null 2>&1 && [ -d "${APP_DIR}/frontend/.next" ]; then
+              chgrp -R portal-web "${APP_DIR}/frontend/.next" || true
+              chmod -R g+rX "${APP_DIR}/frontend/.next" || true
+              mkdir -p "${APP_DIR}/frontend/.next/cache"
+              chmod -R g+rwX "${APP_DIR}/frontend/.next/cache" || true
+            fi
+            if systemctl list-unit-files portal-web.service >/dev/null 2>&1 && systemctl is-enabled portal-web.service >/dev/null 2>&1; then
+              sudo /usr/bin/systemctl restart portal-web.service
+            elif pm2 show portal-trabajo >/dev/null 2>&1; then
+              pm2 reload portal-trabajo --update-env
+              pm2 save
+            else
+              pm2 start npm --name "portal-trabajo" -- run start
+              pm2 save
+            fi
+          }
+
           rollback() {
             echo "🔄 Ejecutando AUTO-ROLLBACK a ${PREV_COMMIT}..."
             cd "$APP_DIR"
@@ -83,7 +101,7 @@ jobs:
             cd "${APP_DIR}/frontend"
             npm ci
             npm run build
-            pm2 reload portal-trabajo --update-env
+            reload_frontend
             echo "✅ Rollback completado sobre ${PREV_COMMIT}."
           }
 
@@ -93,6 +111,13 @@ jobs:
           git reset --hard origin/main
           NEW_COMMIT="$(git rev-parse HEAD)"
           echo "📥 Actualizado a commit: ${NEW_COMMIT}"
+
+          # SEC-2026-006/007: las migraciones usan el usuario dedicado portal_migrator (si existe)
+          if [ -f /etc/proyecto_empleo/migrator_db.env ]; then
+            set -a
+            . /etc/proyecto_empleo/migrator_db.env
+            set +a
+          fi
 
           if [ -x "${APP_DIR}/backend/venv/bin/python3" ]; then
             if [ -x "${APP_DIR}/backend/venv/bin/pip" ]; then
@@ -106,21 +131,15 @@ jobs:
           cd "${APP_DIR}/frontend"
           npm ci
           npm run build
-
-          if pm2 show portal-trabajo >/dev/null 2>&1; then
-            pm2 reload portal-trabajo --update-env
-          else
-            pm2 start npm --name "portal-trabajo" -- run start
-          fi
-          pm2 save
+          reload_frontend
 
           if systemctl list-unit-files portal-agents.service >/dev/null 2>&1 && systemctl is-enabled portal-agents.service >/dev/null 2>&1; then
-            sudo systemctl restart portal-agents.service || true
+            sudo /usr/bin/systemctl restart portal-agents.service || true
           fi
 
           HEALTH_SECRET=""
           if [ -f "${APP_DIR}/frontend/.env.local" ]; then
-            HEALTH_SECRET="$(grep -E '^(HEALTH_CHECK_SECRET|CRON_SECRET)=' "${APP_DIR}/frontend/.env.local" | head -n 1 | cut -d '=' -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//' || true)"
+            HEALTH_SECRET="$(grep -E '^HEALTH_CHECK_SECRET=' "${APP_DIR}/frontend/.env.local" | head -n 1 | cut -d '=' -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//' || true)"
           fi
 
           HEALTH_OK=0

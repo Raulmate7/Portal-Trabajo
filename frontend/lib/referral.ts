@@ -1,11 +1,21 @@
 import crypto from 'crypto';
 
-function getReferralSecret(): Buffer {
-  const secret = process.env.MAGIC_LINK_SECRET || process.env.CRON_SECRET;
-  if (!secret) {
-    throw new Error('Configuración de seguridad crítica no inicializada (MAGIC_LINK_SECRET o CRON_SECRET requerido).');
-  }
+function deriveReferralKey(secret: string): Buffer {
   return crypto.createHash('sha256').update(secret).digest();
+}
+
+function getReferralSecret(): Buffer {
+  // SEC-2026-019: usar MAGIC_LINK_SECRET dedicado (en desarrollo permite fallback a CRON_SECRET)
+  const secret =
+    process.env.MAGIC_LINK_SECRET ||
+    (process.env.NODE_ENV === 'production' ? '' : process.env.CRON_SECRET || '');
+  if (!secret || secret.trim().length < 16) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Configuración de seguridad crítica no inicializada (MAGIC_LINK_SECRET requerido).');
+    }
+    return deriveReferralKey('dev-only-referral-secret');
+  }
+  return deriveReferralKey(secret.trim());
 }
 
 /**
@@ -57,13 +67,28 @@ export function decryptReferralCode(code: string): string | null {
       return null;
     }
 
-    const secret = getReferralSecret();
-    const decipher = crypto.createDecipheriv('aes-256-gcm', secret, iv);
-    decipher.setAuthTag(tag);
-    let decrypted = decipher.update(encrypted, 'hex', 'utf8');
-    decrypted += decipher.final('utf8');
-    const candidate = decrypted.trim().toLowerCase();
-    return EMAIL_REGEX.test(candidate) ? candidate : null;
+    const decryptWith = (key: Buffer): string | null => {
+      try {
+        const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+        decipher.setAuthTag(tag);
+        let decrypted = decipher.update(encrypted, 'hex', 'utf8');
+        decrypted += decipher.final('utf8');
+        const candidate = decrypted.trim().toLowerCase();
+        return EMAIL_REGEX.test(candidate) ? candidate : null;
+      } catch {
+        return null;
+      }
+    };
+
+    const primary = decryptWith(getReferralSecret());
+    if (primary) return primary;
+
+    // Compatibilidad transitoria SOLO de lectura para enlaces previos firmados con CRON_SECRET
+    const legacyCron = (process.env.CRON_SECRET || '').trim();
+    if (legacyCron && legacyCron !== (process.env.MAGIC_LINK_SECRET || '').trim()) {
+      return decryptWith(deriveReferralKey(legacyCron));
+    }
+    return null;
   } catch {
     return null;
   }

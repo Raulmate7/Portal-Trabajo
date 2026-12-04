@@ -1,3 +1,4 @@
+import { resolveDomainSecret } from '@/lib/secrets';
 import crypto from 'crypto';
 
 interface SyncEmailParams {
@@ -20,7 +21,7 @@ interface SyncEmailParams {
 export async function syncEmailNotificationPreference(params: SyncEmailParams): Promise<void> {
   const cleanEmail = params.email.trim().toLowerCase();
   const emailHash = crypto.createHash('sha256').update(cleanEmail).digest('hex');
-  const ipSalt = process.env.APP_SECRET || 'consent_salt_v1';
+  const ipSalt = resolveDomainSecret('consent_ip', ['IP_HASH_SECRET', 'APP_SECRET']);
   const ipHash = crypto.createHash('sha256').update(`${params.clientIp}:${ipSalt}`).digest('hex');
   const policyVersion = 'v2026.11';
 

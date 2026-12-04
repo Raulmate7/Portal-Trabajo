@@ -11,6 +11,7 @@ import { isSafeStripeRedirectUrl } from "@/lib/urlSafety";
 import { VALID_JOB_PLAN_IDS, JOB_PRICING_PLANS } from "@/lib/pricingPlans";
 import { trackPortalMetric } from "@/lib/analytics";
 import { buildPayPalCheckoutUrl } from "@/lib/paypal";
+import TurnstileWidget from "@/components/TurnstileWidget";
 
 const jobSchema = z.object({
   company_name: z.string().min(2, "El nombre de la empresa o razón social es muy corto"),
@@ -45,6 +46,7 @@ export default function PublishForm() {
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [waiverAccepted, setWaiverAccepted] = useState(false);
   const [honeypot, setHoneypot] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
 
   // VULN-22: Validación estricta del plan seleccionado vía parámetro de consulta
   useEffect(() => {
@@ -86,6 +88,9 @@ export default function PublishForm() {
     formData.append("plan", selectedPlan);
     formData.append("website_hp", honeypot);
     formData.append("privacy_accepted", "true");
+    if (turnstileToken) {
+      formData.append("turnstileToken", turnstileToken);
+    }
 
     if (selectedPlan === "basico") {
       const result = await submitSponsoredJob(formData);
@@ -490,6 +495,8 @@ export default function PublishForm() {
             </label>
           </div>
         )}
+
+        <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
 
         <button
           type="submit"

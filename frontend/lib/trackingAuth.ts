@@ -8,11 +8,12 @@ export interface TrackingPayload {
 }
 
 function getTrackingSecret(): string | null {
+  // SEC-2026-019: en producción solo TRACKING_HMAC_SECRET dedicado
   const secret =
     process.env.TRACKING_HMAC_SECRET ||
-    process.env.UNSUBSCRIBE_SECRET ||
-    process.env.CRON_SECRET ||
-    process.env.ADMIN_SESSION_SECRET;
+    (process.env.NODE_ENV === 'production'
+      ? undefined
+      : process.env.UNSUBSCRIBE_SECRET || process.env.CRON_SECRET);
   return secret && secret.trim() !== '' ? secret : null;
 }
 
@@ -28,7 +29,18 @@ function timingSafeHexEqual(a: string, b: string): boolean {
  * o firmado HMAC-SHA256 legacy (`<b64url>.<hexSig>`), sin exponer PII en claro en URLs ni logs.
  */
 export function verifyOpaqueTrackingToken(token: string): TrackingPayload | null {
-  const secret = getTrackingSecret();
+  const primary = getTrackingSecret();
+  if (primary) {
+    const res = verifyWithSecret(token, primary);
+    if (res) return res;
+  }
+  // Compatibilidad transitoria SOLO de verificación: enlaces ya enviados firmados con el secreto compartido anterior.
+  const legacy = (process.env.UNSUBSCRIBE_SECRET || '').trim();
+  if (legacy && legacy !== primary) return verifyWithSecret(token, legacy);
+  return null;
+}
+
+function verifyWithSecret(token: string, secret: string): TrackingPayload | null {
   if (!secret || !token || !token.includes('.')) return null;
 
   if (token.startsWith('v2.')) {

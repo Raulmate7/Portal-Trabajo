@@ -120,6 +120,7 @@ FILE_SIZE=$(du -h "$FINAL_BACKUP" | cut -f1)
 echo "✅ Copia de seguridad completada y verificada: $FINAL_BACKUP ($FILE_SIZE)"
 
 # 5. Replicación externa segura (rclone hacia Cloudflare R2 cifrado)
+R2_SYNCED="false"
 if [ -n "${BACKUP_REMOTE_DEST:-}" ]; then
     if ! command -v rclone >/dev/null 2>&1; then
         echo "❌ Error: BACKUP_REMOTE_DEST configurado (${BACKUP_REMOTE_DEST}) pero 'rclone' no está instalado."
@@ -127,7 +128,20 @@ if [ -n "${BACKUP_REMOTE_DEST:-}" ]; then
     fi
     rclone copy "$FINAL_BACKUP" "$BACKUP_REMOTE_DEST"
     rclone copy "${FINAL_BACKUP}.sha256" "$BACKUP_REMOTE_DEST"
+    R2_SYNCED="true"
     echo "☁️ Copia replicada en destino externo: $BACKUP_REMOTE_DEST"
+fi
+
+# 5b. Sello de estado no secreto para monitorización de solo lectura (SEC-2026-002)
+STATUS_FILE="${BACKUP_STATUS_FILE:-/var/lib/portal_empleo/backup_status.json}"
+if [ -d "$(dirname "$STATUS_FILE")" ]; then
+    NOW_EPOCH=$(date +%s)
+    NOW_ISO=$(date -Iseconds)
+    TMP_STATUS=$(mktemp "${STATUS_FILE}.XXXXXX")
+    printf '{"ts_epoch": %s, "iso": "%s", "file": "%s", "r2_synced": %s}\n' \
+        "$NOW_EPOCH" "$NOW_ISO" "$(basename "$FINAL_BACKUP")" "$R2_SYNCED" > "$TMP_STATUS"
+    chmod 644 "$TMP_STATUS"
+    mv "$TMP_STATUS" "$STATUS_FILE"
 fi
 
 # 6. Política de retención local: Eliminar respaldos y manifiestos con más de BACKUP_RETENTION_DAYS días (30 por defecto)

@@ -6,10 +6,11 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -H 127.0.0.1 -p 3000",
     "lint": "eslint",
     "test:2fa": "rm -rf /tmp/fe-2fa-test && npx tsc --module commonjs --moduleResolution node --target es2022 --esModuleInterop --skipLibCheck --strict --outDir /tmp/fe-2fa-test lib/admin2fa.ts lib/rate-limit.ts tests/admin2fa.test.ts && echo '{\"type\":\"commonjs\"}' > /tmp/fe-2fa-test/package.json && node --test /tmp/fe-2fa-test/tests/admin2fa.test.js && rm -rf /tmp/fe-2fa-test",
-    "test:metrics": "rm -rf /tmp/fe-metrics-test && npx tsc --module commonjs --moduleResolution node --target es2022 --esModuleInterop --skipLibCheck --strict --outDir /tmp/fe-metrics-test lib/metricsCollect.ts lib/paymentsLedgerPure.ts tests/metricsCollect.test.ts tests/paymentsLedger.test.ts && echo '{\"type\":\"commonjs\"}' > /tmp/fe-metrics-test/package.json && node --test /tmp/fe-metrics-test/tests/metricsCollect.test.js /tmp/fe-metrics-test/tests/paymentsLedger.test.js && rm -rf /tmp/fe-metrics-test"
+    "test:metrics": "rm -rf /tmp/fe-metrics-test && npx tsc --module commonjs --moduleResolution node --target es2022 --esModuleInterop --skipLibCheck --strict --outDir /tmp/fe-metrics-test lib/metricsCollect.ts lib/paymentsLedgerPure.ts tests/metricsCollect.test.ts tests/paymentsLedger.test.ts && echo '{\"type\":\"commonjs\"}' > /tmp/fe-metrics-test/package.json && node --test /tmp/fe-metrics-test/tests/metricsCollect.test.js /tmp/fe-metrics-test/tests/paymentsLedger.test.js && rm -rf /tmp/fe-metrics-test",
+    "test:security": "rm -rf /tmp/fe-security-test && npx tsc --module commonjs --moduleResolution node --target es2022 --esModuleInterop --skipLibCheck --strict --outDir /tmp/fe-security-test lib/pricingPlans.ts lib/turnstile.ts lib/securityLogger.ts lib/adminPassword.ts lib/rate-limit.ts lib/referral.ts tests/securityCritical.test.ts && echo '{\"type\":\"commonjs\"}' > /tmp/fe-security-test/package.json && node --test /tmp/fe-security-test/tests/securityCritical.test.js && rm -rf /tmp/fe-security-test"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",

@@ -11,6 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from agents.maintainer import (
     ScraperPatchPayload,
+    _build_clean_sandbox_env,
+    _build_sandbox_cmd,
     _consume_autofix_budget,
     _is_safe_scraper_relpath,
     _rollback_failed_mode_b_if_needed,
@@ -77,6 +79,34 @@ class TestPhase4Maintainer(unittest.TestCase):
         self.assertFalse(bad_eval)
         self.assertIn("eval", msg2)
 
+        # SEC-2026-054: Bloqueo de escapes AST (importlib, builtins, getattr, open, dunder, httpx)
+        for bad_snippet in (
+            "import importlib\ndef get_himalayas_jobs():\n    return []\n",
+            "import httpx\ndef get_himalayas_jobs():\n    return []\n",
+            "def get_himalayas_jobs():\n    return getattr({}, 'x', [])\n",
+            "def get_himalayas_jobs():\n    return open('/etc/passwd').read()\n",
+            "def get_himalayas_jobs():\n    return ().__class__.__bases__\n",
+        ):
+            ok_bad, _ = _validate_patched_python(bad_snippet, "get_himalayas_jobs")
+            self.assertFalse(ok_bad, f"Debió rechazar snippet peligroso: {bad_snippet}")
+
+    def test_sandbox_env_strips_secrets_and_wraps_bwrap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_backend = Path(tmp) / "backend"
+            tmp_backend.mkdir()
+            with patch.dict(os.environ, {"GITHUB_AUTOFIX_PAT": "secret_pat", "TELEGRAM_TOKEN": "secret_tg", "MYSQL_PASSWORD": "secret_db"}):
+                env = _build_clean_sandbox_env(tmp, tmp_backend)
+            self.assertNotIn("GITHUB_AUTOFIX_PAT", env)
+            self.assertNotIn("TELEGRAM_TOKEN", env)
+            self.assertNotIn("MYSQL_PASSWORD", env)
+            self.assertEqual(env["PYTHONPATH"], str(tmp_backend))
+
+            with patch("agents.maintainer.shutil.which", return_value="/usr/bin/bwrap"):
+                cmd, _ = _build_sandbox_cmd(["python3", "-c", "print(1)"], tmp, tmp_backend, "/usr/bin/python3", allow_network=False)
+            self.assertEqual(cmd[0], "/usr/bin/bwrap")
+            self.assertIn("--unshare-net", cmd)
+            self.assertIn("--unshare-pid", cmd)
+
     def test_detect_failing_scrapers_requires_two_consecutive_failures(self):
         run1 = json.dumps({"sources_failed": {"Himalayas": "HTTP 500"}, "source_counts": {"Himalayas": 0, "RemoteOK": 12}})
         run2 = json.dumps({"sources_failed": {}, "source_counts": {"Himalayas": 0, "RemoteOK": 0}})
@@ -111,6 +141,7 @@ class TestPhase4Maintainer(unittest.TestCase):
             with patch.dict(os.environ, {"PORTAL_RUNTIME_DIR": str(tmp_path / "runtime")}), \
                  patch("agents.maintainer.BACKEND_DIR", fake_backend), \
                  patch("agents.maintainer._capture_scraper_sample", return_value="HTTP 200\n{}"), \
+                 patch("agents.maintainer._open_github_autofix_pr", return_value="https://github.com/Raulmate7/Portal-Trabajo/pull/99"), \
                  patch("agents.llm_router.FreeLLMRouter.generate_structured", return_value=(patch_obj, SimpleNamespace(provider="groq", model="openai/gpt-oss-120b"))):
                 # Caso 1: sandbox falla -> archivo intacto
                 with patch("agents.maintainer.run_sandbox_dryrun_and_tests", return_value=(False, "count=0")):
@@ -119,12 +150,14 @@ class TestPhase4Maintainer(unittest.TestCase):
                 self.assertEqual(info_fail["reason"], "sandbox_failed")
                 self.assertEqual(scraper_file.read_text(encoding="utf-8"), original)
 
-                # Caso 2: sandbox supera --dry-run + pytest -> aplica y guarda backup
+                # Caso 2: sandbox supera --dry-run + pytest -> guarda candidato para revisión humana sin sobrescribir producción
                 with patch("agents.maintainer.run_sandbox_dryrun_and_tests", return_value=(True, '{"count": 5}')):
                     ok_pass, info_pass = execute_mode_b_for_scraper(conn, "Himalayas", "0_items_2x")
                 self.assertTrue(ok_pass)
-                self.assertIn("url_source", scraper_file.read_text(encoding="utf-8"))
-                self.assertTrue(Path(info_pass["backup_path"]).is_file())
+                self.assertEqual(info_pass["mode"], "mode_b_proposal_ready")
+                self.assertEqual(scraper_file.read_text(encoding="utf-8"), original)
+                self.assertTrue(Path(info_pass["candidate_path"]).is_file())
+                self.assertTrue(any(p and "mode_b_proposal_ready" in p for _, p in cursor.executed))
 
     def test_mode_b_auto_rollback_reverts_when_source_stays_broken(self):
         with tempfile.TemporaryDirectory() as tmp:

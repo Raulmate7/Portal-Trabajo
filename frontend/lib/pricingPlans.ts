@@ -44,3 +44,37 @@ export const JOB_PRICING_PLANS: Record<string, JobPlanConfig> = {
 
 export const VALID_JOB_PLAN_IDS = new Set(Object.keys(JOB_PRICING_PLANS));
 
+export const NEWSLETTER_SPONSOR_AMOUNT_CENTS = 4900;
+export const PREMIUM_CANDIDATE_AMOUNT_CENTS = 499;
+
+export const MARKET_REPORT_PLANS = {
+  full: { id: 'full', unitAmountCents: 999 },
+  enterprise: { id: 'enterprise', unitAmountCents: 4900 },
+} as const;
+
+export function getExpectedJobPlanAmountCents(plan?: string | null): number {
+  const normalized = (plan || 'destacado_pro').toString().trim().toLowerCase();
+  const canonical = normalized === 'destacado_30d' ? 'destacado_pro' : normalized;
+  return JOB_PRICING_PLANS[canonical]?.unitAmountCents ?? JOB_PRICING_PLANS.destacado_pro.unitAmountCents;
+}
+
+export function getExpectedMarketReportAmountCents(plan?: string | null): number {
+  const normalized = (plan || 'full').toString().trim().toLowerCase();
+  return normalized === 'enterprise'
+    ? MARKET_REPORT_PLANS.enterprise.unitAmountCents
+    : MARKET_REPORT_PLANS.full.unitAmountCents;
+}
+
+/**
+ * SEC-2026-029: Validación estricta de importe pagado (bloquea amount_total === 0, null o NaN).
+ */
+export function isValidPaidAmount(amountTotal: unknown, expectedMinCents: number): boolean {
+  return (
+    typeof amountTotal === 'number' &&
+    Number.isFinite(amountTotal) &&
+    Number.isFinite(expectedMinCents) &&
+    expectedMinCents > 0 &&
+    amountTotal >= expectedMinCents
+  );
+}
+
