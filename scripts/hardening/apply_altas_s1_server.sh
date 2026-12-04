@@ -45,10 +45,11 @@ bantime = 1h
 ignoreip = 127.0.0.1/8 ::1 100.64.0.0/10
 CONF
 systemctl enable --now fail2ban && systemctl restart fail2ban
+sleep 2
 fail2ban-client status sshd || true
 
 echo "== SEC-2026-006 / 007: MySQL mínimo privilegio y credenciales separadas =="
-MIG_ENV=/etc/proyecto_empleo/migrator_db.env
+MIG_ENV=/etc/proyecto_empleo_migrator.env
 if [ ! -f "$MIG_ENV" ]; then
   MIG_PASS="$(openssl rand -hex 24)"
   mysql -e "CREATE USER IF NOT EXISTS 'portal_migrator'@'localhost' IDENTIFIED BY '${MIG_PASS}'; ALTER USER 'portal_migrator'@'localhost' IDENTIFIED BY '${MIG_PASS}'; GRANT ALL PRIVILEGES ON portal_empleo.* TO 'portal_migrator'@'localhost';"
@@ -58,7 +59,7 @@ if [ ! -f "$MIG_ENV" ]; then
 fi
 # El esquema debe estar consolidado con el migrator ANTES de recortar a portal_user
 set -a; . "$MIG_ENV"; set +a
-sudo -u ecosierra -E env MYSQL_HOST="$MYSQL_HOST" MYSQL_PORT="$MYSQL_PORT" MYSQL_DATABASE="$MYSQL_DATABASE" MYSQL_USER="$MYSQL_USER" MYSQL_PASSWORD="$MYSQL_PASSWORD" \
+sudo -u ecosierra env DATABASE_URL="" MYSQL_HOST="$MYSQL_HOST" MYSQL_PORT="$MYSQL_PORT" MYSQL_DATABASE="$MYSQL_DATABASE" MYSQL_USER="$MYSQL_USER" MYSQL_PASSWORD="$MYSQL_PASSWORD" \
   "$APP_DIR/backend/venv/bin/python3" "$APP_DIR/backend/consolidate_production_schema.py" >/dev/null
 mysql <<'SQL'
 REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'portal_user'@'localhost';

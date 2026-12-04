@@ -113,9 +113,10 @@ jobs:
           echo "📥 Actualizado a commit: ${NEW_COMMIT}"
 
           # SEC-2026-006/007: las migraciones usan el usuario dedicado portal_migrator (si existe)
-          if [ -f /etc/proyecto_empleo/migrator_db.env ]; then
+          if [ -f /etc/proyecto_empleo_migrator.env ]; then
             set -a
-            . /etc/proyecto_empleo/migrator_db.env
+            . /etc/proyecto_empleo_migrator.env
+            export DATABASE_URL=""
             set +a
           fi
 
