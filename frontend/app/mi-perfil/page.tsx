@@ -876,6 +876,12 @@ function MiPerfilContent() {
                     >
                       🏢 La Oficina 24/7
                     </Link>
+                    <Link
+                      href="/admin/metricas"
+                      className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)] font-medium text-sm transition-colors"
+                    >
+                      📊 Métricas y Pagos
+                    </Link>
                   </div>
                 </div>
               )}

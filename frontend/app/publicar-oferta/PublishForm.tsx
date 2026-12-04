@@ -9,6 +9,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { isSafeStripeRedirectUrl } from "@/lib/urlSafety";
 import { VALID_JOB_PLAN_IDS, JOB_PRICING_PLANS } from "@/lib/pricingPlans";
+import { trackPortalMetric } from "@/lib/analytics";
 import { buildPayPalCheckoutUrl } from "@/lib/paypal";
 
 const jobSchema = z.object({
@@ -108,6 +109,7 @@ export default function PublishForm() {
       }
 
       try {
+        trackPortalMetric({ eventType: "checkout_start", entitySlug: selectedPlan });
         // 1. Guardar la oferta en la base de datos como solicitud pendiente
         const result = await submitSponsoredJob(formData);
         if (!result.success) {

@@ -10,6 +10,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from consolidate_production_schema import _run_migration_steps
+from agents.base import AgentContext
+from agents.messenger import MessengerAgent
 from agents.metrics_rollup import backfill_nginx_logs, export_ai_snapshot, rollup_daily_analytics
 from agents.orchestrator import AgentOrchestrator, MADRID_TZ
 
@@ -179,6 +181,46 @@ class TestPhase5PrepMetrics(unittest.TestCase):
         res2 = backfill_nginx_logs(conn_second, days=14, log_dir="/nonexistent")
         self.assertTrue(res2["skipped"])
         self.assertEqual(res2["reason"], "already_done")
+
+    def test_messenger_weekly_metrics_digest_sends_once_on_monday_without_pii(self):
+        cur = FakeCursor(
+            fetchone_vals=[
+                None,          # last_weekly_metrics_digest_week aún no enviado
+                (1400, 420, 35),  # views_7d, uniques_7d, applies_7d
+                (1000,),       # prev_views
+                (9900,),       # net_cents_7d = 99.00 EUR
+            ],
+            fetchall_vals=[
+                [("/trabajo-remoto", 500), ("/salarios", 300)],
+                [("rust remote", 8)],
+            ],
+        )
+        conn = FakeConn(cur)
+        ctx = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=99, conn=conn)
+        agent = MessengerAgent()
+        sent_texts = []
+
+        with patch("agents.messenger.send_telegram_admin", side_effect=lambda _t, _c, msg: sent_texts.append(msg) or True), \
+             patch("agents.messenger.record_agent_event"):
+            ok = agent._maybe_send_weekly_metrics_digest(
+                ctx, "tok", "123", datetime(2026, 12, 7, 13, 0, tzinfo=MADRID_TZ)
+            )
+
+        self.assertTrue(ok)
+        self.assertEqual(len(sent_texts), 1)
+        self.assertIn("Parte Semanal de Métricas", sent_texts[0])
+        self.assertIn("+40%", sent_texts[0])
+        self.assertIn("99.00 €", sent_texts[0])
+        self.assertIn("rust remote", sent_texts[0])
+
+        # Si ya existe la semana ISO en metrics_ingest_state, no reenvía
+        cur_dup = FakeCursor(fetchone_vals=[("2026-W50",)])
+        ctx_dup = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=100, conn=FakeConn(cur_dup))
+        self.assertFalse(
+            agent._maybe_send_weekly_metrics_digest(
+                ctx_dup, "tok", "123", datetime(2026, 12, 7, 14, 0, tzinfo=MADRID_TZ)
+            )
+        )
 
 
 if __name__ == "__main__":

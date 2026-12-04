@@ -149,6 +149,12 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
               </button>
             </div>
             <Link
+              href="/admin/metricas"
+              className="btn-secondary min-h-[44px] px-4 inline-flex items-center text-[14px]"
+            >
+              📊 Métricas
+            </Link>
+            <Link
               href="/admin"
               className="btn-secondary min-h-[44px] px-4 inline-flex items-center text-[14px]"
             >

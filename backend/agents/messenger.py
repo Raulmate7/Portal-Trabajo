@@ -414,7 +414,135 @@ class MessengerAgent(BaseAgentRunner):
                     )
                     daily_sent = 1
 
+            # Parte semanal de métricas y negocio (lunes dentro de la ventana 12:00-20:00 Madrid, separado del parte diario)
+            if now_madrid.weekday() == 0 and daily_sent == 0:
+                self._maybe_send_weekly_metrics_digest(context, token, admin_id, now_madrid)
+
         return {"sent_p0": sent_p0, "sent_digest": sent_digest, "daily_sent": daily_sent}
+
+    def _maybe_send_weekly_metrics_digest(
+        self,
+        context: AgentContext,
+        token: str,
+        admin_id: str,
+        now_madrid: datetime,
+    ) -> bool:
+        """Envía resumen semanal de visitas, top páginas, búsquedas sin oferta e ingresos (0 PII)."""
+        iso_week = now_madrid.strftime("%Y-W%V")
+        try:
+            with context.conn.cursor() as cur:
+                cur.execute(
+                    "SELECT state_value FROM metrics_ingest_state WHERE state_key = 'last_weekly_metrics_digest_week' LIMIT 1"
+                )
+                row = cur.fetchone()
+                if row and str(row[0]) == iso_week:
+                    return False
+
+                cur.execute(
+                    """
+                    SELECT COALESCE(SUM(views), 0), COALESCE(SUM(unique_visitors), 0), COALESCE(SUM(apply_clicks), 0)
+                    FROM analytics_daily_pages
+                    WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
+                    """
+                )
+                cur_row = cur.fetchone() or (0, 0, 0)
+                views_7d = int(cur_row[0] or 0)
+                uniques_7d = int(cur_row[1] or 0)
+                applies_7d = int(cur_row[2] or 0)
+
+                cur.execute(
+                    """
+                    SELECT COALESCE(SUM(views), 0)
+                    FROM analytics_daily_pages
+                    WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL 14 DAY)
+                      AND metric_date < DATE_SUB(CURDATE(), INTERVAL 7 DAY)
+                    """
+                )
+                prev_views = int((cur.fetchone() or (0,))[0] or 0)
+
+                cur.execute(
+                    """
+                    SELECT path, SUM(views) AS v
+                    FROM analytics_daily_pages
+                    WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
+                    GROUP BY path
+                    ORDER BY v DESC
+                    LIMIT 3
+                    """
+                )
+                top_pages = cur.fetchall() or []
+
+                cur.execute(
+                    """
+                    SELECT query_norm, SUM(zero_results_count) AS z
+                    FROM analytics_daily_searches
+                    WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
+                      AND zero_results_count > 0
+                    GROUP BY query_norm
+                    ORDER BY z DESC
+                    LIMIT 2
+                    """
+                )
+                gaps = cur.fetchall() or []
+
+                cur.execute(
+                    """
+                    SELECT COALESCE(SUM(amount_net_cents), 0)
+                    FROM payments_ledger
+                    WHERE status IN ('succeeded', 'refunded', 'disputed')
+                      AND occurred_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
+                    """
+                )
+                net_cents_7d = int((cur.fetchone() or (0,))[0] or 0)
+        except Exception:
+            return False
+
+        delta_txt = ""
+        if prev_views > 0:
+            pct = round(((views_7d - prev_views) / prev_views) * 100)
+            sign = "+" if pct >= 0 else ""
+            delta_txt = f" ({sign}{pct}% vs semana previa)"
+
+        lines = [
+            f"📊 <b>Parte Semanal de Métricas ({iso_week})</b>\n",
+            f"• Visitas 7d: <b>{views_7d}</b>{delta_txt} · {uniques_7d} únicos diarios",
+            f"• Clics en Aplicar: <b>{applies_7d}</b>",
+            f"• Ingresos netos 7d: <b>{net_cents_7d / 100:.2f} €</b>",
+        ]
+        if top_pages:
+            lines.append("\n<b>Top 3 páginas:</b>")
+            for p_path, p_views in top_pages:
+                lines.append(f"  - <code>{html.escape(str(p_path))}</code> ({int(p_views or 0)})")
+        if gaps:
+            lines.append("\n<b>Búsquedas sin oferta:</b>")
+            for q_txt, q_cnt in gaps:
+                lines.append(f"  - <code>{html.escape(str(q_txt))}</code> ({int(q_cnt or 0)})")
+
+        if not send_telegram_admin(token, admin_id, "\n".join(lines)):
+            return False
+
+        try:
+            with context.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO metrics_ingest_state (state_key, state_value)
+                    VALUES ('last_weekly_metrics_digest_week', %s)
+                    ON DUPLICATE KEY UPDATE state_value = VALUES(state_value)
+                    """,
+                    (iso_week,),
+                )
+            record_agent_event(
+                context.conn,
+                self.agent_key,
+                "info",
+                "weekly_metrics_digest_sent",
+                f"Parte semanal de métricas enviado ({iso_week})",
+                run_id=context.run_id,
+                telegram_delivery="sent_digest",
+            )
+        except Exception:
+            pass
+        return True
 
     def _run_user_channels_if_due(self, context: AgentContext, now_madrid: datetime) -> dict[str, Any]:
         """Ejecuta canales activos de usuarios según horario o evento de scout."""

@@ -111,7 +111,10 @@ export default async function AdminPage() {
             <p className="text-[var(--text-secondary)] text-[14px]">Consolidado en tiempo real de monetización, registros e email tracking.</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Link href="/admin/oficina" className="btn-primary min-h-[44px] px-5 flex items-center text-[13px]">
+            <Link href="/admin/metricas" className="btn-primary min-h-[44px] px-5 flex items-center text-[13px]">
+              📊 Métricas y Pagos
+            </Link>
+            <Link href="/admin/oficina" className="btn-secondary min-h-[44px] px-5 flex items-center text-[13px]">
               🏢 La Oficina 24/7
             </Link>
             <Link href="/" className="btn-secondary min-h-[44px] px-5 flex items-center text-[13px]">

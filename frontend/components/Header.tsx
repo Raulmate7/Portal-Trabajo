@@ -389,6 +389,13 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
                       >
                         🏢 La Oficina 24/7
                       </Link>
+                      <Link
+                        href="/admin/metricas"
+                        onClick={() => setUserMenuOpen(false)}
+                        className="flex items-center min-h-[44px] px-3 rounded-[var(--r-sm)] text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                      >
+                        📊 Métricas y Pagos
+                      </Link>
                     </div>
                   )}
                   <Link
@@ -613,20 +620,27 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
 
             <div className="mt-8 pt-4 border-t border-[var(--border-subtle)] space-y-3">
               {showAdminShortcut && (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <Link
                     href="/admin"
                     onClick={() => setIsOpen(false)}
-                    className="inline-flex items-center justify-center min-h-[44px] px-3 rounded-[var(--r-md)] bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[var(--accent-primary)] text-[14px] font-medium"
+                    className="inline-flex items-center justify-center min-h-[44px] px-2 rounded-[var(--r-md)] bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[var(--accent-primary)] text-[13px] font-medium"
                   >
-                    🛡️ Panel Admin
+                    🛡️ Admin
                   </Link>
                   <Link
                     href="/admin/oficina"
                     onClick={() => setIsOpen(false)}
-                    className="inline-flex items-center justify-center min-h-[44px] px-3 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[14px] font-medium"
+                    className="inline-flex items-center justify-center min-h-[44px] px-2 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[13px] font-medium"
                   >
-                    🏢 Oficina 24/7
+                    🏢 Oficina
+                  </Link>
+                  <Link
+                    href="/admin/metricas"
+                    onClick={() => setIsOpen(false)}
+                    className="inline-flex items-center justify-center min-h-[44px] px-2 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[13px] font-medium"
+                  >
+                    📊 Métricas
                   </Link>
                 </div>
               )}

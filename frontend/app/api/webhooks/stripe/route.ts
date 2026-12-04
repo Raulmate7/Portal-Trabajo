@@ -9,6 +9,10 @@ import { requestGoogleIndexing } from '@/lib/googleIndexing';
 import { submitUrlsToIndexNow } from '@/lib/indexNow';
 import { getJobSlug, slugify } from '@/lib/slug';
 import { BASE_URL } from '@/lib/constants';
+import {
+  mapStripeMetadataToProductLine,
+  recordPaymentLedgerEntry,
+} from '@/lib/paymentsLedger';
 
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
@@ -491,11 +495,38 @@ export async function POST(request: Request) {
         console.warn('⚠️ No se encontró la metadata en la sesión de Stripe Checkout.');
       }
     }
+
+    // Libro contable M3 (idempotente por event.id y sin almacenar PII)
+    await recordPaymentLedgerEntry({
+      provider: 'stripe',
+      providerEventId: event.id,
+      productLine: mapStripeMetadataToProductLine(type),
+      amountGrossCents: Number(session.amount_total || 0),
+      currency: (session.currency || 'eur').toUpperCase(),
+      status: 'succeeded',
+      customerRef: session.customer_details?.email || (typeof session.customer === 'string' ? session.customer : null),
+      metadata: {
+        stripe_event_type: event.type,
+        plan: session.metadata?.plan || null,
+        fee_estimated: true,
+      },
+    });
   }
 
   // 2. Manejo de fallos en pagos asíncronos (Asegurar que la oferta permanezca inactiva)
   else if (event.type === 'checkout.session.async_payment_failed') {
     const session = event.data.object as Stripe.Checkout.Session;
+    await recordPaymentLedgerEntry({
+      provider: 'stripe',
+      providerEventId: event.id,
+      productLine: mapStripeMetadataToProductLine(session.metadata?.type),
+      amountGrossCents: Number(session.amount_total || 0),
+      feeCents: 0,
+      currency: (session.currency || 'eur').toUpperCase(),
+      status: 'failed',
+      customerRef: session.customer_details?.email || (typeof session.customer === 'string' ? session.customer : null),
+      metadata: { stripe_event_type: event.type },
+    });
     const jobId = session.metadata?.jobId;
     if (jobId) {
       console.warn(`❌ Pago asíncrono fallido para la oferta ID: ${jobId}. Asegurando desactivación.`);
@@ -582,6 +613,18 @@ export async function POST(request: Request) {
         } finally {
           client.release();
         }
+      }
+      if (invoice.billing_reason !== 'subscription_create') {
+        await recordPaymentLedgerEntry({
+          provider: 'stripe',
+          providerEventId: event.id,
+          productLine: 'premium_candidate',
+          amountGrossCents: Number(invoice.amount_paid || 0),
+          currency: (invoice.currency || 'eur').toUpperCase(),
+          status: 'succeeded',
+          customerRef: customerEmail || customerId || null,
+          metadata: { billing_reason: invoice.billing_reason || null, fee_estimated: true },
+        });
       }
       return NextResponse.json({ received: true });
     }
@@ -679,6 +722,22 @@ export async function POST(request: Request) {
       } finally {
         client.release();
       }
+
+      const reversedCents =
+        event.type === 'charge.refunded'
+          ? Number(targetCharge.amount_refunded || targetCharge.amount || 0)
+          : Number(targetCharge.amount || 0);
+      await recordPaymentLedgerEntry({
+        provider: 'stripe',
+        providerEventId: event.id,
+        productLine: mapStripeMetadataToProductLine(session?.metadata?.type),
+        amountGrossCents: -Math.abs(reversedCents),
+        feeCents: 0,
+        currency: (targetCharge.currency || 'eur').toUpperCase(),
+        status: event.type === 'charge.dispute.created' ? 'disputed' : 'refunded',
+        customerRef: targetEmail || customerId || null,
+        metadata: { stripe_event_type: event.type },
+      });
     }
   }
 

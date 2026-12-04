@@ -30,6 +30,7 @@ status: activo
 - [[02_NEGOCIO_Y_SEO/ciclo_vida_ofertas|Ciclo de Vida de Ofertas IT]] — Ingesta, deduplicación, enriquecimiento, frescura 24h, expiración 45d y tombstones `301`/`410`.
 - [[02_NEGOCIO_Y_SEO/motor_editorial_y_poda_seo|Motor Editorial y Poda SEO]] — E-E-A-T, interlinking pSEO, rúbrica del Juez IA y podado adaptativo con Search Console.
 - [[02_NEGOCIO_Y_SEO/monetizacion_y_moderacion|Monetización y Moderación]] — Planes Stripe, afiliados, sponsors y cuarentena anti-falsos-negativos de ofertas gratuitas.
+- [[02_NEGOCIO_Y_SEO/metricas_y_kpis|Métricas Privadas y Libro de Pagos]] — Colector sin cookies, `/admin/metricas`, `payments_ledger` y vistas `v_ai_*` sin PII para IAs.
 - [[02_NEGOCIO_Y_SEO/canales_difusion|Canales de Difusión]] — Canales activos (Telegram, Email, OneSignal) y conectores sociales desacoplados (`is_enabled = FALSE`).
 
 ### 3. Oficina Autónoma de Agentes (24/7)
