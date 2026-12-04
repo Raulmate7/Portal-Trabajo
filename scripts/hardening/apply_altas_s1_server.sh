@@ -84,13 +84,13 @@ REVOKE UPDATE, DELETE ON portal_empleo.admin_audit_logs FROM 'portal_user'@'loca
 REVOKE UPDATE, DELETE ON portal_empleo.payments_ledger FROM 'portal_user'@'localhost';
 FLUSH PRIVILEGES;
 SQL
-unset MYSQL_PWD MYSQL_PWD_INPUT || true
 # SEC-2026-007: la credencial de portal_user sale de backend/.env (los agentes usan agents_db.env)
 BE=/var/www/proyecto_empleo/backend/.env
 cp -a "$BE" "${BE}.bak.sec007"
 sed -i -E '/^(MYSQL_USER|MYSQL_PASSWORD|DATABASE_URL)=/d' "$BE"
 chmod 0640 "$BE"; chown ecosierra:portal-agents "$BE"
 "${MYSQL_ROOT_CMD[@]}" -e "SHOW GRANTS FOR 'portal_user'@'localhost';"
+unset MYSQL_PWD MYSQL_PWD_INPUT || true
 systemctl restart portal-agents.service
 sleep 3; systemctl is-active portal-agents.service portal-web.service
 echo "HECHO. Backup de backend/.env: ${BE}.bak.sec007 (bórralo tras verificar; contiene la credencial antigua)."
