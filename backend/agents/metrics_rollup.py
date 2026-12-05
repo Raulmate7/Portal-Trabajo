@@ -466,8 +466,8 @@ def export_ai_snapshot(conn: Any) -> dict[str, Any]:
     return payload
 
 
-def recompute_clean_analytics(conn: Any, days: int = 14, log_dir: str = "/var/log/nginx") -> dict[str, Any]:
-    """Limpia agregados diarios inflados (vía UPDATE compatible con portal_agents) y reconstruye sin bots ni _rsc."""
+def recompute_clean_analytics(conn: Any, days: int = 365) -> dict[str, Any]:
+    """Limpia agregados diarios (vía UPDATE compatible con portal_agents) y reconstruye solo desde analytics_events_raw."""
     with conn.cursor() as cur:
         cur.execute(
             "UPDATE analytics_daily_pages SET views = 0, unique_visitors = 0, apply_clicks = 0, cta_clicks = 0 WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL %s DAY)",
@@ -481,9 +481,6 @@ def recompute_clean_analytics(conn: Any, days: int = 14, log_dir: str = "/var/lo
             "UPDATE analytics_daily_searches SET searches_count = 0, zero_results_count = 0 WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL %s DAY)",
             (days,),
         )
-    conn.commit()
-    backfill_res = backfill_nginx_logs(conn, days=days, log_dir=log_dir, force=True)
-    with conn.cursor() as cur:
         cur.execute(
             """
             INSERT INTO analytics_daily_pages (metric_date, path, route_group, views, unique_visitors, apply_clicks, cta_clicks)
@@ -500,26 +497,67 @@ def recompute_clean_analytics(conn: Any, days: int = 14, log_dir: str = "/var/lo
             GROUP BY DATE(created_at), path
             ON DUPLICATE KEY UPDATE
                 route_group = VALUES(route_group),
-                views = GREATEST(views, VALUES(views)),
-                unique_visitors = GREATEST(unique_visitors, VALUES(unique_visitors)),
+                views = VALUES(views),
+                unique_visitors = VALUES(unique_visitors),
                 apply_clicks = VALUES(apply_clicks),
                 cta_clicks = VALUES(cta_clicks)
             """,
             (days,),
         )
+        cur.execute(
+            """
+            INSERT INTO analytics_daily_sources (metric_date, source, medium, device_type, country_code, views, unique_visitors)
+            SELECT
+                DATE(created_at) AS metric_date,
+                CASE WHEN utm_source != '' THEN utm_source ELSE referrer_host END AS source,
+                utm_medium AS medium,
+                device_type,
+                country_code,
+                COUNT(*) AS views,
+                COUNT(DISTINCT visitor_day_hash) AS unique_visitors
+            FROM analytics_events_raw
+            WHERE event_type = 'pageview'
+              AND created_at >= DATE_SUB(CURDATE(), INTERVAL %s DAY)
+            GROUP BY DATE(created_at), source, utm_medium, device_type, country_code
+            ON DUPLICATE KEY UPDATE
+                views = VALUES(views),
+                unique_visitors = VALUES(unique_visitors)
+            """,
+            (days,),
+        )
+        cur.execute(
+            """
+            INSERT INTO analytics_daily_searches (metric_date, query_norm, searches_count, zero_results_count)
+            SELECT
+                DATE(created_at) AS metric_date,
+                LEFT(COALESCE(entity_slug, ''), 160) AS query_norm,
+                COUNT(*) AS searches_count,
+                SUM(CASE WHEN search_zero_results THEN 1 ELSE 0 END) AS zero_results_count
+            FROM analytics_events_raw
+            WHERE event_type = 'search'
+              AND entity_slug IS NOT NULL
+              AND entity_slug != ''
+              AND created_at >= DATE_SUB(CURDATE(), INTERVAL %s DAY)
+            GROUP BY DATE(created_at), query_norm
+            ON DUPLICATE KEY UPDATE
+                searches_count = VALUES(searches_count),
+                zero_results_count = VALUES(zero_results_count)
+            """,
+            (days,),
+        )
     conn.commit()
     snapshot = export_ai_snapshot(conn)
-    return {"recomputed_days": days, "backfill": backfill_res, "overview_30d": snapshot["overview_30d"]}
+    return {"recomputed_days": days, "source": "analytics_events_raw_only", "overview_30d": snapshot["overview_30d"]}
 
 
-def run_once(backfill: bool = True, force_backfill: bool = False) -> dict[str, Any]:
+def run_once(backfill: bool = False, force_backfill: bool = False) -> dict[str, Any]:
     load_agent_environment()
     conn = get_agents_db_connection(autocommit=False)
     try:
         backfill_res = (
             backfill_nginx_logs(conn, days=14, force=force_backfill)
             if backfill
-            else {"skipped": True}
+            else {"skipped": True, "reason": "disabled_for_accuracy"}
         )
         rollup = rollup_daily_analytics(conn)
         snapshot = export_ai_snapshot(conn)
@@ -534,10 +572,10 @@ def run_once(backfill: bool = True, force_backfill: bool = False) -> dict[str, A
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Rollup determinista de métricas sin PII")
-    parser.add_argument("--once", action="store_true", help="Ejecuta backfill pendiente, rollup, purga 30d y snapshot")
-    parser.add_argument("--backfill-nginx", action="store_true", help="Ejecuta importación de los últimos 14 días de Nginx")
+    parser.add_argument("--once", action="store_true", help="Ejecuta rollup, purga 30d y snapshot")
+    parser.add_argument("--backfill-nginx", action="store_true", help="Ejecuta importación manual de los últimos 14 días de Nginx")
     parser.add_argument("--force-backfill", action="store_true", help="Fuerza reimportación idempotente de Nginx")
-    parser.add_argument("--recompute-clean", action="store_true", help="Limpia y recalcula métricas reales sin bots ni prefetches _rsc")
+    parser.add_argument("--recompute-clean", action="store_true", help="Limpia agregados inflados y reconstruye solo con eventos JS reales")
     args = parser.parse_args(argv)
     if args.recompute_clean:
         load_agent_environment()
@@ -550,7 +588,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.once and not args.backfill_nginx:
         parser.print_help()
         return 2
-    res = run_once(backfill=True, force_backfill=args.force_backfill)
+    res = run_once(backfill=bool(args.backfill_nginx), force_backfill=args.force_backfill)
     print(json.dumps(res, ensure_ascii=False))
     return 0
 
