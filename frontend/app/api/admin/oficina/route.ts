@@ -65,8 +65,8 @@ export async function GET(req: NextRequest) {
           `SELECT id, agent_key, severity, event_type, title, details_json,
                   requires_human_review, review_status, telegram_delivery, created_at
            FROM agent_events
-           ORDER BY id DESC
-           LIMIT 25`
+           ORDER BY (requires_human_review = TRUE AND review_status = 'pending') DESC, id DESC
+           LIMIT 40`
         ),
         client.query(
           `SELECT id, title, company, location, salary, url_source, moderation_status, moderation_notes, created_at

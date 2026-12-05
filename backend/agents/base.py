@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Optional
 
-from agents.db import get_agents_db_connection, record_agent_event
+from agents.db import get_agents_db_connection, record_agent_event, resolve_pending_agent_events
 from logic.privacy import redact_secrets
 
 
@@ -276,6 +276,18 @@ class BaseAgentRunner:
                     """,
                     (next_status, new_total_xp, new_level, self.agent_key, lock_token),
                 )
+
+            resolve_pending_agent_events(
+                conn,
+                agent_key=self.agent_key,
+                event_types=("circuit_breaker_tripped",),
+            )
+            resolve_pending_agent_events(
+                conn,
+                agent_key="watchdog_maintainer",
+                event_types=("mode_a_pr_opened", "mode_a_postmortem_ready"),
+                target_name=self.agent_key,
+            )
 
             return 0
         finally:

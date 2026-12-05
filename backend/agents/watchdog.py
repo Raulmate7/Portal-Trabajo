@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
-from agents.db import build_agent_database_url, record_agent_event
+from agents.db import build_agent_database_url, record_agent_event, resolve_pending_agent_events
 
 
 MADRID_TZ = ZoneInfo("Europe/Madrid")
@@ -184,6 +184,12 @@ class WatchdogAgent(BaseAgentRunner):
                 requires_human_review=True,
                 telegram_delivery="queued_window",
             )
+        else:
+            resolve_pending_agent_events(
+                context.conn,
+                agent_key=self.agent_key,
+                event_types=("portal_outage_p0",),
+            )
 
         if not redis_ok:
             checks_failed += 1
@@ -210,17 +216,23 @@ class WatchdogAgent(BaseAgentRunner):
                 requires_human_review=True,
                 telegram_delivery="queued_window",
             )
-        elif disk_info["used_pct"] >= 80.0:
-            record_agent_event(
+        else:
+            resolve_pending_agent_events(
                 context.conn,
-                self.agent_key,
-                "warn",
-                "disk_warning",
-                f"Disco raíz al {disk_info['used_pct']}% ({disk_info['free_gb']} GB libres)",
-                details=disk_info,
-                run_id=context.run_id,
-                telegram_delivery="queued_window",
+                agent_key=self.agent_key,
+                event_types=("disk_critical",),
             )
+            if disk_info["used_pct"] >= 80.0:
+                record_agent_event(
+                    context.conn,
+                    self.agent_key,
+                    "warn",
+                    "disk_warning",
+                    f"Disco raíz al {disk_info['used_pct']}% ({disk_info['free_gb']} GB libres)",
+                    details=disk_info,
+                    run_id=context.run_id,
+                    telegram_delivery="queued_window",
+                )
 
         # Chequeo de backups R2/local solo alerta en horario diurno o fallo explícito
         if backup_info["local_age_ok"] is False or backup_info["r2_26h_ok"] is False:
@@ -235,6 +247,12 @@ class WatchdogAgent(BaseAgentRunner):
                 run_id=context.run_id,
                 requires_human_review=True,
                 telegram_delivery="queued_window",
+            )
+        else:
+            resolve_pending_agent_events(
+                context.conn,
+                agent_key=self.agent_key,
+                event_types=("backup_missing_26h",),
             )
 
         # Auditoría diaria SEO/schemas (06:30 o disparo manual)
@@ -257,26 +275,57 @@ class WatchdogAgent(BaseAgentRunner):
                     telegram_delivery="queued_window",
                 )
 
-        # Mantenimiento híbrido Modo B / Modo A
-        maintenance_summary: dict[str, Any] = {}
-        try:
-            from agents.maintainer import run_maintenance_cycle
+        # Mantenimiento: solo observación y aviso por defecto (sin parches/PRs automáticos).
+        # Únicamente ejecuta Modo B/A si es dry-run manual o AUTO_MAINTENANCE_ENABLED=true.
+        maintenance_summary: dict[str, Any] = {"mode": "report_only"}
+        auto_maint = os.getenv("AUTO_MAINTENANCE_ENABLED", "false").lower() == "true"
+        if context.trigger_type == "autofix_dryrun" or auto_maint:
+            try:
+                from agents.maintainer import run_maintenance_cycle
 
-            maintenance_summary = run_maintenance_cycle(
-                context.conn,
-                trigger_type=context.trigger_type,
-                source_filter=context.source_filter,
-            )
-        except Exception as maint_exc:
-            record_agent_event(
-                context.conn,
-                self.agent_key,
-                "warn",
-                "maintainer_cycle_error",
-                f"Error en ciclo Modo B/A: {str(maint_exc)[:140]}",
-                run_id=context.run_id,
-                telegram_delivery="queued_window",
-            )
+                maintenance_summary = run_maintenance_cycle(
+                    context.conn,
+                    trigger_type=context.trigger_type,
+                    source_filter=context.source_filter,
+                )
+            except Exception as maint_exc:
+                record_agent_event(
+                    context.conn,
+                    self.agent_key,
+                    "warn",
+                    "maintainer_cycle_error",
+                    f"Error en ciclo Modo B/A: {str(maint_exc)[:140]}",
+                    run_id=context.run_id,
+                    telegram_delivery="queued_window",
+                )
+        else:
+            try:
+                from agents.maintainer import detect_failing_scrapers
+
+                failing = detect_failing_scrapers(context.conn)
+                for source_name, reason in failing:
+                    record_agent_event(
+                        context.conn,
+                        self.agent_key,
+                        "error",
+                        "scraper_failing_2x",
+                        f"Scraper {source_name} falló 2 veces seguidas ({reason[:100]})",
+                        details={"source": source_name, "reason": reason},
+                        run_id=context.run_id,
+                        requires_human_review=True,
+                        telegram_delivery="queued_window",
+                    )
+                maintenance_summary["failing_scrapers"] = [s for s, _ in failing]
+            except Exception as detect_exc:
+                record_agent_event(
+                    context.conn,
+                    self.agent_key,
+                    "warn",
+                    "maintainer_detect_error",
+                    f"Error comprobando scrapers: {str(detect_exc)[:140]}",
+                    run_id=context.run_id,
+                    telegram_delivery="queued_window",
+                )
 
         return AgentRunResult(
             status="success" if checks_failed == 0 else "partial",

@@ -21,6 +21,7 @@ from agents.base import (
     compute_level,
     compute_xp_gain,
 )
+from agents.db import record_agent_event, resolve_pending_agent_events
 from agents.freshness import FreshnessAgent, check_single_url_status
 from agents.messenger import (
     OPTIONAL_SOCIAL_ADAPTERS,
@@ -461,6 +462,91 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
 
     def test_quality_gate_budget_exceeds_scheduled_runs(self):
         self.assertGreaterEqual(QualityGateAgent.default_max_runs_per_day, 64)
+
+    def test_record_agent_event_deduplicates_pending_review_items(self):
+        # Singleton (backup_missing_26h) ya pendiente -> no inserta duplicado
+        cursor_dup = FakeCursor(fetchall_queue=[[(10, json.dumps({"local_age_ok": False}))]])
+        conn_dup = FakeConnection(cursor_dup)
+        record_agent_event(
+            conn_dup,
+            "watchdog_maintainer",
+            "error",
+            "backup_missing_26h",
+            "Falta backup",
+            details={"local_age_ok": False},
+            requires_human_review=True,
+        )
+        self.assertFalse(any("INSERT INTO agent_events" in sql for sql, _ in cursor_dup.executed))
+
+        # Scoped (offer_flagged_ai) con distinto job_id -> sí inserta; mismo job_id -> no inserta
+        cursor_diff = FakeCursor(fetchall_queue=[[(11, json.dumps({"job_id": "job-1"}))]])
+        conn_diff = FakeConnection(cursor_diff)
+        record_agent_event(
+            conn_diff,
+            "quality_gate",
+            "warn",
+            "offer_flagged_ai",
+            "Cuarentena job-2",
+            details={"job_id": "job-2"},
+            requires_human_review=True,
+        )
+        self.assertTrue(any("INSERT INTO agent_events" in sql for sql, _ in cursor_diff.executed))
+
+        cursor_same = FakeCursor(fetchall_queue=[[(11, json.dumps({"job_id": "job-1"}))]])
+        conn_same = FakeConnection(cursor_same)
+        record_agent_event(
+            conn_same,
+            "quality_gate",
+            "warn",
+            "offer_flagged_ai",
+            "Cuarentena job-1",
+            details={"job_id": "job-1"},
+            requires_human_review=True,
+        )
+        self.assertFalse(any("INSERT INTO agent_events" in sql for sql, _ in cursor_same.executed))
+
+    def test_resolve_pending_agent_events_marks_solved_items_approved(self):
+        cursor = FakeCursor(
+            fetchall_queue=[
+                [
+                    (51, json.dumps({"component": "WeWorkRemotely"})),
+                    (52, json.dumps({"source": "Himalayas"})),
+                ]
+            ]
+        )
+        conn = FakeConnection(cursor)
+        resolved = resolve_pending_agent_events(
+            conn,
+            agent_key="watchdog_maintainer",
+            event_types=("mode_a_pr_opened", "mode_a_postmortem_ready"),
+            target_name="WeWorkRemotely",
+        )
+        self.assertEqual(resolved, 1)
+        updates = [(sql, p) for sql, p in cursor.executed if "UPDATE agent_events SET review_status = %s" in sql]
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0][1], ("approved", 51))
+
+    def test_watchdog_reports_failing_scraper_without_auto_fixing(self):
+        cursor = FakeCursor()
+        conn = FakeConnection(cursor)
+        ctx = AgentContext(agent_key="watchdog_maintainer", trigger_type="schedule", run_id=99, conn=conn, config={})
+        agent = WatchdogAgent()
+
+        with patch.dict(os.environ, {"AUTO_MAINTENANCE_ENABLED": "false"}), \
+             patch.object(agent, "_check_local_web", return_value={"local_ok": True, "deep_status": "ok"}), \
+             patch.object(agent, "_check_public_url", return_value=(True, 200)), \
+             patch.object(agent, "_check_redis", return_value=True), \
+             patch.object(agent, "_check_disk", return_value={"used_pct": 40.0, "free_gb": 50.0}), \
+             patch.object(agent, "_check_backups", return_value={"local_age_ok": True, "r2_26h_ok": True}), \
+             patch("agents.maintainer.detect_failing_scrapers", return_value=[("WeWorkRemotely", "0_items_returned")]), \
+             patch("agents.maintainer.run_maintenance_cycle") as mock_maint:
+            res = agent.execute(ctx)
+
+        mock_maint.assert_not_called()
+        self.assertEqual(res.metrics["maintenance"]["mode"], "report_only")
+        self.assertEqual(res.metrics["maintenance"]["failing_scrapers"], ["WeWorkRemotely"])
+        events = [p for sql, p in cursor.executed if "INSERT INTO agent_events" in sql]
+        self.assertTrue(any(p and p[2] == "error" and p[3] == "scraper_failing_2x" and p[8] == "queued_window" for p in events))
 
     def test_scout_runs_bounded_sources_and_revalidates(self):
         cursor = FakeCursor(fetchone_queue=[(100,), (103,), (3,)])

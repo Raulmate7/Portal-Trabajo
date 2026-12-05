@@ -11,7 +11,7 @@ from typing import Callable
 import requests
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
-from agents.db import build_agent_database_url, record_agent_event
+from agents.db import build_agent_database_url, record_agent_event, resolve_pending_agent_events
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -204,6 +204,22 @@ class ScoutAgent(BaseAgentRunner):
                 details={"sources_failed": sources_failed, "sources_ok": sources_ok},
                 run_id=context.run_id,
                 telegram_delivery="queued_window" if not sources_ok else "not_needed",
+            )
+
+        for ok_source in sources_ok:
+            if ok_source in source_counts and source_counts[ok_source] <= 0:
+                continue
+            resolve_pending_agent_events(
+                context.conn,
+                agent_key="watchdog_maintainer",
+                event_types=(
+                    "scraper_failing_2x",
+                    "mode_a_pr_opened",
+                    "mode_a_postmortem_ready",
+                    "mode_b_proposal_ready",
+                    "mode_b_auto_rollback",
+                ),
+                target_name=ok_source,
             )
 
         status = "success" if sources_ok and not sources_failed else ("partial" if sources_ok else "error")

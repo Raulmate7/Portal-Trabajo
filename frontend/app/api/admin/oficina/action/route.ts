@@ -49,6 +49,26 @@ export async function POST(req: NextRequest) {
             : `UPDATE agent_registry SET is_enabled = FALSE, status = 'paused' WHERE agent_key = $1`,
           [agentKey]
         );
+        if (isEnabled) {
+          await client.query(
+            `UPDATE agent_events
+             SET review_status = 'approved'
+             WHERE requires_human_review = TRUE
+               AND review_status = 'pending'
+               AND (
+                 (agent_key = $1 AND event_type = 'circuit_breaker_tripped')
+                 OR (
+                   agent_key = 'watchdog_maintainer'
+                   AND event_type IN ('mode_a_pr_opened', 'mode_a_postmortem_ready')
+                   AND (
+                     JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.component')) = $1
+                     OR JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.source')) = $1
+                   )
+                 )
+               )`,
+            [agentKey]
+          );
+        }
         await recordAdminAuditLog({
           eventType: `oficina_${action}`,
           clientIp: ip,
@@ -130,7 +150,28 @@ export async function POST(req: NextRequest) {
         if (!Number.isInteger(eventId) || eventId <= 0) {
           return NextResponse.json({ error: 'eventId inválido' }, { status: 400 });
         }
-        await client.query(`UPDATE agent_events SET review_status = $1 WHERE id = $2`, [decision, eventId]);
+        const targetRes = await client.query(
+          `SELECT agent_key, event_type, title FROM agent_events WHERE id = $1 LIMIT 1`,
+          [eventId]
+        );
+        const targetRow = targetRes.rows?.[0];
+        if (targetRow) {
+          await client.query(
+            `UPDATE agent_events
+             SET review_status = $1
+             WHERE id = $2
+                OR (
+                  requires_human_review = TRUE
+                  AND review_status = 'pending'
+                  AND agent_key = $3
+                  AND event_type = $4
+                  AND title = $5
+                )`,
+            [decision, eventId, targetRow.agent_key, targetRow.event_type, targetRow.title]
+          );
+        } else {
+          await client.query(`UPDATE agent_events SET review_status = $1 WHERE id = $2`, [decision, eventId]);
+        }
         await recordAdminAuditLog({
           eventType: 'oficina_resolve_event',
           clientIp: ip,

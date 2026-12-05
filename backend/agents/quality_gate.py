@@ -14,7 +14,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
-from agents.db import build_agent_database_url, record_agent_event
+from agents.db import build_agent_database_url, record_agent_event, resolve_pending_agent_events
 from agents.llm_router import (
     PROFILE_CALIBRATED_JUDGE,
     FreeLLMRouter,
@@ -353,6 +353,12 @@ class QualityGateAgent(BaseAgentRunner):
                         (note[:400], jid),
                     )
                 revalidate_paths.extend(["/", "/trabajos/informatica-tecnologia", "/sitemaps/jobs-today.xml"])
+                resolve_pending_agent_events(
+                    conn,
+                    agent_key=self.agent_key,
+                    event_types=("offer_flagged_ai",),
+                    job_id=str(jid),
+                )
                 succeeded += 1
             else:
                 with conn.cursor() as cur:

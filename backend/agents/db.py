@@ -69,6 +69,80 @@ def build_agent_database_url() -> Optional[str]:
     return os.getenv("DATABASE_URL")
 
 
+def _extract_event_scope(details: Optional[dict[str, Any]]) -> Optional[str]:
+    """Identifica el elemento concreto asociado a un evento revisable para evitar duplicados."""
+    if not isinstance(details, dict):
+        return None
+    job_id = details.get("job_id")
+    if job_id is not None and str(job_id).strip():
+        return f"job:{str(job_id).strip()}"
+    target = details.get("source") or details.get("component")
+    if target is not None and str(target).strip():
+        return f"target:{str(target).strip()}"
+    return None
+
+
+def resolve_pending_agent_events(
+    conn: Any,
+    *,
+    agent_key: Optional[str] = None,
+    event_types: Optional[tuple[str, ...] | list[str]] = None,
+    target_name: Optional[str] = None,
+    job_id: Optional[str] = None,
+    resolution: str = "approved",
+) -> int:
+    """Marca como revisados/completados los eventos pendientes cuando el problema se ha resuelto."""
+    if conn is None:
+        return 0
+    safe_resolution = resolution if resolution in ("approved", "rejected") else "approved"
+    clauses = ["requires_human_review = 1", "review_status = 'pending'"]
+    params: list[Any] = []
+    if agent_key:
+        clauses.append("agent_key = %s")
+        params.append(agent_key)
+    if event_types:
+        types_list = [str(t) for t in event_types if t]
+        if types_list:
+            placeholders = ", ".join(["%s"] * len(types_list))
+            clauses.append(f"event_type IN ({placeholders})")
+            params.extend(types_list)
+
+    sql = f"SELECT id, details_json FROM agent_events WHERE {' AND '.join(clauses)} ORDER BY id DESC LIMIT 100"
+    with conn.cursor() as cur:
+        cur.execute(sql, tuple(params))
+        rows = cur.fetchall()
+
+    if not rows:
+        return 0
+
+    matched_ids: list[int] = []
+    for ev_id, raw_det in rows:
+        if target_name is None and job_id is None:
+            matched_ids.append(int(ev_id))
+            continue
+        det: dict[str, Any] = {}
+        if raw_det:
+            try:
+                det = json.loads(raw_det) if isinstance(raw_det, str) else dict(raw_det)
+            except Exception:
+                det = {}
+        if target_name is not None and (det.get("source") == target_name or det.get("component") == target_name):
+            matched_ids.append(int(ev_id))
+        elif job_id is not None and str(det.get("job_id") or "") == str(job_id):
+            matched_ids.append(int(ev_id))
+
+    if not matched_ids:
+        return 0
+
+    id_placeholders = ", ".join(["%s"] * len(matched_ids))
+    with conn.cursor() as cur:
+        cur.execute(
+            f"UPDATE agent_events SET review_status = %s WHERE id IN ({id_placeholders})",
+            (safe_resolution, *matched_ids),
+        )
+    return len(matched_ids)
+
+
 def record_agent_event(
     conn: pymysql.connections.Connection,
     agent_key: str,
@@ -80,7 +154,35 @@ def record_agent_event(
     requires_human_review: bool = False,
     telegram_delivery: str = "not_needed",
 ) -> None:
-    """Registra un evento operativo en agent_events sin PII."""
+    """Registra un evento operativo en agent_events sin PII ni duplicados pendientes en la bandeja."""
+    safe_event_type = event_type[:80]
+    if requires_human_review:
+        new_scope = _extract_event_scope(details)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, details_json
+                FROM agent_events
+                WHERE agent_key = %s
+                  AND event_type = %s
+                  AND requires_human_review = 1
+                  AND review_status = 'pending'
+                ORDER BY id DESC
+                LIMIT 25
+                """,
+                (agent_key, safe_event_type),
+            )
+            pending_rows = cur.fetchall()
+        for _ev_id, raw_det in pending_rows:
+            ex_det: Optional[dict[str, Any]] = None
+            if raw_det:
+                try:
+                    ex_det = json.loads(raw_det) if isinstance(raw_det, str) else dict(raw_det)
+                except Exception:
+                    ex_det = None
+            if new_scope is None or _extract_event_scope(ex_det) == new_scope:
+                return
+
     details_json = json.dumps(details, ensure_ascii=False, default=str) if details is not None else None
     review_status = "pending" if requires_human_review else "not_needed"
     with conn.cursor() as cur:
@@ -95,7 +197,7 @@ def record_agent_event(
                 run_id,
                 agent_key,
                 severity,
-                event_type[:80],
+                safe_event_type,
                 title[:255],
                 details_json,
                 1 if requires_human_review else 0,
