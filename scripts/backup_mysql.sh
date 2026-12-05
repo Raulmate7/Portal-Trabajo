@@ -82,6 +82,7 @@ echo "🕒 [$(date)] Iniciando copia de seguridad de '${DB_NAME}'..."
 # 3. Ejecutar mysqldump con --defaults-extra-file y comprimir en streaming
 mysqldump --defaults-extra-file="$MYSQL_CNF_TEMP" \
     --single-transaction \
+    --no-tablespaces \
     --quick \
     --routines \
     --triggers \

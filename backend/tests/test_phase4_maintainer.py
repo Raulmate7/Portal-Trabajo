@@ -14,6 +14,7 @@ from agents.maintainer import (
     _build_clean_sandbox_env,
     _build_sandbox_cmd,
     _consume_autofix_budget,
+    _has_pending_autofix_event,
     _is_safe_scraper_relpath,
     _rollback_failed_mode_b_if_needed,
     _validate_patched_python,
@@ -21,6 +22,7 @@ from agents.maintainer import (
     execute_mode_a_postmortem,
     execute_mode_b_for_scraper,
     run_maintenance_cycle,
+    run_sandbox_dryrun_and_tests,
 )
 from agents.orchestrator import AgentOrchestrator
 
@@ -204,6 +206,62 @@ class TestPhase4Maintainer(unittest.TestCase):
 
         mock_spawn.assert_called_once_with("enricher", "manual_admin", 600)
         self.assertTrue(any("UPDATE agent_events SET review_status = 'approved'" in s for s, _ in cursor.executed))
+
+    def test_mode_b_sandbox_ignores_env_and_unreadable_bak_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_backend = tmp_path / "backend"
+            (fake_backend / "scrapers").mkdir(parents=True)
+            env_file = fake_backend / ".env"
+            env_file.write_text("MYSQL_PASSWORD=super_secret\n", encoding="utf-8")
+            bak_file = fake_backend / ".env.bak.sec019"
+            bak_file.write_text("OLD_SECRET=123\n", encoding="utf-8")
+            os.chmod(bak_file, 0)
+
+            seen_sandboxes: list[tuple[bool, bool]] = []
+
+            def fake_subprocess_run(cmd, cwd=None, env=None, **_kwargs):
+                if env and "PYTHONPATH" in env:
+                    sb = Path(env["PYTHONPATH"])
+                    seen_sandboxes.append(((sb / ".env").exists(), (sb / ".env.bak.sec019").exists()))
+                return SimpleNamespace(returncode=0, stdout='{"count": 3}', stderr="")
+
+            try:
+                with patch("agents.maintainer.BACKEND_DIR", fake_backend), \
+                     patch("agents.maintainer.REPO_ROOT", tmp_path), \
+                     patch("agents.maintainer.shutil.which", return_value=None), \
+                     patch.dict(os.environ, {"REQUIRE_BWRAP_SANDBOX": "false"}), \
+                     patch("agents.maintainer.subprocess.run", side_effect=fake_subprocess_run):
+                    ok, detail = run_sandbox_dryrun_and_tests(
+                        "scrapers/himalayas.py",
+                        "get_himalayas_jobs",
+                        "def get_himalayas_jobs():\n    return [{'title': 'Dev', 'url_source': 'https://himalayas.app/1'}]\n",
+                    )
+            finally:
+                os.chmod(bak_file, 0o600)
+
+            self.assertTrue(ok, detail)
+            self.assertEqual(seen_sandboxes, [(False, False), (False, False)])
+
+    def test_run_maintenance_cycle_skips_when_pending_autofix_exists(self):
+        cursor = FakeCursor(
+            fetchall_queue=[
+                [(json.dumps({"source": "WeWorkRemotely", "pr_url": "https://github.com/org/repo/pull/1"}),)],
+            ]
+        )
+        conn = FakeConnection(cursor)
+        self.assertTrue(_has_pending_autofix_event(conn, "WeWorkRemotely"))
+
+        with patch("agents.maintainer.detect_failing_scrapers", return_value=[("WeWorkRemotely", "0_items_returned")]), \
+             patch("agents.maintainer._rollback_failed_mode_b_if_needed", return_value=[]), \
+             patch("agents.maintainer._has_pending_autofix_event", return_value=True), \
+             patch("agents.maintainer.execute_mode_b_for_scraper") as mock_b, \
+             patch("agents.maintainer.execute_mode_a_postmortem") as mock_a:
+            summary = run_maintenance_cycle(FakeConnection(FakeCursor()), trigger_type="schedule")
+
+        mock_b.assert_not_called()
+        mock_a.assert_not_called()
+        self.assertEqual(summary, {"mode_b_fixed": [], "mode_b_rolled_back": [], "mode_a_created": []})
 
 
 if __name__ == "__main__":

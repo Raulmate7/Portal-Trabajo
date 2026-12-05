@@ -17,6 +17,11 @@ GRANT SELECT, INSERT ON email_suppression_list TO 'portal_mailer'@'127.0.0.1';
 CREATE USER IF NOT EXISTS 'portal_migrator'@'127.0.0.1' IDENTIFIED BY 'CHANGE_ME_MIGRATOR_PASSWORD';
 GRANT ALTER, CREATE, INDEX, DROP, SELECT, INSERT, UPDATE ON *.* TO 'portal_migrator'@'127.0.0.1';
 
+-- 3b. Usuario dedicado de solo lectura para backups lógicos (scripts/backup_mysql.sh)
+CREATE USER IF NOT EXISTS 'portal_backup'@'localhost' IDENTIFIED BY 'CHANGE_ME_BACKUP_PASSWORD';
+GRANT SELECT, SHOW VIEW, TRIGGER, LOCK TABLES, EVENT ON portal_empleo.* TO 'portal_backup'@'localhost';
+GRANT SHOW_ROUTINE ON *.* TO 'portal_backup'@'localhost';
+
 -- 4. Usuario dedicado para la Oficina Autónoma de 8 Agentes (Fase 1 — Plan Maestro 8.3)
 -- Prohibido globalmente: DROP, TRUNCATE, ALTER, CREATE, GRANT.
 -- Tablas financieras e identidad blindadas: sin escritura en stripe_processed_events,

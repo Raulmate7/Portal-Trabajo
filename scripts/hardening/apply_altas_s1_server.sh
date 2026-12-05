@@ -90,6 +90,18 @@ SQL
     AND table_name NOT IN ('consent_audit_log', 'admin_audit_logs', 'payments_ledger');
 " | "${MYSQL_ROOT_CMD[@]}"
 "${MYSQL_ROOT_CMD[@]}" -e "FLUSH PRIVILEGES;"
+# SEC-041: Usuario dedicado de solo lectura para backups (portal_user no tiene SHOW VIEW/TRIGGER/LOCK TABLES)
+BACKUP_CNF=/etc/proyecto_empleo/backup.my.cnf
+if [ ! -f "$BACKUP_CNF" ] || grep -qE '^[[:space:]]*user[[:space:]]*=[[:space:]]*["'\'']?portal_user["'\'']?[[:space:]]*$' "$BACKUP_CNF" 2>/dev/null; then
+  BKP_PASS="$(openssl rand -hex 24)"
+  "${MYSQL_ROOT_CMD[@]}" -e "CREATE USER IF NOT EXISTS 'portal_backup'@'localhost' IDENTIFIED BY '${BKP_PASS}'; ALTER USER 'portal_backup'@'localhost' IDENTIFIED BY '${BKP_PASS}'; GRANT SELECT, SHOW VIEW, TRIGGER, LOCK TABLES, EVENT ON portal_empleo.* TO 'portal_backup'@'localhost';"
+  "${MYSQL_ROOT_CMD[@]}" -e "GRANT SHOW_ROUTINE ON *.* TO 'portal_backup'@'localhost';" 2>/dev/null || true
+  "${MYSQL_ROOT_CMD[@]}" -e "FLUSH PRIVILEGES;"
+  mkdir -p /etc/proyecto_empleo
+  umask 077
+  printf '[client]\nhost=localhost\nuser=portal_backup\npassword=%s\n' "$BKP_PASS" > "$BACKUP_CNF"
+  chown root:root "$BACKUP_CNF"; chmod 0600 "$BACKUP_CNF"
+fi
 # SEC-2026-007: la credencial de portal_user sale de backend/.env (los agentes usan agents_db.env)
 BE=/var/www/proyecto_empleo/backend/.env
 cp -a "$BE" "${BE}.bak.sec007"

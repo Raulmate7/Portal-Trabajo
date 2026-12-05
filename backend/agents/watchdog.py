@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -96,11 +97,18 @@ class WatchdogAgent(BaseAgentRunner):
         latest_local = None
         cutoff = time.time() - (26 * 3600)
 
-        if backup_dir.is_dir():
-            age_files = sorted(backup_dir.glob("*.sql.gz.age"), key=lambda p: p.stat().st_mtime, reverse=True)
-            if age_files:
-                latest_local = age_files[0].name
-                local_ok = age_files[0].stat().st_mtime >= cutoff
+        if backup_dir.is_dir() and os.access(backup_dir, os.R_OK | os.X_OK):
+            try:
+                age_files = sorted(
+                    list(backup_dir.glob("*.sql.gz.age")) + list(backup_dir.glob("*.sql.gz.gpg")),
+                    key=lambda p: p.stat().st_mtime,
+                    reverse=True,
+                )
+                if age_files:
+                    latest_local = age_files[0].name
+                    local_ok = age_files[0].stat().st_mtime >= cutoff
+            except PermissionError:
+                pass
 
         r2_ok = None
         status_file = Path(os.getenv("BACKUP_STATUS_FILE", "/var/lib/portal_empleo/backup_status.json"))
@@ -108,9 +116,14 @@ class WatchdogAgent(BaseAgentRunner):
             try:
                 st_data = json.loads(status_file.read_text(encoding="utf-8"))
                 ts_epoch = float(st_data.get("ts_epoch") or 0)
-                if ts_epoch >= cutoff and st_data.get("r2_synced") is True:
-                    r2_ok = True
-                elif ts_epoch < cutoff:
+                st_file = str(st_data.get("file") or "")
+                if ts_epoch >= cutoff:
+                    if not local_ok and st_file.endswith((".age", ".gpg")):
+                        local_ok = True
+                        latest_local = latest_local or st_file
+                    if st_data.get("r2_synced") is True:
+                        r2_ok = True
+                else:
                     r2_ok = False
             except Exception:
                 pass
@@ -125,7 +138,7 @@ class WatchdogAgent(BaseAgentRunner):
                     check=False,
                 )
                 if proc.returncode == 0:
-                    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip().endswith(".age")]
+                    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip().endswith((".age", ".gpg"))]
                     r2_ok = len(lines) > 0
                 else:
                     r2_ok = False

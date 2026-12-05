@@ -383,11 +383,29 @@ def run_sandbox_dryrun_and_tests(rel_path: str, fn_name: str, patched_code: str)
         shutil.copytree(
             BACKEND_DIR,
             tmp_backend,
-            ignore=shutil.ignore_patterns("venv", "__pycache__", ".pytest_cache", "*.pyc"),
+            ignore=shutil.ignore_patterns(
+                "venv",
+                ".venv",
+                "__pycache__",
+                ".pytest_cache",
+                "*.pyc",
+                "*.pyo",
+                ".env",
+                ".env.*",
+                "*.bak",
+                "*.bak.*",
+                "*.log",
+                "node_modules",
+                ".git",
+            ),
         )
         scripts_dir = REPO_ROOT / "scripts"
         if scripts_dir.is_dir():
-            shutil.copytree(scripts_dir, Path(tmp_dir) / "scripts")
+            shutil.copytree(
+                scripts_dir,
+                Path(tmp_dir) / "scripts",
+                ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".env", ".env.*", "*.bak", "*.bak.*"),
+            )
         target_file = tmp_backend / rel_path
         target_file.write_text(patched_code, encoding="utf-8")
 
@@ -785,6 +803,40 @@ def execute_mode_a_postmortem(
     return {"mode": "mode_a", "postmortem_path": str(runtime_pm), "pr_url": pr_url, "branch": branch_name}
 
 
+def _has_pending_autofix_event(conn: Any, component: str) -> bool:
+    """Evita reabrir o duplicar ciclos Modo B/A mientras exista una propuesta/PR pendiente en las últimas 24h."""
+    if conn is None:
+        return False
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT details_json
+                FROM agent_events
+                WHERE agent_key = 'watchdog_maintainer'
+                  AND event_type IN ('mode_a_pr_opened', 'mode_a_postmortem_ready', 'mode_b_proposal_ready')
+                  AND review_status = 'pending'
+                  AND created_at >= NOW() - INTERVAL 24 HOUR
+                ORDER BY id DESC
+                LIMIT 20
+                """
+            )
+            rows = cur.fetchall()
+    except Exception:
+        return False
+
+    for (raw_det,) in rows:
+        if not raw_det:
+            continue
+        try:
+            det = json.loads(raw_det) if isinstance(raw_det, str) else dict(raw_det)
+        except Exception:
+            continue
+        if det.get("source") == component or det.get("component") == component:
+            return True
+    return False
+
+
 def run_maintenance_cycle(conn: Any, trigger_type: str = "schedule", source_filter: Optional[str] = None) -> dict[str, Any]:
     """Ejecuta auto-rollback, Modo B en scrapers rotos y Modo A en incidencias no-scraper."""
     dry_run_only = trigger_type == "autofix_dryrun"
@@ -803,6 +855,9 @@ def run_maintenance_cycle(conn: Any, trigger_type: str = "schedule", source_filt
                 summary["mode_a_created"].append(
                     execute_mode_a_postmortem(conn, source_name, f"Auto-rollback tras fallo persistente: {reason}", dry_run_only=dry_run_only)
                 )
+            continue
+
+        if not dry_run_only and _has_pending_autofix_event(conn, source_name):
             continue
 
         if not _consume_autofix_budget(conn, source_name):
@@ -835,6 +890,8 @@ def run_maintenance_cycle(conn: Any, trigger_type: str = "schedule", source_filt
         broken_agents = cur.fetchall()
 
     for ag_key, st, fails, err_msg in broken_agents:
+        if not dry_run_only and _has_pending_autofix_event(conn, str(ag_key)):
+            continue
         if not _consume_autofix_budget(conn, str(ag_key)):
             continue
         summary["mode_a_created"].append(

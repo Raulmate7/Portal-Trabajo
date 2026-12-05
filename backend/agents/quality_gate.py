@@ -128,7 +128,7 @@ class QualityGateAgent(BaseAgentRunner):
 
     agent_key = "quality_gate"
     lock_ttl_seconds = 600
-    default_max_runs_per_day = 48
+    default_max_runs_per_day = 64  # Cada 30 min = 48/día + margen para manuales/reinicios
 
     def _evaluate_article_score(
         self, router: FreeLLMRouter, title: str, content_md: str

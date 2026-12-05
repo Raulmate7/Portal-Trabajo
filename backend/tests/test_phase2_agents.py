@@ -2,8 +2,11 @@ import asyncio
 import json
 import os
 import sys
+import tempfile
+import time
 import unittest
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
@@ -26,6 +29,7 @@ from agents.messenger import (
     is_in_active_window,
 )
 from agents.orchestrator import AgentOrchestrator, AgentScheduleRule, SCHEDULE_RULES
+from agents.quality_gate import QualityGateAgent
 from agents.scout import ScoutAgent
 from agents.watchdog import WatchdogAgent
 from psycopg2 import CursorWrapper
@@ -399,6 +403,64 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         self.assertEqual(res.status, "partial")
         events = [p for sql, p in cursor.executed if "INSERT INTO agent_events" in sql]
         self.assertTrue(any(p and p[2] == "critical_p0" and p[3] == "portal_outage_p0" for p in events))
+
+    def test_watchdog_check_backups_uses_status_file_when_dir_unreadable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            backup_dir = tmp_path / "mysql"
+            backup_dir.mkdir()
+            status_file = tmp_path / "backup_status.json"
+            status_file.write_text(
+                json.dumps(
+                    {
+                        "ts_epoch": time.time() - 60,
+                        "iso": "2026-12-05T03:00:01+01:00",
+                        "file": "portal_empleo_20261205_030001.sql.gz.age",
+                        "r2_synced": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            agent = WatchdogAgent()
+            with patch.dict(
+                os.environ,
+                {
+                    "BACKUP_DIR": str(backup_dir),
+                    "BACKUP_STATUS_FILE": str(status_file),
+                    "RCLONE_CONFIG": str(tmp_path / "missing_rclone.conf"),
+                },
+            ), patch("agents.watchdog.os.access", return_value=False):
+                res = agent._check_backups()
+
+            self.assertTrue(res["local_age_ok"])
+            self.assertTrue(res["r2_26h_ok"])
+            self.assertEqual(res["latest_local"], "portal_empleo_20261205_030001.sql.gz.age")
+
+            status_file.write_text(
+                json.dumps(
+                    {
+                        "ts_epoch": time.time() - (30 * 3600),
+                        "file": "portal_empleo_old.sql.gz.age",
+                        "r2_synced": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with patch.dict(
+                os.environ,
+                {
+                    "BACKUP_DIR": str(backup_dir),
+                    "BACKUP_STATUS_FILE": str(status_file),
+                    "RCLONE_CONFIG": str(tmp_path / "missing_rclone.conf"),
+                },
+            ), patch("agents.watchdog.os.access", return_value=False):
+                stale = agent._check_backups()
+
+            self.assertFalse(stale["local_age_ok"])
+            self.assertFalse(stale["r2_26h_ok"])
+
+    def test_quality_gate_budget_exceeds_scheduled_runs(self):
+        self.assertGreaterEqual(QualityGateAgent.default_max_runs_per_day, 64)
 
     def test_scout_runs_bounded_sources_and_revalidates(self):
         cursor = FakeCursor(fetchone_queue=[(100,), (103,), (3,)])
