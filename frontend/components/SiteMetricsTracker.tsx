@@ -16,6 +16,8 @@ function TrackerInner() {
 
   useEffect(() => {
     if (pathname.startsWith('/admin')) return;
+    if (typeof navigator !== 'undefined' && navigator.webdriver) return;
+    if (typeof document !== 'undefined' && (document as any).visibilityState === 'prerender') return;
     if (lastPageviewRef.current === pathname) return;
     lastPageviewRef.current = pathname;
 

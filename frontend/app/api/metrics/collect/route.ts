@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
+import { getNumericId } from '@/lib/slug';
 import {
   verifyAdminSessionTokenAsync,
   verifyAdminTrustedDeviceTokenAsync,
@@ -11,6 +12,8 @@ import {
   getMadridDateKey,
   isExcludedMetricsPath,
   isLikelyBotUserAgent,
+  isPrefetchRequest,
+  isSameSiteBrowserOrigin,
   MetricEventType,
   normalizeMetricsPath,
   normalizeReferrerHost,
@@ -34,10 +37,47 @@ const VALID_EVENT_TYPES = new Set<MetricEventType>([
   'checkout_start',
 ]);
 
+// Deduplicación temporal en RAM (respaldada por Redis SET NX cuando está activo)
+const recentEventsFallback = new Map<string, number>();
+
+async function isDuplicateMetricEvent(
+  dedupKey: string,
+  ttlSeconds: number
+): Promise<boolean> {
+  const redisUrl = process.env.REDIS_URL;
+  if (redisUrl) {
+    try {
+      const res = await execLocalRedisCommands(redisUrl, [
+        ['SET', `analytics:dedup:${dedupKey}`, '1', 'EX', String(ttlSeconds), 'NX'],
+      ]);
+      // Redis devuelve "OK" si se creó la clave, null ($-1) si ya existía
+      if (res && res[0] === null) return true;
+      if (res && res[0] === 'OK') return false;
+    } catch {
+      // Caer a respaldo en memoria si Redis falla puntualmente
+    }
+  }
+  const now = Date.now();
+  const expiresAt = recentEventsFallback.get(dedupKey);
+  if (expiresAt && expiresAt > now) {
+    return true;
+  }
+  if (recentEventsFallback.size > 5000) {
+    for (const [k, exp] of recentEventsFallback.entries()) {
+      if (exp <= now) recentEventsFallback.delete(k);
+    }
+  }
+  recentEventsFallback.set(dedupKey, now + ttlSeconds * 1000);
+  return false;
+}
+
 export async function POST(request: NextRequest) {
   const ua = request.headers.get('user-agent') || '';
-  if (isLikelyBotUserAgent(ua)) {
-    return NextResponse.json({ ok: true, ignored: 'bot' });
+  if (isLikelyBotUserAgent(ua) || isPrefetchRequest(request.headers)) {
+    return NextResponse.json({ ok: true, ignored: 'bot_or_prefetch' });
+  }
+  if (!isSameSiteBrowserOrigin(request)) {
+    return NextResponse.json({ ok: false, error: 'invalid_origin' }, { status: 403 });
   }
 
   const clientIp = getClientIp(request);
@@ -92,6 +132,13 @@ export async function POST(request: NextRequest) {
     entitySlug = body.entitySlug.trim().slice(0, 180);
   }
 
+  if (eventType === 'apply_click' && !entitySlug) {
+    return NextResponse.json({ ok: true, ignored: 'missing_job_id' });
+  }
+  if (eventType === 'checkout_start' && !entitySlug) {
+    return NextResponse.json({ ok: true, ignored: 'missing_plan' });
+  }
+
   const referrerHost = normalizeReferrerHost(
     typeof body.referrer === 'string' ? body.referrer : request.headers.get('referer')
   );
@@ -102,6 +149,14 @@ export async function POST(request: NextRequest) {
   const dateKey = getMadridDateKey();
   const visitorDayHash = computeDailyVisitorHash(clientIp, ua, dateKey);
   const zeroResults = eventType === 'search' ? Boolean(body.zeroResults) : false;
+
+  // Evitar inflación por F5 repetido, navegación de ida/vuelta en segundos o doble clic
+  const dedupTtlSec = eventType === 'pageview' ? 1800 : 60;
+  const dedupScope = eventType === 'pageview' ? path : `${path}:${entitySlug || ''}`;
+  const isDup = await isDuplicateMetricEvent(`${visitorDayHash}:${eventType}:${dedupScope}`, dedupTtlSec);
+  if (isDup) {
+    return NextResponse.json({ ok: true, ignored: 'duplicate_window' });
+  }
 
   try {
     await pool.query(
@@ -124,6 +179,18 @@ export async function POST(request: NextRequest) {
         zeroResults,
       ]
     );
+
+    if (eventType === 'pageview' && classified.routeGroup === 'job' && entitySlug) {
+      const jobId = getNumericId(entitySlug);
+      if (jobId) {
+        await pool
+          .query(
+            `UPDATE jobs SET impressions_count = COALESCE(impressions_count, 0) + 1 WHERE id = $1`,
+            [jobId]
+          )
+          .catch(() => {});
+      }
+    }
 
     const redisUrl = process.env.REDIS_URL;
     if (redisUrl) {

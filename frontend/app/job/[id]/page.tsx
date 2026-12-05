@@ -342,12 +342,6 @@ const getJob = cache(async (id: string) => {
   try {
     const res = await client.query("SELECT * FROM jobs WHERE id = $1", [id]);
     const job = res.rows[0] ?? null;
-    if (job) {
-      // Incrementar impresiones de forma asíncrona no bloqueante
-      client.query("UPDATE jobs SET impressions_count = COALESCE(impressions_count, 0) + 1 WHERE id = $1", [id]).catch(e => {
-        console.error('Error incrementing impressions:', e);
-      });
-    }
     return job;
   } catch (error) {
     console.error('Error cargando oferta:', error);

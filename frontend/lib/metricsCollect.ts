@@ -19,7 +19,7 @@ const EXCLUDED_EXACT = new Set([
 ]);
 const STATIC_EXT_RE = /\.(?:css|js|mjs|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|xml|txt|json|pdf)$/i;
 const BOT_UA_RE =
-  /bot|crawl|spider|slurp|bingpreview|headless|playwright|puppeteer|curl|wget|python-requests|python-urllib|httpx|aiohttp|go-http-client|lighthouse|pagespeed|semrush|ahrefs|mj12bot|dotbot|yandex|baiduspider|facebookexternalhit|twitterbot|discordbot|telegrambot|slackbot|whatsapp|applebot|gptbot|claudebot|oai-searchbot|bytespider|petalbot/i;
+  /bot|crawl|spider|slurp|bingpreview|headless|playwright|puppeteer|selenium|webdriver|phantomjs|curl|wget|python-requests|python-urllib|python\/|httpx|aiohttp|go-http-client|node-fetch|undici|axios|got\/|okhttp|java\/|libwww-perl|scrapy|lighthouse|pagespeed|semrush|ahrefs|mj12bot|dotbot|yandex|baiduspider|facebookexternalhit|facebook|meta-externalagent|twitterbot|discordbot|telegrambot|slackbot|whatsapp|applebot|amazonbot|gptbot|claudebot|oai-searchbot|perplexity|bytespider|petalbot|redditbot|linkedinbot|pinterest|uptimerobot|pingdom|statuscake|hetrix|datadog|newrelic|postman|insomnia/i;
 
 const MONETIZATION_PATHS = new Set([
   '/publicar-oferta',
@@ -50,7 +50,10 @@ export function computeDailyVisitorHash(
   let salt = dailyEphemeralSalts.get(dateKey);
   if (!salt) {
     dailyEphemeralSalts.clear();
-    salt = crypto.randomBytes(16).toString('hex');
+    const stableSeed = (process.env.IP_HASH_SECRET || process.env.ADMIN_SESSION_SECRET || '').trim();
+    salt = stableSeed
+      ? crypto.createHmac('sha256', stableSeed).update(`daily_visitor:${dateKey}`).digest('hex')
+      : crypto.randomBytes(16).toString('hex');
     dailyEphemeralSalts.set(dateKey, salt);
   }
   return crypto
@@ -131,6 +134,37 @@ export function classifyRouteGroup(rawPath: string): {
     return { routeGroup: 'monetization', entitySlug: path.slice(1) };
   }
   return { routeGroup: 'other', entitySlug: null };
+}
+
+export function isPrefetchRequest(headers: { get(name: string): string | null | undefined }): boolean {
+  const purpose = (headers.get('purpose') || headers.get('sec-purpose') || '').toLowerCase();
+  if (purpose.includes('prefetch') || purpose.includes('preview') || purpose.includes('prerender')) {
+    return true;
+  }
+  if (headers.get('x-middleware-prefetch') === '1' || headers.get('next-router-prefetch') === '1') {
+    return true;
+  }
+  return false;
+}
+
+export function isSameSiteBrowserOrigin(request: Request): boolean {
+  const secFetchSite = (request.headers.get('sec-fetch-site') || '').toLowerCase();
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'same-site' && secFetchSite !== 'none') {
+    return false;
+  }
+  const origin = request.headers.get('origin');
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const reqHost = (request.headers.get('host') || new URL(request.url).host).toLowerCase();
+      if (originHost !== reqHost && !originHost.endsWith('.portalempleoit.com') && originHost !== 'portalempleoit.com') {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function isLikelyBotUserAgent(ua: string | null | undefined): boolean {

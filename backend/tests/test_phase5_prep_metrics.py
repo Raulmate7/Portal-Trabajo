@@ -155,6 +155,7 @@ class TestPhase5PrepMetrics(unittest.TestCase):
                 f'198.51.100.11 - - [{ts_recent}] "GET /?q=python%20senior HTTP/1.1" 200 8100 "https://www.google.es/" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0"',
                 f'198.51.100.12 - - [{ts_recent}] "GET /job/foo/opengraph-image HTTP/1.1" 200 1200 "-" "Mozilla/5.0 (compatible; AhrefsBot/7.0)"',
                 f'198.51.100.13 - - [{ts_recent}] "GET /admin/oficina HTTP/1.1" 200 1200 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0"',
+                f'198.51.100.15 - - [{ts_recent}] "GET /job/bar?_rsc=1a2b3 HTTP/1.1" 200 950 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0"',
             ]
         ) + "\n"
 

@@ -9,6 +9,8 @@ interface ContentMetricsTrackerProps {
 export default function ContentMetricsTracker({ slug }: ContentMetricsTrackerProps) {
   useEffect(() => {
     if (!slug) return;
+    if (typeof navigator !== 'undefined' && navigator.webdriver) return;
+    if (typeof document !== 'undefined' && (document as any).visibilityState === 'prerender') return;
 
     try {
       const key = `metric:viewed:${slug}`;
@@ -34,6 +36,13 @@ export default function ContentMetricsTracker({ slug }: ContentMetricsTrackerPro
         href.startsWith('/trabajos/') ||
         href.startsWith('/salarios')
       ) {
+        try {
+          const clickKey = `metric:cta:${slug}:${href}`;
+          if (sessionStorage.getItem(clickKey)) return;
+          sessionStorage.setItem(clickKey, '1');
+        } catch {
+          // sessionStorage no disponible
+        }
         const payload = JSON.stringify({ slug, event: 'cta_click' });
         if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
           navigator.sendBeacon(

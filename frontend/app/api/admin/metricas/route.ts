@@ -143,6 +143,7 @@ export async function GET(req: NextRequest) {
         todaySearchesRes,
         funnelTodayRes,
         funnelHistRes,
+        checkoutRangeRes,
         ledgerSummaryRes,
         ledgerByProductRes,
         ledgerRowsRes,
@@ -159,9 +160,10 @@ export async function GET(req: NextRequest) {
                FROM analytics_daily_pages
                WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)
                  AND metric_date < CURDATE()
+                 ${groupFilterClause}
                GROUP BY metric_date
                ORDER BY metric_date ASC`,
-              [lookbackDays]
+              groupParams
             ),
         client.query(
           `SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS d,
@@ -169,7 +171,9 @@ export async function GET(req: NextRequest) {
                   COUNT(DISTINCT CASE WHEN event_type = 'pageview' THEN visitor_day_hash END) AS uniques,
                   SUM(CASE WHEN event_type = 'apply_click' THEN 1 ELSE 0 END) AS apply_clicks
            FROM analytics_events_raw
-           WHERE created_at >= CURDATE()`
+           WHERE created_at >= CURDATE()
+             ${routeGroup === 'all' ? '' : ' AND route_group = $1'}`,
+          routeGroup === 'all' ? [] : [routeGroup]
         ),
         days === 0
           ? Promise.resolve({ rows: [] })
@@ -274,8 +278,7 @@ export async function GET(req: NextRequest) {
           `SELECT
              SUM(CASE WHEN event_type = 'pageview' AND route_group = 'job' THEN 1 ELSE 0 END) AS job_views,
              SUM(CASE WHEN event_type = 'apply_click' THEN 1 ELSE 0 END) AS apply_clicks,
-             SUM(CASE WHEN event_type = 'pageview' AND route_group = 'monetization' THEN 1 ELSE 0 END) AS monetization_views,
-             SUM(CASE WHEN event_type = 'checkout_start' THEN 1 ELSE 0 END) AS checkout_starts
+             SUM(CASE WHEN event_type = 'pageview' AND route_group = 'monetization' THEN 1 ELSE 0 END) AS monetization_views
            FROM analytics_events_raw
            WHERE created_at >= CURDATE()`
         ),
@@ -290,6 +293,13 @@ export async function GET(req: NextRequest) {
                  AND metric_date < CURDATE()`,
               [lookbackDays]
             ),
+        client.query(
+          `SELECT COUNT(*) AS checkout_starts
+           FROM analytics_events_raw
+           WHERE event_type = 'checkout_start'
+             AND created_at >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)`,
+          [lookbackDays]
+        ),
         client.query(
           `SELECT
              COALESCE(SUM(CASE WHEN status = 'succeeded' THEN amount_gross_cents ELSE 0 END), 0) AS gross_cents,
@@ -423,7 +433,7 @@ export async function GET(req: NextRequest) {
       const monetizationViews =
         Number(funnelHistRes.rows?.[0]?.monetization_views || 0) +
         Number(funnelTodayRes.rows?.[0]?.monetization_views || 0);
-      const checkoutStarts = Number(funnelTodayRes.rows?.[0]?.checkout_starts || 0);
+      const checkoutStarts = Number(checkoutRangeRes.rows?.[0]?.checkout_starts || 0);
 
       const lSum = ledgerSummaryRes.rows?.[0] || {};
       const cat = catalogStatsRes.rows?.[0] || {};

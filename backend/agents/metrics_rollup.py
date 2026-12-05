@@ -30,11 +30,12 @@ _NGINX_LINE_RE = re.compile(
     r'^(\S+) \S+ \S+ \[([^\]]+)\] "([A-Z]+) ([^ ]+) [^"]*" (\d{3}) \S+ "([^"]*)" "([^"]*)"'
 )
 _BOT_UA_RE = re.compile(
-    r"bot|crawl|spider|slurp|bingpreview|headless|playwright|puppeteer|curl|wget|"
-    r"python-requests|python-urllib|httpx|aiohttp|go-http-client|lighthouse|pagespeed|"
-    r"semrush|ahrefs|mj12bot|dotbot|yandex|baiduspider|facebookexternalhit|twitterbot|"
-    r"discordbot|telegrambot|slackbot|whatsapp|applebot|gptbot|claudebot|oai-searchbot|"
-    r"bytespider|petalbot",
+    r"bot|crawl|spider|slurp|bingpreview|headless|playwright|puppeteer|selenium|webdriver|phantomjs|"
+    r"curl|wget|python-requests|python-urllib|python/|httpx|aiohttp|go-http-client|node-fetch|undici|axios|got/|"
+    r"okhttp|java/|libwww-perl|scrapy|lighthouse|pagespeed|semrush|ahrefs|mj12bot|dotbot|yandex|baiduspider|"
+    r"facebookexternalhit|facebook|meta-externalagent|twitterbot|discordbot|telegrambot|slackbot|whatsapp|"
+    r"applebot|amazonbot|gptbot|claudebot|oai-searchbot|perplexity|bytespider|petalbot|redditbot|linkedinbot|"
+    r"pinterest|uptimerobot|pingdom|statuscake|hetrix|datadog|newrelic|postman|insomnia",
     re.IGNORECASE,
 )
 _STATIC_EXT_RE = re.compile(
@@ -215,6 +216,11 @@ def backfill_nginx_logs(
         if _is_excluded_path(path):
             continue
 
+        qs = parse_qs(split.query, keep_blank_values=False)
+        # Ignorar prefetches internos de Next.js App Router (?_rsc=...) que no son visitas reales
+        if "_rsc" in qs:
+            continue
+
         parsed_lines += 1
         date_str = dt.strftime("%Y-%m-%d")
         route_group = _classify_route_group(path)
@@ -226,7 +232,6 @@ def backfill_nginx_logs(
         page_counts[pkey]["views"] += 1
         page_counts[pkey]["uniques"].add(visitor_hash)
 
-        qs = parse_qs(split.query, keep_blank_values=False)
         utm_source = re.sub(r"[^a-z0-9._-]", "", (qs.get("utm_source", [""])[0] or "").lower())[:80]
         utm_medium = re.sub(r"[^a-z0-9._-]", "", (qs.get("utm_medium", [""])[0] or "").lower())[:80]
         source = utm_source or _normalize_referrer(ref_raw)
@@ -461,6 +466,52 @@ def export_ai_snapshot(conn: Any) -> dict[str, Any]:
     return payload
 
 
+def recompute_clean_analytics(conn: Any, days: int = 14, log_dir: str = "/var/log/nginx") -> dict[str, Any]:
+    """Limpia agregados diarios inflados (vía UPDATE compatible con portal_agents) y reconstruye sin bots ni _rsc."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE analytics_daily_pages SET views = 0, unique_visitors = 0, apply_clicks = 0, cta_clicks = 0 WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL %s DAY)",
+            (days,),
+        )
+        cur.execute(
+            "UPDATE analytics_daily_sources SET views = 0, unique_visitors = 0 WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL %s DAY)",
+            (days,),
+        )
+        cur.execute(
+            "UPDATE analytics_daily_searches SET searches_count = 0, zero_results_count = 0 WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL %s DAY)",
+            (days,),
+        )
+    conn.commit()
+    backfill_res = backfill_nginx_logs(conn, days=days, log_dir=log_dir, force=True)
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO analytics_daily_pages (metric_date, path, route_group, views, unique_visitors, apply_clicks, cta_clicks)
+            SELECT
+                DATE(created_at) AS metric_date,
+                path,
+                MAX(route_group) AS route_group,
+                SUM(CASE WHEN event_type = 'pageview' THEN 1 ELSE 0 END) AS views,
+                COUNT(DISTINCT CASE WHEN event_type = 'pageview' THEN visitor_day_hash END) AS unique_visitors,
+                SUM(CASE WHEN event_type = 'apply_click' THEN 1 ELSE 0 END) AS apply_clicks,
+                SUM(CASE WHEN event_type = 'cta_click' THEN 1 ELSE 0 END) AS cta_clicks
+            FROM analytics_events_raw
+            WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL %s DAY)
+            GROUP BY DATE(created_at), path
+            ON DUPLICATE KEY UPDATE
+                route_group = VALUES(route_group),
+                views = GREATEST(views, VALUES(views)),
+                unique_visitors = GREATEST(unique_visitors, VALUES(unique_visitors)),
+                apply_clicks = VALUES(apply_clicks),
+                cta_clicks = VALUES(cta_clicks)
+            """,
+            (days,),
+        )
+    conn.commit()
+    snapshot = export_ai_snapshot(conn)
+    return {"recomputed_days": days, "backfill": backfill_res, "overview_30d": snapshot["overview_30d"]}
+
+
 def run_once(backfill: bool = True, force_backfill: bool = False) -> dict[str, Any]:
     load_agent_environment()
     conn = get_agents_db_connection(autocommit=False)
@@ -486,7 +537,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--once", action="store_true", help="Ejecuta backfill pendiente, rollup, purga 30d y snapshot")
     parser.add_argument("--backfill-nginx", action="store_true", help="Ejecuta importación de los últimos 14 días de Nginx")
     parser.add_argument("--force-backfill", action="store_true", help="Fuerza reimportación idempotente de Nginx")
+    parser.add_argument("--recompute-clean", action="store_true", help="Limpia y recalcula métricas reales sin bots ni prefetches _rsc")
     args = parser.parse_args(argv)
+    if args.recompute_clean:
+        load_agent_environment()
+        conn = get_agents_db_connection(autocommit=False)
+        try:
+            print(json.dumps(recompute_clean_analytics(conn), ensure_ascii=False))
+        finally:
+            conn.close()
+        return 0
     if not args.once and not args.backfill_nginx:
         parser.print_help()
         return 2

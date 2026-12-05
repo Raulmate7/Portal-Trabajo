@@ -6,6 +6,8 @@ import {
   computeDailyVisitorHash,
   isExcludedMetricsPath,
   isLikelyBotUserAgent,
+  isPrefetchRequest,
+  isSameSiteBrowserOrigin,
   normalizeMetricsPath,
   normalizeReferrerHost,
   normalizeSearchQuery,
@@ -68,4 +70,23 @@ test('Normaliza búsquedas bloqueando emails y URLs, y genera hash diario consis
   assert.equal(h1, h2);
   assert.notEqual(h1, hOther);
   assert.equal(h1.includes('1.2.3.4'), false);
+});
+
+test('Rechaza prefetches, orígenes externos y bots modernos', () => {
+  assert.equal(isLikelyBotUserAgent('meta-externalagent/1.1'), true);
+  assert.equal(isLikelyBotUserAgent('axios/1.7.0'), true);
+  assert.equal(isPrefetchRequest(new Headers({ purpose: 'prefetch' })), true);
+  assert.equal(isPrefetchRequest(new Headers({ 'next-router-prefetch': '1' })), true);
+  assert.equal(isPrefetchRequest(new Headers({ 'user-agent': 'Mozilla/5.0' })), false);
+
+  const sameOriginReq = new Request('https://portalempleoit.com/api/metrics/collect', {
+    method: 'POST',
+    headers: { host: 'portalempleoit.com', origin: 'https://portalempleoit.com', 'sec-fetch-site': 'same-origin' },
+  });
+  const crossOriginReq = new Request('https://portalempleoit.com/api/metrics/collect', {
+    method: 'POST',
+    headers: { host: 'portalempleoit.com', origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' },
+  });
+  assert.equal(isSameSiteBrowserOrigin(sameOriginReq), true);
+  assert.equal(isSameSiteBrowserOrigin(crossOriginReq), false);
 });
