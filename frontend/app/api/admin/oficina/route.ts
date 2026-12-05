@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import pool from '@/lib/db';
 import { verifyAdminSessionTokenAsync } from '@/lib/adminAuth';
 import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
+import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
     }
 
     const cookieStore = await cookies();
-    const sessionToken = cookieStore.get('admin_session')?.value;
+    const sessionToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
     if (!(await verifyAdminSessionTokenAsync(sessionToken))) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }

@@ -8,12 +8,21 @@ import { hashClientIp } from '@/lib/ipHash';
 import {
   createAndPersistUserSession,
   ensureUserAuthTables,
+  getUserSessionCookieName,
   hashPassword,
-  USER_SESSION_COOKIE_NAME,
 } from '@/lib/userAuth';
 import { syncEmailNotificationPreference } from '@/lib/emailSync';
+import { sendTransactionalEmail } from '@/lib/emailSender';
 
 export const dynamic = 'force-dynamic';
+
+async function enforceRegisterMinLatency(startedAt: number, targetMinMs: number = 360) {
+  const jitter = Math.floor(Math.random() * 45);
+  const remaining = targetMinMs + jitter - (Date.now() - startedAt);
+  if (remaining > 0) {
+    await new Promise((resolve) => setTimeout(resolve, remaining));
+  }
+}
 
 const registerSchema = z.object({
   fullName: z.string().trim().min(2, 'Introduce tu nombre (mínimo 2 caracteres).').max(120),
@@ -38,6 +47,7 @@ const registerSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   try {
     const clientIp = getClientIp(request);
     const ipLimit = await userRegisterLimiter.limitAsync(clientIp);
@@ -73,12 +83,16 @@ export async function POST(request: NextRequest) {
     try {
       const existing = await client.query('SELECT id FROM users WHERE email = $1 LIMIT 1', [cleanEmail]);
       if (existing.rows && existing.rows.length > 0) {
+        // SEC-2026-024: Respuesta neutral + latencia constante para impedir enumeración de cuentas registradas
+        await enforceRegisterMinLatency(startedAt);
         return NextResponse.json(
           {
-            success: false,
-            error: 'Ya existe una cuenta registrada con este correo electrónico. Inicia sesión para continuar.',
+            success: true,
+            verificationRequired: true,
+            message:
+              'Si los datos proporcionados son válidos y el correo es elegible, recibirás un enlace de verificación en tu bandeja.',
           },
-          { status: 409 }
+          { status: 200 }
         );
       }
 
@@ -103,16 +117,53 @@ export async function POST(request: NextRequest) {
         userId = Number(lookup.rows[0]?.id || 0);
       }
 
-      await syncEmailNotificationPreference({
-        client,
-        userId,
-        email: cleanEmail,
-        enabled: data.wantsEmails,
-        clientIp,
-        action: data.wantsEmails ? 'register_opt_in_emails' : 'register_opt_out_emails',
-        techKeywords: data.techKeywords,
-        locationPref: data.locationPref,
-        frequency: data.frequency,
+      // SEC-2026-026: Solo activar suscripciones reales tras confirmar correo; antes solo emitir token de verificación
+      if (data.wantsEmails) {
+        await syncEmailNotificationPreference({
+          client,
+          userId,
+          email: cleanEmail,
+          enabled: false,
+          emailVerified: false,
+          clientIp,
+          action: 'register_pending_email_verification',
+          techKeywords: data.techKeywords,
+          locationPref: data.locationPref,
+          frequency: data.frequency,
+        });
+      }
+
+      const verifRawToken = crypto.randomBytes(32).toString('hex');
+      const verifTokenHash = crypto.createHash('sha256').update(verifRawToken).digest('hex');
+      const verifExpiresAt = Date.now() + 24 * 60 * 60 * 1000;
+      await client
+        .query(
+          `INSERT INTO user_email_verifications (token_hash, user_id, email, expires_at, created_at)
+           VALUES ($1, $2, $3, $4, NOW())`,
+          [verifTokenHash, userId, cleanEmail, verifExpiresAt]
+        )
+        .catch(() => {});
+
+      const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
+      const verifyUrl = `${baseUrl}/api/auth/verify-email?token=${encodeURIComponent(verifRawToken)}`;
+      await sendTransactionalEmail({
+        to: cleanEmail,
+        from: process.env.EMAIL_FROM || 'Portal Trabajo IT <no-reply@portalempleoit.com>',
+        subject: 'Verifica tu correo en Portal Trabajo IT',
+        context: 'auth_register_verify_email',
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px;">
+            <h2 style="color: #4338ca; margin-top: 0;">Confirma tu correo electrónico</h2>
+            <p style="color: #374151; font-size: 14px; line-height: 1.5;">
+              Gracias por registrarte en <strong>Portal Trabajo IT</strong>. Para verificar tu dirección de correo y habilitar tus alertas personalizadas, pulsa en el siguiente enlace (válido 24h):
+            </p>
+            <p style="margin: 24px 0;">
+              <a href="${verifyUrl}" style="background-color: #4f46e5; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold; display: inline-block;">
+                Verificar correo →
+              </a>
+            </p>
+          </div>
+        `,
       });
 
       try {
@@ -147,7 +198,7 @@ export async function POST(request: NextRequest) {
         { status: 201 }
       );
 
-      response.cookies.set(USER_SESSION_COOKIE_NAME, session.token, {
+      response.cookies.set(getUserSessionCookieName(), session.token, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',

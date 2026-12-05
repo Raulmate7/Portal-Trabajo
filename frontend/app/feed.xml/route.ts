@@ -1,6 +1,8 @@
 import pool from '@/lib/db';
 import { BASE_URL } from '@/lib/constants';
 import { getJobSlug } from '@/lib/slug';
+import { getClientIp, jobsApiLimiter, rateLimitResponse } from '@/lib/rate-limit';
+import { escapeLikePattern } from '@/lib/sqlUtils';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,10 +25,15 @@ function escapeXml(text: string | null | undefined): string {
 }
 
 export async function GET(request: Request) {
+  const rl = await jobsApiLimiter.limitKeyAsync(`feed_xml:${getClientIp(request)}`);
+  if (!rl.success) {
+    return rateLimitResponse(rl, 'Demasiadas peticiones al feed RSS.');
+  }
+
   const { searchParams } = new URL(request.url);
-  const q = searchParams.get('q') || '';           // tecnología: react, python, etc.
-  const category = searchParams.get('category') || ''; // Backend, Frontend, Data & AI, etc.
-  const location = searchParams.get('location') || ''; // remoto, madrid, etc.
+  const q = (searchParams.get('q') || '').trim().slice(0, 100);           // tecnología: react, python, etc.
+  const category = (searchParams.get('category') || '').trim().slice(0, 100); // Backend, Frontend, Data & AI, etc.
+  const location = (searchParams.get('location') || '').trim().slice(0, 100); // remoto, madrid, etc.
 
   const client = await pool.connect();
   try {
@@ -34,21 +41,21 @@ export async function GET(request: Request) {
     const params: any[] = [];
     let paramIndex = 1;
 
-    if (q.trim()) {
-      sql += ` AND title ILIKE $${paramIndex}`;
-      params.push(`%${q.trim()}%`);
+    if (q) {
+      sql += ` AND title ILIKE $${paramIndex} ESCAPE '\\'`;
+      params.push(`%${escapeLikePattern(q)}%`);
       paramIndex++;
     }
 
-    if (category.trim()) {
-      sql += ` AND category ILIKE $${paramIndex}`;
-      params.push(`%${category.trim()}%`);
+    if (category) {
+      sql += ` AND category ILIKE $${paramIndex} ESCAPE '\\'`;
+      params.push(`%${escapeLikePattern(category)}%`);
       paramIndex++;
     }
 
-    if (location.trim()) {
-      sql += ` AND location ILIKE $${paramIndex}`;
-      params.push(`%${location.trim()}%`);
+    if (location) {
+      sql += ` AND location ILIKE $${paramIndex} ESCAPE '\\'`;
+      params.push(`%${escapeLikePattern(location)}%`);
       paramIndex++;
     }
 

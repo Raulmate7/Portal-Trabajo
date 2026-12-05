@@ -4,6 +4,7 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import pool from '@/lib/db';
 import { verifyAdminSessionTokenAsync, recordAdminAuditLog } from '@/lib/adminAuth';
 import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
+import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
     }
 
     const cookieStore = await cookies();
-    const sessionToken = cookieStore.get('admin_session')?.value;
+    const sessionToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
     if (!(await verifyAdminSessionTokenAsync(sessionToken))) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
@@ -101,14 +102,21 @@ export async function POST(req: NextRequest) {
 
       if (action === 'approve_job' || action === 'reject_job') {
         const jobId = String(body.jobId || '').trim();
-        if (!jobId) {
-          return NextResponse.json({ error: 'Falta jobId' }, { status: 400 });
+        if (!/^[a-zA-Z0-9_-]{1,255}$/.test(jobId)) {
+          return NextResponse.json({ error: 'jobId inválido' }, { status: 400 });
         }
         if (action === 'approve_job') {
-          await client.query(
-            `UPDATE jobs SET is_active = TRUE, moderation_status = 'manual_approved', moderation_notes = 'Aprobada desde /admin/oficina' WHERE id = $1`,
+          const upd = await client.query(
+            `UPDATE jobs
+             SET is_active = TRUE,
+                 moderation_status = 'manual_approved',
+                 moderation_notes = 'Aprobada desde /admin/oficina'
+             WHERE id = $1 AND moderation_status IN ('pending_ai', 'flagged_ai')`,
             [jobId]
           );
+          if (!upd.rowCount || upd.rowCount < 1) {
+            return NextResponse.json({ error: 'La oferta no existe o ya fue moderada.' }, { status: 409 });
+          }
           await client.query(
             `UPDATE agent_events SET review_status = 'approved'
              WHERE event_type = 'offer_flagged_ai' AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = $1`,
@@ -121,10 +129,17 @@ export async function POST(req: NextRequest) {
             revalidateTag('jobs:list');
           } catch {}
         } else {
-          await client.query(
-            `UPDATE jobs SET is_active = FALSE, moderation_status = 'manual_rejected', moderation_notes = 'Descartada desde /admin/oficina' WHERE id = $1`,
+          const upd = await client.query(
+            `UPDATE jobs
+             SET is_active = FALSE,
+                 moderation_status = 'manual_rejected',
+                 moderation_notes = 'Descartada desde /admin/oficina'
+             WHERE id = $1 AND moderation_status IN ('pending_ai', 'flagged_ai')`,
             [jobId]
           );
+          if (!upd.rowCount || upd.rowCount < 1) {
+            return NextResponse.json({ error: 'La oferta no existe o ya fue moderada.' }, { status: 409 });
+          }
           await client.query(
             `UPDATE agent_events SET review_status = 'rejected'
              WHERE event_type = 'offer_flagged_ai' AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = $1`,

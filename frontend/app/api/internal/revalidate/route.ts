@@ -11,15 +11,25 @@ function safeCompareSecret(provided: string, expected: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
 function isLoopbackRequest(request: NextRequest): boolean {
-  const forwardedFor = (request.headers.get('x-forwarded-for') || '').trim();
   const cfConnectingIp = (request.headers.get('cf-connecting-ip') || '').trim();
   if (cfConnectingIp) {
     return false;
   }
+  const verifiedIp = (request.headers.get('x-verified-client-ip') || '').trim();
+  if (verifiedIp && !LOOPBACK_IPS.has(verifiedIp)) {
+    return false;
+  }
+  const realIp = (request.headers.get('x-real-ip') || '').trim();
+  if (realIp && !LOOPBACK_IPS.has(realIp)) {
+    return false;
+  }
+  const forwardedFor = (request.headers.get('x-forwarded-for') || '').trim();
   if (forwardedFor) {
-    const firstIp = forwardedFor.split(',')[0].trim();
-    if (firstIp !== '127.0.0.1' && firstIp !== '::1' && firstIp !== '::ffff:127.0.0.1') {
+    const ips = forwardedFor.split(',').map((ip) => ip.trim()).filter(Boolean);
+    if (ips.some((ip) => !LOOPBACK_IPS.has(ip))) {
       return false;
     }
   }

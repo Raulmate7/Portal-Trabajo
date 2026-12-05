@@ -2,8 +2,12 @@ import { resolveDomainSecret } from '@/lib/secrets';
 import crypto from 'crypto';
 import { cookies } from 'next/headers';
 import pool from '@/lib/db';
+import { getSensitiveCookieName, readCookieWithLegacyFallback } from '@/lib/cookieNames';
 
 export const USER_SESSION_COOKIE_NAME = 'user_session';
+export function getUserSessionCookieName(): string {
+  return getSensitiveCookieName('user_session');
+}
 const SHORT_SESSION_MS = 24 * 60 * 60 * 1000; // 24 horas
 const LONG_SESSION_MS = 30 * 24 * 60 * 60 * 1000; // 30 días
 let userTablesReady = false;
@@ -65,6 +69,18 @@ export async function ensureUserAuthTables(): Promise<void> {
         job_id VARCHAR(255) NOT NULL,
         saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (user_id, job_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS user_email_verifications (
+        token_hash VARCHAR(64) PRIMARY KEY,
+        user_id INT NOT NULL,
+        email VARCHAR(255) NOT NULL,
+        expires_at BIGINT NOT NULL,
+        used_at TIMESTAMP NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_email_verif_user (user_id),
+        INDEX idx_email_verif_expires (expires_at)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
     userTablesReady = true;
@@ -228,7 +244,7 @@ export function verifyUserSessionToken(token: string | undefined | null): Parsed
 
 export function getUserSessionCookieOptions(maxAgeSeconds: number) {
   return {
-    name: USER_SESSION_COOKIE_NAME,
+    name: getUserSessionCookieName(),
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax' as const,
@@ -259,15 +275,12 @@ export async function createAndPersistUserSession(params: {
     : null;
   const ua = (params.userAgent || '').slice(0, 250) || null;
 
-  try {
-    await pool.query(
-      `INSERT INTO user_sessions (jti, user_id, ip_hash, user_agent, expires_at, revoked, created_at)
-       VALUES ($1, $2, $3, $4, $5, FALSE, NOW())`,
-      [jti, params.userId, ipHash, ua, expiresAt]
-    );
-  } catch (err) {
-    console.error('Error al persistir user_sessions:', err);
-  }
+  // SEC-2026-020: Fail-closed — si falla la persistencia en BD no se emite sesión fantasma
+  await pool.query(
+    `INSERT INTO user_sessions (jti, user_id, ip_hash, user_agent, expires_at, revoked, created_at)
+     VALUES ($1, $2, $3, $4, $5, FALSE, NOW())`,
+    [jti, params.userId, ipHash, ua, expiresAt]
+  );
 
   return { token, jti, expiresAt, maxAgeSeconds };
 }
@@ -290,22 +303,25 @@ export async function revokeUserSession(token: string | undefined | null): Promi
 export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
   try {
     const cookieStore = await cookies();
-    const token = cookieStore.get(USER_SESSION_COOKIE_NAME)?.value;
+    const token = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'user_session');
     const parsed = verifyUserSessionToken(token);
     if (!parsed) return null;
 
     await ensureUserAuthTables();
 
+    // SEC-2026-020: INNER JOIN estricto exige registro vivo no revocado ni expirado en user_sessions
     const res = await pool.query(
       `SELECT u.id, u.uuid, u.email, u.full_name, u.role, u.email_verified,
               u.email_notifications_enabled, u.email_consent_updated_at,
               u.session_version, u.is_active,
               s.revoked AS session_revoked, s.expires_at AS session_expires_at
        FROM users u
-       LEFT JOIN user_sessions s ON s.jti = $1 AND s.user_id = u.id
+       INNER JOIN user_sessions s ON s.jti = $1 AND s.user_id = u.id
        WHERE u.id = $2
+         AND s.revoked = FALSE
+         AND s.expires_at > $3
        LIMIT 1`,
-      [parsed.jti, parsed.userId]
+      [parsed.jti, parsed.userId, Date.now()]
     );
 
     if (!res.rows || res.rows.length === 0) return null;

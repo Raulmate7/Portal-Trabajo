@@ -4,6 +4,7 @@ from logic.classifier import classify_job
 from db_helper import get_db_connection
 from logic.dedup import compute_dedup_hash
 from logic.job_identity import new_job_id, infer_work_mode
+from logic.ssrf import is_safe_public_url
 from scrapy.exceptions import DropItem
 
 
@@ -33,6 +34,10 @@ class PostgresPipeline:
 
     def process_item(self, item, spider):
         try:
+            url_source = str(item.get('url_source') or '').strip()
+            if not is_safe_public_url(url_source, resolve_dns=False):
+                raise DropItem(f"URL descartada por política SSRF: {url_source[:120]}")
+
             company = item.get('company', 'Desconocida')
             title = item.get('title', 'Sin título')
             work_mode = infer_work_mode(title, item.get('location', ''), item.get('description_snippet', ''))

@@ -4,15 +4,18 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import pool from '@/lib/db';
 import { hasAdminShortcutAccessAsync } from '@/lib/adminAuth';
-import { getClientIp } from '@/lib/rate-limit';
+import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
+import { getClientIp, userLoginLimiter } from '@/lib/rate-limit';
 import {
   createAndPersistUserSession,
   getCurrentUser,
+  getUserSessionCookieName,
   hashPassword,
   USER_SESSION_COOKIE_NAME,
   verifyPassword,
 } from '@/lib/userAuth';
 import { syncEmailNotificationPreference } from '@/lib/emailSync';
+import { eraseGdprSubjectData } from '@/lib/gdprSubject';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,12 +40,13 @@ const patchMeSchema = z.object({
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
   const cookieStore = await cookies();
-  const adminSessionToken = cookieStore.get('admin_session')?.value;
-  const trustedDeviceToken = cookieStore.get('admin_trusted_device')?.value;
+  const adminSessionToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
+  const trustedDeviceToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_trusted_device');
 
   const showAdminShortcut = await hasAdminShortcutAccessAsync({
     email: user?.email,
     role: user?.role,
+    emailVerified: user?.emailVerified,
     adminSessionToken,
     trustedDeviceToken,
   });
@@ -142,6 +146,15 @@ export async function PATCH(request: NextRequest) {
         );
       }
 
+      const pwdRateKey = `me_pwd:${user.id}:${clientIp}`;
+      const pwdLimit = await userLoginLimiter.limitKeyAsync(pwdRateKey);
+      if (!pwdLimit.success) {
+        return NextResponse.json(
+          { success: false, error: 'Demasiados intentos fallidos de contraseña. Espera 15 minutos.' },
+          { status: 429 }
+        );
+      }
+
       const passRes = await client.query('SELECT password_hash, session_version FROM users WHERE id = $1 LIMIT 1', [
         user.id,
       ]);
@@ -153,6 +166,7 @@ export async function PATCH(request: NextRequest) {
           { status: 403 }
         );
       }
+      await userLoginLimiter.resetAsync(pwdRateKey);
 
       const newHash = await hashPassword(data.newPassword);
       const nextVersion = Number(passRes.rows[0]?.session_version || user.sessionVersion) + 1;
@@ -200,6 +214,7 @@ export async function PATCH(request: NextRequest) {
         userId: user.id,
         email: user.email,
         enabled: nextEmailPref,
+        emailVerified: user.emailVerified,
         clientIp,
         action:
           data.emailNotificationsEnabled === true
@@ -221,7 +236,7 @@ export async function PATCH(request: NextRequest) {
     });
 
     if (rotatedSessionToken) {
-      response.cookies.set(USER_SESSION_COOKIE_NAME, rotatedSessionToken.token, {
+      response.cookies.set(getUserSessionCookieName(), rotatedSessionToken.token, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
@@ -258,6 +273,15 @@ export async function DELETE(request: NextRequest) {
   }
 
   const clientIp = getClientIp(request);
+  const pwdRateKey = `me_pwd:${user.id}:${clientIp}`;
+  const pwdLimit = await userLoginLimiter.limitKeyAsync(pwdRateKey);
+  if (!pwdLimit.success) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiados intentos fallidos de contraseña. Espera 15 minutos.' },
+      { status: 429 }
+    );
+  }
+
   const client = await pool.connect();
 
   try {
@@ -270,40 +294,32 @@ export async function DELETE(request: NextRequest) {
         { status: 403 }
       );
     }
+    await userLoginLimiter.resetAsync(pwdRateKey);
 
-    const emailHash = crypto.createHash('sha256').update(user.email).digest('hex');
     const { hashClientIp } = await import('@/lib/ipHash');
     const ipHash = hashClientIp(clientIp);
 
     await client.query('START TRANSACTION');
-    await client.query('DELETE FROM user_sessions WHERE user_id = $1', [user.id]);
-    await client.query('DELETE FROM user_password_resets WHERE user_id = $1', [user.id]);
-    await client.query('DELETE FROM user_saved_jobs WHERE user_id = $1', [user.id]);
-    await client.query('DELETE FROM subscribers WHERE email = $1', [user.email]);
-    await client.query(
-      `INSERT IGNORE INTO email_suppression_list (email_hash, reason, created_at)
-       VALUES ($1, 'account_deleted_gdpr', NOW())`,
-      [emailHash]
-    );
-    await client.query(
-      `INSERT INTO consent_audit_log (email_hash, action, policy_version, marketing_accepted, ip_hash, created_at)
-       VALUES ($1, 'account_deleted_gdpr', 'v2026.11', FALSE, $2, NOW())`,
-      [emailHash, ipHash]
-    );
-    await client.query('DELETE FROM users WHERE id = $1', [user.id]);
+    await eraseGdprSubjectData(client, user.email, {
+      ipHash,
+      suppressionReason: 'account_deleted_gdpr',
+      auditAction: 'account_deleted_gdpr',
+    });
     await client.query('COMMIT');
 
     const response = NextResponse.json({
       success: true,
       message: 'Tu cuenta y datos personales han sido eliminados de forma permanente.',
     });
-    response.cookies.set(USER_SESSION_COOKIE_NAME, '', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 0,
-    });
+    for (const name of new Set([getUserSessionCookieName(), USER_SESSION_COOKIE_NAME])) {
+      response.cookies.set(name, '', {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 0,
+      });
+    }
     return response;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});

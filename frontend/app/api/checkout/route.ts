@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
 import { BASE_URL } from '@/lib/constants';
 import { isSafePublicUrl, isValidApiOrigin } from '@/lib/urlSafety';
+import { isSafePublicUrlWithDns } from '@/lib/urlSafetyServer';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 import { JOB_PRICING_PLANS, VALID_JOB_PLAN_IDS } from '@/lib/pricingPlans';
 
@@ -24,11 +25,10 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json().catch(() => ({}));
-    if (body.turnstileToken || process.env.TURNSTILE_ENFORCE_CHECKOUT === 'true') {
-      const turnstileOk = await verifyTurnstileToken(body.turnstileToken, ip);
-      if (!turnstileOk) {
-        return NextResponse.json({ error: 'Verificación anti-bot fallida. Recarga e inténtalo de nuevo.' }, { status: 400 });
-      }
+    // SEC-2026-035: Verificación Turnstile incondicional en endpoints de checkout
+    const turnstileOk = await verifyTurnstileToken(body.turnstileToken || body['cf-turnstile-response'], ip);
+    if (!turnstileOk) {
+      return NextResponse.json({ error: 'Verificación anti-bot fallida. Recarga e inténtalo de nuevo.' }, { status: 400 });
     }
     const { title, company, company_email, company_phone, location, salary, description_snippet, url_source, category, plan = 'destacado_pro', affiliate_code } = body;
 
@@ -55,9 +55,9 @@ export async function POST(request: Request) {
     }
     const planConfig = JOB_PRICING_PLANS[selectedPlan];
 
-    // Validar formato, protocolo y destino seguro de url_source (SSRF y Phishing prevention)
+    // Validar formato, protocolo y destino público real vía DNS (SEC-2026-048)
     const cleanUrlSource = url_source.trim();
-    if (!isSafePublicUrl(cleanUrlSource)) {
+    if (!(await isSafePublicUrlWithDns(cleanUrlSource))) {
       return NextResponse.json({ error: 'La URL de la oferta no es válida o apunta a una dirección no permitida' }, { status: 400 });
     }
 

@@ -10,6 +10,20 @@ import { isSafePublicUrlWithDns } from '@/lib/urlSafetyServer';
 import { hashClientIp } from '@/lib/ipHash';
 import { RateLimiter, pickClientIpFromHeaders } from '@/lib/rate-limit';
 import { verifyTurnstileToken } from '@/lib/turnstile';
+import { getCurrentUser } from '@/lib/userAuth';
+import { createDoubleOptInToken } from '@/lib/doiToken';
+import { sendTransactionalEmail } from '@/lib/emailSender';
+import {
+  clearRecruiterSessionCookie,
+  getRecruiterSessionEmail,
+  setRecruiterSessionCookie,
+} from '@/lib/recruiterSession';
+import {
+  generateSecureToken,
+  revokeSecureToken,
+  validateCandidateToken,
+  verifySecureToken,
+} from '@/lib/magicTokens';
 import { z } from 'zod';
 
 // --- Rate Limiter Unificado (Redis local/Upstash + fallback LRU, SEC-027) ---
@@ -36,7 +50,11 @@ async function checkRateLimit(key: string, limitMs: number = 60000): Promise<boo
 }
 
 function getAllowedCsrfHosts(): Set<string> {
-  const allowedHosts = new Set(['portalempleoit.com', 'www.portalempleoit.com', 'localhost', '127.0.0.1']);
+  const allowedHosts = new Set(['portalempleoit.com', 'www.portalempleoit.com']);
+  if (process.env.NODE_ENV !== 'production') {
+    allowedHosts.add('localhost');
+    allowedHosts.add('127.0.0.1');
+  }
   for (const envUrl of [
     process.env.NEXT_PUBLIC_SITE_URL,
     process.env.NEXT_PUBLIC_APP_URL,
@@ -87,162 +105,36 @@ function escapeTelegramHtml(str: string | null | undefined): string {
     .replace(/"/g, '&quot;');
 }
 
-const MAGIC_LINK_TTL_MS = 30 * 60 * 1000; // 30 minutos (SEC-022)
-const revokedMagicTokens = new Map<string, number>();
-let magicTokenTableReady = false;
-
-function cleanupRevokedMagicTokens() {
-  const now = Date.now();
-  for (const [key, expiry] of revokedMagicTokens.entries()) {
-    if (expiry < now) {
-      revokedMagicTokens.delete(key);
-    }
+// Helpers internos de tokens mágicos migrados a @/lib/magicTokens (SEC-2026-032).
+export async function logoutRecruiterSession(): Promise<{ success: boolean }> {
+  if (!await verifyCsrfOrigin()) {
+    return { success: false };
   }
-  if (revokedMagicTokens.size > 2000) {
-    let evicted = 0;
-    for (const k of revokedMagicTokens.keys()) {
-      revokedMagicTokens.delete(k);
-      evicted++;
-      if (evicted >= 500) break;
-    }
-  }
+  await clearRecruiterSessionCookie();
+  return { success: true };
 }
 
-async function ensureMagicTokenTable(): Promise<void> {
-  if (magicTokenTableReady) return;
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS revoked_magic_tokens (
-        jti VARCHAR(64) PRIMARY KEY,
-        expires_at BIGINT NOT NULL,
-        INDEX idx_revoked_magic_exp (expires_at)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
-    magicTokenTableReady = true;
-  } catch {
-    // Fallback silencioso si no hay BD disponible en tiempo de build
+export async function logoutMagicSession(email: string, token: string): Promise<{ success: boolean }> {
+  if (!await verifyCsrfOrigin()) {
+    return { success: false };
   }
-}
-
-function extractMagicJti(token: string): string {
-  const parts = token.split('.');
-  if (parts.length === 3 && parts[1]) {
-    return parts[1].slice(0, 64);
-  }
-  return crypto.createHash('sha256').update(token).digest('hex');
-}
-
-export async function revokeSecureToken(token: string): Promise<void> {
-  if (!token || typeof token !== 'string') return;
-  const expiresAt = Date.now() + MAGIC_LINK_TTL_MS;
-  const jti = extractMagicJti(token);
-
-  revokedMagicTokens.set(token, expiresAt);
-  revokedMagicTokens.set(jti, expiresAt);
-  if (revokedMagicTokens.size > 2000) {
-    cleanupRevokedMagicTokens();
-  }
-
-  // Persistencia distribuida en Redis si está configurado
-  const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
-  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (redisUrl && redisToken) {
-    try {
-      await fetch(`${redisUrl}/set/magic_revoked:${encodeURIComponent(jti)}/1/EX/${Math.ceil(MAGIC_LINK_TTL_MS / 1000)}`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${redisToken}` },
-        cache: 'no-store'
-      });
-    } catch {}
-  }
-
-  // Persistencia en base de datos MySQL (SEC-019)
-  await ensureMagicTokenTable();
-  try {
-    await pool.query(
-      'INSERT IGNORE INTO revoked_magic_tokens (jti, expires_at) VALUES ($1, $2)',
-      [jti, expiresAt]
-    );
-  } catch {}
-}
-
-function generateSecureToken(email: string): string {
-  const secret = process.env.MAGIC_LINK_SECRET || process.env.CRON_SECRET;
-  if (!secret) throw new Error("MAGIC_LINK_SECRET o CRON_SECRET no configurado");
-  const timestamp = Date.now();
-  const nonce = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.createHmac('sha256', secret).update(`${email.trim().toLowerCase()}:${timestamp}:${nonce}`).digest('hex');
-  return `${timestamp}.${nonce}.${hash}`;
-}
-
-async function verifySecureToken(email: string, token: string): Promise<boolean> {
-  const secret = process.env.MAGIC_LINK_SECRET || process.env.CRON_SECRET;
-  if (!secret || !token || !token.includes('.')) return false;
-
-  if (revokedMagicTokens.has(token)) {
-    return false;
-  }
-
-  const parts = token.split('.');
-  // SEC-022: Exigir exclusivamente formato unificado de 3 partes con JTI de 128 bits
-  if (parts.length !== 3) return false;
-
+  if (!email || !token) return { success: false };
   const cleanEmail = email.trim().toLowerCase();
-  const [timestampStr, nonce, hash] = parts;
-  const timestamp = parseInt(timestampStr, 10);
-  if (isNaN(timestamp) || !nonce || nonce.length < 16) return false;
-
-  const now = Date.now();
-  if (now - timestamp > MAGIC_LINK_TTL_MS || now < timestamp) return false;
-
-  const jti = extractMagicJti(token);
-  if (revokedMagicTokens.has(jti)) return false;
-
-  const expectedHash = crypto.createHmac('sha256', secret).update(`${cleanEmail}:${timestampStr}:${nonce}`).digest('hex');
-  if (!hash || hash.length !== expectedHash.length) return false;
-  if (!crypto.timingSafeEqual(Buffer.from(hash, 'utf-8'), Buffer.from(expectedHash, 'utf-8'))) {
-    return false;
+  const clientIp = await getActionClientIp();
+  if (!(await checkRateLimit(`logout_magic_${clientIp}`, 2000))) {
+    return { success: false };
   }
-
-  // Comprobar revocación persistente en Redis / MySQL (SEC-019)
-  const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
-  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (redisUrl && redisToken) {
-    try {
-      const r = await fetch(`${redisUrl}/get/magic_revoked:${encodeURIComponent(jti)}`, {
-        headers: { Authorization: `Bearer ${redisToken}` },
-        cache: 'no-store'
-      });
-      if (r.ok) {
-        const d = await r.json();
-        if (d?.result) {
-          revokedMagicTokens.set(jti, now + MAGIC_LINK_TTL_MS);
-          return false;
-        }
-      }
-    } catch {}
+  if (!(await verifySecureToken(cleanEmail, token))) {
+    return { success: false };
   }
-
-  await ensureMagicTokenTable();
-  try {
-    const dbRes = await pool.query(
-      'SELECT 1 FROM revoked_magic_tokens WHERE jti = $1 LIMIT 1',
-      [jti]
-    );
-    if (dbRes.rows && dbRes.rows.length > 0) {
-      revokedMagicTokens.set(jti, now + MAGIC_LINK_TTL_MS);
-      return false;
-    }
-  } catch {}
-
-  return true;
+  await revokeSecureToken(token);
+  return { success: true };
 }
 
 async function sendMagicLinkEmail(toEmail: string, loginUrl: string, type: 'recruiter' | 'candidate') {
-  const resendApiKey = process.env.RESEND_API_KEY;
   const isRecruiter = type === 'recruiter';
-  const subject = isRecruiter 
-    ? 'Acceso a tu Panel de Empresa — Portal Trabajo IT' 
+  const subject = isRecruiter
+    ? 'Acceso a tu Panel de Empresa — Portal Trabajo IT'
     : 'Acceso a tu Perfil de Candidato — Portal Trabajo IT';
 
   const html = `
@@ -264,38 +156,37 @@ async function sendMagicLinkEmail(toEmail: string, loginUrl: string, type: 'recr
     </div>
   `;
 
-  if (resendApiKey) {
-    try {
-      await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${resendApiKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          from: process.env.EMAIL_FROM || 'Portal Trabajo IT <alertas@portalempleoit.com>',
-          to: toEmail,
-          subject,
-          html
-        })
-      });
-    } catch (e) {
-      console.error('Error enviando email via Resend:', e);
-    }
-  } else {
-    // Registro seguro sin exponer tokens en logs
-    const masked = toEmail.length > 5 ? `${toEmail.slice(0, 2)}***@${toEmail.split('@')[1]}` : '***';
-    console.log(`[AUTH] Enlace de acceso preparado para ${masked}`);
-  }
+  await sendTransactionalEmail({
+    to: toEmail,
+    from: process.env.EMAIL_FROM || 'Portal Trabajo IT <alertas@portalempleoit.com>',
+    subject,
+    html,
+    context: `magic_link_${type}`,
+  });
 }
 
 /**
- * Genera un enlace de recomendación con código opaco y cifrado (Vector 8)
- * para evitar la exposición pública del correo electrónico del recomendador.
+ * Genera un enlace de recomendación con código opaco y cifrado (Vector 8).
+ * SEC-2026-032: Requiere sesión autenticada coincidente (cookie o magic token) para evitar oráculo AES-GCM.
  */
-export async function getReferralLink(email: string): Promise<string> {
+export async function getReferralLink(email: string, token?: string): Promise<string> {
+  if (!await verifyCsrfOrigin()) return '';
   if (!email || !email.includes('@')) return '';
-  const code = encryptReferralCode(email);
+  const cleanEmail = email.trim().toLowerCase();
+
+  const clientIp = await getActionClientIp();
+  if (!(await checkRateLimit(`ref_link_${clientIp}`, 3000))) {
+    return '';
+  }
+
+  const sessionUser = await getCurrentUser().catch(() => null);
+  const cookieAuthorized = Boolean(sessionUser && sessionUser.email.trim().toLowerCase() === cleanEmail);
+  const tokenAuthorized = !cookieAuthorized && token ? await verifySecureToken(cleanEmail, token) : false;
+  if (!cookieAuthorized && !tokenAuthorized) {
+    return '';
+  }
+
+  const code = encryptReferralCode(cleanEmail);
   const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://portalempleoit.com';
   return `${baseUrl}/ref/${code}`;
 }
@@ -385,13 +276,10 @@ export async function subscribeUser(formData: FormData) {
       };
     }
 
-    // 2. LEG-002 & LEG-003: Insertar con trazabilidad RGPD obligatoria y soporte Double Opt-In unificado con /api/subscribe
+    // 2. LEG-002 & LEG-003 & SEC-2026-039: Trazabilidad RGPD + Double Opt-In con token expirado (48h)
     const jsonVal = JSON.stringify({ keywords: techKeywords.split(',').map((s: string) => s.trim()).filter(Boolean), operator });
     const requireDoubleOptIn = process.env.DOUBLE_OPT_IN_REQUIRED === 'true';
-    const secret = process.env.UNSUBSCRIBE_SECRET || process.env.CRON_SECRET || process.env.APP_SECRET || '';
-    const optInToken = requireDoubleOptIn && secret
-      ? crypto.createHmac('sha256', secret).update(`confirm:${email}`).digest('hex')
-      : null;
+    const optInToken = requireDoubleOptIn ? createDoubleOptInToken(email) : null;
     const initialActive = !requireDoubleOptIn;
     const initialStatus = requireDoubleOptIn ? 'pending_confirmation' : 'active';
 
@@ -408,25 +296,20 @@ export async function subscribeUser(formData: FormData) {
       );
     } catch {}
 
-    if (requireDoubleOptIn && optInToken && process.env.RESEND_API_KEY) {
+    if (requireDoubleOptIn && optInToken) {
       const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
-      const confirmUrl = `${baseUrl}/api/subscribe/confirm?email=${encodeURIComponent(email)}&token=${optInToken}`;
-      await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: process.env.RESEND_FROM_EMAIL || 'Portal Trabajo IT <contacto@portalempleoit.com>',
-          to: [email],
-          subject: 'Confirma tu suscripción a las alertas de Portal Trabajo IT',
-          html: `<p>Haz clic en el siguiente enlace para confirmar tu correo y activar tus alertas de empleo:</p><p><a href="${confirmUrl}">Confirmar mi suscripción</a></p>`,
-        }),
-      }).catch(() => {});
+      const confirmUrl = `${baseUrl}/api/subscribe/confirm?email=${encodeURIComponent(email)}&token=${encodeURIComponent(optInToken)}`;
+      await sendTransactionalEmail({
+        to: [email],
+        from: process.env.EMAIL_FROM || process.env.RESEND_FROM_EMAIL || 'Portal Trabajo IT <no-reply@portalempleoit.com>',
+        subject: 'Confirma tu suscripción a las alertas de Portal Trabajo IT',
+        context: 'action_subscribe_doi',
+        html: `<p>Haz clic en el siguiente enlace para confirmar tu correo y activar tus alertas de empleo:</p><p><a href="${confirmUrl}">Confirmar mi suscripción</a></p>`,
+      });
     }
 
-    revalidatePath(pathname);
+    const safeRevalidatePath = pathname && /^\/[a-zA-Z0-9/_-]{0,180}$/.test(pathname) ? pathname : '/';
+    revalidatePath(safeRevalidatePath);
     return { message: '¡Gracias por suscribirte! Si tu correo es válido, recibirás nuestras alertas de empleo en tu bandeja de entrada. 🚀', success: true };
 
   } catch (error: any) {
@@ -437,15 +320,34 @@ export async function subscribeUser(formData: FormData) {
   }
 }
 
+const premiumLeadSchema = z.object({
+  name: z.string().trim().min(2, 'El nombre debe tener al menos 2 caracteres.').max(120, 'El nombre excede el máximo de 120 caracteres.'),
+  email: z.string().trim().toLowerCase().email('El email no tiene un formato válido.').max(150, 'El email excede el máximo de 150 caracteres.'),
+  stack: z.string().trim().min(2, 'Indica tu stack principal.').max(300, 'El stack excede el máximo de 300 caracteres.'),
+  experience: z.string().trim().min(1, 'Indica tus años de experiencia.').max(50, 'La experiencia excede el máximo de 50 caracteres.'),
+  linkedin: z.string().trim().max(300, 'La URL de LinkedIn excede el máximo de 300 caracteres.').optional().nullable(),
+});
+
+function isValidLinkedInUrl(rawUrl: string): boolean {
+  if (!isSafePublicUrl(rawUrl)) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    return host === 'linkedin.com' || host.endsWith('.linkedin.com');
+  } catch {
+    return false;
+  }
+}
+
 export async function submitPremiumLead(formData: FormData) {
   if (!await verifyCsrfOrigin()) {
     return { message: 'Petición rechazada por política de seguridad de origen (CSRF).', success: false };
   }
-  const name = formData.get('name') as string;
-  const email = formData.get('email') as string;
-  const stack = formData.get('stack') as string;
-  const experience = formData.get('experience') as string;
-  const linkedin = (formData.get('linkedin') as string) || null;
+  const rawName = (formData.get('name') as string) || '';
+  const rawEmail = (formData.get('email') as string) || '';
+  const rawStack = (formData.get('stack') as string) || '';
+  const rawExperience = (formData.get('experience') as string) || '';
+  const rawLinkedin = ((formData.get('linkedin') as string) || '').trim();
   const privacyAccepted = formData.get('privacy_accepted') === 'on' || formData.get('privacy_accepted') === 'true';
 
   if (!privacyAccepted) {
@@ -461,11 +363,21 @@ export async function submitPremiumLead(formData: FormData) {
     return { message: 'Verificación anti-bot inválida o ausente.', success: false };
   }
 
-  if (!name || !email || !stack || !experience) {
-    return { message: 'Por favor, rellena todos los campos obligatorios.', success: false };
+  const parsedLead = premiumLeadSchema.safeParse({
+    name: rawName,
+    email: rawEmail,
+    stack: rawStack,
+    experience: rawExperience,
+    linkedin: rawLinkedin || null,
+  });
+  if (!parsedLead.success) {
+    return { message: parsedLead.error.issues[0]?.message || 'Por favor, revisa los datos del formulario.', success: false };
   }
 
-  const cleanEmail = email.trim().toLowerCase();
+  const { name, email: cleanEmail, stack, experience, linkedin } = parsedLead.data;
+  if (linkedin && !isValidLinkedInUrl(linkedin)) {
+    return { message: 'La URL de LinkedIn debe apuntar a un perfil válido en linkedin.com.', success: false };
+  }
   const clientIp = await getActionClientIp();
   if (!(await checkRateLimit(`ip_lead_${clientIp}`, 15000))) {
     return { message: 'Demasiadas solicitudes desde tu red. Espera unos segundos.', success: false };
@@ -637,6 +549,15 @@ export async function submitSponsoredJob(formData: FormData) {
   }
 
   const clientIp = await getActionClientIp();
+  // SEC-2026-035: Verificación Turnstile obligatoria al enviar ofertas
+  const jobTurnstileOk = await verifyTurnstileToken(
+    (formData.get('turnstileToken') || formData.get('cf-turnstile-response')) as string | null,
+    clientIp
+  );
+  if (!jobTurnstileOk) {
+    return { message: 'Verificación anti-bot inválida o ausente.', success: false };
+  }
+
   if (!(await checkRateLimit(`ip_job_${clientIp}`, 15000))) {
     return { message: 'Demasiadas publicaciones desde tu conexión. Por favor, espera unos segundos.', success: false };
   }
@@ -649,32 +570,58 @@ export async function submitSponsoredJob(formData: FormData) {
   try {
     await client.query('START TRANSACTION');
 
-    await client.query(
-      `INSERT INTO sponsored_jobs (company_name, company_email, company_phone, job_title, job_location, job_salary, job_description, job_url, plan, status, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())`,
-      [
-        company_name,
-        company_email,
-        company_phone,
-        job_title,
-        job_location,
-        job_salary,
-        job_description,
-        cleanJobUrl,
-        plan,
-        'pendiente' // Vector 21: Toda solicitud pasa por estado 'pendiente' para moderación humana previa
-      ]
-    );
+    const linkedJobId = plan === 'basico' ? crypto.randomUUID() : null;
+
+    try {
+      await client.query(
+        `INSERT INTO sponsored_jobs (company_name, company_email, company_phone, job_title, job_location, job_salary, job_description, job_url, plan, status, job_id, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())`,
+        [
+          company_name,
+          company_email,
+          company_phone,
+          job_title,
+          job_location,
+          job_salary,
+          job_description,
+          cleanJobUrl,
+          plan,
+          'pendiente', // Vector 21: Toda solicitud pasa por estado 'pendiente' para moderación humana previa
+          linkedJobId,
+        ]
+      );
+    } catch (sponColErr: any) {
+      const msg = (sponColErr?.message || '').toLowerCase();
+      if (msg.includes('unknown column') || msg.includes('er_bad_field_error')) {
+        await client.query(
+          `INSERT INTO sponsored_jobs (company_name, company_email, company_phone, job_title, job_location, job_salary, job_description, job_url, plan, status, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())`,
+          [
+            company_name,
+            company_email,
+            company_phone,
+            job_title,
+            job_location,
+            job_salary,
+            job_description,
+            cleanJobUrl,
+            plan,
+            'pendiente',
+          ]
+        );
+      } else {
+        throw sponColErr;
+      }
+    }
 
     // Vector 21: Moderación previa obligatoria. NUNCA auto-activar ofertas gratuitas sin revisión
     // (previene inyecciones masivas de ofertas de phishing, spam o estafas en portada y sitemaps)
-    if (plan === 'basico') {
-      const jobId = crypto.randomUUID();
+    if (plan === 'basico' && linkedJobId) {
       await client.query(
         `INSERT INTO jobs (id, title, company, location, salary, description_snippet, url_source, category, is_active, is_featured, plan, moderation_status, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, FALSE, 'basico', 'pending_ai', NOW())`,
         [
-          jobId,
+          linkedJobId,
           job_title,
           company_name,
           job_location || 'Remoto',
@@ -692,8 +639,11 @@ export async function submitSponsoredJob(formData: FormData) {
     // NUNCA enviar solicitudes con datos de contacto o solicitudes de publicación al canal público para evitar filtración de PII.
     const telegramToken = process.env.TELEGRAM_TOKEN;
     const adminChatId = process.env.TELEGRAM_ADMIN_ID;
+    // SEC-2026-035: Acotar alertas Telegram inmediatas para altas gratuitas (cola pendiente sigue en /admin)
+    const allowImmediateTelegram =
+      plan !== 'basico' || (await checkRateLimit('tg_admin_free_job_notify', 60000));
 
-    if (telegramToken && adminChatId) {
+    if (telegramToken && adminChatId && allowImmediateTelegram) {
       let planLabel = '📋 Básico (Gratis - Pendiente de Moderación)';
       if (plan === 'destacado_basico') planLabel = '⭐ Destacado Básico (9€)';
       else if (plan === 'destacado_pro') planLabel = '⭐ Destacado Pro (19€)';
@@ -779,7 +729,7 @@ export async function reactToJob(jobId: string, reactionType: 'like' | 'dislike'
     return { success: true };
   } catch (error: any) {
     console.error("Error guardando reacción:", error);
-    return { success: false, error: error.message };
+    return { success: false, error: 'Error interno al registrar la reacción.' };
   } finally {
     client.release();
   }
@@ -1012,7 +962,7 @@ export async function getCompanyReviews(companySlug: string) {
   }
 }
 
-export async function generateRecruiterLoginLink(email: string) {
+export async function generateRecruiterLoginLink(email: string, turnstileToken?: string) {
   if (!await verifyCsrfOrigin()) {
     return { success: false, message: 'Petición rechazada por política de seguridad de origen (CSRF).' };
   }
@@ -1023,8 +973,11 @@ export async function generateRecruiterLoginLink(email: string) {
 
   const cleanEmail = email.trim().toLowerCase();
 
-  // Vector 24: Rate limiting estricto anti-bombardeo de correos y agotamiento de cuota Resend (IP + Email)
+  // Vector 24 & SEC-2026-034: Turnstile + Rate limiting estricto anti-bombardeo de correos (IP + Email)
   const clientIp = await getActionClientIp();
+  if (!(await verifyTurnstileToken(turnstileToken, clientIp))) {
+    return { success: false, message: 'Verificación anti-bot inválida o ausente.' };
+  }
   if (!(await checkRateLimit(`ip_recr_magic_${clientIp}`, 15000))) {
     return { success: false, message: 'Demasiadas solicitudes de acceso desde tu red. Espera unos segundos antes de volver a intentarlo.' };
   }
@@ -1034,9 +987,9 @@ export async function generateRecruiterLoginLink(email: string) {
 
   const client = await pool.connect();
   try {
-    // Verificar si el reclutador tiene ofertas en sponsored_jobs
+    // SEC-2026-030: Solo emitir enlaces B2B si existen ofertas aprobadas del reclutador
     const checkSponsored = await client.query(
-      "SELECT COUNT(*) as count FROM sponsored_jobs WHERE company_email = $1",
+      "SELECT COUNT(*) as count FROM sponsored_jobs WHERE company_email = $1 AND status = 'aprobado'",
       [cleanEmail]
     );
 
@@ -1074,21 +1027,23 @@ export async function generateRecruiterLoginLink(email: string) {
   }
 }
 
-export async function getRecruiterJobs(email: string, token: string) {
-  if (!email || !token) {
-    return { success: false, error: 'Parámetros inválidos.' };
+export async function getRecruiterJobs(email?: string, token?: string) {
+  let authedEmail: string | null = await getRecruiterSessionEmail();
+
+  if (email && token) {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!(await verifySecureToken(cleanEmail, token))) {
+      return { success: false, error: 'Acceso no autorizado. El token no es válido o ha expirado.' };
+    }
+    // Vector 18 & SEC-2026-066: Consumir magic link de un solo uso y emitir sesión en cookie HttpOnly
+    await revokeSecureToken(token);
+    await setRecruiterSessionCookie(cleanEmail);
+    authedEmail = cleanEmail;
   }
 
-  const cleanEmail = email.trim().toLowerCase();
-  
-  if (!(await verifySecureToken(cleanEmail, token))) {
-    return { success: false, error: 'Acceso no autorizado. El token no es válido o ha expirado.' };
+  if (!authedEmail) {
+    return { success: false, error: 'Sesión no iniciada o expirada.' };
   }
-
-  // Vector 18: One-Time Magic Link Anti-Replay
-  // Invalidar de inmediato el enlace mágico consumido y emitir un nuevo token de sesión de corta duración
-  await revokeSecureToken(token);
-  const sessionToken = generateSecureToken(cleanEmail);
 
   const client = await pool.connect();
   try {
@@ -1098,12 +1053,10 @@ export async function getRecruiterJobs(email: string, token: string) {
        FROM sponsored_jobs 
        WHERE company_email = $1 
        ORDER BY created_at DESC`,
-      [cleanEmail]
+      [authedEmail]
     );
 
-    // Vector 13 & 15: Obtener empleos asociados exclusivamente a las ofertas enviadas por este reclutador.
-    // Mitigación IDOR: Se vincula por url_source con sponsored_jobs registrados bajo cleanEmail,
-    // impidiendo que cualquier usuario reclame ofertas de terceros introduciendo un company_name arbitrario.
+    // SEC-2026-030: Exigir status = 'aprobado' y vincular preferentemente por job_id exacto
     let jobsList: any[] = [];
     try {
       const jobsQuery = `
@@ -1111,11 +1064,13 @@ export async function getRecruiterJobs(email: string, token: string) {
           COALESCE(j.views_count, 0) AS impressions_count,
           COALESCE(j.clicks_count, 0) AS clicks_count
         FROM jobs j
-        INNER JOIN sponsored_jobs s ON j.url_source = s.job_url
+        INNER JOIN sponsored_jobs s
+          ON ((s.job_id IS NOT NULL AND j.id = s.job_id) OR (s.job_id IS NULL AND j.url_source = s.job_url))
         WHERE s.company_email = $1
+          AND s.status = 'aprobado'
         ORDER BY j.created_at DESC
       `;
-      const jRes = await client.query(jobsQuery, [cleanEmail]);
+      const jRes = await client.query(jobsQuery, [authedEmail]);
       jobsList = jRes.rows || [];
     } catch {
       const fallbackQuery = `
@@ -1124,17 +1079,18 @@ export async function getRecruiterJobs(email: string, token: string) {
         FROM jobs j
         INNER JOIN sponsored_jobs s ON j.url_source = s.job_url
         WHERE s.company_email = $1
+          AND s.status = 'aprobado'
         ORDER BY j.created_at DESC
       `;
-      const jRes = await client.query(fallbackQuery, [cleanEmail]);
+      const jRes = await client.query(fallbackQuery, [authedEmail]);
       jobsList = jRes.rows || [];
     }
 
     return { 
       success: true, 
+      email: authedEmail,
       jobs: jobsList, 
       sponsoredJobs: sponsoredRes.rows || [],
-      sessionToken
     };
 
   } catch (error) {
@@ -1145,31 +1101,67 @@ export async function getRecruiterJobs(email: string, token: string) {
   }
 }
 
+export async function getRecruiterAffiliateSession() {
+  const authedEmail = await getRecruiterSessionEmail();
+  if (!authedEmail) {
+    return { authenticated: false as const };
+  }
+  const client = await pool.connect();
+  try {
+    const checkRes = await client.query(
+      'SELECT affiliate_code FROM recruiter_affiliates WHERE recruiter_email = $1 LIMIT 1',
+      [authedEmail]
+    );
+    if (!checkRes.rows || checkRes.rows.length === 0) {
+      return { authenticated: true as const, email: authedEmail, code: null, referrals: [] };
+    }
+    const statsRes = await client.query(
+      'SELECT referred_company_name, commission_paid, created_at FROM recruiter_affiliates WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL',
+      [authedEmail]
+    );
+    return {
+      authenticated: true as const,
+      email: authedEmail,
+      code: String(checkRes.rows[0].affiliate_code),
+      referrals: statsRes.rows || [],
+    };
+  } catch {
+    return { authenticated: false as const };
+  } finally {
+    client.release();
+  }
+}
+
 /**
- * Registra o recupera el código de afiliado para un reclutador.
+ * Registra o recupera el código de afiliado para un reclutador (cookie HttpOnly, SEC-2026-066).
  */
-export async function registerRecruiterAffiliate(email: string, token?: string) {
+export async function registerRecruiterAffiliate(email: string, token?: string, turnstileToken?: string) {
   if (!await verifyCsrfOrigin()) {
     return { success: false, error: 'Petición rechazada por política de seguridad de origen (CSRF).' };
   }
 
   const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-  const cleanEmail = (email || '').trim().toLowerCase();
+  const cookieEmail = await getRecruiterSessionEmail();
+  const cleanEmail = ((email || '').trim().toLowerCase()) || cookieEmail || '';
   if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail) || cleanEmail.length > 254) {
     return { success: false, error: 'Por favor, proporciona un correo válido.' };
   }
 
-  // SEC-023: Rate Limiting estricto por IP y por correo destino antes de emitir enlaces o consultar afiliados
+  // SEC-023 & SEC-2026-034 & SEC-2026-066: Cookie HttpOnly coincidente o magic link válido
   const clientIp = await getActionClientIp();
+  const cookieValid = Boolean(cookieEmail && cookieEmail === cleanEmail);
+  const tokenValid = !cookieValid && token ? await verifySecureToken(cleanEmail, token) : false;
+  const isAuthenticated = cookieValid || tokenValid;
+
+  if (!isAuthenticated && !(await verifyTurnstileToken(turnstileToken, clientIp))) {
+    return { success: false, error: 'Verificación anti-bot inválida o ausente.' };
+  }
   if (!(await checkRateLimit(`ip_affiliate_reg_${clientIp}`, 15000))) {
     return { success: false, error: 'Demasiadas solicitudes desde tu red. Espera unos segundos antes de intentarlo de nuevo.' };
   }
   if (!(await checkRateLimit(`affiliate_reg_${cleanEmail}`, 30000))) {
     return { success: false, error: 'Demasiadas solicitudes para este correo. Espera unos segundos antes de intentarlo de nuevo.' };
   }
-
-  // SEC-023: Verificación estricta de propiedad del correo vía magic link de un solo uso
-  const isAuthenticated = token ? await verifySecureToken(cleanEmail, token) : false;
 
   if (!isAuthenticated) {
     try {
@@ -1188,11 +1180,11 @@ export async function registerRecruiterAffiliate(email: string, token?: string) 
     };
   }
 
-  // Consumir el enlace mágico de un solo uso tras verificar propiedad del correo
-  if (token) {
+  // Consumir el enlace mágico de un solo uso y persistir sesión HttpOnly si entró por token
+  if (tokenValid && token) {
     await revokeSecureToken(token);
+    await setRecruiterSessionCookie(cleanEmail);
   }
-  const sessionToken = generateSecureToken(cleanEmail);
 
   const client = await pool.connect();
 
@@ -1217,7 +1209,6 @@ export async function registerRecruiterAffiliate(email: string, token?: string) 
         code,
         referrals,
         authenticated: true,
-        sessionToken,
       };
     }
 
@@ -1235,7 +1226,6 @@ export async function registerRecruiterAffiliate(email: string, token?: string) 
       code: newCode,
       referrals: [],
       authenticated: true,
-      sessionToken,
     };
 
   } catch (error) {
@@ -1246,27 +1236,7 @@ export async function registerRecruiterAffiliate(email: string, token?: string) 
   }
 }
 
-export async function validateCandidateToken(email: string, token: string) {
-  if (!email || !token) return { success: false };
-  const cleanEmail = email.trim().toLowerCase();
-  
-  if (!(await verifySecureToken(cleanEmail, token))) {
-    return { success: false, message: 'Token inválido o caducado.' };
-  }
-  
-  const client = await pool.connect();
-  try {
-    const res = await client.query("SELECT email FROM subscribers WHERE email = $1 LIMIT 1", [cleanEmail]);
-    if (res.rows && res.rows.length > 0) {
-      return { success: true };
-    }
-    return { success: false, message: 'No estás registrado como suscriptor.' };
-  } catch (error) {
-    return { success: false };
-  } finally {
-    client.release();
-  }
-}
+// SEC-2026-032: validateCandidateToken movida a @/lib/magicTokens sin exportación 'use server'
 
 export async function getSubscriberPreferences(email: string, token: string) {
   const validation = await validateCandidateToken(email, token);
@@ -1352,7 +1322,7 @@ export async function updateSubscriberPreferences(
   }
 }
 
-export async function generateCandidateLoginLink(email: string) {
+export async function generateCandidateLoginLink(email: string, turnstileToken?: string) {
   if (!await verifyCsrfOrigin()) {
     return { success: false, message: 'Petición rechazada por política de seguridad de origen (CSRF).' };
   }
@@ -1361,8 +1331,11 @@ export async function generateCandidateLoginLink(email: string) {
   }
   const cleanEmail = email.trim().toLowerCase();
 
-  // Vector 24: Rate limiting estricto anti-bombardeo y agotamiento de recursos Resend (IP + Email)
+  // Vector 24 & SEC-2026-034: Turnstile + Rate limiting estricto anti-bombardeo (IP + Email)
   const clientIp = await getActionClientIp();
+  if (!(await verifyTurnstileToken(turnstileToken, clientIp))) {
+    return { success: false, message: 'Verificación anti-bot inválida o ausente.' };
+  }
   if (!(await checkRateLimit(`ip_cand_magic_${clientIp}`, 15000))) {
     return { success: false, message: 'Demasiadas solicitudes de acceso desde tu red. Espera unos segundos antes de volver a intentarlo.' };
   }

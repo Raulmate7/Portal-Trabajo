@@ -3,10 +3,12 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { isSafeStripeRedirectUrl } from '@/lib/urlSafety';
+import TurnstileWidget from '@/components/TurnstileWidget';
 
 export default function PreciosPage() {
   const [candidateEmail, setCandidateEmail] = useState('');
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [b2cLoading, setB2cLoading] = useState(false);
   const [b2cError, setB2cError] = useState('');
 
@@ -26,7 +28,7 @@ export default function PreciosPage() {
       const response = await fetch('/api/checkout/premium-candidate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: candidateEmail.trim(), privacy_accepted: true }),
+        body: JSON.stringify({ email: candidateEmail.trim(), privacy_accepted: true, turnstileToken }),
       });
 
       const data = await response.json();
@@ -311,6 +313,8 @@ export default function PreciosPage() {
                 <p className="text-[13px] text-[var(--text-muted)] text-left leading-normal">
                   Suscripción de 4,99 €/mes (IVA incluido). Renovación mensual automática sin permanencia. Cancela en cualquier momento sin penalización escribiendo a contacto@portalempleoit.com (Art. 108 bis TRLGDCU).
                 </p>
+
+                <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
 
                 <button
                   type="submit"

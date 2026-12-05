@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { verifyAdminSessionTokenAsync } from '@/lib/adminAuth';
+import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import MetricasClient from './MetricasClient';
 
 export const metadata = {
@@ -12,7 +13,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function AdminMetricasPage() {
   const cookieStore = await cookies();
-  const sessionToken = cookieStore.get('admin_session')?.value;
+  const sessionToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
   const isAuthorized = await verifyAdminSessionTokenAsync(sessionToken);
 
   if (!isAuthorized) {

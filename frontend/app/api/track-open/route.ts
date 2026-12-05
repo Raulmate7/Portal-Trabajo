@@ -5,6 +5,17 @@ import { verifyOpaqueTrackingToken, verifyTrackingSignature } from '@/lib/tracki
 
 export const dynamic = 'force-dynamic';
 
+const OPEN_DEDUP_WINDOW_MS = 60_000;
+const recentOpens = new Map<string, number>();
+
+function cleanupRecentOpens(now: number) {
+  for (const [key, timestamp] of recentOpens.entries()) {
+    if (now - timestamp > OPEN_DEDUP_WINDOW_MS) {
+      recentOpens.delete(key);
+    }
+  }
+}
+
 export async function GET(request: NextRequest) {
   // Retornar píxel 1x1 siempre
   const pixelBase64 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -57,6 +68,17 @@ export async function GET(request: NextRequest) {
   const campaignValid = /^[a-zA-Z0-9\-_]{1,60}$/.test(campaign);
 
   if (isAuthorized && emailValid && campaignValid) {
+    const dedupKey = `${email}:${campaign}`;
+    const now = Date.now();
+    const lastOpen = recentOpens.get(dedupKey);
+    if (lastOpen && now - lastOpen <= OPEN_DEDUP_WINDOW_MS) {
+      return response;
+    }
+    recentOpens.set(dedupKey, now);
+    if (recentOpens.size > 2000) {
+      cleanupRecentOpens(now);
+    }
+
     const client = await pool.connect();
     try {
       await client.query(

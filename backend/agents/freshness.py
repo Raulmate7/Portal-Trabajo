@@ -16,7 +16,7 @@ from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
 from agents.db import build_agent_database_url, record_agent_event
 from agents.scout import trigger_internal_revalidate
 from logic.slug import get_job_slug
-from logic.ssrf import is_safe_public_url
+from logic.ssrf import async_safe_http_get, async_safe_http_head, is_safe_public_url
 
 
 DEFAULT_CHECK_BATCH = 250
@@ -47,13 +47,15 @@ async def check_single_url_status(
         domain_last_ts[domain] = time.monotonic()
 
     try:
-        resp = await client.head(url, headers={"User-Agent": BOT_UA})
+        resp = await async_safe_http_head(client, url, headers={"User-Agent": BOT_UA}, max_redirects=3)
         if resp.status_code in (404, 410):
             return "dead"
         if resp.status_code in (403, 405, 501):
-            get_resp = await client.get(
+            get_resp = await async_safe_http_get(
+                client,
                 url,
                 headers={"User-Agent": BOT_UA, "Range": "bytes=0-4095"},
+                max_redirects=3,
             )
             if get_resp.status_code in (404, 410):
                 return "dead"
@@ -77,7 +79,7 @@ async def verify_urls_batch(rows: list[tuple[str, str]]) -> dict[str, str]:
     limits = httpx.Limits(max_connections=MAX_CONCURRENT_CHECKS, max_keepalive_connections=MAX_CONCURRENT_CHECKS)
     timeout = httpx.Timeout(connect=4.0, read=6.0, write=4.0, pool=4.0)
 
-    async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=True) as client:
+    async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=False) as client:
 
         async def _worker(job_id: str, url: str) -> None:
             async with sem:
@@ -316,7 +318,7 @@ class FreshnessAgent(BaseAgentRunner):
             try:
                 import cleanup_retention
 
-                cleanup_retention.run_retention_cleanup()
+                cleanup_retention.run_retention_cleanup(conn=conn)
                 rgpd_ran = True
             except Exception as rgpd_exc:
                 record_agent_event(

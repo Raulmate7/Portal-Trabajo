@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -24,6 +24,7 @@ from agents.llm_router import (
     FreeLLMRouter,
     wrap_untrusted_input,
 )
+from logic.ssrf import is_safe_public_url, safe_http_get
 from logic.slug import slugify
 from logic.ssrf import is_safe_public_url
 
@@ -52,8 +53,10 @@ def _fetch_rss_headlines(max_items: int = 6) -> list[dict[str, str]]:
             break
         if not is_safe_public_url(url, resolve_dns=True):
             continue
+        if not is_safe_public_url(url, resolve_dns=False):
+            continue
         try:
-            resp = httpx.get(url, timeout=6.0, follow_redirects=True)
+            resp = safe_http_get(url, timeout=(3, 5), max_bytes=1024 * 1024, max_redirects=3)
             if resp.status_code != 200 or not resp.content:
                 continue
             root = ET.fromstring(resp.content[:250_000])

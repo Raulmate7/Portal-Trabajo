@@ -223,6 +223,7 @@ def _run_migration_steps(execute):
             plan VARCHAR(50) DEFAULT 'basico',
             status VARCHAR(50) DEFAULT 'pendiente',
             stripe_session_id VARCHAR(255) NULL,
+            job_id VARCHAR(255) NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
@@ -266,6 +267,7 @@ def _run_migration_steps(execute):
             plan VARCHAR(50) DEFAULT 'newsletter_sponsorship',
             status VARCHAR(50) DEFAULT 'pendiente',
             stripe_session_id VARCHAR(255) NULL,
+            job_id VARCHAR(255) NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
@@ -953,6 +955,33 @@ def _run_migration_steps(execute):
     ensure_column("blog_posts", "gsc_position_28d", "DECIMAL(5,2) NULL")
     ensure_column("blog_posts", "quality_score", "TINYINT UNSIGNED NULL")
     ensure_column("blog_posts", "last_pruner_eval_at", "TIMESTAMP NULL")
+    ensure_column("sponsored_jobs", "job_id", "VARCHAR(255) NULL")
+
+    print("\n🔐 Verificando tablas 'admin_trusted_devices' y 'user_email_verifications' (SEC-022/026)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS admin_trusted_devices (
+            device_id VARCHAR(64) PRIMARY KEY,
+            user_agent_hash VARCHAR(64) NULL,
+            issued_at BIGINT NOT NULL,
+            expires_at BIGINT NOT NULL,
+            revoked BOOLEAN NOT NULL DEFAULT FALSE,
+            last_used_at TIMESTAMP NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_admin_trusted_exp (expires_at, revoked)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+    execute("""
+        CREATE TABLE IF NOT EXISTS user_email_verifications (
+            token_hash VARCHAR(64) PRIMARY KEY,
+            user_id INT NOT NULL,
+            email VARCHAR(255) NOT NULL,
+            expires_at BIGINT NOT NULL,
+            used_at TIMESTAMP NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_email_verif_user (user_id),
+            INDEX idx_email_verif_expires (expires_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
 
     print("\n🤖 Registrando catálogo inicial de los 8 agentes en 'agent_registry' (idempotente)...")
     agent_seeds = [
@@ -995,6 +1024,7 @@ def _run_migration_steps(execute):
         ("jobs", "ft_jobs_search", "CREATE FULLTEXT INDEX ft_jobs_search ON jobs (title, company, description_snippet)"),
         ("subscribers", "idx_subscribers_user_id", "CREATE INDEX idx_subscribers_user_id ON subscribers (user_id)"),
         ("blog_posts", "idx_blog_post_type_date", "CREATE INDEX idx_blog_post_type_date ON blog_posts (post_type, date DESC)"),
+        ("sponsored_jobs", "idx_sponsored_jobs_job_id", "CREATE INDEX idx_sponsored_jobs_job_id ON sponsored_jobs (job_id)"),
     ]
     for table_name, idx_name, idx_sql in indexes:
         try:

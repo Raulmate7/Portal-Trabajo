@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import type { OficinaPayload, AgentRecord, AgentRunRecord } from './types';
+import { getSafeRedirectUrl } from '@/lib/urlSafety';
 
 const OficinaPixelScene = dynamic(() => import('./OficinaPixelScene'), {
   ssr: false,
@@ -357,11 +358,12 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
                       <p className="font-medium text-[14px]">{ev.title}</p>
                     </div>
                   </div>
-                  {ev.details?.pr_url && (
+                  {ev.details?.pr_url && getSafeRedirectUrl(String(ev.details.pr_url), '') !== '' && (
                     <a
-                      href={String(ev.details.pr_url)}
+                      href={getSafeRedirectUrl(String(ev.details.pr_url), '#')}
                       target="_blank"
                       rel="noopener noreferrer"
+                      referrerPolicy="no-referrer"
                       className="inline-block text-[13px] text-[var(--accent-primary)] underline"
                     >
                       Abrir Pull Request en GitHub ↗

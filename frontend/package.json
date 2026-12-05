@@ -10,14 +10,14 @@
     "lint": "eslint",
     "test:2fa": "rm -rf /tmp/fe-2fa-test && npx tsc --module commonjs --moduleResolution node --target es2022 --esModuleInterop --skipLibCheck --strict --outDir /tmp/fe-2fa-test lib/admin2fa.ts lib/rate-limit.ts tests/admin2fa.test.ts && echo '{\"type\":\"commonjs\"}' > /tmp/fe-2fa-test/package.json && node --test /tmp/fe-2fa-test/tests/admin2fa.test.js && rm -rf /tmp/fe-2fa-test",
     "test:metrics": "rm -rf /tmp/fe-metrics-test && npx tsc --module commonjs --moduleResolution node --target es2022 --esModuleInterop --skipLibCheck --strict --outDir /tmp/fe-metrics-test lib/metricsCollect.ts lib/paymentsLedgerPure.ts tests/metricsCollect.test.ts tests/paymentsLedger.test.ts && echo '{\"type\":\"commonjs\"}' > /tmp/fe-metrics-test/package.json && node --test /tmp/fe-metrics-test/tests/metricsCollect.test.js /tmp/fe-metrics-test/tests/paymentsLedger.test.js && rm -rf /tmp/fe-metrics-test",
-    "test:security": "rm -rf /tmp/fe-security-test && npx tsc --module commonjs --moduleResolution node --target es2022 --esModuleInterop --skipLibCheck --strict --outDir /tmp/fe-security-test lib/pricingPlans.ts lib/turnstile.ts lib/securityLogger.ts lib/adminPassword.ts lib/rate-limit.ts lib/referral.ts tests/securityCritical.test.ts && echo '{\"type\":\"commonjs\"}' > /tmp/fe-security-test/package.json && node --test /tmp/fe-security-test/tests/securityCritical.test.js && rm -rf /tmp/fe-security-test"
+    "test:security": "rm -rf /tmp/fe-security-test && npx tsc --module commonjs --moduleResolution node --target es2022 --esModuleInterop --skipLibCheck --strict --outDir /tmp/fe-security-test lib/pricingPlans.ts lib/turnstile.ts lib/securityLogger.ts lib/adminPassword.ts lib/rate-limit.ts lib/referral.ts lib/constants.ts lib/emailSync.ts lib/secrets.ts lib/admin2fa.ts lib/adminTokenPure.ts lib/doiToken.ts lib/urlSafety.ts lib/urlSafetyServer.ts lib/sqlUtils.ts lib/recruiterSessionPure.ts lib/cookieNames.ts tests/securityCritical.test.ts tests/securityHighBatch2.test.ts tests/securityHighAndMedBatch3.test.ts tests/securityMediumBatch4.test.ts tests/securityLowBatch5.test.ts && echo '{\"type\":\"commonjs\"}' > /tmp/fe-security-test/package.json && node --test /tmp/fe-security-test/tests/securityCritical.test.js /tmp/fe-security-test/tests/securityHighBatch2.test.js /tmp/fe-security-test/tests/securityHighAndMedBatch3.test.js /tmp/fe-security-test/tests/securityMediumBatch4.test.js /tmp/fe-security-test/tests/securityLowBatch5.test.js && rm -rf /tmp/fe-security-test"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
     "@next/third-parties": "^15.1.3",
     "isomorphic-dompurify": "^3.19.0",
     "mysql2": "^3.11.0",
-    "next": "^15.1.6",
+    "next": "^15.5.29",
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "react-hook-form": "^7.88.0",
@@ -34,5 +34,8 @@
     "eslint-config-next": "15.1.3",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "postcss": "^8.5.34"
   }
 }

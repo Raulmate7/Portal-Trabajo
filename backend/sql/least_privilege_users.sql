@@ -63,8 +63,8 @@ GRANT SELECT, INSERT, UPDATE ON seo_category_metrics TO 'portal_agents'@'127.0.0
 GRANT SELECT, INSERT, UPDATE ON seo_category_metrics TO 'portal_agents'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON companies TO 'portal_agents'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON companies TO 'portal_agents'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON subscribers TO 'portal_agents'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON subscribers TO 'portal_agents'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON subscribers TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON subscribers TO 'portal_agents'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON email_deliveries TO 'portal_agents'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON email_deliveries TO 'portal_agents'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON email_suppression_list TO 'portal_agents'@'127.0.0.1';
@@ -97,6 +97,14 @@ GRANT SELECT, DELETE ON user_password_resets TO 'portal_agents'@'127.0.0.1';
 GRANT SELECT, DELETE ON user_password_resets TO 'portal_agents'@'localhost';
 GRANT SELECT, DELETE ON review_reports TO 'portal_agents'@'127.0.0.1';
 GRANT SELECT, DELETE ON review_reports TO 'portal_agents'@'localhost';
+GRANT SELECT, DELETE ON user_email_verifications TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, DELETE ON user_email_verifications TO 'portal_agents'@'localhost';
+GRANT SELECT, DELETE ON revoked_admin_sessions TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, DELETE ON revoked_admin_sessions TO 'portal_agents'@'localhost';
+GRANT SELECT, DELETE ON revoked_magic_tokens TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, DELETE ON revoked_magic_tokens TO 'portal_agents'@'localhost';
+GRANT SELECT, DELETE ON admin_trusted_devices TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, DELETE ON admin_trusted_devices TO 'portal_agents'@'localhost';
 
 -- Analítica propia sin PII (rollup diario y purga 30d; solo lectura financiera en payments_ledger)
 GRANT SELECT, INSERT, UPDATE, DELETE ON analytics_events_raw TO 'portal_agents'@'127.0.0.1';

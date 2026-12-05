@@ -39,6 +39,7 @@ function RegisterContent() {
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
 
   const passwordHasLength = password.length >= 8;
@@ -90,6 +91,16 @@ function RegisterContent() {
         setErrorMsg(
           data.error ||
             (isEnglish ? 'Could not create your account.' : 'No se pudo completar el registro.')
+        );
+        return;
+      }
+
+      if (data.verificationRequired) {
+        setInfoMsg(
+          data.message ||
+            (isEnglish
+              ? 'If your email is eligible, we have sent you a confirmation link.'
+              : 'Si tu correo es elegible, te hemos enviado un enlace de verificación.')
         );
         return;
       }
@@ -339,6 +350,11 @@ function RegisterContent() {
           {errorMsg && (
             <div role="alert" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)]">
               {errorMsg}
+            </div>
+          )}
+          {infoMsg && (
+            <div role="status" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[13px] font-medium text-[var(--status-emerald)]">
+              {infoMsg}
             </div>
           )}
 

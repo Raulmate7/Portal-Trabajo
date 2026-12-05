@@ -127,6 +127,8 @@ export default async function RootLayout({
 }>) {
   const reqHeaders = await headers();
   const nonce = reqHeaders.get("x-nonce") || undefined;
+  const currentPathname = reqHeaders.get("x-pathname") || "";
+  const isAdminPath = currentPathname.startsWith("/admin");
   const acceptLang = (reqHeaders.get("accept-language") || "").toLowerCase();
   const systemLang: "es" | "en" = acceptLang.split(",")[0]?.trim().startsWith("en") ? "en" : "es";
   const adsenseClientId = process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || "";
@@ -151,12 +153,13 @@ export default async function RootLayout({
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link rel="dns-prefetch" href="https://fonts.googleapis.com" />
 
-        {/* Google Consent Mode v2 por defecto denegado (AEPD / RGPD / ePrivacy) */}
-        <script
-          nonce={nonce}
-          id="google-consent-mode-init"
-          dangerouslySetInnerHTML={{
-            __html: `
+        {/* Google Consent Mode v2 por defecto denegado (omitido en /admin/* por SEC-2026-050) */}
+        {!isAdminPath && (
+          <script
+            nonce={nonce}
+            id="google-consent-mode-init"
+            dangerouslySetInnerHTML={{
+              __html: `
               window.dataLayer = window.dataLayer || [];
               function gtag(){dataLayer.push(arguments);}
               
@@ -184,8 +187,9 @@ export default async function RootLayout({
 
               gtag('consent', 'default', defaultConsent);
             `
-          }}
-        />
+            }}
+          />
+        )}
         {/* Inicializador de Tema Oscuro automático según sistema para evitar flash de color */}
         <script
           nonce={nonce}
@@ -223,11 +227,12 @@ export default async function RootLayout({
             `
           }}
         />
-        <script
-          nonce={nonce}
-          id="third-party-lazy-load"
-          dangerouslySetInnerHTML={{
-            __html: `
+        {!isAdminPath && (
+          <script
+            nonce={nonce}
+            id="third-party-lazy-load"
+            dangerouslySetInnerHTML={{
+              __html: `
               (function() {
                 var adsenseId = ${JSON.stringify(adsenseClientId || null)};
                 var onesignalId = ${JSON.stringify(onesignalAppId || null)};
@@ -262,9 +267,28 @@ export default async function RootLayout({
                   }
                 }
 
+                function isSensitiveAnalyticsRoute() {
+                  var path = window.location.pathname || '/';
+                  var search = window.location.search || '';
+                  if (
+                    path.indexOf('/admin') === 0 ||
+                    path.indexOf('/mi-perfil') === 0 ||
+                    path.indexOf('/empresa-dashboard') === 0 ||
+                    path.indexOf('/recuperar-password') === 0 ||
+                    path.indexOf('/darse-de-baja') === 0 ||
+                    path.indexOf('/afiliados-empresa') === 0 ||
+                    path.indexOf('/talento-premium') === 0
+                  ) {
+                    return true;
+                  }
+                  return /[?&](?:token|email|session_id|tx|PayerID|auth)=/i.test(search);
+                }
+
                 function loadGA() {
-                  if (gaLoaded || !gaId) return;
+                  if (gaLoaded || !gaId || isSensitiveAnalyticsRoute()) return;
                   gaLoaded = true;
+                  var cleanPath = window.location.pathname || '/';
+                  var cleanLocation = window.location.origin + cleanPath;
                   var gas = document.createElement('script');
                   gas.async = true;
                   gas.src = 'https://www.googletagmanager.com/gtag/js?id=' + gaId;
@@ -273,12 +297,13 @@ export default async function RootLayout({
                   gtag('js', new Date());
                   gtag('config', gaId, {
                     anonymize_ip: true,
-                    page_path: window.location.pathname
+                    page_location: cleanLocation,
+                    page_path: cleanPath
                   });
                 }
 
                 function loadAdSense() {
-                  if (adsenseLoaded || !adsenseId) return;
+                  if (adsenseLoaded || !adsenseId || window.location.pathname.indexOf('/admin') === 0) return;
                   var excludedPaths = ['/publicar-oferta', '/precios', '/publicidad'];
                   var isExcluded = excludedPaths.some(function(p) {
                     return window.location.pathname.startsWith(p);
@@ -294,7 +319,7 @@ export default async function RootLayout({
                 }
 
                 function loadOneSignal() {
-                  if (onesignalLoaded || !onesignalId) return;
+                  if (onesignalLoaded || !onesignalId || window.location.pathname.indexOf('/admin') === 0) return;
                   onesignalLoaded = true;
                   var os = document.createElement('script');
                   os.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
@@ -362,6 +387,7 @@ export default async function RootLayout({
             `
           }}
         />
+        )}
       </head>
       <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased min-h-dvh flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-[var(--accent-tint)] selection:text-[var(--accent-primary)] transition-colors duration-200`}>
         <Suspense fallback={<div className="fixed top-0 inset-x-0 z-40 h-[var(--nav-total)] pt-[var(--safe-top)] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]" />}>

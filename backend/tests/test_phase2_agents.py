@@ -214,7 +214,9 @@ class TestFreshnessAgent(unittest.TestCase):
             client.head = fake_head
             client.get = fake_get
 
-            with patch("agents.freshness.is_safe_public_url", side_effect=lambda u, resolve_dns=True: "127.0.0.1" not in u):
+            with patch("agents.freshness.is_safe_public_url", side_effect=lambda u, resolve_dns=True: "127.0.0.1" not in u), \
+                 patch("logic.ssrf.is_safe_public_url", side_effect=lambda u, resolve_dns=True: "127.0.0.1" not in u), \
+                 patch("logic.ssrf.resolve_and_validate_public_ips", return_value=["93.184.216.34"]):
                 self.assertEqual(
                     await check_single_url_status(client, "http://127.0.0.1/secret", locks, last_ts),
                     "unknown",

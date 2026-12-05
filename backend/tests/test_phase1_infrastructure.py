@@ -138,6 +138,21 @@ class TestPhase1Infrastructure(unittest.TestCase):
         res = subprocess.run(["bash", "-n", str(script_path)], capture_output=True, text=True, check=False)
         self.assertEqual(res.returncode, 0, res.stderr)
 
+    def test_no_unsafe_xml_etree_imports_in_backend(self):
+        scan_roots = [
+            REPO_ROOT / "backend" / "agents",
+            REPO_ROOT / "backend" / "scrapers",
+            REPO_ROOT / "backend" / "logic",
+            REPO_ROOT / "backend" / "job_aggregator",
+        ]
+        offenders = []
+        for root in scan_roots:
+            for py_file in root.rglob("*.py"):
+                content = py_file.read_text(encoding="utf-8")
+                if "xml.etree" in content:
+                    offenders.append(str(py_file.relative_to(REPO_ROOT)))
+        self.assertEqual(offenders, [], f"Modulos con xml.etree inseguro: {offenders}")
+
 
 if __name__ == "__main__":
     unittest.main()

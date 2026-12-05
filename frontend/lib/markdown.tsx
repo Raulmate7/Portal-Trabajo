@@ -1,5 +1,6 @@
 import React from 'react';
 import DOMPurify from 'isomorphic-dompurify';
+import { SAFE_MARKDOWN_URI_RE, sanitizeMarkdownLinkUrl } from '@/lib/urlSafety';
 
 function escapeHtml(text: string): string {
   return text
@@ -22,7 +23,7 @@ export function sanitizeMarkdownHtml(html: string): string {
     ],
     ALLOWED_ATTR: ['href', 'class', 'rel', 'target'],
     ALLOW_DATA_ATTR: false,
-    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel):|[/#])/i,
+    ALLOWED_URI_REGEXP: SAFE_MARKDOWN_URI_RE,
   });
 }
 
@@ -35,13 +36,12 @@ export function parseInline(text: string): string {
   // 2. Código en línea: `código`
   escaped = escaped.replace(/`(.*?)`/g, '<code class="bg-gray-100 text-indigo-600 px-1.5 py-0.5 rounded text-sm font-mono font-medium">$1</code>');
   
-  // 3. Enlaces: [texto](url) - Sanitizar protocolo para evitar javascript: / data: XSS
+  // 3. Enlaces: [texto](url) - Sanitizar protocolo y bloquear //protocol-relative XSS/phishing (SEC-2026-051)
   escaped = escaped.replace(/\[(.*?)\]\((.*?)\)/g, (_match, label, rawUrl) => {
-    const trimmed = (rawUrl || '').trim();
-    const isSafe = /^(https?:\/\/|mailto:|tel:|\/|#)/i.test(trimmed);
-    const safeHref = isSafe ? encodeURI(trimmed.replace(/["'<>]/g, '')) : '#';
+    const { safeHref, isExternal } = sanitizeMarkdownLinkUrl(rawUrl || '');
     const safeLabel = label.replace(/[<>]/g, '');
-    return `<a href="${safeHref}" class="text-indigo-600 hover:text-indigo-800 font-bold hover:underline" rel="noopener noreferrer">${safeLabel}</a>`;
+    const relAttr = isExternal ? 'nofollow ugc noopener noreferrer' : 'noopener noreferrer';
+    return `<a href="${safeHref}" class="text-indigo-600 hover:text-indigo-800 font-bold hover:underline" rel="${relAttr}">${safeLabel}</a>`;
   });
   
   return sanitizeMarkdownHtml(escaped);

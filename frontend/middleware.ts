@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 
 // SEC-037: Políticas CSP dinámicas con nonce criptográfico por petición (sin 'unsafe-inline' ni 'unsafe-eval' en script-src)
 function generateNonce(): string {
@@ -21,7 +22,11 @@ function buildAdminCsp(nonce: string): string {
 }
 
 function getAllowedHosts(): Set<string> {
-  const allowedHosts = new Set(['portalempleoit.com', 'www.portalempleoit.com', 'localhost', '127.0.0.1']);
+  const allowedHosts = new Set(['portalempleoit.com', 'www.portalempleoit.com']);
+  if (process.env.NODE_ENV !== 'production') {
+    allowedHosts.add('localhost');
+    allowedHosts.add('127.0.0.1');
+  }
   for (const envUrl of [
     process.env.NEXT_PUBLIC_SITE_URL,
     process.env.NEXT_PUBLIC_APP_URL,
@@ -34,6 +39,38 @@ function getAllowedHosts(): Set<string> {
     }
   }
   return allowedHosts;
+}
+
+const CANONICAL_PROD_BASE = (
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  process.env.NEXT_PUBLIC_BASE_URL ||
+  'https://portalempleoit.com'
+).replace(/\/+$/, '');
+
+// SEC-2026-070: Límite de frecuencia en Edge Middleware para rutas costosas /opengraph-image (Satori/Resvg)
+const ogRateBuckets = new Map<string, { count: number; resetAt: number }>();
+const OG_RATE_WINDOW_MS = 60_000;
+const OG_RATE_MAX_REQ = 45;
+
+function allowOgImageRequest(request: NextRequest): boolean {
+  const clientIp =
+    request.headers.get('x-verified-client-ip')?.trim() ||
+    request.headers.get('cf-connecting-ip')?.trim() ||
+    request.headers.get('x-real-ip')?.trim() ||
+    'unknown';
+  const now = Date.now();
+  const prev = ogRateBuckets.get(clientIp);
+  if (!prev || prev.resetAt <= now) {
+    if (ogRateBuckets.size > 4000) {
+      for (const [k, v] of ogRateBuckets.entries()) {
+        if (v.resetAt <= now) ogRateBuckets.delete(k);
+      }
+    }
+    ogRateBuckets.set(clientIp, { count: 1, resetAt: now + OG_RATE_WINDOW_MS });
+    return true;
+  }
+  prev.count += 1;
+  return prev.count <= OG_RATE_MAX_REQ;
 }
 
 function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | null {
@@ -56,8 +93,8 @@ async function verifyAdminSessionEdge(token: string | undefined): Promise<boolea
   if (!secret || secret.trim().length < 32) return false;
 
   const parts = token.split('.');
-  // Soporta {ts}.{jti}.{sig} (3 partes) y {ts}.{ver}.{jti}.{sig} (4 partes)
-  if (parts.length !== 3 && parts.length !== 4) return false;
+  // SEC-2026-021: Únicamente formato {ts}.{ver}.{jti}.{sig} (4 partes)
+  if (parts.length !== 4) return false;
 
   const timestampStr = parts[0];
   const timestamp = parseInt(timestampStr, 10);
@@ -67,13 +104,11 @@ async function verifyAdminSessionEdge(token: string | undefined): Promise<boolea
     return false;
   }
 
-  const signatureHex = parts[parts.length - 1];
+  const signatureHex = parts[3];
   const sigBytes = hexToBytes(signatureHex);
   if (!sigBytes) return false;
 
-  const payload = parts.length === 4
-    ? `admin_session:${parts[0]}:${parts[1]}:${parts[2]}`
-    : `admin_session:${parts[0]}:${parts[1]}`;
+  const payload = `admin_session:${parts[0]}:${parts[1]}:${parts[2]}`;
 
   try {
     const encoder = new TextEncoder();
@@ -171,7 +206,17 @@ export async function middleware(request: NextRequest) {
     return new NextResponse('Not Found', { status: 404 });
   }
 
-  // 2. Control estricto de origen / CSRF en peticiones mutantes de API y Server Actions (SEC-016 & SEC-017)
+  // 1.5 Rate limit específico en las 13 rutas dinámicas /opengraph-image (SEC-2026-070)
+  if (pathname === '/opengraph-image' || pathname.endsWith('/opengraph-image')) {
+    if (!allowOgImageRequest(request)) {
+      return new NextResponse('Too Many Requests', {
+        status: 429,
+        headers: { 'Retry-After': '60' },
+      });
+    }
+  }
+
+  // 2. Bloqueo en profundidad de archivos sensibles, dotfiles y backups (Vector 33)
   const isMutatingMethod = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(request.method);
   const isServerAction = Boolean(request.headers.get('next-action'));
   const isWebhook = pathname.startsWith('/api/webhooks/');
@@ -227,13 +272,14 @@ export async function middleware(request: NextRequest) {
   const nonce = generateNonce();
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('x-pathname', pathname);
 
   // SEO-056: Normalizar a minúsculas con 301 rutas taxonómicas públicas
   if (
     /^\/(trabajos|salarios|empresas|glosario|certificaciones)(\/|$)/i.test(pathname) &&
     pathname !== pathname.toLowerCase()
   ) {
-    const base = reqHost === 'portalempleoit.com' ? 'https://portalempleoit.com' : request.nextUrl.origin;
+    const base = process.env.NODE_ENV === 'production' ? CANONICAL_PROD_BASE : request.nextUrl.origin;
     return NextResponse.redirect(new URL(`${pathname.toLowerCase()}${search}`, base), 301);
   }
 
@@ -245,13 +291,13 @@ export async function middleware(request: NextRequest) {
     const cleanParams = new URLSearchParams(request.nextUrl.searchParams);
     cleanParams.delete('lang');
     const qs = cleanParams.toString();
-    const base = reqHost === 'portalempleoit.com' ? 'https://portalempleoit.com' : request.nextUrl.origin;
+    const base = process.env.NODE_ENV === 'production' ? CANONICAL_PROD_BASE : request.nextUrl.origin;
     return NextResponse.redirect(new URL(`/en${pathname.toLowerCase()}${qs ? `?${qs}` : ''}`, base), 301);
   }
 
   // 3. Control centralizado y criptográfico de acceso para rutas administrativas (SEC-018)
   if (pathname.startsWith('/admin')) {
-    const sessionCookie = request.cookies.get('admin_session')?.value;
+    const sessionCookie = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_session');
 
     if (pathname !== '/admin' && !(await verifyAdminSessionEdge(sessionCookie))) {
       const loginUrl = new URL('/admin', request.url);
@@ -277,7 +323,7 @@ export async function middleware(request: NextRequest) {
 
   // 3.5 Redirigir usuarios ya autenticados fuera de /login y /registro
   if (pathname === '/login' || pathname === '/registro') {
-    const userCookie = request.cookies.get('user_session')?.value;
+    const userCookie = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'user_session');
     if (await verifyUserSessionEdge(userCookie)) {
       return NextResponse.redirect(new URL('/mi-perfil', request.url));
     }
@@ -304,13 +350,30 @@ export async function middleware(request: NextRequest) {
     pathname === '/perfil' ||
     pathname.startsWith('/mi-perfil') ||
     pathname.startsWith('/ofertas-guardadas') ||
-    pathname.startsWith('/empresa-dashboard')
+    pathname.startsWith('/empresa-dashboard') ||
+    pathname.startsWith('/afiliados-empresa')
   ) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   }
 
+  if (
+    pathname === '/recuperar-password' ||
+    pathname === '/darse-de-baja' ||
+    pathname.startsWith('/mi-perfil') ||
+    pathname.startsWith('/empresa-dashboard') ||
+    pathname.startsWith('/afiliados-empresa')
+  ) {
+    response.headers.set('Referrer-Policy', 'no-referrer');
+  }
+
   if (process.env.NODE_ENV === 'production') {
     response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+  }
+
+  // SEC-2026-072: No almacenar respuestas autenticadas/administrativas/RGPD en cachés compartidas
+  if (pathname.startsWith('/api/admin/') || pathname.startsWith('/api/auth/')) {
+    response.headers.set('Cache-Control', 'private, no-store, max-age=0');
+    response.headers.set('Pragma', 'no-cache');
   }
 
   return response;
@@ -319,9 +382,10 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * Interceptar rutas de la aplicación excluyendo recursos estáticos compilados
+     * SEC-2026-045: Excluir únicamente prefijos técnicos y archivos estáticos reales conocidos,
+     * evitando bypass de middleware en rutas dinámicas con sufijos .png/.svg/.jpg.
      */
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon\\.ico|ads\\.txt|apple-touch-icon\\.png|google9700929cee55f363\\.html|icon-192\\.png|icon-512\\.png|icon-maskable-512\\.png|logo\\.png|manifest\\.json|og-image\\.png|OneSignalSDKWorker\\.js|sw\\.js|robots\\.txt|sitemap\\.xml).*)',
   ],
 };
 

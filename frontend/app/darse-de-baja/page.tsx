@@ -26,6 +26,12 @@ function UnsubscribeContent() {
   useEffect(() => {
     if (!email || !token || confirmed || autoTriggeredRef.current) return;
     autoTriggeredRef.current = true;
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('email');
+      url.searchParams.delete('token');
+      window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+    }
     setLoading(true);
     fetch('/api/unsubscribe', {
       method: 'POST',

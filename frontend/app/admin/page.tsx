@@ -2,6 +2,7 @@ import pool from '@/lib/db';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { verifyAdminSessionTokenAsync } from '@/lib/adminAuth';
+import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import AdminLoginForm from './AdminLoginForm';
 import AdminLogoutButton from './AdminLogoutButton';
 import PendingJobsModeration, { PendingJobItem } from './PendingJobsModeration';
@@ -13,7 +14,7 @@ export const metadata = {
 
 export default async function AdminPage() {
   const cookieStore = await cookies();
-  const sessionToken = cookieStore.get('admin_session')?.value;
+  const sessionToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
   const isAuthorized = await verifyAdminSessionTokenAsync(sessionToken);
 
   if (!isAuthorized) {

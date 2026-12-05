@@ -4,6 +4,7 @@ import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { generateCandidateLoginLink } from '@/app/actions';
+import TurnstileWidget from '@/components/TurnstileWidget';
 
 function LoginContent() {
   const router = useRouter();
@@ -26,6 +27,7 @@ function LoginContent() {
   // Acceso alternativo con enlace mágico para antiguos suscriptores sin contraseña
   const [showMagicLink, setShowMagicLink] = useState(false);
   const [magicEmail, setMagicEmail] = useState('');
+  const [magicTurnstileToken, setMagicTurnstileToken] = useState('');
   const [magicLoading, setMagicLoading] = useState(false);
   const [magicStatus, setMagicStatus] = useState('');
 
@@ -77,7 +79,7 @@ function LoginContent() {
     setMagicStatus('');
     setErrorMsg('');
     try {
-      const res = await generateCandidateLoginLink(magicEmail.trim());
+      const res = await generateCandidateLoginLink(magicEmail.trim(), magicTurnstileToken);
       if (res.success) {
         setMagicStatus(res.message);
       } else {
@@ -216,6 +218,7 @@ function LoginContent() {
                   placeholder="tu@email.com"
                   className="w-full min-h-[44px] px-3.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[14px] text-[var(--text-primary)]"
                 />
+                <TurnstileWidget onTokenChange={setMagicTurnstileToken} className="flex justify-center" />
                 <button
                   type="submit"
                   disabled={magicLoading}

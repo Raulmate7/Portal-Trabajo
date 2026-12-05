@@ -1,10 +1,20 @@
 import crypto from 'crypto';
-import pool from '@/lib/db';
+import { cookies } from 'next/headers';
+import { NextResponse } from 'next/server';
+import pool from './db';
 import {
   createTrustedDeviceToken,
+  parseTrustedDeviceToken,
   verifyTrustedDeviceToken,
-} from '@/lib/admin2fa';
-import { getAdminPasswordEpochMaterial } from '@/lib/adminPassword';
+} from './admin2fa';
+import { getAdminPasswordEpochMaterial } from './adminPassword';
+import {
+  createAdminSessionTokenPayload,
+  getAdminSessionSecretOrThrow,
+  isUserAdminAccountPure,
+  verifyStrictAdminSessionToken,
+} from './adminTokenPure';
+import { readCookieWithLegacyFallback } from './cookieNames';
 
 // Registro en memoria de sesiones revocadas (token o JTI -> timestamp de expiración)
 const revokedSessions = new Map<string, number>();
@@ -13,12 +23,7 @@ let currentSessionVersion: number = 1;
 let securityTablesReady = false;
 
 function getSessionSecret(): string {
-  // SEC-2026-016: ADMIN_PASSWORD ya no se usa como clave HMAC de sesión
-  const secret = process.env.ADMIN_SESSION_SECRET;
-  if (!secret || secret.trim().length < 32) {
-    throw new Error('Configuración de seguridad de administración no inicializada (se requiere ADMIN_SESSION_SECRET de >= 32 caracteres)');
-  }
-  return secret;
+  return getAdminSessionSecretOrThrow();
 }
 
 function cleanupRevoked() {
@@ -63,6 +68,18 @@ async function ensureAdminSecurityTables(): Promise<void> {
         INDEX idx_admin_audit_created (created_at)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS admin_trusted_devices (
+        device_id VARCHAR(64) PRIMARY KEY,
+        user_agent_hash VARCHAR(64) NULL,
+        issued_at BIGINT NOT NULL,
+        expires_at BIGINT NOT NULL,
+        revoked BOOLEAN NOT NULL DEFAULT FALSE,
+        last_used_at TIMESTAMP NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_admin_trusted_exp (expires_at, revoked)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
     securityTablesReady = true;
   } catch {
     // Fallback tolerante si el entorno no tiene BD disponible durante build/test
@@ -92,14 +109,7 @@ async function loadSecurityState(): Promise<{ version: number; revokeBefore: num
  * Formato: {timestamp}.{version}.{jti}.{signature}
  */
 export function createAdminSessionToken(version: number = currentSessionVersion): string {
-  const secret = getSessionSecret();
-  const timestamp = Date.now().toString();
-  const jti = crypto.randomBytes(16).toString('hex');
-  const signature = crypto
-    .createHmac('sha256', secret)
-    .update(`admin_session:${timestamp}:${version}:${jti}`)
-    .digest('hex');
-  return `${timestamp}.${version}.${jti}.${signature}`;
+  return createAdminSessionTokenPayload(version);
 }
 
 export async function createAdminSessionTokenAsync(): Promise<string> {
@@ -120,8 +130,6 @@ export function revokeAdminSession(token: string | undefined | null): void {
     revokedSessions.set(token, ttl);
     if (parts.length === 4) {
       revokedSessions.set(parts[2], ttl);
-    } else if (parts.length === 3) {
-      revokedSessions.set(parts[1], ttl);
     }
 
     if (revokedSessions.size > 1000) {
@@ -136,7 +144,7 @@ export async function revokeAdminSessionAsync(token: string | undefined | null):
   revokeAdminSession(token);
   if (!token || typeof token !== 'string') return;
   const parts = token.split('.');
-  const jti = parts.length === 4 ? parts[2] : parts.length === 3 ? parts[1] : null;
+  const jti = parts.length === 4 ? parts[2] : null;
   if (!jti) return;
   const timestamp = parseInt(parts[0], 10);
   const expiresAt = (isNaN(timestamp) ? Date.now() : timestamp) + (8 * 60 * 60 * 1000);
@@ -168,6 +176,7 @@ export async function revokeAllAdminSessionsAsync(): Promise<void> {
       'UPDATE admin_security_state SET session_version = session_version + 1, global_revoke_before = $1 WHERE id = 1',
       [globalRevokeBefore]
     );
+    await pool.query('UPDATE admin_trusted_devices SET revoked = TRUE WHERE revoked = FALSE');
   } catch {
     // ignore
   }
@@ -200,59 +209,14 @@ export async function recordAdminAuditLog(params: {
 }
 
 /**
- * Valida criptográficamente el token de sesión en memoria.
+ * Valida criptográficamente el token de sesión en memoria (estrictamente 4 partes, SEC-021).
  */
 export function verifyAdminSessionToken(token: string | undefined | null): boolean {
-  if (!token || typeof token !== 'string' || !token.includes('.')) return false;
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3 && parts.length !== 4) return false;
-
-    const timestampStr = parts[0];
-    const timestamp = parseInt(timestampStr, 10);
-    if (isNaN(timestamp)) return false;
-
-    const SESSION_DURATION = 8 * 60 * 60 * 1000;
-    const now = Date.now();
-    if (now - timestamp > SESSION_DURATION || now < timestamp) {
-      return false;
-    }
-
-    if (timestamp <= globalRevokeBefore) {
-      return false;
-    }
-
-    if (revokedSessions.has(token)) {
-      return false;
-    }
-
-    const secret = getSessionSecret();
-
-    if (parts.length === 4) {
-      const [, versionStr, jti, signature] = parts;
-      const version = parseInt(versionStr, 10);
-      if (isNaN(version) || version < currentSessionVersion || !jti || !signature) return false;
-      if (revokedSessions.has(jti)) return false;
-
-      const expectedSig = crypto
-        .createHmac('sha256', secret)
-        .update(`admin_session:${timestampStr}:${versionStr}:${jti}`)
-        .digest('hex');
-      if (signature.length !== expectedSig.length) return false;
-      return crypto.timingSafeEqual(Buffer.from(signature, 'utf-8'), Buffer.from(expectedSig, 'utf-8'));
-    }
-
-    const [, jti, signature] = parts;
-    if (!jti || !signature || revokedSessions.has(jti)) return false;
-    const expectedSig = crypto
-      .createHmac('sha256', secret)
-      .update(`admin_session:${timestampStr}:${jti}`)
-      .digest('hex');
-    if (signature.length !== expectedSig.length) return false;
-    return crypto.timingSafeEqual(Buffer.from(signature, 'utf-8'), Buffer.from(expectedSig, 'utf-8'));
-  } catch {
-    return false;
-  }
+  return verifyStrictAdminSessionToken(token, {
+    minVersion: currentSessionVersion,
+    revokeBeforeMs: globalRevokeBefore,
+    isRevoked: (tok, jti) => revokedSessions.has(tok) || revokedSessions.has(jti),
+  });
 }
 
 /**
@@ -264,7 +228,8 @@ export async function verifyAdminSessionTokenAsync(token: string | undefined | n
   if (!token) return false;
 
   const parts = token.split('.');
-  const jti = parts.length === 4 ? parts[2] : parts[1];
+  const jti = parts.length === 4 ? parts[2] : null;
+  if (!jti) return false;
   try {
     const res = await pool.query(
       'SELECT 1 FROM revoked_admin_sessions WHERE jti = $1 LIMIT 1',
@@ -279,15 +244,51 @@ export async function verifyAdminSessionTokenAsync(token: string | undefined | n
   return true;
 }
 
-export async function createAdminTrustedDeviceTokenAsync(): Promise<string> {
+export async function requireAdminSession(): Promise<NextResponse | null> {
+  const cookieStore = await cookies();
+  const token = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
+  const ok = await verifyAdminSessionTokenAsync(token);
+  if (!ok) {
+    return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
+  }
+  return null;
+}
+
+export async function createAdminTrustedDeviceTokenAsync(userAgent?: string | null): Promise<string> {
   const state = await loadSecurityState();
   const secretKey = getSessionSecret();
   const adminPassword = getAdminPasswordEpochMaterial() || secretKey;
-  return createTrustedDeviceToken({
+  const token = createTrustedDeviceToken({
     secretKey,
     adminPassword,
     version: state.version,
   });
+  const parsed = parseTrustedDeviceToken(token);
+  if (parsed) {
+    const uaHash = userAgent
+      ? crypto.createHash('sha256').update(`${userAgent.slice(0, 200)}:${secretKey}`).digest('hex')
+      : null;
+    const expiresAt = parsed.issuedAt + 30 * 24 * 60 * 60 * 1000;
+    await pool
+      .query(
+        `INSERT INTO admin_trusted_devices (device_id, user_agent_hash, issued_at, expires_at, revoked, last_used_at)
+         VALUES ($1, $2, $3, $4, FALSE, NOW())`,
+        [parsed.deviceId, uaHash, parsed.issuedAt, expiresAt]
+      )
+      .catch(() => {});
+  }
+  return token;
+}
+
+export async function revokeAdminTrustedDeviceAsync(token: string | undefined | null): Promise<void> {
+  const parsed = parseTrustedDeviceToken(token);
+  if (!parsed) return;
+  await ensureAdminSecurityTables();
+  try {
+    await pool.query('UPDATE admin_trusted_devices SET revoked = TRUE WHERE device_id = $1', [
+      parsed.deviceId,
+    ]);
+  } catch {}
 }
 
 export async function verifyAdminTrustedDeviceTokenAsync(
@@ -298,13 +299,34 @@ export async function verifyAdminTrustedDeviceTokenAsync(
     const state = await loadSecurityState();
     const secretKey = getSessionSecret();
     const adminPassword = getAdminPasswordEpochMaterial() || secretKey;
-    return verifyTrustedDeviceToken({
+    const sigOk = verifyTrustedDeviceToken({
       token,
       secretKey,
       adminPassword,
       minVersion: state.version,
       revokeBeforeMs: state.revokeBefore,
     });
+    if (!sigOk) return false;
+
+    const parsed = parseTrustedDeviceToken(token);
+    if (!parsed) return false;
+    const res = await pool.query(
+      'SELECT revoked, expires_at FROM admin_trusted_devices WHERE device_id = $1 LIMIT 1',
+      [parsed.deviceId]
+    );
+    if (!res.rows || res.rows.length === 0) {
+      return false;
+    }
+    const row = res.rows[0];
+    if (row.revoked === true || row.revoked === 1 || Number(row.expires_at) < Date.now()) {
+      return false;
+    }
+    await pool
+      .query('UPDATE admin_trusted_devices SET last_used_at = NOW() WHERE device_id = $1', [
+        parsed.deviceId,
+      ])
+      .catch(() => {});
+    return true;
   } catch {
     return false;
   }
@@ -312,25 +334,24 @@ export async function verifyAdminTrustedDeviceTokenAsync(
 
 export function isUserAdminAccount(
   email: string | null | undefined,
-  role?: string | null
+  role?: string | null,
+  emailVerified: boolean = false
 ): boolean {
-  if (role === 'admin') return true;
-  const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-  if (!adminEmail || !email) return false;
-  return email.trim().toLowerCase() === adminEmail;
+  return isUserAdminAccountPure(email, role, emailVerified);
 }
 
 /**
  * Determina exclusivamente en servidor si el navegador actual pertenece al administrador
- * (por sesión de cuenta ADMIN_EMAIL/admin, cookie admin_session o dispositivo confiable 30d).
+ * (por sesión de cuenta ADMIN_EMAIL verificada/admin, cookie admin_session o dispositivo confiable 30d).
  */
 export async function hasAdminShortcutAccessAsync(params: {
   email?: string | null;
   role?: string | null;
+  emailVerified?: boolean;
   adminSessionToken?: string | null;
   trustedDeviceToken?: string | null;
 }): Promise<boolean> {
-  if (isUserAdminAccount(params.email, params.role)) {
+  if (isUserAdminAccount(params.email, params.role, Boolean(params.emailVerified))) {
     return true;
   }
   if (params.adminSessionToken && (await verifyAdminSessionTokenAsync(params.adminSessionToken))) {

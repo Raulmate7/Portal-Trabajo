@@ -1,5 +1,6 @@
 import { unstable_cache } from 'next/cache';
 import pool from './db';
+import { escapeLikePattern } from './sqlUtils';
 
 export interface FilterOptions {
   query?: string;
@@ -45,16 +46,16 @@ export function buildJobFiltersWhere(
       params.push(ft);
       paramIndex++;
     } else {
-      const qLike = `%${filters.query.trim().toLowerCase()}%`;
-      whereSql += ` AND (LOWER(title) LIKE $${paramIndex} OR LOWER(company) LIKE $${paramIndex} OR LOWER(COALESCE(description_snippet, '')) LIKE $${paramIndex})`;
+      const qLike = `%${escapeLikePattern(filters.query.trim().toLowerCase())}%`;
+      whereSql += ` AND (LOWER(title) LIKE $${paramIndex} ESCAPE '\\' OR LOWER(company) LIKE $${paramIndex} ESCAPE '\\' OR LOWER(COALESCE(description_snippet, '')) LIKE $${paramIndex} ESCAPE '\\')`;
       params.push(qLike);
       paramIndex++;
     }
   }
 
   if (filters.location && filters.location.trim()) {
-    whereSql += ` AND LOWER(location) LIKE $${paramIndex}`;
-    params.push(`%${filters.location.trim().toLowerCase()}%`);
+    whereSql += ` AND LOWER(location) LIKE $${paramIndex} ESCAPE '\\'`;
+    params.push(`%${escapeLikePattern(filters.location.trim().toLowerCase())}%`);
     paramIndex++;
   }
 

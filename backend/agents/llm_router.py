@@ -76,6 +76,9 @@ def get_provider_limits(provider: str) -> tuple[int, int]:
 
 _EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+_IPV6_RE = re.compile(r"\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b|::1\b|(?:[0-9a-fA-F]{1,4}:){1,6}::[0-9a-fA-F]{0,4}")
+_ES_PHONE_RE = re.compile(r"(?:\+34[\s.-]?|0034[\s.-]?)[6789]\d{2}[\s.-]?\d{3}[\s.-]?\d{3}\b|\b[67]\d{2}[\s.-]?\d{3}[\s.-]?\d{3}\b")
+_DNI_NIE_RE = re.compile(r"\b(?:[XYZ]\d{7}[A-HJ-NP-TV-Z]|\d{8}[A-HJ-NP-TV-Z])\b", re.IGNORECASE)
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
 
 
@@ -88,10 +91,13 @@ def is_model_allowed(model_name: str) -> bool:
 
 
 def sanitize_pii_for_llm(text: str) -> str:
-    """Elimina emails, IPs y secretos antes de enviar texto a cualquier proveedor externo."""
+    """Elimina emails, IPs, teléfonos, DNI/NIE y secretos antes de enviar texto a cualquier proveedor externo."""
     cleaned = redact_secrets(text or "")
     cleaned = _EMAIL_RE.sub("[EMAIL_REDACTED]", cleaned)
     cleaned = _IPV4_RE.sub("[IP_REDACTED]", cleaned)
+    cleaned = _IPV6_RE.sub("[IPV6_REDACTED]", cleaned)
+    cleaned = _ES_PHONE_RE.sub("[PHONE_REDACTED]", cleaned)
+    cleaned = _DNI_NIE_RE.sub("[DNI_REDACTED]", cleaned)
     return cleaned
 
 

@@ -6,6 +6,7 @@ import { BASE_URL } from '@/lib/constants';
 import { verifyAdminSessionTokenAsync, verifyAdminTrustedDeviceTokenAsync } from '@/lib/adminAuth';
 import { isLikelyBotUserAgent, isPrefetchRequest } from '@/lib/metricsCollect';
 import { isSafePublicUrlWithDns } from '@/lib/urlSafetyServer';
+import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import RedirectClient from './RedirectClient';
 
 type Props = {
@@ -34,8 +35,8 @@ async function shouldCountRedirectClick(): Promise<boolean> {
       return false;
     }
     const cookieStore = await cookies();
-    const adminSession = cookieStore.get('admin_session')?.value;
-    const trustedDevice = cookieStore.get('admin_trusted_device')?.value;
+    const adminSession = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
+    const trustedDevice = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_trusted_device');
     if (
       (adminSession && (await verifyAdminSessionTokenAsync(adminSession))) ||
       (trustedDevice && (await verifyAdminTrustedDeviceTokenAsync(trustedDevice)))

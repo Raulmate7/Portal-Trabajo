@@ -11,7 +11,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   experimental: {
     serverActions: {
-      allowedOrigins: ['portalempleoit.com', 'www.portalempleoit.com', 'localhost:3000'],
+      allowedOrigins:
+        process.env.NODE_ENV !== 'production'
+          ? ['portalempleoit.com', 'www.portalempleoit.com', 'localhost:3000']
+          : ['portalempleoit.com', 'www.portalempleoit.com'],
     },
   },
   typescript: {

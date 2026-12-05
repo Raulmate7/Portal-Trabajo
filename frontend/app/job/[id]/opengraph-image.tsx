@@ -1,9 +1,8 @@
 import { ImageResponse } from 'next/og';
+import pool from '@/lib/db';
 
-// Edge Runtime: se sirve desde el CDN de Vercel más cercano al crawler.
-// No importamos 'pool' (mysql2) ya que no es compatible con Edge.
-// En su lugar llamamos directamente al proxy HTTP.
-export const runtime = 'edge';
+// SEC-2026-070: Runtime Node.js conectado directamente a MySQL local (sin proxy HTTP legado)
+export const runtime = 'nodejs';
 export const revalidate = 86400; // Cache 24 horas (CDN)
 
 
@@ -13,9 +12,6 @@ export const size = {
   height: 630,
 };
 export const contentType = 'image/png';
-
-const PROXY_URL = process.env.DB_PROXY_URL || 'https://mail.portalempleoit.com/db_proxy.php';
-const PROXY_TOKEN = process.env.DB_PROXY_TOKEN || '';
 
 /** Extrae de forma robusta el ID (numérico o UUID) de un slug o identificador */
 function extractJobId(slugOrId: string): string {
@@ -37,25 +33,13 @@ function extractJobId(slugOrId: string): string {
 }
 
 async function getJobById(id: string) {
-  if (!PROXY_TOKEN || !id) {
-    return null;
-  }
+  if (!id) return null;
   try {
-    const response = await fetch(PROXY_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Proxy-Token': PROXY_TOKEN,
-      },
-      body: JSON.stringify({
-        sql: 'SELECT title, title_es, company, location, salary FROM jobs WHERE id = ?',
-        params: [id],
-      }),
-    });
-
-    if (!response.ok) return null;
-    const data = await response.json();
-    return data?.rows?.[0] ?? null;
+    const res = await pool.query(
+      'SELECT title, title_es, company, location, salary FROM jobs WHERE id = $1 AND is_active = TRUE LIMIT 1',
+      [id]
+    );
+    return res.rows?.[0] ?? null;
   } catch {
     return null;
   }
@@ -118,106 +102,106 @@ export default async function Image({ params }: { params: Promise<{ id: string }
             </span>
           </div>
 
-        {/* Cuerpo principal (Detalle del Puesto) */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '16px',
-            maxWidth: '1000px',
-            margin: '40px 0',
-          }}
-        >
-          <span
+          {/* Cuerpo principal (Detalle del Puesto) */}
+          <div
             style={{
-              fontSize: '22px',
-              fontWeight: 600,
-              color: '#fbbf24',
-              textTransform: 'uppercase',
-              letterSpacing: '2px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '16px',
+              maxWidth: '1000px',
+              margin: '40px 0',
             }}
           >
-            {company}
-          </span>
-          <h1
+            <span
+              style={{
+                fontSize: '22px',
+                fontWeight: 600,
+                color: '#fbbf24',
+                textTransform: 'uppercase',
+                letterSpacing: '2px',
+              }}
+            >
+              {company}
+            </span>
+            <h1
+              style={{
+                fontSize: '60px',
+                fontWeight: 900,
+                lineHeight: 1.15,
+                color: 'white',
+                margin: 0,
+                padding: 0,
+              }}
+            >
+              {title}
+            </h1>
+          </div>
+
+          {/* Fila inferior con metadatos */}
+          <div
             style={{
-              fontSize: '60px',
-              fontWeight: 900,
-              lineHeight: 1.15,
-              color: 'white',
-              margin: 0,
-              padding: 0,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '24px',
+              width: '100%',
             }}
           >
-            {title}
-          </h1>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                background: 'rgba(255, 255, 255, 0.08)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                borderRadius: '12px',
+                padding: '12px 24px',
+                fontSize: '20px',
+                fontWeight: 600,
+                color: '#e2e8f0',
+              }}
+            >
+              <span style={{ marginRight: '8px' }}>📍</span>
+              {location}
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                background: 'rgba(251, 191, 36, 0.1)',
+                border: '1px solid rgba(251, 191, 36, 0.2)',
+                borderRadius: '12px',
+                padding: '12px 24px',
+                fontSize: '20px',
+                fontWeight: 700,
+                color: '#fbbf24',
+              }}
+            >
+              <span style={{ marginRight: '8px' }}>💰</span>
+              {salary}
+            </div>
+
+            <div
+              style={{
+                marginLeft: 'auto',
+                display: 'flex',
+                alignItems: 'center',
+                background: 'linear-gradient(to right, #4f46e5, #7c3aed)',
+                borderRadius: '12px',
+                padding: '12px 28px',
+                fontSize: '20px',
+                fontWeight: 700,
+                boxShadow: '0 4px 12px rgba(79, 70, 229, 0.3)',
+              }}
+            >
+              Postularse
+            </div>
+          </div>
         </div>
-
-        {/* Fila inferior con metadatos */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '24px',
-            width: '100%',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              background: 'rgba(255, 255, 255, 0.08)',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
-              borderRadius: '12px',
-              padding: '12px 24px',
-              fontSize: '20px',
-              fontWeight: 600,
-              color: '#e2e8f0',
-            }}
-          >
-            <span style={{ marginRight: '8px' }}>📍</span>
-            {location}
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              background: 'rgba(251, 191, 36, 0.1)',
-              border: '1px solid rgba(251, 191, 36, 0.2)',
-              borderRadius: '12px',
-              padding: '12px 24px',
-              fontSize: '20px',
-              fontWeight: 700,
-              color: '#fbbf24',
-            }}
-          >
-            <span style={{ marginRight: '8px' }}>💰</span>
-            {salary}
-          </div>
-
-          <div
-            style={{
-              marginLeft: 'auto',
-              display: 'flex',
-              alignItems: 'center',
-              background: 'linear-gradient(to right, #4f46e5, #7c3aed)',
-              borderRadius: '12px',
-              padding: '12px 28px',
-              fontSize: '20px',
-              fontWeight: 700,
-              boxShadow: '0 4px 12px rgba(79, 70, 229, 0.3)',
-            }}
-          >
-            Postularse
-          </div>
-        </div>
-      </div>
-    ),
-    {
-      ...size,
-    }
-  );
+      ),
+      {
+        ...size,
+      }
+    );
   } catch {
     return new ImageResponse(
       (

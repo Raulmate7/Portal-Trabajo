@@ -5,6 +5,7 @@ import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
 import { BASE_URL } from '@/lib/constants';
 import { isValidApiOrigin } from '@/lib/urlSafety';
 import { verifyTurnstileToken } from '@/lib/turnstile';
+import { getCurrentUser } from '@/lib/userAuth';
 import { PREMIUM_CANDIDATE_AMOUNT_CENTS } from '@/lib/pricingPlans';
 
 export async function POST(request: Request) {
@@ -21,11 +22,10 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json().catch(() => ({}));
-    if (body.turnstileToken || process.env.TURNSTILE_ENFORCE_CHECKOUT === 'true') {
-      const turnstileOk = await verifyTurnstileToken(body.turnstileToken, ip);
-      if (!turnstileOk) {
-        return NextResponse.json({ error: 'Verificación anti-bot fallida. Recarga e inténtalo de nuevo.' }, { status: 400 });
-      }
+    // SEC-2026-035: Exigir Turnstile de forma incondicional en endpoints de checkout
+    const turnstileOk = await verifyTurnstileToken(body.turnstileToken || body['cf-turnstile-response'], ip);
+    if (!turnstileOk) {
+      return NextResponse.json({ error: 'Verificación anti-bot fallida. Recarga e inténtalo de nuevo.' }, { status: 400 });
     }
     const { email, privacy_accepted } = body;
 
@@ -40,21 +40,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Por favor, proporciona un correo válido.' }, { status: 400 });
     }
 
-    // VULN-18: Comprobar suscripción activa previa para evitar facturación duplicada concurrente
-    const client = await pool.connect();
-    try {
-      const existingSub = await client.query(
-        "SELECT id, is_premium FROM subscribers WHERE email = $1 LIMIT 1",
-        [cleanEmail]
-      );
-      if (existingSub.rows && existingSub.rows.length > 0 && existingSub.rows[0].is_premium) {
-        return NextResponse.json(
-          { error: 'Esta dirección de correo ya cuenta con una suscripción activa a Candidato Premium.' },
-          { status: 409 }
+    // SEC-2026-024 + VULN-18: Solo informar 409 si la petición proviene del propio usuario autenticado
+    const authUser = await getCurrentUser().catch(() => null);
+    if (authUser && authUser.email.trim().toLowerCase() === cleanEmail) {
+      const client = await pool.connect();
+      try {
+        const existingSub = await client.query(
+          "SELECT id, is_premium FROM subscribers WHERE email = $1 LIMIT 1",
+          [cleanEmail]
         );
+        if (existingSub.rows && existingSub.rows.length > 0 && existingSub.rows[0].is_premium) {
+          return NextResponse.json(
+            { error: 'Esta dirección de correo ya cuenta con una suscripción activa a Candidato Premium.' },
+            { status: 409 }
+          );
+        }
+      } finally {
+        client.release();
       }
-    } finally {
-      client.release();
     }
 
     // Crear sesión de Stripe Checkout en modo Suscripción usando BASE_URL seguro

@@ -1,4 +1,5 @@
 import pool from './db';
+import { escapeLikePattern } from './sqlUtils';
 
 export interface TechDetail {
   label: string;
@@ -99,24 +100,26 @@ export async function calculateSalaryStats(tech: string, location: string, exper
     let sql = `
       SELECT salary, salary_min, salary_max, salary_currency, title
       FROM jobs
-      WHERE (
-        (salary IS NOT NULL AND salary != 'Consultar' AND salary != '')
-        OR salary_min IS NOT NULL
-        OR salary_max IS NOT NULL
-      )
+      WHERE is_active = TRUE
+        AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')
+        AND (
+          (salary IS NOT NULL AND salary != 'Consultar' AND salary != '')
+          OR salary_min IS NOT NULL
+          OR salary_max IS NOT NULL
+        )
     `;
     const params: any[] = [];
     let paramIndex = 1;
 
     if (cleanTech) {
-      sql += ` AND title ILIKE $${paramIndex}`;
-      params.push(`%${cleanTech}%`);
+      sql += ` AND title ILIKE $${paramIndex} ESCAPE '\\'`;
+      params.push(`%${escapeLikePattern(cleanTech)}%`);
       paramIndex++;
     }
 
     if (cleanLocation) {
-      sql += ` AND location ILIKE $${paramIndex}`;
-      params.push(`%${cleanLocation}%`);
+      sql += ` AND location ILIKE $${paramIndex} ESCAPE '\\'`;
+      params.push(`%${escapeLikePattern(cleanLocation)}%`);
       paramIndex++;
     }
 

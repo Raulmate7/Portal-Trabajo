@@ -22,11 +22,10 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json().catch(() => ({}));
-    if (body.turnstileToken || process.env.TURNSTILE_ENFORCE_CHECKOUT === 'true') {
-      const turnstileOk = await verifyTurnstileToken(body.turnstileToken, ip);
-      if (!turnstileOk) {
-        return NextResponse.json({ error: 'Verificación anti-bot fallida. Recarga e inténtalo de nuevo.' }, { status: 400 });
-      }
+    // SEC-2026-035: Verificación Turnstile incondicional en endpoints de checkout
+    const turnstileOk = await verifyTurnstileToken(body.turnstileToken || body['cf-turnstile-response'], ip);
+    if (!turnstileOk) {
+      return NextResponse.json({ error: 'Verificación anti-bot fallida. Recarga e inténtalo de nuevo.' }, { status: 400 });
     }
     const { company_name, company_email, plan = 'newsletter_sponsorship', privacy_accepted } = body;
 

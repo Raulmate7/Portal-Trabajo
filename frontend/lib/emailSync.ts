@@ -1,11 +1,33 @@
-import { resolveDomainSecret } from '@/lib/secrets';
+import { resolveDomainSecret } from './secrets';
 import crypto from 'crypto';
+
+export const GDPR_SUPPRESSION_REASONS = new Set(['gdpr_erasure', 'account_deleted_gdpr']);
+
+/**
+ * SEC-2026-031: Impide retirar bajas RGPD Art. 17 sin verificación de correo y acción autenticada del titular.
+ */
+export function canOverrideEmailSuppression(
+  reason: string | null | undefined,
+  opts: { emailVerified?: boolean; authenticatedUserAction?: boolean; doubleOptInConfirmed?: boolean }
+): boolean {
+  if (!reason) return true;
+  const normalized = reason.trim().toLowerCase();
+  if (!normalized) return true;
+  if (GDPR_SUPPRESSION_REASONS.has(normalized)) {
+    return Boolean(opts.emailVerified && opts.authenticatedUserAction);
+  }
+  return Boolean(
+    opts.doubleOptInConfirmed ||
+      (opts.authenticatedUserAction && opts.emailVerified)
+  );
+}
 
 interface SyncEmailParams {
   client: { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
   userId: number;
   email: string;
   enabled: boolean;
+  emailVerified?: boolean;
   clientIp: string;
   action: string;
   techKeywords?: string;
@@ -32,7 +54,42 @@ export async function syncEmailNotificationPreference(params: SyncEmailParams): 
     : 'weekly';
 
   if (params.enabled) {
-    // 1. Retirar de la lista de supresión si se había dado de baja previamente
+    // SEC-2026-026: No activar listas de correo ni modificar suscripciones existentes con correos sin verificar
+    if (!params.emailVerified) {
+      await params.client
+        .query('UPDATE users SET email_notifications_enabled = FALSE WHERE id = $1', [params.userId])
+        .catch(() => {});
+      return;
+    }
+
+    // SEC-2026-031: Comprobar razón de supresión antes de reactivar o borrar email_suppression_list
+    let suppressionReason: string | null = null;
+    try {
+      const supRes = await params.client.query(
+        'SELECT reason FROM email_suppression_list WHERE email_hash = $1 LIMIT 1',
+        [emailHash]
+      );
+      if (supRes.rows && supRes.rows.length > 0) {
+        suppressionReason = String(supRes.rows[0]?.reason || 'unsubscribe');
+      }
+    } catch {}
+
+    const authenticatedUserAction = params.action.startsWith('profile_');
+    if (
+      suppressionReason &&
+      !canOverrideEmailSuppression(suppressionReason, {
+        emailVerified: params.emailVerified,
+        authenticatedUserAction,
+      })
+    ) {
+      // No reactivar correos ni revelar estado de supresión a registros no verificados
+      await params.client
+        .query('UPDATE users SET email_notifications_enabled = FALSE WHERE id = $1', [params.userId])
+        .catch(() => {});
+      return;
+    }
+
+    // 1. Retirar de la lista de supresión solo si es baja ordinaria o usuario verificado autenticado
     try {
       await params.client.query('DELETE FROM email_suppression_list WHERE email_hash = $1', [emailHash]);
     } catch {}

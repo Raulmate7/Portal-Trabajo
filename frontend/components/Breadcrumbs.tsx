@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { BASE_URL } from '@/lib/constants';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 
 interface BreadcrumbItem {
   label: string;
@@ -26,7 +26,7 @@ export default function Breadcrumbs({ items }: Props) {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(jsonLd) }}
       />
       <nav
         className="mb-6 font-mono text-[13px] font-medium text-[var(--text-muted)]"

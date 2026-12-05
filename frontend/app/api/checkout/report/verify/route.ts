@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import stripe from '@/lib/stripe';
+import pool from '@/lib/db';
 import { generateReportToken } from '@/lib/reportToken';
+import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +14,12 @@ function maskEmail(emailStr: string): string {
 }
 
 export async function GET(request: NextRequest) {
+  const clientIp = getClientIp(request);
+  const rl = await checkoutLimiter.limitAsync(clientIp);
+  if (!rl.success) {
+    return NextResponse.json({ valid: false, error: 'Demasiadas peticiones.' }, { status: 429 });
+  }
+
   const { searchParams } = new URL(request.url);
   const sessionId = searchParams.get('session_id');
   const paypalTx = (searchParams.get('tx') || searchParams.get('PayerID') || '').trim();
@@ -50,6 +58,23 @@ export async function GET(request: NextRequest) {
 
     const safePlan = paypalPlan === 'enterprise' ? 'enterprise' : 'full';
     const expectedGross = safePlan === 'enterprise' ? 49 : 9.99;
+    let verifiedEmail = paypalEmail;
+
+    // SEC-2026-036: Fail-closed sobre receptor autorizado de PayPal
+    const expectedReceiver = (
+      process.env.PAYPAL_BUSINESS_EMAIL ||
+      process.env.PAYPAL_RECEIVER_EMAIL ||
+      process.env.PAYPAL_EMAIL ||
+      ''
+    )
+      .toLowerCase()
+      .trim();
+    if (!expectedReceiver) {
+      return NextResponse.json(
+        { valid: false, error: 'Cuenta receptora de PayPal no configurada en el servidor.' },
+        { status: 503 }
+      );
+    }
 
     try {
       const paypalHost = process.env.PAYPAL_ENV === 'sandbox' ? 'https://www.sandbox.paypal.com' : 'https://www.paypal.com';
@@ -89,10 +114,11 @@ export async function GET(request: NextRequest) {
       const paymentStatus = (pdtFields.get('payment_status') || '').toLowerCase();
       const currency = (pdtFields.get('mc_currency') || '').toUpperCase();
       const gross = Number.parseFloat(pdtFields.get('mc_gross') || '0');
-      const receiverEmail = (pdtFields.get('receiver_email') || '').toLowerCase();
-      const expectedReceiver = (process.env.PAYPAL_BUSINESS_EMAIL || process.env.PAYPAL_RECEIVER_EMAIL || '').toLowerCase().trim();
+      const receiverEmail = (pdtFields.get('receiver_email') || pdtFields.get('business') || '').toLowerCase();
+      const pdtPayerEmail = (pdtFields.get('payer_email') || '').trim().toLowerCase();
+      const itemLabel = `${pdtFields.get('item_name') || ''} ${pdtFields.get('item_name1') || ''} ${pdtFields.get('custom') || ''}`.toLowerCase();
 
-      if (paymentStatus && paymentStatus !== 'completed') {
+      if (paymentStatus !== 'completed') {
         return NextResponse.json(
           { valid: false, error: 'El pago en PayPal todavía no figura como completado.' },
           { status: 402 }
@@ -106,11 +132,51 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      if (expectedReceiver && receiverEmail !== expectedReceiver) {
+      if (receiverEmail !== expectedReceiver) {
         return NextResponse.json(
           { valid: false, error: 'El destinatario del pago en PayPal no coincide con la cuenta autorizada.' },
           { status: 403 }
         );
+      }
+
+      if (itemLabel.trim() && !itemLabel.includes('informe') && !itemLabel.includes('report')) {
+        return NextResponse.json(
+          { valid: false, error: 'La transacción de PayPal no corresponde a un informe de mercado.' },
+          { status: 403 }
+        );
+      }
+
+      if (pdtPayerEmail && EMAIL_REGEX.test(pdtPayerEmail)) {
+        verifiedEmail = pdtPayerEmail;
+      }
+
+      // Evitar reclamar la misma transacción PayPal con un correo distinto
+      const sessionKey = `pp_${paypalTx}`;
+      const dbClient = await pool.connect();
+      try {
+        const existing = await dbClient.query(
+          'SELECT email FROM report_downloads WHERE session_id = $1 LIMIT 1',
+          [sessionKey]
+        );
+        if (existing.rows && existing.rows.length > 0) {
+          const boundEmail = String(existing.rows[0]?.email || '').toLowerCase();
+          if (boundEmail && boundEmail !== verifiedEmail) {
+            return NextResponse.json(
+              { valid: false, error: 'Esta transacción PayPal ya está vinculada a otro titular.' },
+              { status: 403 }
+            );
+          }
+        } else {
+          await dbClient
+            .query(
+              `INSERT IGNORE INTO report_downloads (session_id, email, plan, download_count, max_downloads, last_downloaded_at)
+               VALUES ($1, $2, $3, 0, 5, NOW())`,
+              [sessionKey, verifiedEmail, safePlan]
+            )
+            .catch(() => {});
+        }
+      } finally {
+        dbClient.release();
       }
     } catch (pdtErr) {
       console.error('Error contactando con API PDT de PayPal:', pdtErr);
@@ -120,10 +186,10 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const token = generateReportToken(paypalEmail, safePlan, `pp_${paypalTx}`);
+    const token = generateReportToken(verifiedEmail, safePlan, `pp_${paypalTx}`);
     return NextResponse.json({
       valid: true,
-      email: maskEmail(paypalEmail),
+      email: maskEmail(verifiedEmail),
       plan: safePlan,
       downloadUrl: `/api/checkout/report/download?token=${encodeURIComponent(token)}`,
     });

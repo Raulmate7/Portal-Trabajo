@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { BASE_URL } from '@/lib/constants';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 
 interface Props {
   author: string;
@@ -64,7 +64,7 @@ export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMi
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(personJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(personJsonLd) }}
       />
       <div className="mt-10 pt-8 border-t border-[var(--border-subtle)]">
         {/* Metadata bar */}

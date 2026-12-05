@@ -20,5 +20,20 @@ MemoryMax=1G
 StandardOutput=append:/var/log/portal_empleo/portal-agents.log
 StandardError=append:/var/log/portal_empleo/portal-agents.log
 
+# SEC-2026-009: Sandboxing estricto de systemd (mínimo privilegio en runtime)
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/portal_empleo /var/log/portal_empleo /var/www/proyecto_empleo/backend
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0027
+
 [Install]
 WantedBy=multi-user.target

@@ -3,6 +3,19 @@ import { companyLogoLimiter, getClientIp } from '@/lib/rate-limit';
 
 const DOMAIN_REGEX = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*\.[a-z]{2,24}$/;
 
+// SEC-2026-046: Solo MIME raster seguros desde upstream (prohíbe SVG externos) y sandbox CSP estricto
+const ALLOWED_RASTER_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/gif',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+]);
+
+const LOGO_SANDBOX_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
 const MONOGRAM_PALETTE = [
   '#1d4ed8', '#0f766e', '#7c3aed', '#be123c',
   '#b45309', '#0369a1', '#4338ca', '#15803d',
@@ -23,6 +36,7 @@ function buildDeterministicMonogramSvg(domain: string): NextResponse {
       'Content-Type': 'image/svg+xml; charset=utf-8',
       'Cache-Control': 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=3600',
       'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': LOGO_SANDBOX_CSP,
     },
   });
 }
@@ -61,8 +75,9 @@ export async function GET(request: NextRequest) {
       return buildDeterministicMonogramSvg(rawDomain);
     }
 
-    const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
-    if (!contentType.startsWith('image/')) {
+    const rawContentType = (upstream.headers.get('content-type') || '').toLowerCase();
+    const mimeType = rawContentType.split(';')[0].trim();
+    if (!ALLOWED_RASTER_MIME_TYPES.has(mimeType)) {
       return buildDeterministicMonogramSvg(rawDomain);
     }
 
@@ -74,9 +89,10 @@ export async function GET(request: NextRequest) {
     return new NextResponse(buf, {
       status: 200,
       headers: {
-        'Content-Type': contentType,
+        'Content-Type': mimeType,
         'Cache-Control': 'public, max-age=604800, s-maxage=604800, stale-while-revalidate=86400',
         'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': LOGO_SANDBOX_CSP,
       },
     });
   } catch {

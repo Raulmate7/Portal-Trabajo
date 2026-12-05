@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { getNumericId } from '@/lib/slug';
+import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import {
   verifyAdminSessionTokenAsync,
   verifyAdminTrustedDeviceTokenAsync,
@@ -87,8 +88,8 @@ export async function POST(request: NextRequest) {
   }
 
   // Excluir tus propias sesiones de administrador y dispositivos confiables 30d
-  const adminSession = request.cookies.get('admin_session')?.value;
-  const trustedDevice = request.cookies.get('admin_trusted_device')?.value;
+  const adminSession = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_session');
+  const trustedDevice = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_trusted_device');
   if (
     (adminSession && (await verifyAdminSessionTokenAsync(adminSession))) ||
     (trustedDevice && (await verifyAdminTrustedDeviceTokenAsync(trustedDevice)))

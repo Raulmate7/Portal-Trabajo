@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import pool from '@/lib/db';
 import { ensureUserAuthTables, getCurrentUser } from '@/lib/userAuth';
+import { actionsRateLimiter, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,22 +52,38 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'No autorizado.' }, { status: 401 });
   }
 
+  const rateLimit = await actionsRateLimiter.limitKeyAsync(`saved_jobs_post:${user.id}:${getClientIp(request)}`);
+  if (!rateLimit.success) {
+    return rateLimitResponse(rateLimit);
+  }
+
   const rawBody = await request.json().catch(() => ({}));
   const parsed = syncSchema.safeParse(rawBody);
   if (!parsed.success) {
     return NextResponse.json({ success: false, error: 'Lista de ofertas inválida.' }, { status: 400 });
   }
 
+  const uniqueJobIds = Array.from(new Set(parsed.data.jobIds));
+  if (uniqueJobIds.length === 0) {
+    return NextResponse.json({ success: true, synced: 0 });
+  }
+
   await ensureUserAuthTables();
   const client = await pool.connect();
   try {
-    for (const jobId of parsed.data.jobIds) {
-      await client.query(
-        'INSERT IGNORE INTO user_saved_jobs (user_id, job_id, saved_at) VALUES ($1, $2, NOW())',
-        [user.id, jobId]
-      );
+    const placeholders: string[] = [];
+    const params: unknown[] = [];
+    for (const jobId of uniqueJobIds) {
+      const userParamIdx = params.length + 1;
+      const jobParamIdx = params.length + 2;
+      placeholders.push(`($${userParamIdx}, $${jobParamIdx}, NOW())`);
+      params.push(user.id, jobId);
     }
-    return NextResponse.json({ success: true, synced: parsed.data.jobIds.length });
+    await client.query(
+      `INSERT IGNORE INTO user_saved_jobs (user_id, job_id, saved_at) VALUES ${placeholders.join(', ')}`,
+      params
+    );
+    return NextResponse.json({ success: true, synced: uniqueJobIds.length });
   } finally {
     client.release();
   }
@@ -76,6 +93,11 @@ export async function DELETE(request: NextRequest) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ success: false, error: 'No autorizado.' }, { status: 401 });
+  }
+
+  const rateLimit = await actionsRateLimiter.limitKeyAsync(`saved_jobs_del:${user.id}:${getClientIp(request)}`);
+  if (!rateLimit.success) {
+    return rateLimitResponse(rateLimit);
   }
 
   const jobId = request.nextUrl.searchParams.get('jobId') || '';

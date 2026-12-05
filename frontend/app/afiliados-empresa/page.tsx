@@ -1,12 +1,19 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { registerRecruiterAffiliate } from '@/app/actions';
+import { getRecruiterAffiliateSession, registerRecruiterAffiliate } from '@/app/actions';
+import TurnstileWidget from '@/components/TurnstileWidget';
 
-export default function AfiliadosEmpresaPage() {
-  const [email, setEmail] = useState('');
+function AfiliadosEmpresaContent() {
+  const searchParams = useSearchParams();
+  const emailParam = searchParams.get('email') || '';
+  const tokenParam = searchParams.get('token') || '';
+
+  const [email, setEmail] = useState(emailParam);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [result, setResult] = useState<{
@@ -15,6 +22,44 @@ export default function AfiliadosEmpresaPage() {
     authenticated?: boolean;
   } | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (emailParam && tokenParam) {
+      if (typeof window !== 'undefined') {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('email');
+        url.searchParams.delete('token');
+        window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+      }
+      setLoading(true);
+      registerRecruiterAffiliate(emailParam, tokenParam)
+        .then((res) => {
+          if (res.success && res.code) {
+            setResult({
+              code: res.code,
+              referrals: res.referrals || [],
+              authenticated: !!res.authenticated,
+            });
+          } else if (res.error) {
+            setErrorMsg(res.error);
+          }
+        })
+        .catch(() => setErrorMsg('Error al verificar tu sesión de afiliado.'))
+        .finally(() => setLoading(false));
+    } else {
+      getRecruiterAffiliateSession()
+        .then((sess) => {
+          if (sess?.authenticated && sess.code) {
+            setResult({
+              code: sess.code,
+              referrals: sess.referrals || [],
+              authenticated: true,
+            });
+          }
+        })
+        .catch(() => {});
+    }
+  }, [emailParam, tokenParam]);
 
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
@@ -30,19 +75,7 @@ export default function AfiliadosEmpresaPage() {
     setResult(null);
 
     try {
-      let sessionToken = '';
-      try {
-        const saved = sessionStorage.getItem('recruiter_session') || localStorage.getItem('recruiter_session');
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed.email === email.trim().toLowerCase() && parsed.token) {
-            sessionToken = parsed.token;
-          }
-        }
-        localStorage.removeItem('recruiter_session');
-      } catch {}
-
-      const res = await registerRecruiterAffiliate(email.trim(), sessionToken);
+      const res = await registerRecruiterAffiliate(email.trim(), undefined, turnstileToken);
       if (res.success && res.code) {
         setResult({
           code: res.code,
@@ -52,7 +85,7 @@ export default function AfiliadosEmpresaPage() {
       } else {
         setErrorMsg(res.error || 'Ocurrió un error al unirse al programa.');
       }
-    } catch (err) {
+    } catch {
       setErrorMsg('Error de red. Inténtalo de nuevo.');
     } finally {
       setLoading(false);
@@ -163,6 +196,8 @@ export default function AfiliadosEmpresaPage() {
                   <p><strong>Derechos:</strong> Acceso, rectificación o supresión en <a href="mailto:contacto@portalempleoit.com" className="text-[var(--accent-primary)] underline">contacto@portalempleoit.com</a> (+ info en <Link href="/privacy" className="text-[var(--accent-primary)] underline">Política de Privacidad</Link>).</p>
                 </div>
 
+                <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
+
                 <button
                   type="submit"
                   disabled={loading}
@@ -241,5 +276,19 @@ export default function AfiliadosEmpresaPage() {
         </div>
       </section>
     </main>
+  );
+}
+
+export default function AfiliadosEmpresaPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[var(--bg-canvas)] flex items-center justify-center">
+          <div className="w-8 h-8 border-2 border-[var(--border-subtle)] border-t-[var(--accent-primary)] rounded-full animate-spin" />
+        </div>
+      }
+    >
+      <AfiliadosEmpresaContent />
+    </Suspense>
   );
 }

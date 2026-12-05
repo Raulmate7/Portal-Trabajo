@@ -8,6 +8,8 @@ import { requestGoogleIndexing } from '@/lib/googleIndexing';
 import { submitUrlsToIndexNow } from '@/lib/indexNow';
 import { getJobSlug, slugify } from '@/lib/slug';
 import { BASE_URL } from '@/lib/constants';
+import { escapeLikePattern } from '@/lib/sqlUtils';
+import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 
 export async function GET(req: NextRequest) {
   try {
@@ -16,7 +18,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Demasiadas peticiones' }, { status: 429 });
     }
     const cookieStore = await cookies();
-    const sessionToken = cookieStore.get('admin_session')?.value;
+    const sessionToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
     const isAuthenticated = await verifyAdminSessionTokenAsync(sessionToken);
     if (!isAuthenticated) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
@@ -31,8 +33,8 @@ export async function GET(req: NextRequest) {
     const params: any[] = [];
     let whereClause = "WHERE moderation_status IN ('pending_ai', 'flagged_ai')";
     if (q) {
-      whereClause += ' AND (LOWER(title) LIKE LOWER($1) OR LOWER(company) LIKE LOWER($2))';
-      const pattern = `%${q}%`;
+      whereClause += ` AND (LOWER(title) LIKE LOWER($1) ESCAPE '\\\\' OR LOWER(company) LIKE LOWER($2) ESCAPE '\\\\')`;
+      const pattern = `%${escapeLikePattern(q)}%`;
       params.push(pattern, pattern);
     }
 
@@ -78,7 +80,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Demasiadas peticiones' }, { status: 429 });
     }
     const cookieStore = await cookies();
-    const sessionToken = cookieStore.get('admin_session')?.value;
+    const sessionToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
     const isAuthenticated = await verifyAdminSessionTokenAsync(sessionToken);
 
     if (!isAuthenticated) {
@@ -86,22 +88,18 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    // BUG-003: jobs.id es un identificador de texto (UUID), no un entero.
+    // BUG-003 & SEC-2026-040: jobs.id es un identificador de texto; ignorar title/company del cliente y leer los reales de BD.
     const jobId = typeof body?.jobId === 'string' ? body.jobId.trim() : '';
     const action = body?.action;
-    const title = typeof body?.title === 'string' ? body.title : '';
-    const company = typeof body?.company === 'string' ? body.company : '';
 
     if (!/^[a-zA-Z0-9_-]{1,255}$/.test(jobId) || (action !== 'approve' && action !== 'reject')) {
       return NextResponse.json({ error: 'Parámetros inválidos' }, { status: 400 });
     }
 
-    // BUG-004: sin RETURNING (no soportado por MySQL). Se comprueba la existencia con un
-    // SELECT previo, fuera de la transaccion (compatible tambien con db_proxy.php).
     const existsRes = await pool.query(
       action === 'approve'
-        ? `SELECT id FROM jobs WHERE id = $1`
-        : `SELECT id FROM jobs WHERE id = $1 AND is_active = FALSE`,
+        ? `SELECT id, title, company, url_source FROM jobs WHERE id = $1 LIMIT 1`
+        : `SELECT id, title, company, url_source FROM jobs WHERE id = $1 AND is_active = FALSE LIMIT 1`,
       [jobId]
     );
     if (!existsRes.rows || existsRes.rows.length === 0) {
@@ -115,19 +113,45 @@ export async function POST(req: NextRequest) {
     try {
       await client.query('BEGIN');
 
+      const lockRes = await client.query(
+        action === 'approve'
+          ? `SELECT id, title, company, url_source FROM jobs WHERE id = $1 LIMIT 1 FOR UPDATE`
+          : `SELECT id, title, company, url_source FROM jobs WHERE id = $1 AND is_active = FALSE LIMIT 1 FOR UPDATE`,
+        [jobId]
+      );
+      if (!lockRes.rows || lockRes.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return NextResponse.json(
+          { error: action === 'approve' ? 'Oferta no encontrada' : 'Oferta pendiente no encontrada' },
+          { status: 404 }
+        );
+      }
+      const dbTitle = String(lockRes.rows[0]?.title || '');
+      const dbCompany = String(lockRes.rows[0]?.company || '');
+
       if (action === 'approve') {
         await client.query(
           `UPDATE jobs SET is_active = TRUE, moderation_status = 'manual_approved' WHERE id = $1`,
           [jobId]
         );
 
-        if (title && company) {
+        try {
           await client.query(
             `UPDATE sponsored_jobs
-             SET status = 'aprobado'
-             WHERE job_title = $1 AND company_name = $2 AND status = 'pendiente'`,
-            [title, company]
+             SET status = 'aprobado', job_id = COALESCE(job_id, $1)
+             WHERE status = 'pendiente'
+               AND (job_id = $1 OR (job_id IS NULL AND job_title = $2 AND company_name = $3))`,
+            [jobId, dbTitle, dbCompany]
           );
+        } catch {
+          if (dbTitle && dbCompany) {
+            await client.query(
+              `UPDATE sponsored_jobs
+               SET status = 'aprobado'
+               WHERE job_title = $1 AND company_name = $2 AND status = 'pendiente'`,
+              [dbTitle, dbCompany]
+            );
+          }
         }
       } else {
         await client.query(
@@ -135,13 +159,23 @@ export async function POST(req: NextRequest) {
           [jobId]
         );
 
-        if (title && company) {
+        try {
           await client.query(
             `UPDATE sponsored_jobs
              SET status = 'rechazado'
-             WHERE job_title = $1 AND company_name = $2 AND status = 'pendiente'`,
-            [title, company]
+             WHERE status = 'pendiente'
+               AND (job_id = $1 OR (job_id IS NULL AND job_title = $2 AND company_name = $3))`,
+            [jobId, dbTitle, dbCompany]
           );
+        } catch {
+          if (dbTitle && dbCompany) {
+            await client.query(
+              `UPDATE sponsored_jobs
+               SET status = 'rechazado'
+               WHERE job_title = $1 AND company_name = $2 AND status = 'pendiente'`,
+              [dbTitle, dbCompany]
+            );
+          }
         }
       }
 

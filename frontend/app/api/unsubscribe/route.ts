@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import crypto from 'crypto';
 import { getClientIp, unsubscribeLinkLimiter } from '@/lib/rate-limit';
+import { sendTransactionalEmail } from '@/lib/emailSender';
 
 export const dynamic = 'force-dynamic';
 
@@ -147,56 +148,63 @@ export async function POST(request: NextRequest) {
           { status: 503 }
         );
       }
-      const linkToken = crypto.createHmac('sha256', secret).update(email).digest('hex');
-      const baseUrl = getSafeSiteBaseUrl();
-      const unsubLink = `${baseUrl}/darse-de-baja?email=${encodeURIComponent(email)}&token=${linkToken}`;
-      const escapeHtml = (val: string) =>
-        val
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#039;');
-      const safeEmailHtml = escapeHtml(email);
-      const safeUnsubLinkHtml = escapeHtml(unsubLink);
-      const safeBaseUrlHtml = escapeHtml(baseUrl);
 
-      const resendApiKey = process.env.RESEND_API_KEY;
-      if (resendApiKey) {
-        try {
-          await fetch('https://api.resend.com/emails', {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${resendApiKey}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              from: process.env.EMAIL_FROM || 'Portal Trabajo IT <alertas@portalempleoit.com>',
-              to: email,
-              subject: 'Enlace para cancelar tu suscripción — Portal Trabajo IT',
-              html: `
-                <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px; background: #ffffff;">
-                  <h2 style="color: #4338ca; margin-top: 0;">Portal Trabajo IT</h2>
-                  <p style="color: #374151; font-size: 15px;">Hola,</p>
-                  <p style="color: #374151; font-size: 14px; line-height: 1.5;">
-                    Has solicitado darte de baja de las alertas de empleo para <strong>${safeEmailHtml}</strong>.
-                  </p>
-                  <div style="margin: 24px 0;">
-                    <a href="${safeUnsubLinkHtml}" style="background-color: #ef4444; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block; font-size: 14px;">
-                      Confirmar baja en 1 clic →
-                    </a>
-                  </div>
-                  <p style="color: #6b7280; font-size: 12px; border-top: 1px solid #f3f4f6; padding-top: 16px;">
-                    Si no has solicitado darte de baja, puedes ignorar este mensaje con total tranquilidad.<br/>
-                    Portal Trabajo IT · <a href="${safeBaseUrlHtml}/privacy" style="color: #4f46e5;">Política de Privacidad</a>
-                  </p>
-                </div>
-              `,
-            }),
-          });
-        } catch (emailErr) {
-          console.error('Error enviando enlace de baja por Resend:', emailErr);
+      // SEC-2026-034: Comprobar existencia real antes de disparar email saliente (evita correo bombing)
+      const checkClient = await pool.connect();
+      let isSubscribed = false;
+      try {
+        const subCheck = await checkClient.query(
+          'SELECT 1 FROM subscribers WHERE email = $1 AND is_active = TRUE LIMIT 1',
+          [email]
+        );
+        if (subCheck.rows && subCheck.rows.length > 0) {
+          isSubscribed = true;
         }
+      } catch {
+        isSubscribed = false;
+      } finally {
+        checkClient.release();
+      }
+
+      if (isSubscribed) {
+        const linkToken = crypto.createHmac('sha256', secret).update(email).digest('hex');
+        const baseUrl = getSafeSiteBaseUrl();
+        const unsubLink = `${baseUrl}/darse-de-baja?email=${encodeURIComponent(email)}&token=${linkToken}`;
+        const escapeHtml = (val: string) =>
+          val
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+        const safeEmailHtml = escapeHtml(email);
+        const safeUnsubLinkHtml = escapeHtml(unsubLink);
+        const safeBaseUrlHtml = escapeHtml(baseUrl);
+
+        await sendTransactionalEmail({
+          to: email,
+          from: process.env.EMAIL_FROM || 'Portal Trabajo IT <alertas@portalempleoit.com>',
+          subject: 'Enlace para cancelar tu suscripción — Portal Trabajo IT',
+          context: 'unsubscribe_request_link',
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px; background: #ffffff;">
+              <h2 style="color: #4338ca; margin-top: 0;">Portal Trabajo IT</h2>
+              <p style="color: #374151; font-size: 15px;">Hola,</p>
+              <p style="color: #374151; font-size: 14px; line-height: 1.5;">
+                Has solicitado darte de baja de las alertas de empleo para <strong>${safeEmailHtml}</strong>.
+              </p>
+              <div style="margin: 24px 0;">
+                <a href="${safeUnsubLinkHtml}" style="background-color: #ef4444; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block; font-size: 14px;">
+                  Confirmar baja en 1 clic →
+                </a>
+              </div>
+              <p style="color: #6b7280; font-size: 12px; border-top: 1px solid #f3f4f6; padding-top: 16px;">
+                Si no has solicitado darte de baja, puedes ignorar este mensaje con total tranquilidad.<br/>
+                Portal Trabajo IT · <a href="${safeBaseUrlHtml}/privacy" style="color: #4f46e5;">Política de Privacidad</a>
+              </p>
+            </div>
+          `,
+        });
       }
 
       return NextResponse.json({
@@ -242,8 +250,13 @@ export async function POST(request: NextRequest) {
       // Registrar en lista de supresión interna y audit log de consentimiento (BUG-063)
       const unsubEmailHash = crypto.createHash('sha256').update(email).digest('hex');
       try {
+        // SEC-2026-033: Upsert idempotente para no fallar con ER_DUP_ENTRY (HTTP 500) en reintentos/doble baja
         await client.query(
-          "INSERT INTO email_suppression_list (email_hash, reason, created_at) VALUES ($1, 'unsubscribe', NOW())",
+          `INSERT INTO email_suppression_list (email_hash, reason, created_at)
+           VALUES ($1, 'unsubscribe', NOW())
+           ON DUPLICATE KEY UPDATE
+             reason = IF(reason IN ('gdpr_erasure', 'account_deleted_gdpr'), reason, 'unsubscribe'),
+             created_at = NOW()`,
           [unsubEmailHash]
         );
       } catch (suppErr) {

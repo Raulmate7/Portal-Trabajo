@@ -310,6 +310,8 @@ class BaseAgentRunner:
         new_failures = prev_failures + 1
         tripped = new_failures >= CIRCUIT_BREAKER_THRESHOLD
         next_status = "paused" if tripped else "error"
+        safe_error_msg = redact_secrets(error_msg or "")[:500]
+        safe_error_trace = redact_secrets(error_trace or "")[-4000:]
         metrics_json = json.dumps(result.metrics, ensure_ascii=False, default=str) if (result and result.metrics) else None
 
         with conn.cursor() as cur:
@@ -333,7 +335,7 @@ class BaseAgentRunner:
                         result.items_succeeded if result else 0,
                         result.items_failed if result else 1,
                         metrics_json,
-                        error_trace,
+                        safe_error_trace,
                         run_id,
                     ),
                 )
@@ -350,7 +352,7 @@ class BaseAgentRunner:
                     total_runs = total_runs + 1
                 WHERE agent_key = %s AND lock_token = %s
                 """,
-                (next_status, error_msg, new_failures, self.agent_key, lock_token),
+                (next_status, safe_error_msg, new_failures, self.agent_key, lock_token),
             )
 
         if tripped:

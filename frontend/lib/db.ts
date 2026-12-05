@@ -1,5 +1,6 @@
 import mysql from 'mysql2/promise';
 import crypto from 'crypto';
+import fs from 'fs';
 
 /**
  * Pool de conexiones MySQL con capa de traducción y soporte opcional de proxy HTTP
@@ -85,16 +86,39 @@ if (!useProxy && globalForDb.__portalMysqlPool) {
 } else if (!useProxy) {
   const connectionLimit = Number(process.env.MYSQL_CONNECTION_LIMIT) || 25;
   const connectionString = process.env.DATABASE_URL;
-  // VULN-14: Forzar cifrado TLS/SSL en conexiones directas para prevenir sniffing de credenciales y datos en tránsito
-  const sslOptions = process.env.NODE_ENV === 'production' || process.env.MYSQL_SSL === 'true'
-    ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' }
-    : undefined;
+  const socketPath = (process.env.MYSQL_SOCKET_PATH || '').trim() || undefined;
+  const host = (process.env.MYSQL_HOST || 'localhost').trim();
+  const isLocalHost = host === 'localhost' || host === '127.0.0.1';
+
+  // SEC-2026-014: Prohibir desactivar la verificación de certificado TLS fuera de loopback/socket
+  if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.DB_SSL_REJECT_UNAUTHORIZED === 'false' &&
+    (!isLocalHost || process.env.MYSQL_SSL === 'true')
+  ) {
+    throw new Error('SEC-2026-014: DB_SSL_REJECT_UNAUTHORIZED=false está prohibido para conexiones TLS a MySQL en producción.');
+  }
+
+  let caPem: string | undefined;
+  const caPath = (process.env.MYSQL_SSL_CA || '').trim();
+  if (caPath && fs.existsSync(caPath)) {
+    caPem = fs.readFileSync(caPath, 'utf-8');
+  }
+
+  // VULN-14 & SEC-2026-014: En socket Unix local no hay tráfico por red; en TCP se exige TLS verificado por defecto.
+  const sslOptions =
+    !socketPath && (process.env.MYSQL_SSL === 'true' || !isLocalHost)
+      ? {
+          rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false',
+          ...(caPem ? { ca: caPem } : {}),
+        }
+      : undefined;
 
   poolConnection = connectionString
     ? mysql.createPool({
         uri: connectionString,
         connectionLimit,
-        queueLimit: 50, // Límite defensivo para prevenir desbordamiento de memoria por colas ilimitadas
+        queueLimit: 50,
         waitForConnections: true,
         connectTimeout: 5000,
         enableKeepAlive: true,
@@ -102,11 +126,10 @@ if (!useProxy && globalForDb.__portalMysqlPool) {
         ssl: sslOptions,
       })
     : mysql.createPool({
-        host: process.env.MYSQL_HOST || 'localhost',
+        ...(socketPath ? { socketPath } : { host, port: Number(process.env.MYSQL_PORT) || 3306 }),
         user: process.env.MYSQL_USER,
         password: process.env.MYSQL_PASSWORD,
         database: process.env.MYSQL_DATABASE,
-        port: Number(process.env.MYSQL_PORT) || 3306,
         connectionLimit,
         queueLimit: 50,
         waitForConnections: true,
@@ -114,7 +137,7 @@ if (!useProxy && globalForDb.__portalMysqlPool) {
         connectTimeout: 5000,
         enableKeepAlive: true,
         keepAliveInitialDelay: 10000,
-        ssl: sslOptions,
+        ...(sslOptions ? { ssl: sslOptions } : {}),
       });
   globalForDb.__portalMysqlPool = poolConnection;
 }

@@ -1,22 +1,36 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import TurnstileWidget from '@/components/TurnstileWidget';
 
 function RecuperarPasswordContent() {
   const searchParams = useSearchParams();
-  const token = searchParams.get('token') || '';
+  const rawToken = searchParams.get('token') || '';
   const lang = searchParams.get('lang') === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
   const queryParam = isEnglish ? '?lang=en' : '';
 
+  const [token, setToken] = useState(rawToken);
   const [email, setEmail] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (rawToken) {
+      setToken(rawToken);
+      if (typeof window !== 'undefined') {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('token');
+        window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+      }
+    }
+  }, [rawToken]);
 
   async function handleRequestReset(e: React.FormEvent) {
     e.preventDefault();
@@ -28,7 +42,7 @@ function RecuperarPasswordContent() {
       const res = await fetch('/api/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim() }),
+        body: JSON.stringify({ email: email.trim(), turnstileToken }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
@@ -169,6 +183,11 @@ function RecuperarPasswordContent() {
                 className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-[16px]"
               />
             </div>
+
+            <TurnstileWidget
+              onTokenChange={setTurnstileToken}
+              className="flex justify-center"
+            />
 
             {errorMsg && (
               <div role="alert" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)]">

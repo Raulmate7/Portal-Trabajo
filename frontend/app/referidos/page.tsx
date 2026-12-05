@@ -21,19 +21,19 @@ export default function ReferidosPage() {
     setCopied(false);
 
     try {
-      // Vector 8: Generación de enlace de referido seguro y cifrado en el servidor
-      const link = await getReferralLink(email.trim());
-      if (link) {
-        setReferralLink(link);
-      }
-
-      // Si existe un token de sesión previa activa en la pestaña, intentar enviarlo
+      // Si existe un token de sesión previa activa en la pestaña, enviarlo primero
       let token = "";
       try {
         const saved = sessionStorage.getItem("candidate_session_token");
         if (saved) token = saved;
         localStorage.removeItem("candidate_session_token");
       } catch {}
+
+      // Vector 8 & SEC-2026-032: Generación autenticada de enlace de referido cifrado en el servidor
+      const link = await getReferralLink(email.trim(), token);
+      if (link) {
+        setReferralLink(link);
+      }
 
       const res = await getReferralStats(email.trim(), token);
       setStats(res);

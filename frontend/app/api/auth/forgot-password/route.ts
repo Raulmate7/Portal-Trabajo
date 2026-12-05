@@ -4,14 +4,28 @@ import { z } from 'zod';
 import pool from '@/lib/db';
 import { getClientIp, passwordResetLimiter } from '@/lib/rate-limit';
 import { ensureUserAuthTables } from '@/lib/userAuth';
+import { verifyTurnstileToken } from '@/lib/turnstile';
+import { sendTransactionalEmail } from '@/lib/emailSender';
 
 export const dynamic = 'force-dynamic';
 
 const forgotSchema = z.object({
   email: z.string().trim().email('Introduce un correo electrónico válido.').max(255),
+  turnstileToken: z.string().optional(),
+  'cf-turnstile-response': z.string().optional(),
 });
 
+async function enforceConstantMinLatency(startedAt: number, targetMinMs: number = 360) {
+  const jitter = Math.floor(Math.random() * 45);
+  const elapsed = Date.now() - startedAt;
+  const remaining = targetMinMs + jitter - elapsed;
+  if (remaining > 0) {
+    await new Promise((resolve) => setTimeout(resolve, remaining));
+  }
+}
+
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   try {
     const clientIp = getClientIp(request);
     const ipLimit = await passwordResetLimiter.limitAsync(clientIp);
@@ -31,10 +45,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const tsToken = parsed.data.turnstileToken || parsed.data['cf-turnstile-response'];
+    const turnstileOk = await verifyTurnstileToken(tsToken, clientIp);
+    if (!turnstileOk) {
+      return NextResponse.json(
+        { success: false, error: 'Verificación anti-bot inválida o ausente.' },
+        { status: 403 }
+      );
+    }
+
     const cleanEmail = parsed.data.email.toLowerCase();
     const emailHash = crypto.createHash('sha256').update(cleanEmail).digest('hex');
     const emailLimit = await passwordResetLimiter.limitKeyAsync(`reset_${emailHash}`);
     if (!emailLimit.success) {
+      await enforceConstantMinLatency(startedAt);
       return NextResponse.json(
         { success: true, message: 'Si existe una cuenta con ese correo, te enviaremos instrucciones de recuperación.' }
       );
@@ -64,39 +88,32 @@ export async function POST(request: NextRequest) {
         const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
         const resetUrl = `${baseUrl}/recuperar-password?token=${encodeURIComponent(rawToken)}`;
 
-        if (process.env.RESEND_API_KEY) {
-          await fetch('https://api.resend.com/emails', {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              from: process.env.EMAIL_FROM || 'Portal Trabajo IT <no-reply@portalempleoit.com>',
-              to: cleanEmail,
-              subject: 'Restablecer contraseña — Portal Trabajo IT',
-              html: `
-                <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px;">
-                  <h2 style="color: #4338ca; margin-top: 0;">Recuperación de contraseña</h2>
-                  <p style="color: #374151; font-size: 14px; line-height: 1.5;">
-                    Hemos recibido una solicitud para restablecer la contraseña de tu cuenta en <strong>Portal Trabajo IT</strong>.
-                    Este enlace caduca en 30 minutos y solo puede usarse una vez.
-                  </p>
-                  <p style="margin: 24px 0;">
-                    <a href="${resetUrl}" style="background-color: #4f46e5; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold; display: inline-block;">
-                      Restablecer mi contraseña
-                    </a>
-                  </p>
-                  <p style="color: #6b7280; font-size: 12px;">
-                    Si no solicitaste este cambio, puedes ignorar este correo de forma segura.
-                  </p>
-                </div>
-              `,
-            }),
-          }).catch(() => {});
-        }
+        await sendTransactionalEmail({
+          to: cleanEmail,
+          from: process.env.EMAIL_FROM || 'Portal Trabajo IT <no-reply@portalempleoit.com>',
+          subject: 'Restablecer contraseña — Portal Trabajo IT',
+          context: 'auth_forgot_password',
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px;">
+              <h2 style="color: #4338ca; margin-top: 0;">Recuperación de contraseña</h2>
+              <p style="color: #374151; font-size: 14px; line-height: 1.5;">
+                Hemos recibido una solicitud para restablecer la contraseña de tu cuenta en <strong>Portal Trabajo IT</strong>.
+                Este enlace caduca en 30 minutos y solo puede usarse una vez.
+              </p>
+              <p style="margin: 24px 0;">
+                <a href="${resetUrl}" style="background-color: #4f46e5; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold; display: inline-block;">
+                  Restablecer mi contraseña
+                </a>
+              </p>
+              <p style="color: #6b7280; font-size: 12px;">
+                Si no solicitaste este cambio, puedes ignorar este correo de forma segura.
+              </p>
+            </div>
+          `,
+        });
       }
 
+      await enforceConstantMinLatency(startedAt);
       return NextResponse.json({
         success: true,
         message: 'Si existe una cuenta con ese correo, te hemos enviado un enlace para restablecer tu contraseña.',

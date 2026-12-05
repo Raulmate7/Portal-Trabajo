@@ -1,5 +1,6 @@
 import scrapy
 from datetime import datetime
+from logic.ssrf import is_safe_public_url
 
 class JobSpider(scrapy.Spider):
     name = "job_spider"
@@ -9,6 +10,8 @@ class JobSpider(scrapy.Spider):
         'USER_AGENT': 'PortalTrabajoITBot/1.0 (+https://portalempleoit.com/bot; bot@portalempleoit.com)',
         'ROBOTSTXT_OBEY': True,
         'DOWNLOAD_DELAY': 3,
+        'DOWNLOAD_MAXSIZE': 5 * 1024 * 1024,
+        'DOWNLOAD_TIMEOUT': 15,
         'CONCURRENT_REQUESTS_PER_DOMAIN': 1,
         'DEFAULT_REQUEST_HEADERS': {
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -40,6 +43,8 @@ class JobSpider(scrapy.Spider):
                 continue
             
             full_url = response.urljoin(relative_url)
+            if not is_safe_public_url(full_url, resolve_dns=False):
+                continue
             container = link.xpath('..//..') 
 
             # --- MEJORA: DETECCIÓN DE UBICACIÓN ---

@@ -44,40 +44,52 @@ export async function POST(request: NextRequest) {
     const client = await pool.connect();
 
     try {
-      const res = await client.query(
-        'SELECT user_id, expires_at, used_at FROM user_password_resets WHERE token_hash = $1 LIMIT 1',
-        [tokenHash]
+      // SEC-2026-025: Consumo atómico en transacción única evitando race condition check-then-act
+      const newHash = await hashPassword(parsed.data.newPassword);
+      await client.query('START TRANSACTION');
+
+      const claimRes = await client.query(
+        `UPDATE user_password_resets
+         SET used_at = NOW()
+         WHERE token_hash = $1 AND used_at IS NULL AND expires_at >= $2`,
+        [tokenHash, Date.now()]
       );
 
-      if (!res.rows || res.rows.length === 0) {
+      if (!claimRes.rowCount || claimRes.rowCount !== 1) {
+        await client.query('ROLLBACK').catch(() => {});
+        return NextResponse.json(
+          { success: false, error: 'El enlace de recuperación no es válido, ha caducado o ya fue utilizado.' },
+          { status: 400 }
+        );
+      }
+
+      const rowRes = await client.query(
+        'SELECT user_id FROM user_password_resets WHERE token_hash = $1 LIMIT 1',
+        [tokenHash]
+      );
+      const userId = Number(rowRes.rows?.[0]?.user_id || 0);
+      if (!userId) {
+        await client.query('ROLLBACK').catch(() => {});
         return NextResponse.json(
           { success: false, error: 'El enlace de recuperación no es válido.' },
           { status: 400 }
         );
       }
 
-      const row = res.rows[0];
-      if (row.used_at || Number(row.expires_at) < Date.now()) {
-        return NextResponse.json(
-          { success: false, error: 'El enlace de recuperación ha caducado o ya fue utilizado.' },
-          { status: 400 }
-        );
-      }
-
-      const newHash = await hashPassword(parsed.data.newPassword);
-      const userId = Number(row.user_id);
-
       await client.query(
         'UPDATE users SET password_hash = $1, session_version = session_version + 1 WHERE id = $2',
         [newHash, userId]
       );
-      await client.query('UPDATE user_password_resets SET used_at = NOW() WHERE token_hash = $1', [tokenHash]);
       await client.query('UPDATE user_sessions SET revoked = TRUE WHERE user_id = $1', [userId]);
+      await client.query('COMMIT');
 
       return NextResponse.json({
         success: true,
         message: 'Tu contraseña se ha actualizado correctamente. Ya puedes iniciar sesión.',
       });
+    } catch (txErr) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw txErr;
     } finally {
       client.release();
     }

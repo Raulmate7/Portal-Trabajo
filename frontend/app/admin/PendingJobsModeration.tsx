@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { getSafeRedirectUrl } from '@/lib/urlSafety';
 
 export interface PendingJobItem {
   id: string;
@@ -161,11 +162,12 @@ export default function PendingJobsModeration({
                     <span>
                       Enviada: {new Date(job.created_at).toLocaleString('es-ES')}
                     </span>
-                    {job.url_source && (
+                    {job.url_source && getSafeRedirectUrl(job.url_source, '') !== '' && (
                       <a
-                        href={job.url_source}
+                        href={getSafeRedirectUrl(job.url_source, '#')}
                         target="_blank"
                         rel="noopener noreferrer"
+                        referrerPolicy="no-referrer"
                         className="text-[var(--accent-primary)] hover:underline font-medium truncate max-w-xs"
                       >
                         Ver enlace de candidatura ↗

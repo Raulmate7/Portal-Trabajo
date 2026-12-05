@@ -6,7 +6,7 @@ import { getClientIp, userLoginLimiter } from '@/lib/rate-limit';
 import {
   createAndPersistUserSession,
   ensureUserAuthTables,
-  USER_SESSION_COOKIE_NAME,
+  getUserSessionCookieName,
   verifyPassword,
 } from '@/lib/userAuth';
 
@@ -107,7 +107,7 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      response.cookies.set(USER_SESSION_COOKIE_NAME, session.token, {
+      response.cookies.set(getUserSessionCookieName(), session.token, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',

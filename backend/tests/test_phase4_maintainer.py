@@ -168,18 +168,22 @@ class TestPhase4Maintainer(unittest.TestCase):
             (fake_backend / "scrapers").mkdir(parents=True)
             scraper_file = fake_backend / "scrapers" / "himalayas.py"
             scraper_file.write_text("# patched bad code\n", encoding="utf-8")
-            backup_file = tmp_path / "backup_himalayas.py"
-            backup_file.write_text("# original clean code\n", encoding="utf-8")
+            forensics_dir = tmp_path / "forensics"
+            forensics_dir.mkdir(parents=True)
+            backup_file = forensics_dir / "backup_himalayas.py"
+            valid_backup = "def get_himalayas_jobs():\n    return []\n"
+            backup_file.write_text(valid_backup, encoding="utf-8")
 
             det = json.dumps({"source": "Himalayas", "rel_path": "scrapers/himalayas.py", "backup_path": str(backup_file)})
             cursor = FakeCursor(fetchall_queue=[[(77, det)]])
             conn = FakeConnection(cursor)
 
-            with patch("agents.maintainer.BACKEND_DIR", fake_backend):
+            with patch.dict(os.environ, {"PORTAL_RUNTIME_DIR": str(tmp)}), \
+                 patch("agents.maintainer.BACKEND_DIR", fake_backend):
                 rolled = _rollback_failed_mode_b_if_needed(conn, {"Himalayas"})
 
             self.assertEqual(rolled, ["Himalayas"])
-            self.assertEqual(scraper_file.read_text(encoding="utf-8"), "# original clean code\n")
+            self.assertEqual(scraper_file.read_text(encoding="utf-8"), valid_backup)
             self.assertTrue(any(p and "mode_b_auto_rollback" in p for _, p in cursor.executed))
 
     def test_mode_a_creates_postmortem_and_opens_pr(self):

@@ -3,12 +3,14 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { isSafeStripeRedirectUrl } from '@/lib/urlSafety';
+import TurnstileWidget from '@/components/TurnstileWidget';
 
 export default function PublicidadPage() {
   // Form newsletter sponsor states
   const [companyName, setCompanyName] = useState('');
   const [companyEmail, setCompanyEmail] = useState('');
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -32,6 +34,7 @@ export default function PublicidadPage() {
           company_name: companyName.trim(),
           company_email: companyEmail.trim().toLowerCase(),
           privacy_accepted: true,
+          turnstileToken,
         }),
       });
 
@@ -223,6 +226,8 @@ export default function PublicidadPage() {
               <p className="font-medium text-[var(--text-primary)]">Información básica sobre protección de datos (RGPD Art. 13):</p>
               <p><strong>Responsable:</strong> Portal Trabajo IT (<Link href="/aviso-legal" className="underline text-[var(--accent-primary)]">ver datos</Link>). <strong>Finalidad:</strong> Gestión de la contratación publicitaria, cobro y facturación fiscal. <strong>Legitimación:</strong> Ejecución de contrato (Art. 6.1.b RGPD) y obligación tributaria (Art. 6.1.c RGPD). <strong>Destinatarios:</strong> Stripe Payments Europe Ltd. y Administración Tributaria. <strong>Derechos:</strong> Acceso, rectificación y supresión en contacto@portalempleoit.com.</p>
             </div>
+
+            <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
 
             <button
               type="submit"

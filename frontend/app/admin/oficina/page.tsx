@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { verifyAdminSessionTokenAsync } from '@/lib/adminAuth';
+import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import AdminLoginForm from '../AdminLoginForm';
 import OficinaClient from './OficinaClient';
 
@@ -12,7 +13,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function AdminOficinaPage() {
   const cookieStore = await cookies();
-  const sessionToken = cookieStore.get('admin_session')?.value;
+  const sessionToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
   const isAuthorized = await verifyAdminSessionTokenAsync(sessionToken);
 
   if (!isAuthorized) {

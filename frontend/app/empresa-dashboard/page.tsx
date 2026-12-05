@@ -3,7 +3,8 @@
 import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { generateRecruiterLoginLink, getRecruiterJobs, revokeSecureToken } from '@/app/actions';
+import { generateRecruiterLoginLink, getRecruiterJobs, logoutRecruiterSession } from '@/app/actions';
+import TurnstileWidget from '@/components/TurnstileWidget';
 
 interface JobMetric {
   id: string;
@@ -33,6 +34,7 @@ function EmpresaDashboardContent() {
 
   const [activeEmail, setActiveEmail] = useState(emailParam);
   const [emailInput, setEmailInput] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -50,8 +52,6 @@ function EmpresaDashboardContent() {
   useEffect(() => {
     if (emailParam && tokenParam) {
       loadDashboard(emailParam, tokenParam);
-      // Vector 14: Limpiar token y email de la URL del navegador inmediatamente tras leerlos
-      // para evitar filtración vía cabecera HTTP Referer, historial o captura de pantalla.
       if (typeof window !== 'undefined') {
         const url = new URL(window.location.href);
         url.searchParams.delete('token');
@@ -59,47 +59,30 @@ function EmpresaDashboardContent() {
         window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
       }
     } else {
-      // Intentar auto-login solo durante la sesión activa de la pestaña (sessionStorage, no localStorage permanente)
-      const savedSession = sessionStorage.getItem('recruiter_session') || localStorage.getItem('recruiter_session');
-      if (savedSession) {
-        try {
-          const { email, token } = JSON.parse(savedSession);
-          if (email && token) {
-            loadDashboard(email, token);
-          }
-        } catch (e) {
-          sessionStorage.removeItem('recruiter_session');
-        } finally {
-          // Limpiar cualquier residuo de token en localStorage permanente (Vector 15)
-          localStorage.removeItem('recruiter_session');
-        }
-      }
+      loadDashboard();
     }
   }, [emailParam, tokenParam]);
 
-  async function loadDashboard(email: string, token: string) {
+  async function loadDashboard(email?: string, token?: string) {
     setLoadingData(true);
     setErrorMsg('');
     try {
       const res = await getRecruiterJobs(email, token);
       if (res.success) {
-        const activeToken = res.sessionToken || token;
-        setActiveEmail(email);
+        setActiveEmail(res.email || email || '');
         setJobs(res.jobs || []);
         setSponsoredJobs(res.sponsoredJobs || []);
         setAuthenticated(true);
-        // Guardar sesión exclusivamente en sessionStorage con el token rotado (Vector 15 y 18)
-        sessionStorage.setItem('recruiter_session', JSON.stringify({ email, token: activeToken }));
-        // Purgar almacenamiento persistente por seguridad (Vector 15)
-        localStorage.removeItem('recruiter_session');
       } else {
-        setErrorMsg(res.error || 'Acceso denegado.');
+        if (email && token) {
+          setErrorMsg(res.error || 'Acceso denegado.');
+        }
         setAuthenticated(false);
-        sessionStorage.removeItem('recruiter_session');
-        localStorage.removeItem('recruiter_session');
       }
-    } catch (e) {
-      setErrorMsg('Error de red al cargar el panel de empresa.');
+    } catch {
+      if (email && token) {
+        setErrorMsg('Error de red al cargar el panel de empresa.');
+      }
       setAuthenticated(false);
     } finally {
       setLoadingData(false);
@@ -115,7 +98,7 @@ function EmpresaDashboardContent() {
     setErrorMsg('');
 
     try {
-      const res = await generateRecruiterLoginLink(emailInput.trim());
+      const res = await generateRecruiterLoginLink(emailInput.trim(), turnstileToken);
       if (res.success) {
         setStatusMsg(res.message);
       } else {
@@ -128,16 +111,8 @@ function EmpresaDashboardContent() {
     }
   }
 
-  const handleLogout = () => {
-    try {
-      const saved = sessionStorage.getItem('recruiter_session');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed?.token) revokeSecureToken(parsed.token).catch(() => {});
-      }
-    } catch {}
-    sessionStorage.removeItem('recruiter_session');
-    localStorage.removeItem('recruiter_session');
+  const handleLogout = async () => {
+    await logoutRecruiterSession().catch(() => {});
     router.push('/empresa-dashboard');
     setActiveEmail('');
     setAuthenticated(false);
@@ -214,6 +189,8 @@ function EmpresaDashboardContent() {
                   className="w-full px-3.5 py-2.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--border-accent)] focus:ring-2 focus:ring-[var(--accent-tint)] transition-colors text-sm"
                 />
               </div>
+
+              <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
 
               <button
                 type="submit"

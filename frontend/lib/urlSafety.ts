@@ -211,6 +211,37 @@ export function isSafeStripeRedirectUrl(rawUrl: unknown): boolean {
 }
 
 /**
+ * SEC-2026-051: Expresión de URIs seguras para Markdown (bloquea //evil.com, javascript:, data:, etc.).
+ */
+export const SAFE_MARKDOWN_URI_RE = /^(?:(?:https?|mailto|tel):|\/(?!\/)|#)/i;
+
+/**
+ * SEC-2026-051: Sanitiza enlaces inline de Markdown rechazando URIs protocol-relative (`//`)
+ * y esquemas inseguros, indicando si es enlace externo para añadir `nofollow ugc`.
+ */
+export function sanitizeMarkdownLinkUrl(rawUrl: string): { safeHref: string; isExternal: boolean } {
+  const trimmed = (rawUrl || '').trim();
+  if (
+    !trimmed ||
+    /[\r\n\x00-\x1f\x7f]/.test(trimmed) ||
+    trimmed.startsWith('//') ||
+    trimmed.startsWith('/\\') ||
+    trimmed.startsWith('\\')
+  ) {
+    return { safeHref: '#', isExternal: false };
+  }
+  const isSafe = SAFE_MARKDOWN_URI_RE.test(trimmed);
+  if (!isSafe) {
+    return { safeHref: '#', isExternal: false };
+  }
+  const safeHref = encodeURI(trimmed.replace(/["'<>]/g, ''));
+  return {
+    safeHref,
+    isExternal: /^https?:\/\//i.test(safeHref),
+  };
+}
+
+/**
  * VULN-30: Valida que la cabecera Origin o Referer de la petición proceda
  * del dominio legítimo de la aplicación para mitigar CSRF y cross-origin checkout abuse.
  */
@@ -224,7 +255,11 @@ export function isValidApiOrigin(request: Request, allowedBaseUrl: string): bool
   try {
     const originHost = new URL(origin).host.toLowerCase();
     const baseHost = new URL(allowedBaseUrl).host.toLowerCase();
-    return originHost === baseHost || originHost === 'localhost:3000' || originHost === '127.0.0.1:3000';
+    if (originHost === baseHost) return true;
+    if (process.env.NODE_ENV !== 'production') {
+      return originHost === 'localhost:3000' || originHost === '127.0.0.1:3000';
+    }
+    return false;
   } catch {
     return false;
   }

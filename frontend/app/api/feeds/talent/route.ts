@@ -1,8 +1,13 @@
+import { NextRequest } from 'next/server';
 import pool from '@/lib/db';
 import { BASE_URL } from '@/lib/constants';
 import { getJobSlug } from '@/lib/slug';
+import { getClientIp, jobsApiLimiter, rateLimitResponse } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
+
+const FEED_CACHE_TTL_MS = 10 * 60 * 1000;
+let cachedTalentFeed: { xml: string; expiresAt: number } | null = null;
 
 function cleanCdata(text: string | null | undefined): string {
   if (!text) return '';
@@ -11,7 +16,21 @@ function cleanCdata(text: string | null | undefined): string {
   return clean.replace(/\]\]>/g, ']]]]><![CDATA[>');
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const rateLimit = await jobsApiLimiter.limitKeyAsync(`feed_talent:${getClientIp(request)}`);
+  if (!rateLimit.success) {
+    return rateLimitResponse(rateLimit);
+  }
+
+  if (cachedTalentFeed && Date.now() < cachedTalentFeed.expiresAt) {
+    return new Response(cachedTalentFeed.xml, {
+      headers: {
+        'Content-Type': 'application/xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=1800, s-maxage=1800',
+      },
+    });
+  }
+
   const client = await pool.connect();
   try {
     const res = await client.query(
@@ -60,6 +79,8 @@ export async function GET() {
 <publisher>
   ${talentItems}
 </publisher>`;
+
+    cachedTalentFeed = { xml, expiresAt: Date.now() + FEED_CACHE_TTL_MS };
 
     return new Response(xml, {
       headers: {

@@ -12,6 +12,7 @@ import {
   isSameSiteBrowserOrigin,
 } from '@/lib/metricsCollect';
 import { getClientIp, metricsCollectLimiter } from '@/lib/rate-limit';
+import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,8 +34,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Rate limited' }, { status: 429 });
   }
 
-  const adminSession = request.cookies.get('admin_session')?.value;
-  const trustedDevice = request.cookies.get('admin_trusted_device')?.value;
+  const adminSession = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_session');
+  const trustedDevice = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_trusted_device');
   if (
     (adminSession && (await verifyAdminSessionTokenAsync(adminSession))) ||
     (trustedDevice && (await verifyAdminTrustedDeviceTokenAsync(trustedDevice)))
@@ -73,10 +74,13 @@ export async function POST(request: NextRequest) {
   // Sin cookies, sin IPs y sin datos personales (RGPD-by-design)
   try {
     if (eventType === 'view') {
-      await pool.query(
+      const upd = await pool.query(
         `UPDATE blog_posts SET views_count = views_count + 1 WHERE slug = $1`,
         [slug]
       );
+      if (!upd.rowCount || upd.rowCount < 1) {
+        return NextResponse.json({ error: 'Post not found' }, { status: 404 });
+      }
       await pool.query(
         `INSERT INTO blog_post_metrics_daily (slug, metric_date, internal_views)
          VALUES ($1, CURDATE(), 1)
@@ -84,10 +88,13 @@ export async function POST(request: NextRequest) {
         [slug]
       );
     } else {
-      await pool.query(
+      const upd = await pool.query(
         `UPDATE blog_posts SET cta_clicks_count = cta_clicks_count + 1 WHERE slug = $1`,
         [slug]
       );
+      if (!upd.rowCount || upd.rowCount < 1) {
+        return NextResponse.json({ error: 'Post not found' }, { status: 404 });
+      }
       await pool.query(
         `INSERT INTO blog_post_metrics_daily (slug, metric_date, cta_job_clicks)
          VALUES ($1, CURDATE(), 1)

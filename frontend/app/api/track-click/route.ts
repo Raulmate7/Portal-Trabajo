@@ -71,10 +71,9 @@ function getSanitizedRedirect(redirectParam: string, requestUrl: string): string
     const defaultAllowedHosts = [
       'portalempleoit.com',
       'www.portalempleoit.com',
-      'localhost',
-      '127.0.0.1',
+      ...(process.env.NODE_ENV !== 'production' ? ['localhost', '127.0.0.1'] : []),
       'trk.udemy.com',
-      'udemy.com'
+      'udemy.com',
     ];
 
     const allAllowedHosts = new Set([...configuredHosts, ...defaultAllowedHosts]);

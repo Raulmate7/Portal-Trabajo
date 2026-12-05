@@ -507,28 +507,50 @@ def _rollback_failed_mode_b_if_needed(conn: Any, failing_sources: set[str]) -> l
             det = json.loads(raw_det) if isinstance(raw_det, str) else dict(raw_det)
         except Exception:
             continue
-        source_name = det.get("source")
-        backup_file = Path(str(det.get("backup_path") or ""))
+        source_name = str(det.get("source") or "")
+        raw_backup = str(det.get("backup_path") or "").strip()
         target_rel = str(det.get("rel_path") or "")
-        if not source_name or source_name not in failing_sources or det.get("rolled_back"):
+        if not source_name or source_name not in failing_sources or det.get("rolled_back") or not raw_backup:
             continue
-        if _is_safe_scraper_relpath(target_rel) and backup_file.is_file():
-            dest = BACKEND_DIR / target_rel
-            dest.write_text(backup_file.read_text(encoding="utf-8"), encoding="utf-8")
-            det["rolled_back"] = True
-            with conn.cursor() as cur:
-                cur.execute("UPDATE agent_events SET details_json = %s WHERE id = %s", (json.dumps(det), ev_id))
-            record_agent_event(
-                conn,
-                "watchdog_maintainer",
-                "warn",
-                "mode_b_auto_rollback",
-                f"Auto-rollback Modo B ejecutado sobre {target_rel} tras persistir fallo en {source_name}",
-                details={"source": source_name, "rel_path": target_rel},
-                requires_human_review=True,
-                telegram_delivery="queued_window",
-            )
-            rolled_back.append(source_name)
+        spec = SCRAPER_SOURCE_MAP.get(source_name)
+        if not spec or not _is_safe_scraper_relpath(target_rel):
+            continue
+
+        backup_file = Path(raw_backup)
+        forensics_root = _forensics_dir().resolve()
+        try:
+            resolved_backup = backup_file.resolve(strict=True)
+            in_forensics = resolved_backup.is_relative_to(forensics_root)
+        except Exception:
+            in_forensics = False
+
+        if backup_file.is_symlink() or not in_forensics or not resolved_backup.is_file():
+            continue
+
+        restored_code = resolved_backup.read_text(encoding="utf-8")
+        valid_ast, _ = _validate_patched_python(restored_code, spec[1])
+        if not valid_ast:
+            continue
+
+        dest = (BACKEND_DIR / target_rel).resolve()
+        if not dest.is_relative_to((BACKEND_DIR / "scrapers").resolve()):
+            continue
+
+        dest.write_text(restored_code, encoding="utf-8")
+        det["rolled_back"] = True
+        with conn.cursor() as cur:
+            cur.execute("UPDATE agent_events SET details_json = %s WHERE id = %s", (json.dumps(det), ev_id))
+        record_agent_event(
+            conn,
+            "watchdog_maintainer",
+            "warn",
+            "mode_b_auto_rollback",
+            f"Auto-rollback Modo B ejecutado sobre {target_rel} tras persistir fallo en {source_name}",
+            details={"source": source_name, "rel_path": target_rel},
+            requires_human_review=True,
+            telegram_delivery="queued_window",
+        )
+        rolled_back.append(source_name)
     return rolled_back
 
 
@@ -643,25 +665,23 @@ def execute_mode_b_for_scraper(
 
 
 def _open_github_autofix_pr(branch_name: str, pm_rel_path: str, pm_content: str, title: str, body: str) -> Optional[str]:
-    """Crea una rama autofix/* en worktree temporal y abre PR sin exponer el PAT en argv."""
+    """Crea una rama autofix/* en worktree temporal y abre PR usando extraheader en memoria sin credenciales en argv o disco."""
     pat = (os.getenv("GITHUB_AUTOFIX_PAT") or os.getenv("GITHUB_TOKEN") or "").strip()
     if not pat:
         return None
 
+    import base64
+
     repo_slug = (os.getenv("GITHUB_REPOSITORY") or "Raulmate7/Portal-Trabajo").strip()
+    basic_token = base64.b64encode(f"x-access-token:{pat}".encode("utf-8")).decode("ascii")
     with tempfile.TemporaryDirectory(prefix="portal_mode_a_") as tmp_dir:
         tmp_repo = Path(tmp_dir) / "repo"
-        askpass_script = Path(tmp_dir) / "git_askpass.sh"
-        askpass_script.write_text(
-            "#!/bin/sh\ncase \"$1\" in\n*Username*) printf '%s\\n' 'x-access-token' ;;\n*) printf '%s\\n' \"$PORTAL_GIT_ASKPASS_TOKEN\" ;;\nesac\n",
-            encoding="utf-8",
-        )
-        os.chmod(askpass_script, stat.S_IRWXU)
         git_env = {
             **os.environ,
             "GIT_TERMINAL_PROMPT": "0",
-            "GIT_ASKPASS": str(askpass_script),
-            "PORTAL_GIT_ASKPASS_TOKEN": pat,
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+            "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic_token}",
         }
         clone_url = f"https://github.com/{repo_slug}.git"
         res_clone = subprocess.run(

@@ -9,10 +9,11 @@ import {
   updateSubscriberPreferences,
   getReferralStats,
   getReferralLink,
-  revokeSecureToken,
+  logoutMagicSession,
 } from '@/app/actions';
 import AdBanner from '@/components/AdBanner';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
+import TurnstileWidget from '@/components/TurnstileWidget';
 import { getJobSlug } from '@/lib/slug';
 
 interface SubscriberData {
@@ -97,6 +98,7 @@ function MiPerfilContent() {
   const [passwordErr, setPasswordErr] = useState('');
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [magicTurnstileToken, setMagicTurnstileToken] = useState('');
 
   const parseTechPrefs = (sub: SubscriberData) => {
     let kws: string[] = [];
@@ -240,7 +242,7 @@ function MiPerfilContent() {
         if (refRes.success) setReferralCount(refRes.count || 0);
 
         try {
-          const encLink = await getReferralLink(email);
+          const encLink = await getReferralLink(email, res.sessionToken || token);
           if (encLink) setReferralLink(encLink);
         } catch {}
       } else {
@@ -264,7 +266,7 @@ function MiPerfilContent() {
     setErrorMsg('');
 
     try {
-      const res = await generateCandidateLoginLink(emailInput.trim());
+      const res = await generateCandidateLoginLink(emailInput.trim(), magicTurnstileToken);
       if (res.success) {
         setStatusMsg(res.message);
       } else {
@@ -413,8 +415,8 @@ function MiPerfilContent() {
     if (authMode === 'session') {
       await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
       window.dispatchEvent(new Event('auth_state_changed'));
-    } else if (sessionToken) {
-      revokeSecureToken(sessionToken).catch(() => {});
+    } else if (sessionToken && (subData?.email || emailParam)) {
+      logoutMagicSession(subData?.email || emailParam, sessionToken).catch(() => {});
     }
     setSessionToken('');
     setAuthenticated(false);
@@ -507,22 +509,25 @@ function MiPerfilContent() {
                 Introduce tu correo de suscripción y te enviaremos un enlace temporal de acceso.
               </p>
 
-              <form onSubmit={handleLoginRequest} className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="email"
-                  required
-                  placeholder="nombre@correo.com"
-                  value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
-                  className="flex-1 px-3.5 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--border-accent)] focus:ring-2 focus:ring-[var(--accent-tint)] text-sm"
-                />
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="ui-btn-press bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white font-medium py-2 px-4 rounded-lg text-xs cursor-pointer transition-colors"
-                >
-                  {authLoading ? 'Enviando...' : 'Enviar enlace'}
-                </button>
+              <form onSubmit={handleLoginRequest} className="space-y-3">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="email"
+                    required
+                    placeholder="nombre@correo.com"
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    className="flex-1 px-3.5 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--border-accent)] focus:ring-2 focus:ring-[var(--accent-tint)] text-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={authLoading}
+                    className="ui-btn-press bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white font-medium py-2 px-4 rounded-lg text-xs cursor-pointer transition-colors"
+                  >
+                    {authLoading ? 'Enviando...' : 'Enviar enlace'}
+                  </button>
+                </div>
+                <TurnstileWidget onTokenChange={setMagicTurnstileToken} className="flex justify-start" />
               </form>
 
               {statusMsg && (
@@ -864,24 +869,24 @@ function MiPerfilContent() {
                     Acceso directo exclusivo para tu cuenta/dispositivo.
                   </p>
                   <div className="grid grid-cols-1 gap-2">
-                    <Link
+                    <a
                       href="/admin"
                       className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white font-medium text-sm transition-colors"
                     >
                       Panel Admin →
-                    </Link>
-                    <Link
+                    </a>
+                    <a
                       href="/admin/oficina"
                       className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)] font-medium text-sm transition-colors"
                     >
                       🏢 La Oficina 24/7
-                    </Link>
-                    <Link
+                    </a>
+                    <a
                       href="/admin/metricas"
                       className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)] font-medium text-sm transition-colors"
                     >
                       📊 Métricas y Pagos
-                    </Link>
+                    </a>
                   </div>
                 </div>
               )}

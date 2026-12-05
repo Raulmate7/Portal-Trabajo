@@ -3,6 +3,7 @@ import time
 import html
 import requests
 import psycopg2
+from logic.privacy import redact_secrets
 from logic.slug import get_job_slug
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
@@ -64,7 +65,7 @@ def send_telegram_message(token, channel_id, text_content, reply_markup=None):
             print(f"⚠️ Telegram rechazó el mensaje al canal {channel_id}: {result.get('description', 'error desconocido')}")
             return False
     except Exception as e:
-        print(f"❌ Error de red al enviar mensaje a Telegram ({channel_id}): {e}")
+        print(f"❌ Error de red al enviar mensaje a Telegram ({channel_id}): {redact_secrets(str(e))}")
         return False
 
 def send_to_telegram():
@@ -84,7 +85,7 @@ def send_to_telegram():
         conn = psycopg2.connect(os.getenv("DATABASE_URL"))
         cur = conn.cursor()
     except Exception as e:
-        print(f"❌ Error conectando a BD: {e}")
+        print(f"❌ Error conectando a BD: {redact_secrets(str(e))}")
         return
 
     # 3. Buscar ofertas NUEVAS (Últimas 7 horas)

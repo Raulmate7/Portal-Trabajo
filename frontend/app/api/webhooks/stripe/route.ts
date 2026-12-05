@@ -9,6 +9,7 @@ import { requestGoogleIndexing } from '@/lib/googleIndexing';
 import { submitUrlsToIndexNow } from '@/lib/indexNow';
 import { getJobSlug, slugify } from '@/lib/slug';
 import { BASE_URL } from '@/lib/constants';
+import { sendTransactionalEmail } from '@/lib/emailSender';
 import {
   mapStripeMetadataToProductLine,
   recordPaymentLedgerEntry,
@@ -45,6 +46,15 @@ function maskEmail(email: string): string {
   const [user, domain] = email.split('@');
   const visible = user.slice(0, 2);
   return `${visible}***@${domain}`;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export async function POST(request: Request) {
@@ -260,55 +270,42 @@ export async function POST(request: Request) {
 
       console.log(`📊 Pago verificado para Informe de Mercado IT (${plan}) de: ${maskEmail(customerEmail)}`);
 
-      // VULN-05: Timeout estricto de 4 segundos con AbortController para prevenir que la API de Resend exceda los 10s de Stripe
-      const resendApiKey = process.env.RESEND_API_KEY;
-      if (resendApiKey && customerEmail) {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 4000);
-        try {
-          const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://portalempleoit.com';
-          const downloadToken = generateReportToken(customerEmail, plan, session.id);
-          const reportDownloadUrl = `${baseUrl}/api/checkout/report/download?token=${downloadToken}`;
-          const reportViewerUrl = `${baseUrl}/informe-mercado-it?session_id=${session.id}`;
+      // VULN-05 / SEC-063: Timeout estricto y alerta crítica ante falta de RESEND_API_KEY o fallo de entrega
+      if (customerEmail) {
+        const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://portalempleoit.com';
+        const downloadToken = generateReportToken(customerEmail, plan, session.id);
+        const reportDownloadUrl = `${baseUrl}/api/checkout/report/download?token=${downloadToken}`;
+        const reportViewerUrl = `${baseUrl}/informe-mercado-it?session_id=${session.id}`;
 
-          await fetch('https://api.resend.com/emails', {
-            method: 'POST',
-            signal: controller.signal,
-            headers: {
-              'Authorization': `Bearer ${resendApiKey}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-              from: process.env.EMAIL_FROM || 'Portal Trabajo IT <alertas@portalempleoit.com>',
-              to: customerEmail,
-              subject: 'Tu Informe de Mercado IT 2026 — Portal Trabajo IT',
-              html: `
-                <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px; background: #ffffff;">
-                  <h2 style="color: #4f46e5; margin-top: 0;">Portal Trabajo IT</h2>
-                  <p style="color: #374151; font-size: 15px;">Hola,</p>
-                  <p style="color: #374151; font-size: 14px; line-height: 1.5;">
-                    ¡Gracias por tu compra! Tu <strong>Informe de Mercado IT 2026 (${plan === 'enterprise' ? 'Edición Empresas / Custom' : 'Edición Completa'})</strong> ya está disponible para su descarga segura.
-                  </p>
-                  <div style="margin: 24px 0;">
-                    <a href="${reportDownloadUrl}" style="background-color: #4f46e5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block; font-size: 14px;">
-                      📥 Descargar Dataset del Informe (JSON Oficial) →
-                    </a>
-                  </div>
-                  <p style="color: #4b5563; font-size: 13px;">
-                    También puedes acceder a la consulta online verificada en cualquier momento desde este enlace: <a href="${reportViewerUrl}" style="color: #4f46e5;">Ver informe en la web</a>
-                  </p>
-                  <p style="color: #6b7280; font-size: 12px; border-top: 1px solid #f3f4f6; padding-top: 16px;">
-                    El enlace de descarga directa es personal y está firmado criptográficamente para tu correo (${customerEmail}).
-                  </p>
-                </div>
-              `
-            })
-          });
+        const mailRes = await sendTransactionalEmail({
+          to: customerEmail,
+          from: process.env.EMAIL_FROM || 'Portal Trabajo IT <alertas@portalempleoit.com>',
+          subject: 'Tu Informe de Mercado IT 2026 — Portal Trabajo IT',
+          context: 'stripe_webhook_market_report',
+          timeoutMs: 4000,
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px; background: #ffffff;">
+              <h2 style="color: #4f46e5; margin-top: 0;">Portal Trabajo IT</h2>
+              <p style="color: #374151; font-size: 15px;">Hola,</p>
+              <p style="color: #374151; font-size: 14px; line-height: 1.5;">
+                ¡Gracias por tu compra! Tu <strong>Informe de Mercado IT 2026 (${plan === 'enterprise' ? 'Edición Empresas / Custom' : 'Edición Completa'})</strong> ya está disponible para su descarga segura.
+              </p>
+              <div style="margin: 24px 0;">
+                <a href="${reportDownloadUrl}" style="background-color: #4f46e5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block; font-size: 14px;">
+                  📥 Descargar Dataset del Informe (JSON Oficial) →
+                </a>
+              </div>
+              <p style="color: #4b5563; font-size: 13px;">
+                También puedes acceder a la consulta online verificada en cualquier momento desde este enlace: <a href="${reportViewerUrl}" style="color: #4f46e5;">Ver informe en la web</a>
+              </p>
+              <p style="color: #6b7280; font-size: 12px; border-top: 1px solid #f3f4f6; padding-top: 16px;">
+                El enlace de descarga directa es personal y está firmado criptográficamente para tu correo (${escapeHtml(customerEmail)}).
+              </p>
+            </div>
+          `,
+        });
+        if (mailRes.sent) {
           console.log(`📧 Correo de entrega del informe enviado a ${maskEmail(customerEmail)}`);
-        } catch (mailErr: any) {
-          console.error("Error enviando email con el informe de mercado:", mailErr?.message || mailErr);
-        } finally {
-          clearTimeout(timeoutId);
         }
       }
     }
@@ -386,17 +383,17 @@ export async function POST(request: Request) {
             ''
           ).toLowerCase().trim();
 
-          // Vincular de forma segura a sponsored_jobs para el panel del reclutador (Vector 13 & 15)
+          // Vincular de forma segura a sponsored_jobs para el panel del reclutador (Vector 13 & 15, SEC-2026-030)
           if (payerEmail && existingJob.url_source) {
             try {
               const checkSpon = await client.query(
-                "SELECT id FROM sponsored_jobs WHERE company_email = $1 AND job_url = $2 LIMIT 1 FOR UPDATE",
-                [payerEmail, existingJob.url_source]
+                "SELECT id FROM sponsored_jobs WHERE company_email = $1 AND (job_id = $2 OR job_url = $3) LIMIT 1 FOR UPDATE",
+                [payerEmail, jobId, existingJob.url_source]
               );
               if (!checkSpon.rows || checkSpon.rows.length === 0) {
                 await client.query(
-                  `INSERT INTO sponsored_jobs (company_name, company_email, job_title, job_location, job_salary, job_description, job_url, plan, status, created_at)
-                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'aprobado', NOW())`,
+                  `INSERT INTO sponsored_jobs (company_name, company_email, job_title, job_location, job_salary, job_description, job_url, plan, status, job_id, created_at)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'aprobado', $9, NOW())`,
                   [
                     existingJob.company,
                     payerEmail,
@@ -405,19 +402,49 @@ export async function POST(request: Request) {
                     existingJob.salary || 'Consultar',
                     existingJob.description_snippet || '',
                     existingJob.url_source,
-                    plan
+                    plan,
+                    jobId,
                   ]
                 );
               } else {
                 await client.query(
-                  "UPDATE sponsored_jobs SET status = 'aprobado', plan = $1 WHERE id = $2",
-                  [plan, checkSpon.rows[0].id]
+                  "UPDATE sponsored_jobs SET status = 'aprobado', plan = $1, job_id = COALESCE(job_id, $2) WHERE id = $3",
+                  [plan, jobId, checkSpon.rows[0].id]
                 );
               }
-            } catch (sponErr) {
-              // VULN-06: No silenciar errores de vinculación. Propagar para que el rollback transaccional garantice consistencia
-              console.error("❌ Fallo crítico vinculando oferta pagada a sponsored_jobs. Abortando transacción:", sponErr);
-              throw sponErr;
+            } catch (sponErr: any) {
+              const msg = (sponErr?.message || '').toLowerCase();
+              if (msg.includes('unknown column') || msg.includes('er_bad_field_error')) {
+                const checkFallback = await client.query(
+                  "SELECT id FROM sponsored_jobs WHERE company_email = $1 AND job_url = $2 LIMIT 1 FOR UPDATE",
+                  [payerEmail, existingJob.url_source]
+                );
+                if (!checkFallback.rows || checkFallback.rows.length === 0) {
+                  await client.query(
+                    `INSERT INTO sponsored_jobs (company_name, company_email, job_title, job_location, job_salary, job_description, job_url, plan, status, created_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'aprobado', NOW())`,
+                    [
+                      existingJob.company,
+                      payerEmail,
+                      existingJob.title,
+                      existingJob.location || 'Remoto',
+                      existingJob.salary || 'Consultar',
+                      existingJob.description_snippet || '',
+                      existingJob.url_source,
+                      plan,
+                    ]
+                  );
+                } else {
+                  await client.query(
+                    "UPDATE sponsored_jobs SET status = 'aprobado', plan = $1 WHERE id = $2",
+                    [plan, checkFallback.rows[0].id]
+                  );
+                }
+              } else {
+                // VULN-06: No silenciar errores de vinculación. Propagar para que el rollback transaccional garantice consistencia
+                console.error("❌ Fallo crítico vinculando oferta pagada a sponsored_jobs. Abortando transacción:", sponErr);
+                throw sponErr;
+              }
             }
           }
 
@@ -456,7 +483,7 @@ export async function POST(request: Request) {
                 isSameLocalIdentity;
 
               if (isSelfReferral) {
-                console.warn(`⚠️ Intento de auto-comisión denegado: el reclutador (${recruiterEmail}) coincide o comparte dominio corporativo/identidad con el pagador (${payerEmail}).`);
+                console.warn(`⚠️ Intento de auto-comisión denegado: el reclutador (${maskEmail(recruiterEmail)}) coincide o comparte dominio corporativo/identidad con el pagador (${maskEmail(payerEmail)}).`);
               } else {
                 const companyName = existingJob.company || 'Empresa Referida';
 

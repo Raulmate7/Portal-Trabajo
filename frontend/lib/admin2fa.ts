@@ -432,6 +432,26 @@ export function createTrustedDeviceToken(params: {
   return `${nowMs}.${params.version}.${deviceId}.${sig}`;
 }
 
+export function parseTrustedDeviceToken(
+  token: string | undefined | null
+): { issuedAt: number; version: number; deviceId: string } | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 4) return null;
+  const [tsStr, verStr, deviceId, sig] = parts;
+  const issuedAt = Number(tsStr);
+  const version = Number(verStr);
+  if (
+    !Number.isFinite(issuedAt) ||
+    !Number.isFinite(version) ||
+    !/^[a-f0-9]{32}$/.test(deviceId) ||
+    !/^[a-f0-9]{64}$/.test(sig)
+  ) {
+    return null;
+  }
+  return { issuedAt, version, deviceId };
+}
+
 export function verifyTrustedDeviceToken(params: {
   token: string | undefined | null;
   secretKey: string;

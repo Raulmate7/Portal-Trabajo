@@ -13,6 +13,7 @@ import PushSubscribe from '@/components/PushSubscribe';
 import { ReferralWidget } from '@/components/Widgets';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL, CITIES, safeJsonLdString } from '@/lib/constants';
+import { getSafeRedirectUrl } from '@/lib/urlSafety';
 import { getIndexableSectorSlugsSet } from '@/lib/seoInsights';
 import { getJobSlug, getNumericId, slugify } from '@/lib/slug';
 import SaveJobButton from '@/components/SaveJobButton';
@@ -516,8 +517,9 @@ export default async function JobPage({ params, searchParams }: Props) {
         [numericId]
       );
       const tomb = tombRes.rows?.[0];
-      if (tomb?.action === '301' && tomb?.redirect_path) {
-        permanentRedirect(tomb.redirect_path);
+      const tombRedirect = typeof tomb?.redirect_path === 'string' ? tomb.redirect_path.trim() : '';
+      if (tomb?.action === '301' && /^\/(?!\/)[a-zA-Z0-9/_-]{1,200}$/.test(tombRedirect)) {
+        permanentRedirect(tombRedirect);
       }
     } catch {
       // Si la tabla aún no existe o falla, continuar al 404 estándar
@@ -1029,9 +1031,10 @@ export default async function JobPage({ params, searchParams }: Props) {
                   <p className="text-[13px] text-[var(--text-muted)] mt-6 border-t border-[var(--border-subtle)] pt-3 flex flex-wrap items-center gap-2">
                     <span>Oferta traducida automáticamente al español.</span>
                     <a
-                      href={job.url_source}
+                      href={getSafeRedirectUrl(job.url_source, '#')}
                       target="_blank"
                       rel={job.is_featured ? 'sponsored noopener noreferrer' : 'noopener noreferrer'}
+                      referrerPolicy="no-referrer"
                       className="text-[var(--accent-primary)] hover:underline font-medium"
                     >
                       Ver original →

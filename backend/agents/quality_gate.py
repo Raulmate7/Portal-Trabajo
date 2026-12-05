@@ -21,7 +21,7 @@ from agents.llm_router import (
     wrap_untrusted_input,
 )
 from agents.scout import trigger_internal_revalidate
-from logic.ssrf import is_safe_public_url
+from logic.ssrf import is_safe_public_url, safe_http_get, safe_http_head
 
 
 MIN_PUBLISH_SCORE = 85
@@ -111,9 +111,15 @@ def deterministic_free_job_checks(title: str, description: str, url_source: str,
     if any(host == sh or host.endswith(f".{sh}") for sh in URL_SHORTENERS):
         return False, f"Acortador de URL no permitido ({host})"
     try:
-        resp = httpx.head(url_source, timeout=8.0, follow_redirects=True)
+        resp = safe_http_head(url_source, timeout=(4, 6), max_redirects=3)
         if resp.status_code in (403, 405, 501):
-            resp = httpx.get(url_source, headers={"Range": "bytes=0-2048"}, timeout=8.0, follow_redirects=True)
+            resp = safe_http_get(
+                url_source,
+                headers={"Range": "bytes=0-2048"},
+                timeout=(4, 6),
+                max_bytes=256 * 1024,
+                max_redirects=3,
+            )
         if not (200 <= resp.status_code < 400):
             return False, f"URL candidatura no responde 200 (HTTP {resp.status_code})"
     except Exception as exc:

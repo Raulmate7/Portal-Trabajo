@@ -5,6 +5,8 @@ import {
   createAdminTrustedDeviceTokenAsync,
   recordAdminAuditLog,
   revokeAdminSessionAsync,
+  revokeAdminTrustedDeviceAsync,
+  revokeAllAdminSessionsAsync,
   verifyAdminTrustedDeviceTokenAsync,
 } from '@/lib/adminAuth';
 import {
@@ -20,6 +22,7 @@ import { logSecurityEvent } from '@/lib/securityLogger';
 import { checkAdminPassword } from '@/lib/adminPassword';
 import { hashClientIp } from '@/lib/ipHash';
 import { verifyTurnstileToken } from '@/lib/turnstile';
+import { getSensitiveCookieName, readCookieWithLegacyFallback } from '@/lib/cookieNames';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +32,7 @@ async function issueAdminSessionResponse(
 ): Promise<NextResponse> {
   const sessionToken = await createAdminSessionTokenAsync();
   const response = NextResponse.json({ success: true, message, ...extraPayload });
-  response.cookies.set('admin_session', sessionToken, {
+  response.cookies.set(getSensitiveCookieName('admin_session'), sessionToken, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'strict',
@@ -215,8 +218,8 @@ export async function POST(request: NextRequest) {
     });
 
     if (trustDevice) {
-      const trustedToken = await createAdminTrustedDeviceTokenAsync();
-      response.cookies.set('admin_trusted_device', trustedToken, {
+      const trustedToken = await createAdminTrustedDeviceTokenAsync(userAgent);
+      response.cookies.set(getSensitiveCookieName('admin_trusted_device'), trustedToken, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'strict',
@@ -254,7 +257,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, requiresTurnstile: true, error: 'Contraseña incorrecta.' }, { status: 401 });
   }
 
-  const trustedCookie = request.cookies.get('admin_trusted_device')?.value;
+  const trustedCookie = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_trusted_device');
   if (await verifyAdminTrustedDeviceTokenAsync(trustedCookie)) {
     await adminAuthLimiter.resetAsync(clientIp);
     await recordAdminAuditLog({
@@ -343,21 +346,56 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  // Revocación activa de la sesión en servidor y BD (SEC-021)
+  // Revocación activa de la sesión y opcionalmente de dispositivos de confianza / todas las sesiones (SEC-021/022)
   const clientIp = getClientIp(request);
-  const sessionToken = request.cookies.get('admin_session')?.value;
-  if (sessionToken) {
-    await revokeAdminSessionAsync(sessionToken);
+  const { searchParams } = new URL(request.url);
+  const body = await request.json().catch(() => ({} as Record<string, unknown>));
+  const revokeAll = searchParams.get('scope') === 'all' || body?.revokeAll === true;
+  const forgetDevice = searchParams.get('forgetDevice') === 'true' || body?.forgetDevice === true;
+
+  const sessionToken = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_session');
+  const trustedCookie = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_trusted_device');
+
+  if (revokeAll) {
+    if (sessionToken) await revokeAdminSessionAsync(sessionToken);
+    if (trustedCookie) await revokeAdminTrustedDeviceAsync(trustedCookie);
+    await revokeAllAdminSessionsAsync();
+  } else {
+    if (sessionToken) {
+      await revokeAdminSessionAsync(sessionToken);
+    }
+    if (forgetDevice && trustedCookie) {
+      await revokeAdminTrustedDeviceAsync(trustedCookie);
+    }
   }
+
   await recordAdminAuditLog({
-    eventType: 'admin_logout',
+    eventType: revokeAll ? 'admin_logout_all' : forgetDevice ? 'admin_forget_device' : 'admin_logout',
     clientIp,
     userAgent: request.headers.get('user-agent'),
     success: true,
-    details: 'Cierre de sesión administrativo',
+    details: revokeAll
+      ? 'Revocación global de sesiones y dispositivos confiables'
+      : forgetDevice
+      ? 'Cierre de sesión y olvido de dispositivo confiable'
+      : 'Cierre de sesión administrativo',
   });
 
-  const response = NextResponse.json({ success: true, message: 'Sesión cerrada.' });
-  response.cookies.delete('admin_session');
+  const response = NextResponse.json({
+    success: true,
+    message: revokeAll
+      ? 'Todas las sesiones y dispositivos han sido revocados.'
+      : forgetDevice
+      ? 'Sesión cerrada y dispositivo olvidado.'
+      : 'Sesión cerrada.',
+  });
+  const sessionCookieName = getSensitiveCookieName('admin_session');
+  response.cookies.delete(sessionCookieName);
+  if (sessionCookieName !== 'admin_session') response.cookies.delete('admin_session');
+  if (revokeAll || forgetDevice) {
+    const trustedCookieName = getSensitiveCookieName('admin_trusted_device');
+    response.cookies.delete(trustedCookieName);
+    if (trustedCookieName !== 'admin_trusted_device') response.cookies.delete('admin_trusted_device');
+  }
   return response;
 }

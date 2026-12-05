@@ -4,6 +4,9 @@ import crypto from 'crypto';
 import { getClientIp, subscribeLimiter } from '@/lib/rate-limit';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 import { hashClientIp } from '@/lib/ipHash';
+import { canOverrideEmailSuppression } from '@/lib/emailSync';
+import { createDoubleOptInToken } from '@/lib/doiToken';
+import { sendTransactionalEmail } from '@/lib/emailSender';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,6 +63,31 @@ export async function POST(request: NextRequest) {
 
     const client = await pool.connect();
     try {
+      // SEC-2026-031: Respetar email_suppression_list (en especial bajas RGPD Art. 17)
+      let suppressionReason: string | null = null;
+      try {
+        const supRes = await client.query(
+          'SELECT reason FROM email_suppression_list WHERE email_hash = $1 LIMIT 1',
+          [emailHash]
+        );
+        if (supRes.rows && supRes.rows.length > 0) {
+          suppressionReason = String(supRes.rows[0]?.reason || 'unsubscribe');
+        }
+      } catch {}
+
+      const requireDoubleOptIn = process.env.DOUBLE_OPT_IN_REQUIRED === 'true';
+      if (
+        suppressionReason &&
+        !canOverrideEmailSuppression(suppressionReason, { doubleOptInConfirmed: false }) &&
+        (!requireDoubleOptIn || !canOverrideEmailSuppression(suppressionReason, { doubleOptInConfirmed: true }))
+      ) {
+        return NextResponse.json({
+          success: true,
+          doubleOptInPending: requireDoubleOptIn,
+          message: 'Si tu correo es válido y elegible, recibirás confirmación en tu bandeja.',
+        });
+      }
+
       const checkRes = await client.query(
         "SELECT id FROM subscribers WHERE email = $1 LIMIT 1",
         [email]
@@ -76,14 +104,10 @@ export async function POST(request: NextRequest) {
       const frequency = source.includes('reminder') ? 'once' : 'weekly';
       const techKeywords = 'todas';
 
-            // RGPD Art. 7.1: Trazabilidad del consentimiento y Double Opt-In opcional
+      // RGPD Art. 7.1: Trazabilidad del consentimiento y Double Opt-In con token expirado (48h)
       const consentIpHash = hashClientIp(clientIp);
       const consentPolicyVersion = 'v2026.11';
-      const requireDoubleOptIn = process.env.DOUBLE_OPT_IN_REQUIRED === 'true';
-      const secret = process.env.UNSUBSCRIBE_SECRET || process.env.CRON_SECRET || process.env.APP_SECRET || '';
-      const optInToken = requireDoubleOptIn && secret
-        ? crypto.createHmac('sha256', secret).update(`confirm:${email}`).digest('hex')
-        : null;
+      const optInToken = requireDoubleOptIn ? createDoubleOptInToken(email) : null;
       const initialActive = !requireDoubleOptIn;
       const initialStatus = requireDoubleOptIn ? 'pending_confirmation' : 'active';
 
@@ -113,22 +137,16 @@ export async function POST(request: NextRequest) {
         );
       } catch {}
 
-      if (requireDoubleOptIn && optInToken && process.env.RESEND_API_KEY) {
+      if (requireDoubleOptIn && optInToken) {
         const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
-        const confirmUrl = `${baseUrl}/api/subscribe/confirm?email=${encodeURIComponent(email)}&token=${optInToken}`;
-        await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            from: 'Portal Trabajo IT <no-reply@portalempleoit.com>',
-            to: email,
-            subject: 'Confirma tu suscripción a Portal Trabajo IT',
-            html: `<p>Hola, pulsa en el siguiente enlace para confirmar tu correo y activar tus alertas: <a href="${confirmUrl}">Confirmar suscripción</a></p>`,
-          }),
-        }).catch(() => {});
+        const confirmUrl = `${baseUrl}/api/subscribe/confirm?email=${encodeURIComponent(email)}&token=${encodeURIComponent(optInToken)}`;
+        await sendTransactionalEmail({
+          to: email,
+          from: process.env.EMAIL_FROM || 'Portal Trabajo IT <no-reply@portalempleoit.com>',
+          subject: 'Confirma tu suscripción a Portal Trabajo IT',
+          context: 'api_subscribe_doi',
+          html: `<p>Hola, pulsa en el siguiente enlace para confirmar tu correo y activar tus alertas: <a href="${confirmUrl}">Confirmar suscripción</a></p>`,
+        });
       }
 
       return NextResponse.json({

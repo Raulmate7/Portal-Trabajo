@@ -31,9 +31,10 @@ export function normalizeIp(rawIp: string | null | undefined): string {
 }
 
 /**
- * Cliente RESP2 ligero sobre TCP para Redis local (REDIS_URL=redis://127.0.0.1:6379)
- * sin dependencias externas y con timeout estricto de 400ms.
+ * Cliente RESP2 persistente y atomicidad MULTI/EXEC sobre socket único para Redis local (SEC-2026-028).
  */
+type RespValue = number | string | null | RespValue[];
+
 function encodeRespCommand(args: string[]): string {
   let out = `*${args.length}\r\n`;
   for (const arg of args) {
@@ -43,59 +44,245 @@ function encodeRespCommand(args: string[]): string {
   return out;
 }
 
-export async function execLocalRedisCommands(redisUrl: string, commands: string[][]): Promise<Array<number | string | null>> {
-  const parsed = new URL(redisUrl);
-  const host = parsed.hostname || '127.0.0.1';
-  const port = Number(parsed.port) || 6379;
-  const password = parsed.password ? decodeURIComponent(parsed.password) : '';
+function parseRespValues(buf: Buffer): { values: RespValue[]; consumed: number } {
+  let offset = 0;
+  const values: RespValue[] = [];
 
-  const allCmds = password ? [['AUTH', password], ...commands] : commands;
-  const payload = allCmds.map(encodeRespCommand).join('');
+  const readOne = (): RespValue | undefined => {
+    if (offset >= buf.length) return undefined;
+    const prefix = String.fromCharCode(buf[offset]);
+    const crlfIdx = buf.indexOf('\r\n', offset);
+    if (crlfIdx === -1) return undefined;
 
-  return new Promise((resolve, reject) => {
-    const useTls = parsed.protocol === 'rediss:';
-    const socket = useTls
-      ? tls.connect({ host, port, servername: host })
-      : net.createConnection({ host, port });
-    let raw = '';
-    const expectedCount = allCmds.length;
+    if (prefix === ':' || prefix === '+' || prefix === '-') {
+      const text = buf.subarray(offset + 1, crlfIdx).toString('utf8');
+      offset = crlfIdx + 2;
+      if (prefix === ':') return Number(text);
+      return text;
+    }
 
-    const timer = setTimeout(() => {
-      socket.destroy();
-      reject(new Error('Redis TCP timeout'));
-    }, 400);
-
-    socket.on(useTls ? 'secureConnect' : 'connect', () => {
-      socket.write(payload);
-    });
-
-    socket.on('data', (chunk) => {
-      raw += chunk.toString('utf8');
-      const lines = raw.split('\r\n');
-      // Verificar si hemos recibido tantas respuestas simples (:int, +OK, $-1) como comandos enviados
-      const completed = lines.slice(0, -1).filter(l =>
-        l.startsWith(':') || l.startsWith('+') || l.startsWith('-') || l === '$-1'
-      );
-      if (completed.length >= expectedCount) {
-        clearTimeout(timer);
-        socket.end();
-        const sliced = password ? completed.slice(1) : completed;
-        const results = sliced.map(line => {
-          if (line.startsWith(':')) return Number(line.slice(1));
-          if (line.startsWith('+')) return line.slice(1);
-          if (line === '$-1') return null;
-          return line;
-        });
-        resolve(results);
+    if (prefix === '$') {
+      const len = parseInt(buf.subarray(offset + 1, crlfIdx).toString('ascii'), 10);
+      if (len === -1) {
+        offset = crlfIdx + 2;
+        return null;
       }
+      const dataStart = crlfIdx + 2;
+      const dataEnd = dataStart + len;
+      if (dataEnd + 2 > buf.length) return undefined;
+      const val = buf.subarray(dataStart, dataEnd).toString('utf8');
+      offset = dataEnd + 2;
+      return val;
+    }
+
+    if (prefix === '*') {
+      const count = parseInt(buf.subarray(offset + 1, crlfIdx).toString('ascii'), 10);
+      if (count === -1) {
+        offset = crlfIdx + 2;
+        return null;
+      }
+      offset = crlfIdx + 2;
+      const arr: RespValue[] = [];
+      for (let i = 0; i < count; i++) {
+        const elem = readOne();
+        if (elem === undefined) return undefined;
+        arr.push(elem);
+      }
+      return arr;
+    }
+
+    // Fallback: descartar línea desconocida
+    offset = crlfIdx + 2;
+    return null;
+  };
+
+  while (offset < buf.length) {
+    const checkpoint = offset;
+    const next = readOne();
+    if (next === undefined) {
+      offset = checkpoint;
+      break;
+    }
+    values.push(next);
+  }
+
+  return { values, consumed: offset };
+}
+
+interface PendingRedisBatch {
+  expected: number;
+  collected: RespValue[];
+  resolve: (vals: RespValue[]) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+class PooledLocalRedisClient {
+  private url: string;
+  private socket: net.Socket | tls.TLSSocket | null = null;
+  private connecting: Promise<void> | null = null;
+  private recvBuf: Buffer = Buffer.alloc(0);
+  private pending: PendingRedisBatch[] = [];
+
+  constructor(url: string) {
+    this.url = url;
+  }
+
+  private rejectAll(err: Error) {
+    while (this.pending.length > 0) {
+      const item = this.pending.shift()!;
+      clearTimeout(item.timer);
+      item.reject(err);
+    }
+  }
+
+  private resetSocket(err?: Error) {
+    if (this.socket) {
+      this.socket.removeAllListeners();
+      this.socket.destroy();
+      this.socket = null;
+    }
+    this.recvBuf = Buffer.alloc(0);
+    if (err) this.rejectAll(err);
+  }
+
+  private async ensureConnected(): Promise<net.Socket | tls.TLSSocket> {
+    if (this.socket && !this.socket.destroyed) return this.socket;
+    if (this.connecting) {
+      await this.connecting;
+      if (this.socket && !this.socket.destroyed) return this.socket;
+    }
+
+    const parsed = new URL(this.url);
+    const host = parsed.hostname || '127.0.0.1';
+    const port = Number(parsed.port) || 6379;
+    const password = parsed.password ? decodeURIComponent(parsed.password) : '';
+    const useTls = parsed.protocol === 'rediss:';
+
+    this.connecting = new Promise<void>((resolve, reject) => {
+      const sock = useTls
+        ? tls.connect({ host, port, servername: host })
+        : net.createConnection({ host, port });
+
+      const connTimer = setTimeout(() => {
+        sock.destroy();
+        reject(new Error('Redis pooled connect timeout'));
+      }, 400);
+
+      sock.setKeepAlive(true, 15000);
+      sock.on(useTls ? 'secureConnect' : 'connect', () => {
+        clearTimeout(connTimer);
+        this.socket = sock;
+        if (!password) {
+          resolve();
+          return;
+        }
+        // Autenticar una única vez al abrir la conexión persistente
+        this.enqueueOnSocket(sock, [['AUTH', password]], 400)
+          .then((res) => {
+            if (String(res[0] || '').toUpperCase().startsWith('ERR')) {
+              reject(new Error(String(res[0])));
+            } else {
+              resolve();
+            }
+          })
+          .catch(reject);
+      });
+
+      sock.on('data', (chunk: Buffer) => {
+        this.recvBuf = Buffer.concat([this.recvBuf, chunk]);
+        const { values, consumed } = parseRespValues(this.recvBuf);
+        if (consumed > 0) {
+          this.recvBuf = this.recvBuf.subarray(consumed);
+        }
+        for (const val of values) {
+          const head = this.pending[0];
+          if (!head) break;
+          head.collected.push(val);
+          if (head.collected.length >= head.expected) {
+            this.pending.shift();
+            clearTimeout(head.timer);
+            head.resolve(head.collected);
+          }
+        }
+      });
+
+      sock.on('error', (err) => {
+        clearTimeout(connTimer);
+        this.resetSocket(err);
+        reject(err);
+      });
+
+      sock.on('close', () => {
+        this.resetSocket(new Error('Redis connection closed'));
+      });
+    }).finally(() => {
+      this.connecting = null;
     });
 
-    socket.on('error', (err) => {
-      clearTimeout(timer);
-      socket.destroy();
-      reject(err);
+    await this.connecting;
+    if (!this.socket || this.socket.destroyed) {
+      throw new Error('Redis socket unavailable');
+    }
+    return this.socket;
+  }
+
+  private enqueueOnSocket(sock: net.Socket | tls.TLSSocket, commands: string[][], timeoutMs: number): Promise<RespValue[]> {
+    if (this.pending.length >= 256) {
+      return Promise.reject(new Error('Redis command queue saturated'));
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const idx = this.pending.findIndex((p) => p.resolve === resolve);
+        if (idx >= 0) this.pending.splice(idx, 1);
+        this.resetSocket(new Error('Redis TCP timeout'));
+        reject(new Error('Redis TCP timeout'));
+      }, timeoutMs);
+
+      this.pending.push({
+        expected: commands.length,
+        collected: [],
+        resolve,
+        reject,
+        timer,
+      });
+
+      sock.write(commands.map(encodeRespCommand).join(''));
     });
-  });
+  }
+
+  async run(commands: string[][]): Promise<RespValue[]> {
+    const sock = await this.ensureConnected();
+    return this.enqueueOnSocket(sock, commands, 400);
+  }
+
+  close(): void {
+    if (this.socket && !this.socket.destroyed) {
+      this.socket.destroy();
+    }
+    this.resetSocket(new Error('Redis pool closed'));
+  }
+}
+
+const globalForRedis = globalThis as unknown as {
+  __portalLocalRedisPool?: { url: string; client: PooledLocalRedisClient };
+};
+
+export function closeLocalRedisPoolForTests(): void {
+  if (globalForRedis.__portalLocalRedisPool) {
+    globalForRedis.__portalLocalRedisPool.client.close();
+    globalForRedis.__portalLocalRedisPool = undefined;
+  }
+}
+
+export async function execLocalRedisCommands(redisUrl: string, commands: string[][]): Promise<RespValue[]> {
+  if (!globalForRedis.__portalLocalRedisPool || globalForRedis.__portalLocalRedisPool.url !== redisUrl) {
+    globalForRedis.__portalLocalRedisPool = {
+      url: redisUrl,
+      client: new PooledLocalRedisClient(redisUrl),
+    };
+  }
+  return globalForRedis.__portalLocalRedisPool.client.run(commands);
 }
 
 let redisMissingWarned = false;
@@ -158,20 +345,20 @@ export class RateLimiter {
     const safeKey = rawKey.trim().slice(0, 160);
     const redisKey = `ratelimit:${this.name}:${safeKey}`;
 
-    // 1. Priorizar Redis local TCP si REDIS_URL está configurado
+    // 1. Priorizar Redis local TCP agrupando MULTI/EXEC atómico en una sola operación (SEC-2026-028)
     const localRedisUrl = process.env.REDIS_URL;
     if (localRedisUrl) {
       try {
         const res = await execLocalRedisCommands(localRedisUrl, [
+          ['MULTI'],
           ['INCR', redisKey],
+          ['PEXPIRE', redisKey, String(this.windowMs), 'NX'],
           ['PTTL', redisKey],
+          ['EXEC'],
         ]);
-        const count = Number(res[0] || 1);
-        let pttl = Number(res[1] ?? -1);
-        if (pttl < 0) {
-          await execLocalRedisCommands(localRedisUrl, [['PEXPIRE', redisKey, String(this.windowMs)]]).catch(() => {});
-          pttl = this.windowMs;
-        }
+        const execArr = Array.isArray(res[4]) ? (res[4] as RespValue[]) : [];
+        const count = Number(execArr[0] ?? 1);
+        const pttl = Number(execArr[2] ?? this.windowMs);
         const now = Date.now();
         return {
           success: count <= this.maxRequests,
