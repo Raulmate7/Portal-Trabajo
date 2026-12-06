@@ -623,7 +623,7 @@ class MessengerAgent(BaseAgentRunner):
                         )
                 sent_p0 += 1
 
-        # 1.5 Resumen matinal privado (08:00 Europe/Madrid) fuera del grupo si hay >0 alertas abiertas
+        # 1.5 Resumen nocturno privado (22:00 Europe/Madrid) fuera del grupo si hay >0 alertas abiertas
         self._maybe_send_morning_dm_alerts(context, token, admin_id, now_madrid)
 
         # 2. En modo Supergrupo con Temas: entrega inmediata 24/7 en cuanto haya hallazgos
@@ -739,9 +739,9 @@ class MessengerAgent(BaseAgentRunner):
         admin_id: str,
         now_madrid: datetime,
     ) -> bool:
-        """Envía a las 08:00 al chat privado (DM) el número de alertas abiertas, salvo si hay 0."""
+        """Envía a las 22:00 al chat privado (DM) el número de alertas abiertas, salvo si hay 0."""
         dm_id = (admin_id or "").strip()
-        if not dm_id or now_madrid.hour != 8 or not (0 <= now_madrid.minute < 15):
+        if not dm_id or now_madrid.hour != 22 or not (0 <= now_madrid.minute < 15):
             return False
 
         today_str = now_madrid.date().isoformat()
@@ -804,7 +804,7 @@ class MessengerAgent(BaseAgentRunner):
         detail_str = f" ({', '.join(parts)})" if parts else ""
 
         lines = [
-            f"🔔 <b>Alertas abiertas ({today_str} · 08:00)</b>",
+            f"🔔 <b>Alertas abiertas ({today_str} · 22:00)</b>",
             f"• En La Oficina: <b>{open_events}</b>{detail_str}",
         ]
         if open_seclegal > 0:

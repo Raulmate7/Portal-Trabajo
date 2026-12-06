@@ -798,9 +798,9 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         self.assertEqual(deleted_keep, 0)
         mock_keep.assert_not_called()
 
-    def test_morning_dm_alerts_at_8am_only_when_nonzero(self):
+    def test_morning_dm_alerts_at_22h_only_when_nonzero(self):
         tz = ZoneInfo("Europe/Madrid")
-        morning = datetime(2026, 12, 6, 8, 2, tzinfo=tz)
+        evening = datetime(2026, 12, 6, 22, 2, tzinfo=tz)
         agent = MessengerAgent()
 
         # 1) Con alertas abiertas: envía al DM privado (999) aunque exista TELEGRAM_ADMIN_GROUP_ID
@@ -812,11 +812,12 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         sent_calls: list[tuple[str, str]] = []
         with patch.dict(os.environ, {"TELEGRAM_ADMIN_GROUP_ID": "-100999", "TELEGRAM_TOPIC_AGENTS": "42"}), \
              patch("agents.messenger.send_telegram_admin", side_effect=lambda _t, cid, msg: sent_calls.append((cid, msg)) or True):
-            sent = agent._maybe_send_morning_dm_alerts(ctx_open, "tok", "999", morning)
+            sent = agent._maybe_send_morning_dm_alerts(ctx_open, "tok", "999", evening)
 
         self.assertTrue(sent)
         self.assertEqual(len(sent_calls), 1)
         self.assertEqual(sent_calls[0][0], "999")
+        self.assertIn("22:00", sent_calls[0][1])
         self.assertIn("<b>3</b>", sent_calls[0][1])
         self.assertIn("Seguridad/Legal: <b>1</b>", sent_calls[0][1])
 
@@ -827,16 +828,16 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         )
         ctx_zero = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=31, conn=FakeConnection(cur_zero), config={})
         with patch("agents.messenger.send_telegram_admin", return_value=True) as mock_zero:
-            sent_zero = agent._maybe_send_morning_dm_alerts(ctx_zero, "tok", "999", morning)
+            sent_zero = agent._maybe_send_morning_dm_alerts(ctx_zero, "tok", "999", evening)
 
         self.assertFalse(sent_zero)
         mock_zero.assert_not_called()
 
-        # 3) Fuera de las 08:00-08:14: no actúa
+        # 3) Fuera de las 22:00-22:14: no actúa
         cur_late = FakeCursor()
         ctx_late = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=32, conn=FakeConnection(cur_late), config={})
         with patch("agents.messenger.send_telegram_admin", return_value=True) as mock_late:
-            self.assertFalse(agent._maybe_send_morning_dm_alerts(ctx_late, "tok", "999", datetime(2026, 12, 6, 9, 0, tzinfo=tz)))
+            self.assertFalse(agent._maybe_send_morning_dm_alerts(ctx_late, "tok", "999", datetime(2026, 12, 6, 8, 2, tzinfo=tz)))
         mock_late.assert_not_called()
 
 
