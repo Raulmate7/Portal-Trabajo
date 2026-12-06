@@ -142,6 +142,32 @@ class TestBaseAgentRunner(unittest.TestCase):
         sql_blob = "\n".join(sql for sql, _ in cursor.executed)
         self.assertIn("skipped_budget", sql_blob)
         self.assertIn("INSERT INTO agent_events", sql_blob)
+        self.assertIn("GREATEST(max_runs, VALUES(max_runs))", sql_blob)
+
+        # Segunda ejecución bloqueada con daily_budget_reached ya pendiente -> no duplica evento
+        cursor_dup = FakeCursor(
+            fetchone_queue=[(1, "idle", 0, 50, "{}"), (10, 10)],
+            fetchall_queue=[[(99, json.dumps({"component": "budget:scout"}))]],
+        )
+        conn_dup = FakeConnection(cursor_dup)
+        with patch("agents.base.get_agents_db_connection", return_value=conn_dup):
+            code_dup = agent.run_lifecycle(trigger_type="schedule")
+        self.assertEqual(code_dup, 0)
+        self.assertFalse(any("INSERT INTO agent_events" in sql for sql, _ in cursor_dup.executed))
+
+    def test_success_resolves_daily_budget_reached(self):
+        cursor = FakeCursor(
+            fetchone_queue=[(1, "idle", 0, 50, "{}"), (10, 0)],
+            rowcount_queue=[1, 1, 1, 1, 1, 1, 1, 1],
+        )
+        conn = FakeConnection(cursor)
+        agent = DummySuccessAgent()
+        with patch("agents.base.get_agents_db_connection", return_value=conn), \
+             patch("agents.base.resolve_pending_agent_events", return_value=0) as mock_resolve:
+            code = agent.run_lifecycle(trigger_type="schedule")
+        self.assertEqual(code, 0)
+        first_call_types = mock_resolve.call_args_list[0].kwargs["event_types"]
+        self.assertIn("daily_budget_reached", first_call_types)
 
     def test_lock_contention_returns_cleanly(self):
         # UPDATE agent_registry SET lock_token ... devuelve rowcount=0

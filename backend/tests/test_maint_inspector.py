@@ -237,6 +237,74 @@ class TestMaintInspector(unittest.TestCase):
         self.assertEqual(findings[0]["event_type"], "issue_flapping")
         self.assertEqual(findings[0]["component"], "scout:scraper_failing_2x:RemoteOK")
 
+    def test_flapping_ignores_stale_and_stabilized_episodes(self):
+        now = datetime(2026, 12, 6, 14, 0, tzinfo=MADRID_TZ)
+        # DB en UTC (-1h respecto a Europe/Madrid en invierno)
+        conn = _FakeConn(
+            [
+                ("UTC_TIMESTAMP(), NOW()", (0,)),
+                (
+                    "FROM AGENT_EVENTS",
+                    [
+                        # 1) Episodio >24h (quality_gate · daily_budget_reached) -> ignorado por antiguo
+                        ("quality_gate", "daily_budget_reached", None, "not_needed", datetime(2026, 12, 4, 23, 0, 0), 10),
+                        ("quality_gate", "daily_budget_reached", None, "not_needed", datetime(2026, 12, 4, 23, 15, 0), 11),
+                        ("quality_gate", "daily_budget_reached", None, "not_needed", datetime(2026, 12, 4, 23, 30, 0), 12),
+                        # 2) Episodio reciente pero con >=4 runs 'success' posteriores (redis_unreachable) -> estabilizado
+                        ("watchdog_maintainer", "redis_unreachable", None, "not_needed", datetime(2026, 12, 6, 10, 0, 0), 20),
+                        ("watchdog_maintainer", "redis_unreachable", None, "not_needed", datetime(2026, 12, 6, 10, 5, 0), 21),
+                        ("watchdog_maintainer", "redis_unreachable", None, "not_needed", datetime(2026, 12, 6, 10, 10, 0), 22),
+                        # 3) Episodio reciente inestable (<4 runs limpios tras el último fallo) -> sigue activo
+                        ("scout", "http_timeout", json.dumps({"source": "GetOnBoard"}), "not_needed", datetime(2026, 12, 6, 11, 0, 0), 30),
+                        ("scout", "http_timeout", json.dumps({"source": "GetOnBoard"}), "not_needed", datetime(2026, 12, 6, 11, 30, 0), 31),
+                        ("scout", "http_timeout", json.dumps({"source": "GetOnBoard"}), "not_needed", datetime(2026, 12, 6, 12, 0, 0), 32),
+                    ],
+                ),
+                (
+                    "FROM AGENT_RUNS",
+                    [
+                        ("watchdog_maintainer", "success", datetime(2026, 12, 6, 12, 45, 0)),
+                        ("watchdog_maintainer", "success", datetime(2026, 12, 6, 12, 30, 0)),
+                        ("watchdog_maintainer", "success", datetime(2026, 12, 6, 12, 15, 0)),
+                        ("watchdog_maintainer", "success", datetime(2026, 12, 6, 12, 0, 0)),
+                        ("scout", "success", datetime(2026, 12, 6, 12, 40, 0)),
+                        ("scout", "success", datetime(2026, 12, 6, 12, 20, 0)),
+                    ],
+                ),
+            ]
+        )
+        findings, _ = check_flapping(conn, now=now)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["component"], "scout:http_timeout:GetOnBoard")
+
+    def test_flapping_respects_manual_resolution_of_issue_flapping(self):
+        now = datetime(2026, 12, 6, 14, 0, tzinfo=MADRID_TZ)
+        conn = _FakeConn(
+            [
+                ("UTC_TIMESTAMP(), NOW()", (0,)),
+                (
+                    "FROM AGENT_EVENTS",
+                    [
+                        ("watchdog_maintainer", "backup_missing_26h", None, "approved", datetime(2026, 12, 5, 10, 0, 0), 10),
+                        ("watchdog_maintainer", "backup_missing_26h", None, "approved", datetime(2026, 12, 5, 10, 15, 0), 11),
+                        ("watchdog_maintainer", "backup_missing_26h", None, "approved", datetime(2026, 12, 5, 10, 30, 0), 12),
+                        (
+                            "maint_inspector",
+                            "issue_flapping",
+                            json.dumps({"component": "watchdog_maintainer:backup_missing_26h:general"}),
+                            "approved",
+                            datetime(2026, 12, 5, 10, 50, 0),
+                            15,
+                        ),
+                        # Solo 1 evento posterior al cierre -> no debe reabrir
+                        ("watchdog_maintainer", "backup_missing_26h", None, "pending", datetime(2026, 12, 6, 12, 0, 0), 20),
+                    ],
+                ),
+            ]
+        )
+        findings, _ = check_flapping(conn, now=now)
+        self.assertEqual(findings, [])
+
     def test_inbox_aging_and_p0_unreviewed(self):
         now = datetime(2026, 12, 6, 12, 0, tzinfo=MADRID_TZ)
         conn = _FakeConn(

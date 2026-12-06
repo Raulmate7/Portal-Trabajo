@@ -111,8 +111,9 @@ class BaseAgentRunner:
                 scope_key = f"agent:{self.agent_key}"
                 cur.execute(
                     """
-                    INSERT IGNORE INTO agent_daily_budgets (budget_date, scope_key, max_runs, used_runs)
+                    INSERT INTO agent_daily_budgets (budget_date, scope_key, max_runs, used_runs)
                     VALUES (%s, %s, %s, 0)
+                    ON DUPLICATE KEY UPDATE max_runs = GREATEST(max_runs, VALUES(max_runs))
                     """,
                     (today, scope_key, self.default_max_runs_per_day),
                 )
@@ -141,6 +142,12 @@ class BaseAgentRunner:
                         "warn",
                         "daily_budget_reached",
                         f"{self.agent_key}: límite diario de ejecuciones alcanzado ({budget_row[1]}/{budget_row[0]})",
+                        details={
+                            "component": f"budget:{self.agent_key}",
+                            "used_runs": int(budget_row[1]),
+                            "max_runs": int(budget_row[0]),
+                        },
+                        requires_human_review=True,
                         telegram_delivery="queued_window",
                     )
                     return 0
@@ -293,7 +300,7 @@ class BaseAgentRunner:
             resolve_pending_agent_events(
                 conn,
                 agent_key=self.agent_key,
-                event_types=("circuit_breaker_tripped",),
+                event_types=("circuit_breaker_tripped", "daily_budget_reached"),
             )
             resolve_pending_agent_events(
                 conn,

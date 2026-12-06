@@ -19,17 +19,7 @@ else
 fi
 
 echo "== SEC-2026-004: SSH + fail2ban =="
-[ -s /home/ecosierra/.ssh/authorized_keys ] || { echo "ecosierra no tiene clave pública: abortando SSH"; exit 1; }
-cat > /etc/ssh/sshd_config.d/99-hardening.conf <<'CONF'
-PasswordAuthentication no
-KbdInteractiveAuthentication no
-PermitRootLogin no
-X11Forwarding no
-MaxAuthTries 3
-LoginGraceTime 30
-AllowUsers ecosierra
-CONF
-sshd -t && systemctl reload ssh
+bash "${APP_DIR}/scripts/hardening/fix_ssh_tailscale_bind.sh"
 # SSH solo por Tailscale (la regla 'Anywhere on tailscale0' ya permite todo en esa interfaz)
 ufw delete allow OpenSSH >/dev/null 2>&1 || true
 ufw delete allow 22/tcp >/dev/null 2>&1 || true

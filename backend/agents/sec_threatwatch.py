@@ -31,12 +31,14 @@ GENERIC_SECRET_PATTERN = re.compile(
 PLACEHOLDER_SUBSTRINGS = ("change_me", "example", "xxx", "test", "dummy", "placeholder", "your_")
 
 NGINX_COMBINED_RE = re.compile(
-    r'^(?P<ip>\S+)\s+\S+\s+\S+\s+\[(?P<time>[^\]]+)\]\s+"(?P<method>[A-Z]+)\s+(?P<path>[^"\s]+)[^"]*"\s+(?P<status>\d{3})\s+'
+    r'^(?P<ip>\S+)\s+\S+\s+\S+\s+\[(?P<time>[^\]]+)\]\s+"(?P<method>[A-Z]+)\s+(?P<path>[^"\s]+)[^"]*"\s+(?P<status>\d{3})\s+\S+(?:\s+"[^"]*"\s+"(?P<ua>[^"]*)")?'
 )
 PROBE_PATH_RE = re.compile(
     r"(?:/(?:wp-admin|\.env|\.git|phpmyadmin|actuator)|169\.254\.169\.254|file://|gopher://)",
     re.IGNORECASE,
 )
+INTERNAL_SCANNER_UA_PREFIXES = ("PortalSecPerimeter/",)
+MIN_BLOCKED_PROBE_ALERT = 20
 
 
 def truncate_ip_24(ip_str: str) -> str:
@@ -125,10 +127,14 @@ def analyze_nginx_lines(lines: list[str], now_utc: datetime | None = None) -> li
     count_5xx = 0
     ip_4xx_counts: Counter[str] = Counter()
     probe_count = 0
+    unblocked_probe_count = 0
 
     for line in lines:
         m = NGINX_COMBINED_RE.match(line)
         if not m:
+            continue
+        ua = (m.group("ua") or "").strip()
+        if any(ua.startswith(pref) for pref in INTERNAL_SCANNER_UA_PREFIXES):
             continue
         try:
             dt = datetime.strptime(m.group("time"), "%d/%b/%Y:%H:%M:%S %z").astimezone(timezone.utc)
@@ -149,6 +155,8 @@ def analyze_nginx_lines(lines: list[str], now_utc: datetime | None = None) -> li
 
         if PROBE_PATH_RE.search(path):
             probe_count += 1
+            if 200 <= status < 300:
+                unblocked_probe_count += 1
 
     findings: list[Finding] = []
     if total_reqs >= 200 and (count_5xx / total_reqs) > 0.05:
@@ -179,8 +187,8 @@ def analyze_nginx_lines(lines: list[str], now_utc: datetime | None = None) -> li
                 )
             )
 
-    if probe_count > 0:
-        sev = "medium" if probe_count > 100 else "low"
+    if unblocked_probe_count > 0 or probe_count >= MIN_BLOCKED_PROBE_ALERT:
+        sev = "high" if unblocked_probe_count > 0 else ("medium" if probe_count > 100 else "low")
         findings.append(
             Finding(
                 check_id="nginx_recon_probes",
@@ -188,7 +196,7 @@ def analyze_nginx_lines(lines: list[str], now_utc: datetime | None = None) -> li
                 severity=sev,
                 complexity="low",
                 title=f"Detectadas {probe_count} sondas de escaneo/SSRF en Nginx (1h)",
-                details={"probe_count_1h": probe_count},
+                details={"probe_count_1h": probe_count, "unblocked_probe_count_1h": unblocked_probe_count},
                 remediation="Verificar que Cloudflare WAF/Nginx bloquean rutas sensibles y escáneres.",
             )
         )

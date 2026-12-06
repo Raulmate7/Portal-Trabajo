@@ -438,6 +438,10 @@ def check_inbox_aging(
     }
 
 
+FLAPPING_STALE_HOURS = 24.0
+FLAPPING_RECOVERY_CLEAN_RUNS = 4
+
+
 def _extract_scope_label(raw_details: Any) -> str:
     if not raw_details:
         return "general"
@@ -449,50 +453,147 @@ def _extract_scope_label(raw_details: Any) -> str:
     return str(val).strip()[:120] or "general"
 
 
-def check_flapping(conn: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """6. Detecta incidencias recurrentes (>=3 veces en 7 días para el mismo componente)."""
+def check_flapping(
+    conn: Any,
+    now: Optional[datetime] = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """6. Detecta incidencias recurrentes activas (>=3 veces en 7d sin estabilización posterior)."""
+    current = now or datetime.now(MADRID_TZ)
+    tz = current.tzinfo or MADRID_TZ
+    db_tz = _resolve_db_tz(conn, tz)
+
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT agent_key, event_type, details_json
+            SELECT agent_key, event_type, details_json, review_status, created_at, id
             FROM agent_events
-            WHERE agent_key <> 'maint_inspector'
-              AND created_at >= NOW() - INTERVAL 7 DAY
-              AND severity IN ('warn', 'error', 'critical_p0')
+            WHERE created_at >= NOW() - INTERVAL 7 DAY
+              AND (
+                (agent_key <> 'maint_inspector' AND severity IN ('warn', 'error', 'critical_p0'))
+                OR (
+                  agent_key = 'maint_inspector'
+                  AND event_type = 'issue_flapping'
+                  AND review_status IN ('approved', 'rejected')
+                )
+              )
             """
         )
         rows = cur.fetchall()
 
-    counts: Counter[tuple[str, str, str]] = Counter()
-    for agent_key, event_type, raw_details in rows:
-        scope = _extract_scope_label(raw_details)
-        counts[(str(agent_key), str(event_type), scope)] += 1
+    resolved_marks: dict[str, tuple[Optional[int], Optional[datetime]]] = {}
+    events_by_key: dict[tuple[str, str, str], list[tuple[str, datetime, Optional[int]]]] = {}
 
+    for row in rows:
+        if len(row) == 3:
+            agent_key, event_type, raw_details = row
+            review_status = "pending"
+            created_at_dt = current
+            ev_id: Optional[int] = None
+        else:
+            agent_key, event_type, raw_details, review_status, raw_created = row[:5]
+            ev_id = int(row[5]) if len(row) >= 6 and row[5] is not None else None
+            created_at_dt = _to_aware_dt(raw_created, db_tz) or current
+
+        ag = str(agent_key)
+        ev = str(event_type)
+        if ag == "maint_inspector" and ev == "issue_flapping":
+            comp = _extract_scope_label(raw_details)
+            prev_id, prev_dt = resolved_marks.get(comp, (None, None))
+            if ev_id is not None and (prev_id is None or ev_id > prev_id):
+                resolved_marks[comp] = (ev_id, created_at_dt)
+            elif ev_id is None and (prev_dt is None or created_at_dt > prev_dt):
+                resolved_marks[comp] = (prev_id, created_at_dt)
+            continue
+
+        scope = _extract_scope_label(raw_details)
+        events_by_key.setdefault((ag, ev, scope), []).append((str(review_status or "not_needed"), created_at_dt, ev_id))
+
+    candidates: list[tuple[str, str, str, int, int, datetime]] = []
+    for (ag, ev, scope), items in events_by_key.items():
+        comp = f"{ag}:{ev}:{scope}"[:120]
+        res_id, res_dt = resolved_marks.get(comp, (None, None))
+        filtered: list[tuple[str, datetime]] = []
+        for rev_st, dt, ev_id in items:
+            if res_id is not None and ev_id is not None:
+                if ev_id <= res_id:
+                    continue
+            elif res_dt is not None and dt <= res_dt:
+                continue
+            filtered.append((rev_st, dt))
+
+        if len(filtered) < 3:
+            continue
+        pending_count = sum(1 for rev_st, _dt in filtered if rev_st == "pending")
+        last_seen = max(dt for _rev_st, dt in filtered)
+        candidates.append((ag, ev, scope, len(filtered), pending_count, last_seen))
+
+    runs_by_agent: dict[str, list[tuple[str, datetime]]] = {}
+    need_runs_agents = sorted({ag for ag, _ev, _sc, _cnt, pend, last_dt in candidates if pend == 0 and (current - last_dt).total_seconds() <= FLAPPING_STALE_HOURS * 3600.0})
+    if need_runs_agents:
+        placeholders = ", ".join(["%s"] * len(need_runs_agents))
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT agent_key, status, started_at
+                FROM agent_runs
+                WHERE agent_key IN ({placeholders})
+                  AND started_at >= NOW() - INTERVAL 7 DAY
+                  AND status IN ('success', 'partial', 'error', 'timeout')
+                ORDER BY id DESC
+                """,
+                tuple(need_runs_agents),
+            )
+            run_rows = cur.fetchall()
+        for r_row in run_rows:
+            if len(r_row) < 3:
+                continue
+            r_ag, r_status, r_started = r_row[0], str(r_row[1]), _to_aware_dt(r_row[2], db_tz)
+            if r_started is None:
+                continue
+            runs_by_agent.setdefault(str(r_ag), []).append((r_status, r_started))
+
+    candidates.sort(key=lambda item: (-item[3], item[0], item[1], item[2]))
     findings: list[dict[str, Any]] = []
     top_recurring: list[dict[str, Any]] = []
-    for (agent_key, event_type, scope), count in counts.most_common():
-        if count < 3:
-            continue
-        comp = f"{agent_key}:{event_type}:{scope}"[:120]
+    for ag, ev, scope, count, pending_count, last_seen in candidates:
+        if pending_count == 0:
+            age_hours = (current - last_seen).total_seconds() / 3600.0
+            if age_hours > FLAPPING_STALE_HOURS:
+                continue
+            clean_after = 0
+            for r_status, r_started in runs_by_agent.get(ag, []):
+                if r_started <= last_seen:
+                    break
+                if r_status == "success":
+                    clean_after += 1
+                    if clean_after >= FLAPPING_RECOVERY_CLEAN_RUNS:
+                        break
+                else:
+                    break
+            if clean_after >= FLAPPING_RECOVERY_CLEAN_RUNS:
+                continue
+
+        comp = f"{ag}:{ev}:{scope}"[:120]
         findings.append(
             {
                 "event_type": "issue_flapping",
                 "severity": "warn",
                 "component": comp,
-                "title": f"Incidencia recurrente ({count}x/7d): {agent_key} · {event_type}",
+                "title": f"Incidencia recurrente ({count}x/7d): {ag} · {ev}",
                 "details": {
-                    "agent_key": agent_key,
-                    "source_event_type": event_type,
+                    "agent_key": ag,
+                    "source_event_type": ev,
                     "scope": scope,
                     "count_7d": count,
+                    "pending_count": pending_count,
                 },
             }
         )
         if len(top_recurring) < 5:
             top_recurring.append(
                 {
-                    "agent_key": agent_key,
-                    "event_type": event_type,
+                    "agent_key": ag,
+                    "event_type": ev,
                     "scope": scope,
                     "count_7d": count,
                 }
@@ -905,7 +1006,7 @@ class MaintInspectorAgent(BaseAgentRunner):
             ("stuck_runs", lambda: check_stuck_runs(context.conn, now=now)),
             ("paused_long", lambda: check_paused_long(context.conn, now=now)),
             ("inbox_aging", lambda: check_inbox_aging(context.conn, now=now)),
-            ("flapping", lambda: check_flapping(context.conn)),
+            ("flapping", lambda: check_flapping(context.conn, now=now)),
             ("notification_queue", lambda: check_notification_queue(context.conn)),
             ("services", lambda: check_services(context.conn)),
             ("llm_budgets", lambda: check_llm_budgets(context.conn)),

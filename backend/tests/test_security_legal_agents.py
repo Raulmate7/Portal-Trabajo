@@ -369,6 +369,9 @@ class TestSecurityLegalAgents(unittest.TestCase):
         sample_ss = (
             "LISTEN 0 4096 127.0.0.1:3306 0.0.0.0:*\n"
             "LISTEN 0 511 100.121.196.18:3000 0.0.0.0:*\n"
+            "LISTEN 0 4096 127.0.0.1:22 0.0.0.0:*\n"
+            "LISTEN 0 4096 100.121.196.18:22 0.0.0.0:*\n"
+            "LISTEN 0 4096 [fd7a:115c:a1e0::8c01:c4f1]%tailscale0:22 [::]:*\n"
             "LISTEN 0 511 0.0.0.0:6379 0.0.0.0:*\n"
             "LISTEN 0 511 [::]:8080 [::]:*\n"
         )
@@ -376,6 +379,9 @@ class TestSecurityLegalAgents(unittest.TestCase):
         targets = {f.target: f for f in findings}
         self.assertNotIn("127.0.0.1:3306", targets)
         self.assertNotIn("100.121.196.18:3000", targets)
+        self.assertNotIn("127.0.0.1:22", targets)
+        self.assertNotIn("100.121.196.18:22", targets)
+        self.assertNotIn("fd7a:115c:a1e0::8c01:c4f1:22", targets)
         self.assertEqual(targets["0.0.0.0:6379"].severity, "critical")
         self.assertEqual(targets[":::8080"].severity, "high")
 
@@ -394,6 +400,23 @@ class TestSecurityLegalAgents(unittest.TestCase):
         flood = next(f for f in findings if f.check_id == "nginx_4xx_flood")
         self.assertIn("203.0.113.0/24", flood.target)
         self.assertNotIn("203.0.113.99", flood.target)
+
+        # Autochequeos de PortalSecPerimeter/1.0 y ruido menor (<20) bloqueado 404 no generan falso positivo
+        self_check_lines = [
+            f'79.117.225.216 - - [{ts}] "GET /.env HTTP/1.1" 404 45 "-" "PortalSecPerimeter/1.0"' for _ in range(15)
+        ] + [
+            f'137.184.24.74 - - [{ts}] "GET /wp-admin/css/ HTTP/1.1" 404 45 "-" "Mozilla/5.0"' for _ in range(6)
+        ]
+        self.assertEqual(analyze_nginx_lines(self_check_lines, now_utc=now), [])
+
+        # Una sonda sin bloquear (HTTP 200) sí alerta inmediatamente como high
+        unblocked_lines = [
+            f'198.51.100.77 - - [{ts}] "GET /.env HTTP/1.1" 200 512 "-" "curl/8.0"'
+        ]
+        unblocked = analyze_nginx_lines(unblocked_lines, now_utc=now)
+        self.assertEqual(len(unblocked), 1)
+        self.assertEqual(unblocked[0].check_id, "nginx_recon_probes")
+        self.assertEqual(unblocked[0].severity, "high")
 
     def test_export_complex_markdown_no_pii(self):
         db = InMemoryFindingsDB()
