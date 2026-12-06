@@ -14,7 +14,7 @@ import sys
 import tempfile
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -345,8 +345,16 @@ def detect_failing_scrapers(conn: Any) -> list[tuple[str, str]]:
         for m in parsed_runs:
             failed_map = m.get("sources_failed") or {}
             counts_map = m.get("source_counts") or {}
+            statuses_map = m.get("source_statuses") or {}
+            raw_counts_map = m.get("source_raw_counts") or {}
             if source_name in failed_map:
                 last_reason = str(failed_map[source_name])[:180]
+            elif statuses_map.get(source_name) in ("ok_filtered_empty", "blocked_tdm"):
+                bad_streak = False
+                break
+            elif int(raw_counts_map.get(source_name) or 0) > 0:
+                bad_streak = False
+                break
             elif source_name in counts_map and int(counts_map.get(source_name) or 0) == 0:
                 last_reason = "0_items_returned"
             else:
@@ -664,7 +672,14 @@ def execute_mode_b_for_scraper(
     }
 
 
-def _open_github_autofix_pr(branch_name: str, pm_rel_path: str, pm_content: str, title: str, body: str) -> Optional[str]:
+def _open_github_autofix_pr(
+    branch_name: str,
+    pm_rel_path: str,
+    pm_content: str,
+    title: str,
+    body: str,
+    mutate: Optional[Callable[[Path], list[str]]] = None,
+) -> Optional[str]:
     """Crea una rama autofix/* en worktree temporal y abre PR usando extraheader en memoria sin credenciales en argv o disco."""
     pat = (os.getenv("GITHUB_AUTOFIX_PAT") or os.getenv("GITHUB_TOKEN") or "").strip()
     if not pat:
@@ -699,13 +714,22 @@ def _open_github_autofix_pr(branch_name: str, pm_rel_path: str, pm_content: str,
         subprocess.run(["git", "config", "user.name", "Portal SRE Watchdog"], cwd=str(tmp_repo), env=git_env, check=False, capture_output=True)
         subprocess.run(["git", "config", "user.email", "sre-bot@portalempleoit.com"], cwd=str(tmp_repo), env=git_env, check=False, capture_output=True)
 
-        pm_file = tmp_repo / pm_rel_path
-        pm_file.parent.mkdir(parents=True, exist_ok=True)
-        pm_file.write_text(pm_content, encoding="utf-8")
+        if mutate is not None:
+            changed_files = mutate(tmp_repo)
+            if not changed_files:
+                return None
+            files_to_add = [str(Path(f)) for f in changed_files]
+            commit_msg = f"fix(autofix): {title[:60]}"
+        else:
+            pm_file = tmp_repo / pm_rel_path
+            pm_file.parent.mkdir(parents=True, exist_ok=True)
+            pm_file.write_text(pm_content, encoding="utf-8")
+            files_to_add = [pm_rel_path]
+            commit_msg = f"docs(autofix): {title[:60]}"
 
-        subprocess.run(["git", "add", pm_rel_path], cwd=str(tmp_repo), env=git_env, check=False, capture_output=True)
+        subprocess.run(["git", "add", *files_to_add], cwd=str(tmp_repo), env=git_env, check=False, capture_output=True)
         res_commit = subprocess.run(
-            ["git", "commit", "-m", f"docs(autofix): {title[:60]}"],
+            ["git", "commit", "-m", commit_msg],
             cwd=str(tmp_repo),
             env=git_env,
             capture_output=True,
@@ -727,6 +751,7 @@ def _open_github_autofix_pr(branch_name: str, pm_rel_path: str, pm_content: str,
         if res_push.returncode != 0:
             return None
 
+    pr_title = title[:120] if title.startswith("[") else f"[AutoFix Mode A] {title[:90]}"
     pr_resp = httpx.post(
         f"https://api.github.com/repos/{repo_slug}/pulls",
         headers={
@@ -734,7 +759,7 @@ def _open_github_autofix_pr(branch_name: str, pm_rel_path: str, pm_content: str,
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         },
-        json={"title": f"[AutoFix Mode A] {title[:90]}", "head": branch_name, "base": "main", "body": body},
+        json={"title": pr_title, "head": branch_name, "base": "main", "body": body},
         timeout=20.0,
     )
     if pr_resp.status_code in (200, 201):

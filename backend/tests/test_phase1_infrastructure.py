@@ -41,6 +41,7 @@ class TestPhase1Infrastructure(unittest.TestCase):
             "agent_content_drafts",
             "blog_post_metrics_daily",
             "blog_tombstones",
+            "security_legal_findings",
         ]
         for table in expected_tables:
             self.assertIn(f"CREATE TABLE IF NOT EXISTS {table}", ddl_blob)
@@ -87,6 +88,12 @@ class TestPhase1Infrastructure(unittest.TestCase):
                 "blog_pruner",
                 "watchdog_maintainer",
                 "messenger",
+                "sec_perimeter",
+                "sec_codeguard",
+                "sec_threatwatch",
+                "legal_sources",
+                "legal_privacy",
+                "legal_content",
             ],
         )
 

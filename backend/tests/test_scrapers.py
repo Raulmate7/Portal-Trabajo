@@ -77,18 +77,37 @@ class TestScrapers(unittest.TestCase):
         self.assertEqual(jobs[0]['location'], 'Madrid')
         self.assertEqual(jobs[0]['url_source'], 'https://www.jobfluent.com/es/empleo/1')
 
-    @patch('requests.get')
-    def test_get_remoteok_jobs(self, mock_get):
+    @patch('scrapers.remoteok.is_scraping_allowed', return_value=True)
+    @patch('scrapers.remoteok.safe_http_get')
+    def test_get_remoteok_jobs(self, mock_get, _mock_tdm):
+        from scrapers.remoteok import get_remoteok_jobs_report
         mock_response = MagicMock()
+        mock_response.headers = {}
         mock_response.json.return_value = [
             {"legal": "info"},
             {
                 "position": "DevOps Engineer",
                 "company": "GitLab",
                 "location": "Spain, Madrid",
-                "url": "https://remoteok.com/jobs/3",
-                "description": "Devops role",
+                "url": "/jobs/3",
+                "description": "Devops role. Contact hr@example.com for info.",
                 "salary_min": 60000
+            },
+            {
+                "position": "US Staff Engineer",
+                "company": "Acme US",
+                "location": "US Only",
+                "url": "https://remoteok.com/jobs/4",
+                "description": "US role",
+                "salary_min": 150000
+            },
+            {
+                "position": "EU Backend Engineer",
+                "company": "EuroCorp",
+                "location": "Europe",
+                "url": "https://remoteok.com/jobs/5",
+                "description": "Europe wide role",
+                "salary_min": 80000
             }
         ]
         mock_get.return_value = mock_response
@@ -99,6 +118,33 @@ class TestScrapers(unittest.TestCase):
         self.assertEqual(jobs[0]['company'], 'GitLab')
         self.assertEqual(jobs[0]['location'], 'Madrid')
         self.assertEqual(jobs[0]['url_source'], 'https://remoteok.com/jobs/3')
+        self.assertTrue(jobs[0]['description_snippet'].startswith('[Fuente: Remote OK] '))
+        self.assertLessEqual(len(jobs[0]['description_snippet']), 280)
+        self.assertNotIn('hr@example.com', jobs[0]['description_snippet'])
+
+        # Feed sano con 0 ofertas de España -> ok_filtered_empty (sin error)
+        mock_response.json.return_value = [
+            {"legal": "info"},
+            {"position": "A", "company": "B", "location": "US Only", "url": "https://remoteok.com/jobs/6"},
+            {"position": "C", "company": "D", "location": "Worldwide", "url": "https://remoteok.com/jobs/7"},
+        ]
+        report_empty_filter = get_remoteok_jobs_report()
+        self.assertEqual(report_empty_filter['status'], 'ok_filtered_empty')
+        self.assertEqual(report_empty_filter['raw_count'], 2)
+        self.assertEqual(report_empty_filter['filtered_count'], 0)
+        self.assertIsNone(report_empty_filter['error'])
+
+        # Feed vacío -> error real
+        mock_response.json.return_value = [{"legal": "info"}]
+        report_bad_feed = get_remoteok_jobs_report()
+        self.assertEqual(report_bad_feed['status'], 'error')
+        self.assertEqual(report_bad_feed['error'], 'empty_or_invalid_feed')
+
+        # TDM bloqueado -> blocked_tdm (sin error)
+        with patch('scrapers.remoteok.is_scraping_allowed', return_value=False):
+            report_tdm = get_remoteok_jobs_report()
+        self.assertEqual(report_tdm['status'], 'blocked_tdm')
+        self.assertIsNone(report_tdm['error'])
 
     @patch('requests.get')
     def test_get_himalayas_jobs(self, mock_get):

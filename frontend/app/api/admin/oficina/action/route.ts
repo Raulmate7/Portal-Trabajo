@@ -17,6 +17,12 @@ const ALLOWED_AGENT_KEYS = new Set([
   'blog_pruner',
   'watchdog_maintainer',
   'messenger',
+  'sec_perimeter',
+  'sec_codeguard',
+  'sec_threatwatch',
+  'legal_sources',
+  'legal_privacy',
+  'legal_content',
 ]);
 
 export async function POST(req: NextRequest) {

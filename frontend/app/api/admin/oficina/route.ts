@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
                   last_error_message, consecutive_failures, total_runs, total_xp,
                   level, desk_zone, sprite_key
            FROM agent_registry
-           ORDER BY FIELD(agent_key, 'scout', 'enricher', 'freshness', 'seo_writer', 'quality_gate', 'blog_pruner', 'watchdog_maintainer', 'messenger'), agent_key`
+           ORDER BY FIELD(agent_key, 'scout', 'enricher', 'freshness', 'seo_writer', 'quality_gate', 'blog_pruner', 'watchdog_maintainer', 'messenger', 'sec_perimeter', 'sec_codeguard', 'sec_threatwatch', 'legal_sources', 'legal_privacy', 'legal_content'), agent_key`
         ),
         client.query(
           `SELECT id, agent_key, trigger_type, started_at, finished_at, duration_ms,

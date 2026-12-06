@@ -103,7 +103,7 @@ class ScoutAgent(BaseAgentRunner):
         from scrapers.himalayas import get_himalayas_jobs
         from scrapers.jobfluent import get_jobfluent_jobs
         from scrapers.pythonorg import get_pythonorg_jobs
-        from scrapers.remoteok import get_remoteok_jobs
+        from scrapers.remoteok import get_remoteok_jobs, pop_last_remoteok_report
         from scrapers.remotive import get_remotive_jobs
         from scrapers.workingnomads import get_workingnomads_jobs
         from scrapers.wwr import get_wwr_jobs
@@ -126,12 +126,23 @@ class ScoutAgent(BaseAgentRunner):
         sources_ok: list[str] = []
         sources_failed: dict[str, str] = {}
         source_counts: dict[str, int] = {}
+        source_statuses: dict[str, str] = {}
+        source_raw_counts: dict[str, int] = {}
         fetched_total = 0
 
         for name, fn in source_map.items():
             if context.source_filter and context.source_filter.lower() != name.lower():
                 continue
             count, err = self._run_python_source(name, fn)
+            if name == "RemoteOK":
+                report = pop_last_remoteok_report()
+                if report:
+                    source_raw_counts[name] = int(report.get("raw_count") or 0)
+                    rep_status = str(report.get("status") or "")
+                    if rep_status == "error" and not err:
+                        err = str(report.get("error") or "remoteok_error")[:200]
+                    elif rep_status in ("ok_filtered_empty", "blocked_tdm"):
+                        source_statuses[name] = rep_status
             source_counts[name] = count
             if err:
                 sources_failed[name] = err
@@ -207,7 +218,8 @@ class ScoutAgent(BaseAgentRunner):
             )
 
         for ok_source in sources_ok:
-            if ok_source in source_counts and source_counts[ok_source] <= 0:
+            is_healthy_empty = source_statuses.get(ok_source) in ("ok_filtered_empty", "blocked_tdm")
+            if ok_source in source_counts and source_counts[ok_source] <= 0 and not is_healthy_empty:
                 continue
             resolve_pending_agent_events(
                 context.conn,
@@ -232,6 +244,8 @@ class ScoutAgent(BaseAgentRunner):
                 "sources_ok": sources_ok,
                 "sources_failed": sources_failed,
                 "source_counts": source_counts,
+                "source_statuses": source_statuses,
+                "source_raw_counts": source_raw_counts,
                 "active_before": active_before,
                 "active_after": active_after,
                 "new_jobs": new_jobs,

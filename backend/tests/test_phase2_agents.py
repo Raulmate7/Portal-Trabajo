@@ -568,6 +568,31 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         mock_tec.assert_called_once()
         mock_rev.assert_called_once()
 
+    def test_scout_records_remoteok_healthy_filtered_empty_without_failing(self):
+        cursor = FakeCursor(fetchone_queue=[(100,), (100,), (0,)])
+        conn = FakeConnection(cursor)
+        ctx = AgentContext(agent_key="scout", trigger_type="schedule", run_id=10, conn=conn, source_filter="RemoteOK")
+        agent = ScoutAgent()
+
+        fake_report = {
+            "jobs": [],
+            "raw_count": 99,
+            "filtered_count": 0,
+            "status": "ok_filtered_empty",
+            "error": None,
+        }
+        with patch.object(agent, "_run_python_source", return_value=(0, None)), \
+             patch("scrapers.remoteok.pop_last_remoteok_report", return_value=fake_report), \
+             patch("agents.scout.resolve_pending_agent_events") as mock_resolve:
+            res = agent.execute(ctx)
+
+        self.assertEqual(res.status, "success")
+        self.assertEqual(res.metrics["sources_ok"], ["RemoteOK"])
+        self.assertEqual(res.metrics["sources_failed"], {})
+        self.assertEqual(res.metrics["source_statuses"], {"RemoteOK": "ok_filtered_empty"})
+        self.assertEqual(res.metrics["source_raw_counts"], {"RemoteOK": 99})
+        mock_resolve.assert_called_once()
+
     def test_orchestrator_schedule_rules_and_spawn(self):
         keys = {r.agent_key: r for r in SCHEDULE_RULES}
         self.assertEqual(keys["watchdog_maintainer"].every_minutes, 15)

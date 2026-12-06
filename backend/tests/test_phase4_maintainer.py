@@ -117,6 +117,27 @@ class TestPhase4Maintainer(unittest.TestCase):
         names = [name for name, _ in failing]
         self.assertEqual(names, ["Himalayas"])
 
+    def test_detect_failing_scrapers_ignores_healthy_filtered_empty_and_tdm_block(self):
+        run1 = json.dumps({
+            "sources_failed": {},
+            "source_counts": {"RemoteOK": 0},
+            "source_statuses": {"RemoteOK": "ok_filtered_empty"},
+            "source_raw_counts": {"RemoteOK": 99},
+        })
+        run2 = json.dumps({
+            "sources_failed": {},
+            "source_counts": {"RemoteOK": 0},
+            "source_statuses": {"RemoteOK": "blocked_tdm"},
+            "source_raw_counts": {"RemoteOK": 0},
+        })
+        failing_ok = detect_failing_scrapers(FakeConnection(FakeCursor(fetchall_queue=[[(run1,), (run2,)]])))
+        self.assertEqual(failing_ok, [])
+
+        err1 = json.dumps({"sources_failed": {"RemoteOK": "empty_or_invalid_feed"}, "source_counts": {"RemoteOK": 0}})
+        err2 = json.dumps({"sources_failed": {"RemoteOK": "HTTP 503"}, "source_counts": {"RemoteOK": 0}})
+        failing_err = detect_failing_scrapers(FakeConnection(FakeCursor(fetchall_queue=[[(err1,), (err2,)]])))
+        self.assertEqual(failing_err, [("RemoteOK", "HTTP 503")])
+
     def test_autofix_budget_enforces_max_two_per_day(self):
         cursor = FakeCursor(fetchone_queue=[(2, 2)])
         conn = FakeConnection(cursor)

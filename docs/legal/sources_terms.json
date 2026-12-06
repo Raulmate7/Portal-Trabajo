@@ -1,0 +1,52 @@
+{
+  "remotive": {
+    "name": "Remotive Public API",
+    "scrape_url": "https://remotive.com/api/remote-jobs?category=software-dev&limit=50",
+    "terms_url": "https://remotive.com/terms-of-service"
+  },
+  "remoteok": {
+    "name": "Remote OK JSON Feed",
+    "scrape_url": "https://remoteok.com/api",
+    "terms_url": "https://remoteok.com/terms"
+  },
+  "himalayas": {
+    "name": "Himalayas Remote Jobs API",
+    "scrape_url": "https://himalayas.app/jobs/api?limit=50",
+    "terms_url": "https://himalayas.app/terms"
+  },
+  "workingnomads": {
+    "name": "Working Nomads Public API",
+    "scrape_url": "https://www.workingnomads.com/api/exposed_jobs",
+    "terms_url": "https://www.workingnomads.com/terms"
+  },
+  "wwr": {
+    "name": "We Work Remotely RSS",
+    "scrape_url": "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+    "terms_url": "https://weworkremotely.com/terms-of-service"
+  },
+  "pythonorg": {
+    "name": "Python.org Jobs RSS",
+    "scrape_url": "https://www.python.org/jobs/feed/rss/",
+    "terms_url": "https://www.python.org/about/legal/"
+  },
+  "jobfluent": {
+    "name": "JobFluent",
+    "scrape_url": "https://www.jobfluent.com/es/empleos-startup-espana",
+    "terms_url": null
+  },
+  "stratos": {
+    "name": "Stratos AD",
+    "scrape_url": "https://www.stratos-ad.com/trabajo",
+    "terms_url": null
+  },
+  "tecnoempleo": {
+    "name": "Tecnoempleo",
+    "scrape_url": "https://www.tecnoempleo.com/ofertas-trabajo/informatica-telecomunicaciones",
+    "terms_url": "https://www.tecnoempleo.com/aviso_legal.php"
+  },
+  "infoempleo": {
+    "name": "Infoempleo",
+    "scrape_url": "https://www.infoempleo.com",
+    "terms_url": "https://www.infoempleo.com/aviso-legal/"
+  }
+}

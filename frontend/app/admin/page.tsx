@@ -118,6 +118,9 @@ export default async function AdminPage() {
             <Link href="/admin/oficina" className="btn-secondary min-h-[44px] px-5 flex items-center text-[13px]">
               🏢 La Oficina 24/7
             </Link>
+            <Link href="/admin/seguridad-legal" className="btn-secondary min-h-[44px] px-5 flex items-center text-[13px]">
+              🛡️ Seguridad y Legal
+            </Link>
             <Link href="/" className="btn-secondary min-h-[44px] px-5 flex items-center text-[13px]">
               Volver al Portal
             </Link>

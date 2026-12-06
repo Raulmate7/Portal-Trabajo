@@ -17,13 +17,15 @@ interface DeskSlot {
 }
 
 const LOGICAL_W = 880;
-const LOGICAL_H = 500;
+const LOGICAL_H = 740;
 
 const ZONE_BOXES = [
   { id: 'ingesta', title: 'SALA DE RASTREO E INGESTA', x: 24, y: 24, w: 404, h: 212, accent: '#10b981' },
   { id: 'editorial', title: 'REDACCIÓN SEO & JUEZ IA', x: 452, y: 24, w: 404, h: 212, accent: '#38bdf8' },
   { id: 'sre', title: 'CENTRO DE CONTROL SRE', x: 24, y: 256, w: 404, h: 220, accent: '#f59e0b' },
   { id: 'comms', title: 'CENTRALITA & DIFUSIÓN', x: 452, y: 256, w: 404, h: 220, accent: '#a78bfa' },
+  { id: 'security', title: 'CIBERSEGURIDAD', x: 24, y: 496, w: 404, h: 220, accent: '#ef4444' },
+  { id: 'legal', title: 'CUMPLIMIENTO LEGAL', x: 452, y: 496, w: 404, h: 220, accent: '#eab308' },
 ];
 
 const AGENT_SLOTS: Record<string, DeskSlot> = {
@@ -35,6 +37,12 @@ const AGENT_SLOTS: Record<string, DeskSlot> = {
   blog_pruner: { x: 785, y: 120, zone: 'editorial', color: '#818cf8' },
   watchdog_maintainer: { x: 225, y: 365, zone: 'sre', color: '#f59e0b' },
   messenger: { x: 655, y: 365, zone: 'comms', color: '#a78bfa' },
+  sec_perimeter: { x: 100, y: 605, zone: 'security', color: '#ef4444' },
+  sec_codeguard: { x: 225, y: 605, zone: 'security', color: '#f87171' },
+  sec_threatwatch: { x: 350, y: 605, zone: 'security', color: '#fb7185' },
+  legal_sources: { x: 540, y: 605, zone: 'legal', color: '#eab308' },
+  legal_privacy: { x: 665, y: 605, zone: 'legal', color: '#facc15' },
+  legal_content: { x: 785, y: 605, zone: 'legal', color: '#fbbf24' },
 };
 
 function drawPixelRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string) {
@@ -93,7 +101,7 @@ export default function OficinaPixelScene({
         }
       }
 
-      // 4 Zonas temáticas de la oficina
+      // 6 Zonas temáticas de la oficina
       for (const z of ZONE_BOXES) {
         drawPixelRect(ctx, z.x, z.y, z.w, z.h, 'rgba(15, 23, 42, 0.85)');
         ctx.strokeStyle = '#334155';
@@ -106,7 +114,7 @@ export default function OficinaPixelScene({
         ctx.fillText(z.title, z.x + 24, z.y + 17);
       }
 
-      // Dibujar los 8 escritorios y avatares animados
+      // Dibujar los 14 escritorios y avatares animados
       for (const agent of agentsRef.current) {
         const slot = AGENT_SLOTS[agent.agent_key];
         if (!slot) continue;
@@ -195,7 +203,11 @@ export default function OficinaPixelScene({
         // Etiqueta nombre + nivel bajo el escritorio
         ctx.fillStyle = '#f8fafc';
         ctx.font = 'bold 11px ui-monospace, monospace';
-        const label = `${agent.agent_key.replace('watchdog_maintainer', 'watchdog')} · Nv${agent.level}`;
+        const shortKey = agent.agent_key
+          .replace('watchdog_maintainer', 'watchdog')
+          .replace('sec_', '')
+          .replace('legal_', '');
+        const label = `${shortKey} · Nv${agent.level}`;
         const tw = ctx.measureText(label).width;
         ctx.fillText(label, x - tw / 2, y + 44);
       }

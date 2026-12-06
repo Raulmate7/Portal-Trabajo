@@ -9,11 +9,14 @@ SOURCES_REGISTRY: dict[str, dict[str, object]] = {
         "require_rel_nofollow": True,
     },
     "remoteok": {
-        "name": "RemoteOK JSON Feed",
-        "legal_basis": "public_feed_with_attribution",
+        "name": "Remote OK JSON Feed",
+        "legal_basis": "public_feed_with_attribution_follow",
         "allow_full_description": False,
         "max_snippet_chars": 280,
-        "require_rel_nofollow": True,
+        # API ToS de Remote OK exige enlace follow (sin nofollow) y mención expresa a "Remote OK" sin su logotipo.
+        "require_rel_nofollow": False,
+        "require_source_mention": True,
+        "geo_scope": "ES_only",
     },
     "himalayas": {
         "name": "Himalayas Remote Jobs API",

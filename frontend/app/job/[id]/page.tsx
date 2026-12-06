@@ -668,7 +668,9 @@ export default async function JobPage({ params, searchParams }: Props) {
 
   let countryCode = 'ES';
   const cleanLocationForLd = job.location ? job.location.toLowerCase().trim() : '';
-  const isGlobalSource = ['weworkremotely', 'remotive', 'himalayas', 'python.org', 'workingnomads', 'remoteok'].includes(sourceLabel.toLowerCase());
+  const isGlobalSource = ['weworkremotely', 'remotive', 'himalayas', 'python.org', 'workingnomads', 'remoteok', 'remote ok'].includes(sourceLabel.toLowerCase());
+  const isRemoteOkSource = ['remoteok', 'remote ok'].includes(sourceLabel.toLowerCase());
+  const safeDirectSourceUrl = getSafeRedirectUrl(job.url_source, '#');
   const mentionsSpain = cleanLocationForLd.includes('spain') || cleanLocationForLd.includes('españa') || cleanLocationForLd.includes('madrid') || cleanLocationForLd.includes('barcelona');
 
   if (cleanLocationForLd.includes('usa') || cleanLocationForLd.includes('united states') || cleanLocationForLd.includes('eeuu') || cleanLocationForLd.includes('ee.uu.')) {
@@ -1031,10 +1033,16 @@ export default async function JobPage({ params, searchParams }: Props) {
                   <p className="text-[13px] text-[var(--text-muted)] mt-6 border-t border-[var(--border-subtle)] pt-3 flex flex-wrap items-center gap-2">
                     <span>Oferta traducida automáticamente al español.</span>
                     <a
-                      href={getSafeRedirectUrl(job.url_source, '#')}
+                      href={safeDirectSourceUrl}
                       target="_blank"
-                      rel={job.is_featured ? 'sponsored noopener noreferrer' : 'noopener noreferrer'}
-                      referrerPolicy="no-referrer"
+                      rel={
+                        job.is_featured
+                          ? 'sponsored noopener noreferrer'
+                          : isRemoteOkSource
+                            ? 'noopener'
+                            : 'nofollow noopener noreferrer'
+                      }
+                      referrerPolicy={isRemoteOkSource ? 'strict-origin-when-cross-origin' : 'no-referrer'}
                       className="text-[var(--accent-primary)] hover:underline font-medium"
                     >
                       Ver original →
@@ -1132,7 +1140,7 @@ export default async function JobPage({ params, searchParams }: Props) {
               <CourseAffiliate title={job.title} />
               <AmazonBooksWidget contextTitle={job.title} lang={lang} />
 
-              {/* Bloque de fuente y canal DSA */}
+                {/* Bloque de fuente y canal DSA */}
               <div className="p-5 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-3">
                 <p className="text-[14px] text-[var(--text-primary)] font-medium m-0">
                   {isEnglish ? (
@@ -1146,6 +1154,27 @@ export default async function JobPage({ params, searchParams }: Props) {
                     ? 'Portal Trabajo IT aggregates verified tech roles. Applications are completed on the official source platform.'
                     : 'Portal Trabajo IT actúa como agregador técnico. La candidatura se formaliza directamente en la plataforma oficial de origen.'}
                 </p>
+                {safeDirectSourceUrl !== '#' && (
+                  <p className="text-[13px] m-0">
+                    <a
+                      href={safeDirectSourceUrl}
+                      target="_blank"
+                      rel={
+                        job.is_featured
+                          ? 'sponsored noopener noreferrer'
+                          : isRemoteOkSource
+                            ? 'noopener'
+                            : 'nofollow noopener noreferrer'
+                      }
+                      referrerPolicy={isRemoteOkSource ? 'strict-origin-when-cross-origin' : 'no-referrer'}
+                      className="text-[var(--accent-primary)] hover:underline font-medium"
+                    >
+                      {isEnglish
+                        ? `View original listing on ${sourceLabel} →`
+                        : `Ver publicación original en ${sourceLabel} →`}
+                    </a>
+                  </p>
+                )}
                 <div className="pt-2 border-t border-[var(--border-subtle)]">
                   <a
                     href={`mailto:contacto@portalempleoit.com?subject=${encodeURIComponent(`[Retirada de oferta verificada] ID: ${job.id} - ${job.company}`)}&body=${encodeURIComponent(`Hola equipo legal de Portal Trabajo IT,\n\nSolicito la desindexación / actualización de la siguiente oferta de empleo:\n\nTítulo: ${job.title}\nEmpresa: ${job.company}\nURL: ${BASE_URL}/job/${correctSlug}\n\nDATOS DE ACREDITACIÓN OBLIGATORIOS (Reglamento UE 2022/2065 - DSA):\n- Nombre y apellidos del solicitante:\n- Cargo o relación con la empresa / portal fuente:\n- Correo corporativo del dominio oficial de la empresa (obligatorio; no se tramitan solicitudes desde cuentas gratuitas como gmail/hotmail):\n- Motivo de la solicitud (ej. puesto cubierto, error en datos, exclusión de agregador):\n\nDeclaro bajo mi responsabilidad que ostento la representación legítima de la entidad indicada. Las solicitudes fraudulentas o realizadas de mala fe podrán ser puestas en conocimiento de las autoridades competentes.`)}`}

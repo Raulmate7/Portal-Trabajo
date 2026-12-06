@@ -1,11 +1,11 @@
 ---
-title: Catálogo de los 8 Agentes Autónomos
+title: Catálogo de los 14 Agentes Autónomos
 tags: [agentes, catalogo, oficina]
-updated: 2026-12-01
-status: planificado-fase-2-4
+updated: 2026-12-06
+status: activo
 ---
 
-# 🤖 Catálogo de los 8 Agentes
+# 🤖 Catálogo de los 14 Agentes Autónomos
 
 Volver a [[00_INDICE]].
 
@@ -19,3 +19,9 @@ Volver a [[00_INDICE]].
 | **6** | `blog_pruner` | `editorial` | Search Console API + SQL | Domingos `05:00` | Protege `is_protected=TRUE` y URLs con impresiones GSC; refresca o poda `410`/`301` según etapa. |
 | **7** | `watchdog_maintainer` | `sre` | 0 tokens cada 15m + LLM ante fallo | Salud 15m; SEO `06:30` | Salud `/api/health/deep`, R2, disco, sitemaps; Modo B (`--dry-run` + `pytest` en scrapers) y Modo A (PR + post-mortem). |
 | **8** | `messenger` | `comms` | Python determinista (0 tokens) | Continua + Parte `13:00` | Telegram Admin (`12:00-20:00`, silencio nocturno salvo P0), Telegram público, Email, OneSignal y adaptadores apagados. |
+| **9** | `sec_perimeter` | `security` | Python determinista (0 tokens) | Horario (`minuto 10`) | Cabeceras HTTP, rutas expuestas, TLS, puertos escuchando, permisos `.env` y updates Ubuntu (`03h`). |
+| **10** | `sec_codeguard` | `security` | Híbrido (OSV/Bandit/Regex + PR Modo A) | Diario `03:15` | Vulnerabilidades OSV (npm + PyPI), PR Modo A PyPI trivial, SAST Bandit y reglas estáticas Next.js. |
+| **11** | `sec_threatwatch` | `security` | Python determinista (0 tokens) | Horario (`minuto 40`) | Secretos filtrados en repo/commits 48h, fuerza bruta admin (`admin_audit_logs`) y anomalías Nginx. |
+| **12** | `legal_sources` | `legal` | Híbrido (TDM/ToS + LLM) | Diario `03:45` (licencias D) | Cumplimiento `robots.txt`/TDM, inventario `SOURCES_REGISTRY`, cambios en ToS y licencias OSS (domingos). |
+| **13** | `legal_privacy` | `legal` | Híbrido (SQL/HTTP + terceros) | Diario `05:15` | Retención RGPD (`RETENTION_TASKS`), fugas PII en logs/eventos, páginas legales/cookies y terceros. |
+| **14** | `legal_content` | `legal` | Híbrido (SQL/Regex/RSS + LLM) | Diario `05:45` (BOE/UE L) | Transparencia Art. 50 AI Act, ofertas potencialmente discriminatorias y vigilancia normativa BOE/EUR-Lex (lunes). |

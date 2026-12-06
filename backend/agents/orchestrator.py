@@ -58,6 +58,12 @@ SCHEDULE_RULES: tuple[AgentScheduleRule, ...] = (
     AgentScheduleRule("quality_gate", timeout_sec=420, every_minutes=30),
     AgentScheduleRule("blog_pruner", timeout_sec=420, hours=(5,), minute=0, weekdays=(6,)),
     AgentScheduleRule("messenger", timeout_sec=300, every_minutes=1),
+    AgentScheduleRule("sec_perimeter", timeout_sec=240, hours=tuple(range(24)), minute=10),
+    AgentScheduleRule("sec_codeguard", timeout_sec=900, hours=(3,), minute=15),
+    AgentScheduleRule("sec_threatwatch", timeout_sec=240, hours=tuple(range(24)), minute=40),
+    AgentScheduleRule("legal_sources", timeout_sec=600, hours=(3,), minute=45),
+    AgentScheduleRule("legal_privacy", timeout_sec=420, hours=(5,), minute=15),
+    AgentScheduleRule("legal_content", timeout_sec=600, hours=(5,), minute=45),
 )
 
 

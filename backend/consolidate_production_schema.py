@@ -984,7 +984,33 @@ def _run_migration_steps(execute):
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
 
-    print("\n🤖 Registrando catálogo inicial de los 8 agentes en 'agent_registry' (idempotente)...")
+    print("\n📦 [41/41] Verificando tabla 'security_legal_findings' (Oficina de Cumplimiento)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS security_legal_findings (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            fingerprint CHAR(64) NOT NULL UNIQUE,
+            agent_key VARCHAR(50) NOT NULL,
+            domain ENUM('security', 'legal') NOT NULL,
+            check_id VARCHAR(80) NOT NULL,
+            target VARCHAR(255) NOT NULL,
+            severity ENUM('critical', 'high', 'medium', 'low', 'info') NOT NULL,
+            complexity ENUM('low', 'medium', 'high') NOT NULL DEFAULT 'low',
+            status ENUM('open', 'resolved', 'accepted_risk', 'false_positive') NOT NULL DEFAULT 'open',
+            title VARCHAR(255) NOT NULL,
+            details_json JSON NULL,
+            remediation TEXT NULL,
+            occurrences INT NOT NULL DEFAULT 1,
+            first_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            last_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            resolved_at TIMESTAMP NULL,
+            resolution_note VARCHAR(500) NULL,
+            notified_severity VARCHAR(10) NULL,
+            INDEX idx_slf_status_sev (status, severity, last_seen_at DESC),
+            INDEX idx_slf_agent_check (agent_key, check_id, status)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n🤖 Registrando catálogo inicial de los 14 agentes en 'agent_registry' (idempotente)...")
     agent_seeds = [
         ("scout", "Agente Rastreo", "Ingesta determinista de ofertas IT", "deterministic", "0 */4 * * *", "ingesta", "bot_scout"),
         ("enricher", "Agente Enriquecedor", "Extracción de skills, modalidad y salarios", "hybrid_llm", "on_event:scout", "ingesta", "bot_enricher"),
@@ -994,6 +1020,12 @@ def _run_migration_steps(execute):
         ("blog_pruner", "Agente Podador SEO", "Optimización adaptativa con Google Search Console", "hybrid_llm", "0 5 * * 0", "editorial", "bot_pruner"),
         ("watchdog_maintainer", "Agente Vigía y Mantenimiento", "Salud SRE, sitemaps, R2 y autoreparación Modo B/A", "hybrid_llm", "*/15 * * * *", "sre", "bot_watchdog"),
         ("messenger", "Agente Mensajero y Difusión", "Telegram Admin (12-20h), Email y OneSignal", "deterministic", "continuous+digest_13h", "comms", "bot_messenger"),
+        ("sec_perimeter", "Centinela Perímetro", "Cabeceras HTTP, TLS, puertos y permisos", "deterministic", "10 * * * *", "security", "bot_sec_perimeter"),
+        ("sec_codeguard", "Guardián de Código", "Dependencias OSV, Bandit SAST y reglas Next.js", "hybrid_llm", "15 3 * * *", "security", "bot_sec_codeguard"),
+        ("sec_threatwatch", "Vigía de Amenazas", "Secretos en repo, fuerza bruta y logs Nginx", "deterministic", "40 * * * *", "security", "bot_sec_threatwatch"),
+        ("legal_sources", "Auditor de Fuentes y Licencias", "TDM/robots.txt, ToS de fuentes y licencias OSS", "hybrid_llm", "45 3 * * *", "legal", "bot_legal_sources"),
+        ("legal_privacy", "Delegado RGPD", "Retención RGPD, fugas PII, páginas legales y terceros", "hybrid_llm", "15 5 * * *", "legal", "bot_legal_privacy"),
+        ("legal_content", "Revisor Contenido y Normativa", "Art. 50 AI Act, ofertas discriminatorias y BOE/EUR-Lex", "hybrid_llm", "45 5 * * *", "legal", "bot_legal_content"),
     ]
     for agent_key, display_name, role_title, motor_type, schedule_spec, desk_zone, sprite_key in agent_seeds:
         execute(

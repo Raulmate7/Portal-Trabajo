@@ -14,9 +14,15 @@ if str(BACKEND_DIR) not in sys.path:
 from agents.blog_pruner import BlogPrunerAgent
 from agents.enricher import EnricherAgent
 from agents.freshness import FreshnessAgent
+from agents.legal_content import LegalContentAgent
+from agents.legal_privacy import LegalPrivacyAgent
+from agents.legal_sources import LegalSourcesAgent
 from agents.messenger import MessengerAgent
 from agents.quality_gate import QualityGateAgent
 from agents.scout import ScoutAgent
+from agents.sec_codeguard import SecCodeguardAgent
+from agents.sec_perimeter import SecPerimeterAgent
+from agents.sec_threatwatch import SecThreatwatchAgent
 from agents.seo_writer import SeoWriterAgent
 from agents.watchdog import WatchdogAgent
 
@@ -30,6 +36,12 @@ AGENT_REGISTRY_MAP = {
     "blog_pruner": BlogPrunerAgent,
     "watchdog_maintainer": WatchdogAgent,
     "messenger": MessengerAgent,
+    "sec_perimeter": SecPerimeterAgent,
+    "sec_codeguard": SecCodeguardAgent,
+    "sec_threatwatch": SecThreatwatchAgent,
+    "legal_sources": LegalSourcesAgent,
+    "legal_privacy": LegalPrivacyAgent,
+    "legal_content": LegalContentAgent,
 }
 
 

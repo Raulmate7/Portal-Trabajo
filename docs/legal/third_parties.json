@@ -1,0 +1,142 @@
+{
+  "googletagmanager.com": {
+    "provider": "Google LLC (Google Analytics 4)",
+    "purpose": "Analítica agregada bajo Google Consent Mode v2",
+    "legal_basis": "consent",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["googletagmanager", "google analytics", "analytics"]
+  },
+  "pagead2.googlesyndication.com": {
+    "provider": "Google LLC (Google AdSense)",
+    "purpose": "Publicidad contextual previa autorización",
+    "legal_basis": "consent",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["googlesyndication", "adsense"]
+  },
+  "cdn.onesignal.com": {
+    "provider": "OneSignal, Inc.",
+    "purpose": "Notificaciones push en navegador",
+    "legal_basis": "consent",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["onesignal"]
+  },
+  "fonts.googleapis.com": {
+    "provider": "Google LLC (Google Fonts)",
+    "purpose": "Carga de tipografías web",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": false,
+    "privacy_keywords": ["google fonts", "fonts.googleapis"]
+  },
+  "fonts.gstatic.com": {
+    "provider": "Google LLC (Google Fonts CDN)",
+    "purpose": "Archivos estáticos de fuentes web",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": false,
+    "privacy_keywords": ["google fonts", "fonts.gstatic"]
+  },
+  "challenges.cloudflare.com": {
+    "provider": "Cloudflare, Inc. (Turnstile)",
+    "purpose": "Protección anti-bot en formularios",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["cloudflare", "turnstile"]
+  },
+  "api.resend.com": {
+    "provider": "Resend",
+    "purpose": "Envío de correos transaccionales y alertas",
+    "legal_basis": "contract_or_consent",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["resend"]
+  },
+  "api.telegram.org": {
+    "provider": "Telegram FZ-LLC",
+    "purpose": "Alertas internas de administración y difusión pública sin PII",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": false,
+    "privacy_keywords": ["telegram"]
+  },
+  "indexing.googleapis.com": {
+    "provider": "Google LLC (Indexing API)",
+    "purpose": "Notificación de URLs públicas de ofertas",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": false,
+    "privacy_keywords": ["google"]
+  },
+  "oauth2.googleapis.com": {
+    "provider": "Google LLC (OAuth2 Service Account)",
+    "purpose": "Autenticación servidor-servidor para Indexing / Search Console",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": false,
+    "privacy_keywords": ["google"]
+  },
+  "api.indexnow.org": {
+    "provider": "IndexNow",
+    "purpose": "Indexación de URLs públicas",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": false,
+    "privacy_keywords": ["indexnow"]
+  },
+  "logo.clearbit.com": {
+    "provider": "Clearbit / HubSpot",
+    "purpose": "Resolución de logotipos de empresas en next/image",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["clearbit"]
+  },
+  "feeds.weblogssl.com": {
+    "provider": "Webedia (Xataka / Genbeta)",
+    "purpose": "Agregación RSS de noticias tecnológicas en servidor",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": false,
+    "privacy_keywords": ["xataka", "genbeta"]
+  },
+  "checkout.stripe.com": {
+    "provider": "Stripe Payments Europe, Ltd.",
+    "purpose": "Pasarela de pago PCI-DSS",
+    "legal_basis": "contract",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["stripe"]
+  },
+  "paypal.com": {
+    "provider": "PayPal (Europe) S.à r.l.",
+    "purpose": "Pasarela de pago alternativa",
+    "legal_basis": "contract",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["paypal"]
+  },
+  "js.stripe.com": {
+    "provider": "Stripe Payments Europe, Ltd.",
+    "purpose": "SDK cliente de pagos Stripe (CSP)",
+    "legal_basis": "contract",
+    "in_privacy_policy": false,
+    "privacy_keywords": ["stripe"]
+  },
+  "onesignal.com": {
+    "provider": "OneSignal, Inc.",
+    "purpose": "API push OneSignal (CSP)",
+    "legal_basis": "consent",
+    "in_privacy_policy": false,
+    "privacy_keywords": ["onesignal"]
+  },
+  "googleads.g.doubleclick.net": {
+    "provider": "Google LLC (DoubleClick / AdSense)",
+    "purpose": "Dominio publicitario AdSense en CSP",
+    "legal_basis": "consent",
+    "in_privacy_policy": false,
+    "privacy_keywords": ["adsense", "google"]
+  },
+  "tpc.googlesyndication.com": {
+    "provider": "Google LLC (AdSense)",
+    "purpose": "Creatividades seguras AdSense en CSP",
+    "legal_basis": "consent",
+    "in_privacy_policy": false,
+    "privacy_keywords": ["adsense", "google"]
+  },
+  "youtube.com": {
+    "provider": "Google LLC (YouTube)",
+    "purpose": "Embebidos opcionales permitidos en CSP frame-src",
+    "legal_basis": "consent",
+    "in_privacy_policy": false,
+    "privacy_keywords": ["youtube"]
+  }
+}

@@ -4,14 +4,14 @@
 
 ## Principios de Cumplimiento Aplicados
 1. **Metadatos factuales mínimos**: Ningún scraper almacena descripciones íntegras (`allow_full_description = False`), limitando los extractos a un máximo de `240`–`280` caracteres.
-2. **Atribución y enlace profundo**: Toda oferta agregada enlaza a su `url_source` original con `rel="nofollow noopener noreferrer"`.
+2. **Atribución y enlace profundo**: Toda oferta agregada enlaza a su `url_source` original con `rel="nofollow noopener noreferrer"` salvo que los términos de la API exigieran expresamente enlace *follow* con atribución nominal (caso `Remote OK`).
 3. **Respeto técnico TDM (`backend/logic/tdm.py`)**: Comprobación *fail-closed* de `robots.txt` y cabeceras `TDM-Reservation: 1`.
 4. **Retirada ágil (*Notice-and-Takedown*)**: Canal directo documentado en `/aviso-legal` (Art. 16 LSSI-CE y Art. 16 DSA).
 
 | Clave | Fuente | Base / Política | Extracto Máx. |
 |---|---|---|---|
 | `remotive` | Remotive Public API | API pública con atribución | 280 chars |
-| `remoteok` | RemoteOK JSON Feed | Feed público con atribución | 280 chars |
+| `remoteok` | Remote OK JSON Feed | Feed público con atribución nominal (`Remote OK`, enlace *follow*, sin logo) y filtro estricto España | 280 chars |
 | `himalayas` | Himalayas Remote Jobs API | API pública con atribución + TDM | 280 chars |
 | `workingnomads` | Working Nomads Public API | API pública con atribución | 280 chars |
 | `wwr` | We Work Remotely RSS | RSS público con atribución | 280 chars |

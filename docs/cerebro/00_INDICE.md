@@ -1,7 +1,7 @@
 ---
 title: Índice Maestro del Cerebro — Portal Empleo IT
 tags: [moc, cerebro, arquitectura, indice]
-updated: 2026-12-01
+updated: 2026-12-06
 status: activo
 ---
 
@@ -21,7 +21,7 @@ status: activo
 
 ### 1. Arquitectura e Infraestructura
 - [[01_ARQUITECTURA/topologia_ecosierraserver|Topología Real de ecosierraserver]] — Hardware, LVM, Nginx, Cloudflared, PM2, systemd y Tailscale.
-- [[01_ARQUITECTURA/modelo_datos_mysql|Modelo de Datos MySQL]] — Inventario de las 34 tablas (27 negocio + 7 agentes), índices y usuarios de mínimo privilegio.
+- [[01_ARQUITECTURA/modelo_datos_mysql|Modelo de Datos MySQL]] — Inventario de tablas (negocio, agentes, métricas y seguridad/legal), índices y usuarios de mínimo privilegio.
 - [[01_ARQUITECTURA/contratos_endpoints_y_acciones|Contratos Endpoints y Server Actions]] — Rutas `/api/*`, webhooks Stripe, sitemaps XML y acciones en `frontend/app/actions.ts`.
 - [[01_ARQUITECTURA/cicd_y_backups_r2|CI/CD y Backups 3-2-1 en R2]] — Pipeline GitHub Actions → Tailscale con Auto-Rollback y backups cifrados con `age` hacia Cloudflare R2.
 - [[01_ARQUITECTURA/compatibilidad_multidispositivo|Compatibilidad Multi-Dispositivo]] — Estándares iOS Safari (Notch/Dynamic Island), Android, iPadOS, PWA y `/admin/oficina`.
@@ -35,7 +35,8 @@ status: activo
 
 ### 3. Oficina Autónoma de Agentes (24/7)
 - [[03_OFICINA_AGENTES/arquitectura_orquestador|Arquitectura del Orquestador]] — `portal-agents.service`, `BaseAgentRunner`, locks con TTL, circuit breaker y cola silenciosa.
-- [[03_OFICINA_AGENTES/catalogo_8_agentes|Catálogo de los 8 Agentes]] — Frecuencias, costes en tokens, entradas/salidas y mapa de transición desde `backend/`.
+- [[03_OFICINA_AGENTES/catalogo_8_agentes|Catálogo de los 14 Agentes]] — Frecuencias, costes en tokens, entradas/salidas y mapa de transición desde `backend/`.
+- [[03_OFICINA_AGENTES/agentes_seguridad_legal|Oficina de Cumplimiento (6 Agentes de Seguridad y Legal)]] — Perímetro, código, amenazas, TDM/licencias, RGPD, AI Act, `/admin/seguridad-legal` y `PENDIENTES_COMPLEJOS.md`.
 - [[03_OFICINA_AGENTES/router_ia_coste_cero|Router IA Coste 0,00 €]] — `FreeLLMRouter` (`google-genai >= 3.5.0`, Groq, OpenRouter `:free`) y `agent_daily_budgets`.
 - [[03_OFICINA_AGENTES/protocolo_mantenimiento_ab|Protocolo de Mantenimiento Modo A/B]] — Sandbox `--dry-run` + `pytest` (Modo B) vs PR `autofix/*` en GitHub (Modo A).
 

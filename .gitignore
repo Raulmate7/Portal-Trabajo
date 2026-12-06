@@ -25,6 +25,7 @@ frontend/tsconfig.tsbuildinfo
 !frontend/package.json
 !frontend/tsconfig.json
 !frontend/public/manifest.json
+!docs/legal/*.json
 
 # SQL y dumps sensibles (permitir solo scripts de migración del backend)
 *.sql
