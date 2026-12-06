@@ -21,7 +21,7 @@ from agents.base import (
     compute_level,
     compute_xp_gain,
 )
-from agents.db import record_agent_event, resolve_pending_agent_events
+from agents.db import cleanup_resolved_telegram_messages, record_agent_event, resolve_pending_agent_events
 from agents.freshness import FreshnessAgent, check_single_url_status
 from agents.messenger import (
     OPTIONAL_SOCIAL_ADAPTERS,
@@ -746,6 +746,57 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         self.assertEqual(replies[0][0], "-100555")
         self.assertEqual(replies[0][2], 30)
         self.assertIn("pausado", replies[0][1])
+
+    def test_immediate_flush_stores_message_id_and_cleanup_deletes_on_resolve(self):
+        cursor = FakeCursor(
+            fetchall_queue=[
+                [
+                    (401, "error", "watchdog_maintainer", "backup_missing_26h", "Falta backup R2", None),
+                    (402, "warn", "maint_inspector", "agent_paused_long", "Agente pausado", None),
+                ]
+            ]
+        )
+        conn = FakeConnection(cursor)
+        ctx = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=22, conn=conn, config={})
+        agent = MessengerAgent()
+
+        sent_ids = iter([8001, 8002])
+        with patch.dict(os.environ, {"TELEGRAM_ADMIN_GROUP_ID": "-100999", "TELEGRAM_TOPIC_AGENTS": "42"}), \
+             patch("agents.messenger.send_telegram_admin_message_with_id", side_effect=lambda *_a, **_kw: (True, next(sent_ids))):
+            total_sent, all_ok = agent._flush_queued_events(ctx, "tok", "999", immediate=True)
+
+        self.assertTrue(all_ok)
+        self.assertEqual(total_sent, 2)
+        ref_updates = [(sql, p) for sql, p in cursor.executed if "SET telegram_chat_id = %s, telegram_message_id = %s" in sql]
+        self.assertEqual(len(ref_updates), 2)
+        self.assertEqual(ref_updates[0][1], ("-100999", 8001, 401))
+        self.assertEqual(ref_updates[1][1], ("-100999", 8002, 402))
+
+        # Cuando no quedan otros pendientes en ese message_id, cleanup_resolved_telegram_messages borra el mensaje
+        cleanup_cur = FakeCursor(
+            fetchall_queue=[[("-100999", 8001)]],
+            fetchone_queue=[(0,)],
+        )
+        cleanup_conn = FakeConnection(cleanup_cur)
+        with patch.dict(os.environ, {"TELEGRAM_TOKEN": "tok"}), \
+             patch("logic.telegram_admin.delete_telegram_admin_message", return_value=True) as mock_del:
+            deleted = cleanup_resolved_telegram_messages(cleanup_conn, [401])
+
+        self.assertEqual(deleted, 1)
+        mock_del.assert_called_once_with("tok", "-100999", 8001)
+        self.assertTrue(any("SET telegram_message_id = NULL" in sql for sql, _ in cleanup_cur.executed))
+
+        # Si otro evento pendiente comparte el mismo message_id, NO lo borra aún
+        keep_cur = FakeCursor(
+            fetchall_queue=[[("-100999", 8002)]],
+            fetchone_queue=[(1,)],
+        )
+        with patch.dict(os.environ, {"TELEGRAM_TOKEN": "tok"}), \
+             patch("logic.telegram_admin.delete_telegram_admin_message", return_value=True) as mock_keep:
+            deleted_keep = cleanup_resolved_telegram_messages(FakeConnection(keep_cur), [402])
+
+        self.assertEqual(deleted_keep, 0)
+        mock_keep.assert_not_called()
 
 
 if __name__ == "__main__":

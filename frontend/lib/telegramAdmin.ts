@@ -86,3 +86,82 @@ export async function sendTelegramAdminMessage(
     return false;
   }
 }
+
+export async function deleteTelegramAdminMessage(
+  chatId: string,
+  messageId: number,
+  timeoutMs = 4500
+): Promise<boolean> {
+  const token = (process.env.TELEGRAM_TOKEN || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const cleanChat = String(chatId || '').trim();
+  if (!token || !cleanChat || !Number.isInteger(messageId) || messageId <= 0) return false;
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/deleteMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: cleanChat, message_id: messageId }),
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: 'no-store',
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export interface DbQueryClient {
+  query: (sql: string, params?: unknown[]) => Promise<{ rows?: Array<Record<string, unknown>> }>;
+}
+
+export async function cleanupResolvedTelegramMessages(
+  client: DbQueryClient,
+  eventIds: number[]
+): Promise<number> {
+  const cleanIds = eventIds.filter((id) => Number.isInteger(id) && id > 0);
+  if (cleanIds.length === 0) return 0;
+
+  try {
+    const ph = cleanIds.map((_, idx) => `$${idx + 1}`).join(', ');
+    const refsRes = await client.query(
+      `SELECT DISTINCT telegram_chat_id, telegram_message_id
+       FROM agent_events
+       WHERE id IN (${ph})
+         AND telegram_chat_id IS NOT NULL
+         AND telegram_message_id IS NOT NULL`,
+      cleanIds
+    );
+    const refs = refsRes.rows || [];
+    if (refs.length === 0) return 0;
+
+    let deleted = 0;
+    for (const row of refs) {
+      const chatId = String(row.telegram_chat_id || '').trim();
+      const msgId = Number(row.telegram_message_id);
+      if (!chatId || !Number.isInteger(msgId) || msgId <= 0) continue;
+
+      const remRes = await client.query(
+        `SELECT COUNT(*) AS cnt
+         FROM agent_events
+         WHERE telegram_chat_id = $1
+           AND telegram_message_id = $2
+           AND requires_human_review = TRUE
+           AND review_status = 'pending'`,
+        [chatId, msgId]
+      );
+      const remaining = Number(remRes.rows?.[0]?.cnt || 0);
+      if (remaining > 0) continue;
+
+      await deleteTelegramAdminMessage(chatId, msgId);
+      deleted += 1;
+      await client.query(
+        `UPDATE agent_events
+         SET telegram_message_id = NULL
+         WHERE telegram_chat_id = $1 AND telegram_message_id = $2`,
+        [chatId, msgId]
+      );
+    }
+    return deleted;
+  } catch {
+    return 0;
+  }
+}

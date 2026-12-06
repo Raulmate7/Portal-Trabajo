@@ -76,7 +76,7 @@ def resolve_admin_destination(
     return dm_id, None
 
 
-def send_telegram_admin_message(
+def send_telegram_admin_message_with_id(
     token: str,
     chat_id: str,
     text_html: str,
@@ -85,10 +85,10 @@ def send_telegram_admin_message(
     message_thread_id: int | None = None,
     parse_mode: str | None = "HTML",
     timeout: int = 10,
-) -> bool:
-    """Envía un mensaje a Telegram Admin (DM o tema de supergrupo) sin exponer secretos en errores."""
+) -> tuple[bool, int | None]:
+    """Envía un mensaje a Telegram Admin y devuelve (ok, message_id) sin exponer secretos."""
     if not token or not chat_id:
-        return False
+        return False, None
 
     payload: dict[str, Any] = {
         "chat_id": str(chat_id).strip(),
@@ -106,6 +106,60 @@ def send_telegram_admin_message(
         resp = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
             json=payload,
+            timeout=timeout,
+        )
+        if resp.status_code != 200:
+            return False, None
+        data = resp.json()
+        if not bool(data.get("ok")):
+            return False, None
+        raw_msg_id = (data.get("result") or {}).get("message_id")
+        msg_id = int(raw_msg_id) if raw_msg_id is not None else None
+        return True, msg_id
+    except Exception as exc:
+        _ = redact_secrets(str(exc))
+        return False, None
+
+
+def send_telegram_admin_message(
+    token: str,
+    chat_id: str,
+    text_html: str,
+    *,
+    reply_markup: dict[str, Any] | None = None,
+    message_thread_id: int | None = None,
+    parse_mode: str | None = "HTML",
+    timeout: int = 10,
+) -> bool:
+    """Envía un mensaje a Telegram Admin (DM o tema de supergrupo) sin exponer secretos en errores."""
+    ok, _msg_id = send_telegram_admin_message_with_id(
+        token,
+        chat_id,
+        text_html,
+        reply_markup=reply_markup,
+        message_thread_id=message_thread_id,
+        parse_mode=parse_mode,
+        timeout=timeout,
+    )
+    return ok
+
+
+def delete_telegram_admin_message(
+    token: str,
+    chat_id: str | int,
+    message_id: int,
+    *,
+    timeout: int = 10,
+) -> bool:
+    """Elimina un mensaje previo en Telegram Admin (best-effort, sin exponer secretos)."""
+    clean_token = (token or "").strip()
+    clean_chat = str(chat_id or "").strip()
+    if not clean_token or not clean_chat or not message_id:
+        return False
+    try:
+        resp = requests.post(
+            f"https://api.telegram.org/bot{clean_token}/deleteMessage",
+            json={"chat_id": clean_chat, "message_id": int(message_id)},
             timeout=timeout,
         )
         return resp.status_code == 200 and bool(resp.json().get("ok"))

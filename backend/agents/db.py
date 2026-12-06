@@ -140,7 +140,75 @@ def resolve_pending_agent_events(
             f"UPDATE agent_events SET review_status = %s WHERE id IN ({id_placeholders})",
             (safe_resolution, *matched_ids),
         )
+    cleanup_resolved_telegram_messages(conn, matched_ids)
     return len(matched_ids)
+
+
+def cleanup_resolved_telegram_messages(conn: Any, event_ids: list[int] | tuple[int, ...]) -> int:
+    """Elimina en Telegram los mensajes de incidencias resueltas si no quedan otras pendientes en el mismo mensaje."""
+    clean_ids = [int(eid) for eid in event_ids if eid is not None]
+    if conn is None or not clean_ids:
+        return 0
+    try:
+        from logic.telegram_admin import delete_telegram_admin_message, get_telegram_token
+
+        id_ph = ", ".join(["%s"] * len(clean_ids))
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT DISTINCT telegram_chat_id, telegram_message_id
+                FROM agent_events
+                WHERE id IN ({id_ph})
+                  AND telegram_chat_id IS NOT NULL
+                  AND telegram_message_id IS NOT NULL
+                """,
+                tuple(clean_ids),
+            )
+            refs = cur.fetchall() or []
+
+        if not refs:
+            return 0
+
+        token = get_telegram_token()
+        deleted = 0
+        for chat_id, raw_msg_id in refs:
+            if not chat_id or raw_msg_id is None:
+                continue
+            msg_id = int(raw_msg_id)
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT COUNT(*)
+                    FROM agent_events
+                    WHERE telegram_chat_id = %s
+                      AND telegram_message_id = %s
+                      AND requires_human_review = 1
+                      AND review_status = 'pending'
+                    """,
+                    (str(chat_id), msg_id),
+                )
+                row = cur.fetchone()
+            still_pending = int(row[0] or 0) if row else 0
+            if still_pending > 0:
+                continue
+
+            if token:
+                delete_telegram_admin_message(token, str(chat_id), msg_id)
+                deleted += 1
+
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE agent_events
+                    SET telegram_message_id = NULL
+                    WHERE telegram_chat_id = %s
+                      AND telegram_message_id = %s
+                    """,
+                    (str(chat_id), msg_id),
+                )
+        return deleted
+    except Exception:
+        return 0
 
 
 def record_agent_event(

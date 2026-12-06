@@ -5,6 +5,7 @@ import { verifyAdminSessionTokenAsync, recordAdminAuditLog } from '@/lib/adminAu
 import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import { validateFindingActionInput, type FindingStatus } from '@/lib/securityFindings';
+import { cleanupResolvedTelegramMessages } from '@/lib/telegramAdmin';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,6 +65,14 @@ export async function POST(req: NextRequest) {
       }
 
       if (nextStatus !== 'open') {
+        const evIdsRes = await client.query(
+          `SELECT id FROM agent_events
+           WHERE requires_human_review = TRUE
+             AND review_status = 'pending'
+             AND CAST(JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.finding_id')) AS UNSIGNED) = $1`,
+          [id]
+        );
+        const evIds = (evIdsRes.rows || []).map((r: Record<string, unknown>) => Number(r.id)).filter(Boolean);
         await client.query(
           `UPDATE agent_events
            SET review_status = 'approved'
@@ -72,6 +81,7 @@ export async function POST(req: NextRequest) {
              AND CAST(JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.finding_id')) AS UNSIGNED) = $1`,
           [id]
         );
+        await cleanupResolvedTelegramMessages(client, evIds);
       }
 
       await recordAdminAuditLog({

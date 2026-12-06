@@ -16,13 +16,14 @@ from zoneinfo import ZoneInfo
 import requests
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
-from agents.db import build_agent_database_url, record_agent_event
+from agents.db import build_agent_database_url, cleanup_resolved_telegram_messages, record_agent_event
 from logic.telegram_admin import (
     ADMIN_TOPICS,
     is_instant_group_delivery_enabled,
     resolve_admin_destination,
     resolve_topic_for_agent,
     send_telegram_admin_message,
+    send_telegram_admin_message_with_id,
 )
 
 
@@ -95,12 +96,59 @@ def send_telegram_admin(
     )
 
 
+_ORIGINAL_SEND_TELEGRAM_ADMIN = send_telegram_admin
+
+
+def _send_telegram_with_ref(
+    token: str,
+    admin_chat_id: str,
+    text_html: str,
+    reply_markup: dict[str, Any] | None = None,
+    message_thread_id: int | None = None,
+) -> tuple[bool, str | None, int | None]:
+    """Envía mensaje y devuelve (ok, chat_id, message_id), respetando mocks de tests sobre send_telegram_admin."""
+    kwargs: dict[str, Any] = {}
+    if reply_markup is not None:
+        kwargs["reply_markup"] = reply_markup
+    if message_thread_id is not None:
+        kwargs["message_thread_id"] = message_thread_id
+    if send_telegram_admin is not _ORIGINAL_SEND_TELEGRAM_ADMIN:
+        ok = bool(send_telegram_admin(token, admin_chat_id, text_html, **kwargs))
+        return ok, (str(admin_chat_id).strip() if ok and admin_chat_id else None), None
+    ok, msg_id = send_telegram_admin_message_with_id(token, admin_chat_id, text_html, **kwargs)
+    return ok, (str(admin_chat_id).strip() if ok and admin_chat_id else None), msg_id
+
+
 class MessengerAgent(BaseAgentRunner):
     """Gestiona Telegram Admin (12-20h + silencio nocturno salvo P0), comandos y canales activos."""
 
     agent_key = "messenger"
     lock_ttl_seconds = 300
     default_max_runs_per_day = 2000  # Polling continuo + triggers
+
+    def _send_to_topic_with_ref(
+        self,
+        token: str,
+        admin_id: str,
+        text_html: str,
+        *,
+        topic: str | None = None,
+        reply_markup: dict[str, Any] | None = None,
+        chat_id_override: str | int | None = None,
+        thread_id_override: int | None = None,
+    ) -> tuple[bool, str | None, int | None]:
+        target_chat_id, thread_id = resolve_admin_destination(
+            admin_id,
+            topic=topic,
+            chat_id_override=chat_id_override,
+            thread_id_override=thread_id_override,
+        )
+        kwargs: dict[str, Any] = {}
+        if reply_markup is not None:
+            kwargs["reply_markup"] = reply_markup
+        if thread_id is not None:
+            kwargs["message_thread_id"] = thread_id
+        return _send_telegram_with_ref(token, target_chat_id, text_html, **kwargs)
 
     def _send_to_topic(
         self,
@@ -113,18 +161,16 @@ class MessengerAgent(BaseAgentRunner):
         chat_id_override: str | int | None = None,
         thread_id_override: int | None = None,
     ) -> bool:
-        target_chat_id, thread_id = resolve_admin_destination(
+        ok, _chat_id, _msg_id = self._send_to_topic_with_ref(
+            token,
             admin_id,
+            text_html,
             topic=topic,
+            reply_markup=reply_markup,
             chat_id_override=chat_id_override,
             thread_id_override=thread_id_override,
         )
-        kwargs: dict[str, Any] = {}
-        if reply_markup is not None:
-            kwargs["reply_markup"] = reply_markup
-        if thread_id is not None:
-            kwargs["message_thread_id"] = thread_id
-        return send_telegram_admin(token, target_chat_id, text_html, **kwargs)
+        return ok
 
     def _run_legacy_channel(self, script_name: str, env: dict[str, str], timeout_sec: int = 120) -> tuple[bool, str]:
         python_bin = str(BACKEND_DIR / "venv" / "bin" / "python3")
@@ -189,7 +235,17 @@ class MessengerAgent(BaseAgentRunner):
                 ):
                     action_kind, target_job_id = cb_data.split(":", 1)
                     if action_kind == "flagged_approve":
+                        resolved_ev_ids: list[int] = []
                         with context.conn.cursor() as cur:
+                            cur.execute(
+                                """
+                                SELECT id FROM agent_events
+                                WHERE event_type = 'offer_flagged_ai'
+                                  AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = %s
+                                """,
+                                (target_job_id,),
+                            )
+                            resolved_ev_ids = [int(r[0]) for r in (cur.fetchall() or []) if r and r[0] is not None]
                             cur.execute(
                                 "UPDATE jobs SET is_active = 1, moderation_status = 'manual_approved' WHERE id = %s",
                                 (target_job_id,),
@@ -202,6 +258,7 @@ class MessengerAgent(BaseAgentRunner):
                                 """,
                                 (target_job_id,),
                             )
+                        cleanup_resolved_telegram_messages(context.conn, resolved_ev_ids)
                         try:
                             from agents.scout import trigger_internal_revalidate
 
@@ -210,7 +267,17 @@ class MessengerAgent(BaseAgentRunner):
                             pass
                         cb_reply = "✅ Oferta aprobada manualmente y publicada."
                     else:
+                        resolved_ev_ids = []
                         with context.conn.cursor() as cur:
+                            cur.execute(
+                                """
+                                SELECT id FROM agent_events
+                                WHERE event_type = 'offer_flagged_ai'
+                                  AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = %s
+                                """,
+                                (target_job_id,),
+                            )
+                            resolved_ev_ids = [int(r[0]) for r in (cur.fetchall() or []) if r and r[0] is not None]
                             cur.execute(
                                 "UPDATE jobs SET is_active = 0, moderation_status = 'manual_rejected' WHERE id = %s",
                                 (target_job_id,),
@@ -223,6 +290,7 @@ class MessengerAgent(BaseAgentRunner):
                                 """,
                                 (target_job_id,),
                             )
+                        cleanup_resolved_telegram_messages(context.conn, resolved_ev_ids)
                         cb_reply = "🗑️ Oferta descartada en moderación."
                     try:
                         requests.post(
@@ -365,6 +433,7 @@ class MessengerAgent(BaseAgentRunner):
                 FROM agent_events
                 WHERE telegram_delivery = 'queued_window'
                   AND severity != 'critical_p0'
+                  AND (requires_human_review = 0 OR review_status = 'pending')
                 ORDER BY created_at ASC
                 LIMIT 100
                 """
@@ -376,6 +445,7 @@ class MessengerAgent(BaseAgentRunner):
 
         all_ok = True
         delivered_ev_ids: list[int] = []
+        sent_refs: list[tuple[list[int], str, int]] = []
         dest_buckets: dict[tuple[str, int | None], dict[str, Any]] = {}
         dest_order: list[tuple[str, int | None]] = []
 
@@ -396,7 +466,7 @@ class MessengerAgent(BaseAgentRunner):
                             {"text": "🗑️ Descartar", "callback_data": f"flagged_reject:{jid}"},
                         ]]
                     }
-                    ok_flag = self._send_to_topic(
+                    ok_flag, flag_chat_id, flag_msg_id = self._send_to_topic_with_ref(
                         token,
                         admin_id,
                         f"⚠️ <b>Cuarentena IA (posible falso negativo)</b>\n"
@@ -407,6 +477,8 @@ class MessengerAgent(BaseAgentRunner):
                     )
                     if ok_flag:
                         delivered_ev_ids.append(ev_id)
+                        if flag_chat_id and flag_msg_id is not None:
+                            sent_refs.append(([ev_id], flag_chat_id, flag_msg_id))
                     else:
                         all_ok = False
                     continue
@@ -418,6 +490,7 @@ class MessengerAgent(BaseAgentRunner):
                     "topic": topic_key,
                     "ev_ids": [],
                     "grouped": {},
+                    "grouped_ev_ids": {},
                     "grouped_order": [],
                 }
                 dest_order.append(dest)
@@ -427,39 +500,70 @@ class MessengerAgent(BaseAgentRunner):
             gkey = (str(sev or "info"), str(ag or ""), str(ttl or ""))
             if gkey not in bucket["grouped"]:
                 bucket["grouped"][gkey] = 0
+                bucket["grouped_ev_ids"][gkey] = []
                 bucket["grouped_order"].append(gkey)
             bucket["grouped"][gkey] += 1
+            bucket["grouped_ev_ids"][gkey].append(ev_id)
 
         for dest in dest_order:
             target_chat_id, thread_id = dest
             bucket = dest_buckets[dest]
             topic_label = ADMIN_TOPICS.get(bucket["topic"], ("", ""))[1]
+            kwargs_send: dict[str, Any] = {}
+            if thread_id is not None:
+                kwargs_send["message_thread_id"] = thread_id
+
             if immediate:
                 header = (
                     f"🔔 <b>{topic_label}</b>"
                     if thread_id is not None and topic_label
                     else "🔔 <b>Aviso · Oficina 24/7</b>"
                 )
-            elif thread_id is not None and topic_label:
-                header = f"📬 <b>Resumen · {topic_label} ({slot_label} · Oficina 24/7)</b>"
+                for gkey in bucket["grouped_order"]:
+                    sev, ag, ttl = gkey
+                    group_ids = bucket["grouped_ev_ids"][gkey]
+                    count = bucket["grouped"][gkey]
+                    icon = "🔴" if sev == "error" else ("⚠️" if sev == "warn" else "ℹ️")
+                    suffix = f" (×{count})" if count > 1 else ""
+                    line = f"{icon} <code>{html.escape(ag)}</code>: {html.escape(ttl)}{suffix}"
+                    ok_send, sent_chat, sent_msg_id = _send_telegram_with_ref(
+                        token,
+                        target_chat_id,
+                        f"{header}\n{line}",
+                        **kwargs_send,
+                    )
+                    if ok_send:
+                        delivered_ev_ids.extend(group_ids)
+                        if sent_chat and sent_msg_id is not None:
+                            sent_refs.append((group_ids, sent_chat, sent_msg_id))
+                    else:
+                        all_ok = False
             else:
-                header = f"📬 <b>Resumen de eventos en cola ({slot_label} · Oficina 24/7)</b>"
+                if thread_id is not None and topic_label:
+                    header = f"📬 <b>Resumen · {topic_label} ({slot_label} · Oficina 24/7)</b>"
+                else:
+                    header = f"📬 <b>Resumen de eventos en cola ({slot_label} · Oficina 24/7)</b>"
 
-            digest_lines = [header]
-            for gkey in bucket["grouped_order"]:
-                sev, ag, ttl = gkey
-                count = bucket["grouped"][gkey]
-                icon = "🔴" if sev == "error" else ("⚠️" if sev == "warn" else "ℹ️")
-                suffix = f" (×{count})" if count > 1 else ""
-                digest_lines.append(f"{icon} <code>{html.escape(ag)}</code>: {html.escape(ttl)}{suffix}")
+                digest_lines = [header]
+                for gkey in bucket["grouped_order"]:
+                    sev, ag, ttl = gkey
+                    count = bucket["grouped"][gkey]
+                    icon = "🔴" if sev == "error" else ("⚠️" if sev == "warn" else "ℹ️")
+                    suffix = f" (×{count})" if count > 1 else ""
+                    digest_lines.append(f"{icon} <code>{html.escape(ag)}</code>: {html.escape(ttl)}{suffix}")
 
-            kwargs_send: dict[str, Any] = {}
-            if thread_id is not None:
-                kwargs_send["message_thread_id"] = thread_id
-            if send_telegram_admin(token, target_chat_id, "\n".join(digest_lines), **kwargs_send):
-                delivered_ev_ids.extend(bucket["ev_ids"])
-            else:
-                all_ok = False
+                ok_send, sent_chat, sent_msg_id = _send_telegram_with_ref(
+                    token,
+                    target_chat_id,
+                    "\n".join(digest_lines),
+                    **kwargs_send,
+                )
+                if ok_send:
+                    delivered_ev_ids.extend(bucket["ev_ids"])
+                    if sent_chat and sent_msg_id is not None:
+                        sent_refs.append((bucket["ev_ids"], sent_chat, sent_msg_id))
+                else:
+                    all_ok = False
 
         if delivered_ev_ids:
             delivery_state = "sent_immediate" if immediate else "sent_digest"
@@ -469,6 +573,14 @@ class MessengerAgent(BaseAgentRunner):
                     f"UPDATE agent_events SET telegram_delivery = '{delivery_state}', telegram_sent_at = NOW() WHERE id IN ({ph})",
                     tuple(delivered_ev_ids),
                 )
+                for ref_ids, ref_chat, ref_msg_id in sent_refs:
+                    if not ref_ids:
+                        continue
+                    rph = ", ".join(["%s"] * len(ref_ids))
+                    cur.execute(
+                        f"UPDATE agent_events SET telegram_chat_id = %s, telegram_message_id = %s WHERE id IN ({rph})",
+                        (ref_chat, ref_msg_id, *ref_ids),
+                    )
         return len(delivered_ev_ids), all_ok
 
     def _deliver_admin_notifications(self, context: AgentContext, token: str, admin_id: str, now_madrid: datetime) -> dict[str, int]:
@@ -487,6 +599,7 @@ class MessengerAgent(BaseAgentRunner):
                 FROM agent_events
                 WHERE severity = 'critical_p0'
                   AND telegram_delivery = 'queued_window'
+                  AND (requires_human_review = 0 OR review_status = 'pending')
                 ORDER BY created_at ASC
                 LIMIT 10
                 """
@@ -495,12 +608,19 @@ class MessengerAgent(BaseAgentRunner):
 
         for ev_id, ev_agent, ev_title in p0_rows:
             msg = f"🚨 <b>ALERTA P0 [{html.escape(str(ev_agent))}]</b>\n{html.escape(str(ev_title))}"
-            if self._send_to_topic(token, admin_id, msg, topic="security"):
+            ok_p0, p0_chat, p0_msg_id = self._send_to_topic_with_ref(token, admin_id, msg, topic="security")
+            if ok_p0:
                 with context.conn.cursor() as cur:
-                    cur.execute(
-                        "UPDATE agent_events SET telegram_delivery = 'sent_immediate', telegram_sent_at = NOW() WHERE id = %s",
-                        (ev_id,),
-                    )
+                    if p0_chat and p0_msg_id is not None:
+                        cur.execute(
+                            "UPDATE agent_events SET telegram_delivery = 'sent_immediate', telegram_sent_at = NOW(), telegram_chat_id = %s, telegram_message_id = %s WHERE id = %s",
+                            (p0_chat, p0_msg_id, ev_id),
+                        )
+                    else:
+                        cur.execute(
+                            "UPDATE agent_events SET telegram_delivery = 'sent_immediate', telegram_sent_at = NOW() WHERE id = %s",
+                            (ev_id,),
+                        )
                 sent_p0 += 1
 
         # 2. En modo Supergrupo con Temas: entrega inmediata 24/7 en cuanto haya hallazgos

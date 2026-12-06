@@ -957,6 +957,8 @@ def _run_migration_steps(execute):
     ensure_column("blog_posts", "quality_score", "TINYINT UNSIGNED NULL")
     ensure_column("blog_posts", "last_pruner_eval_at", "TIMESTAMP NULL")
     ensure_column("sponsored_jobs", "job_id", "VARCHAR(255) NULL")
+    ensure_column("agent_events", "telegram_chat_id", "VARCHAR(64) NULL")
+    ensure_column("agent_events", "telegram_message_id", "BIGINT NULL")
 
     print("\n🔐 Verificando tablas 'admin_trusted_devices' y 'user_email_verifications' (SEC-022/026)...")
     execute("""

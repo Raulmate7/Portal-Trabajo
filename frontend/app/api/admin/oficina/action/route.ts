@@ -5,6 +5,7 @@ import pool from '@/lib/db';
 import { verifyAdminSessionTokenAsync, recordAdminAuditLog } from '@/lib/adminAuth';
 import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
+import { cleanupResolvedTelegramMessages } from '@/lib/telegramAdmin';
 
 export const dynamic = 'force-dynamic';
 
@@ -124,11 +125,18 @@ export async function POST(req: NextRequest) {
           if (!upd.rowCount || upd.rowCount < 1) {
             return NextResponse.json({ error: 'La oferta no existe o ya fue moderada.' }, { status: 409 });
           }
+          const evIdsRes = await client.query(
+            `SELECT id FROM agent_events
+             WHERE event_type = 'offer_flagged_ai' AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = $1`,
+            [jobId]
+          );
+          const evIds = (evIdsRes.rows || []).map((r: Record<string, unknown>) => Number(r.id)).filter(Boolean);
           await client.query(
             `UPDATE agent_events SET review_status = 'approved'
              WHERE event_type = 'offer_flagged_ai' AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = $1`,
             [jobId]
           );
+          await cleanupResolvedTelegramMessages(client, evIds);
           revalidatePath('/');
           revalidatePath('/trabajos/informatica-tecnologia');
           revalidatePath('/sitemaps/jobs-today.xml');
@@ -147,11 +155,18 @@ export async function POST(req: NextRequest) {
           if (!upd.rowCount || upd.rowCount < 1) {
             return NextResponse.json({ error: 'La oferta no existe o ya fue moderada.' }, { status: 409 });
           }
+          const evIdsRes = await client.query(
+            `SELECT id FROM agent_events
+             WHERE event_type = 'offer_flagged_ai' AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = $1`,
+            [jobId]
+          );
+          const evIds = (evIdsRes.rows || []).map((r: Record<string, unknown>) => Number(r.id)).filter(Boolean);
           await client.query(
             `UPDATE agent_events SET review_status = 'rejected'
              WHERE event_type = 'offer_flagged_ai' AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = $1`,
             [jobId]
           );
+          await cleanupResolvedTelegramMessages(client, evIds);
         }
         await recordAdminAuditLog({
           eventType: action === 'approve_job' ? 'job_approved' : 'job_rejected',
@@ -178,6 +193,19 @@ export async function POST(req: NextRequest) {
         );
         const targetRow = targetRes.rows?.[0];
         if (targetRow) {
+          const evIdsRes = await client.query(
+            `SELECT id FROM agent_events
+             WHERE id = $1
+                OR (
+                  requires_human_review = TRUE
+                  AND review_status = 'pending'
+                  AND agent_key = $2
+                  AND event_type = $3
+                  AND title = $4
+                )`,
+            [eventId, targetRow.agent_key, targetRow.event_type, targetRow.title]
+          );
+          const evIds = (evIdsRes.rows || []).map((r: Record<string, unknown>) => Number(r.id)).filter(Boolean);
           await client.query(
             `UPDATE agent_events
              SET review_status = $1
@@ -191,8 +219,10 @@ export async function POST(req: NextRequest) {
                 )`,
             [decision, eventId, targetRow.agent_key, targetRow.event_type, targetRow.title]
           );
+          await cleanupResolvedTelegramMessages(client, evIds);
         } else {
           await client.query(`UPDATE agent_events SET review_status = $1 WHERE id = $2`, [decision, eventId]);
+          await cleanupResolvedTelegramMessages(client, [eventId]);
         }
         await recordAdminAuditLog({
           eventType: 'oficina_resolve_event',
