@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 
@@ -59,33 +59,14 @@ async function fetchAuthSavedState(): Promise<{ authenticated: boolean; savedIds
   return cachedAuthStatePromise;
 }
 
-const LOCAL_SAVED_KEY = 'saved_jobs';
-
-function readLocalSavedIds(): string[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(LOCAL_SAVED_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map((item) => String(typeof item === 'object' && item !== null ? item.id ?? '' : item)).filter(Boolean) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeLocalSavedIds(ids: string[]) {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(LOCAL_SAVED_KEY, JSON.stringify(Array.from(new Set(ids))));
-  } catch {}
-}
-
 export default function SaveJobButton({ job, variant = 'card' }: SaveJobButtonProps) {
   const router = useRouter();
   const [isSaved, setIsSaved] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [showSavedToast, setShowSavedToast] = useState(false);
+  const [showAuthBanner, setShowAuthBanner] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -95,24 +76,10 @@ export default function SaveJobButton({ job, variant = 'card' }: SaveJobButtonPr
       const state = await fetchAuthSavedState();
       if (!active) return;
       setIsAuthenticated(state.authenticated);
-      if (state.authenticated) {
-        const localIds = readLocalSavedIds();
-        if (localIds.length > 0) {
-          try {
-            await fetch('/api/auth/saved-jobs', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ jobIds: localIds }),
-            });
-            localIds.forEach((id) => state.savedIds.add(id));
-            localStorage.removeItem(LOCAL_SAVED_KEY);
-          } catch {}
-        }
-        if (job.id) {
-          setIsSaved(state.savedIds.has(String(job.id)));
-        }
-      } else if (job.id) {
-        setIsSaved(readLocalSavedIds().includes(String(job.id)));
+      if (state.authenticated && job.id) {
+        setIsSaved(state.savedIds.has(String(job.id)));
+      } else {
+        setIsSaved(false);
       }
     };
     sync();
@@ -126,7 +93,7 @@ export default function SaveJobButton({ job, variant = 'card' }: SaveJobButtonPr
       if (cachedAuthenticated && cachedSavedIds) {
         setIsSaved(cachedSavedIds.has(String(job.id)));
       } else {
-        setIsSaved(readLocalSavedIds().includes(String(job.id)));
+        setIsSaved(false);
       }
     };
 
@@ -134,10 +101,18 @@ export default function SaveJobButton({ job, variant = 'card' }: SaveJobButtonPr
     window.addEventListener('saved_jobs_changed', handleSavedChange);
     return () => {
       active = false;
+      if (timerRef.current) clearTimeout(timerRef.current);
       window.removeEventListener('auth_state_changed', handleAuthChange);
       window.removeEventListener('saved_jobs_changed', handleSavedChange);
     };
   }, [job.id]);
+
+  const showTimedAuthBanner = () => {
+    setShowSavedToast(false);
+    setShowAuthBanner(true);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setShowAuthBanner(false), 5000);
+  };
 
   const toggleSave = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -145,21 +120,20 @@ export default function SaveJobButton({ job, variant = 'card' }: SaveJobButtonPr
 
     if (!job.id) return;
 
-    const idStr = String(job.id);
-    const nextSaved = !isSaved;
+    let authed = isAuthenticated;
+    if (cachedAuthenticated === null) {
+      const state = await fetchAuthSavedState();
+      authed = state.authenticated;
+      setIsAuthenticated(authed);
+    }
 
-    if (!isAuthenticated) {
-      const current = readLocalSavedIds();
-      const updated = nextSaved ? [...current, idStr] : current.filter((id) => id !== idStr);
-      writeLocalSavedIds(updated);
-      setIsSaved(nextSaved);
-      if (nextSaved) {
-        setShowSavedToast(true);
-        setTimeout(() => setShowSavedToast(false), 3000);
-      }
-      window.dispatchEvent(new Event('saved_jobs_changed'));
+    if (!authed) {
+      showTimedAuthBanner();
       return;
     }
+
+    const idStr = String(job.id);
+    const nextSaved = !isSaved;
     setIsSaved(nextSaved);
     if (cachedSavedIds) {
       if (nextSaved) cachedSavedIds.add(idStr);
@@ -167,18 +141,29 @@ export default function SaveJobButton({ job, variant = 'card' }: SaveJobButtonPr
     }
 
     try {
+      const res = nextSaved
+        ? await fetch('/api/auth/saved-jobs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jobIds: [idStr] }),
+          })
+        : await fetch(`/api/auth/saved-jobs?jobId=${encodeURIComponent(idStr)}`, {
+            method: 'DELETE',
+          });
+
+      if (res.status === 401) {
+        resetAuthSavedCache();
+        setIsAuthenticated(false);
+        setIsSaved(false);
+        showTimedAuthBanner();
+        return;
+      }
+
       if (nextSaved) {
-        await fetch('/api/auth/saved-jobs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ jobIds: [idStr] }),
-        });
+        setShowAuthBanner(false);
         setShowSavedToast(true);
-        setTimeout(() => setShowSavedToast(false), 3000);
-      } else {
-        await fetch(`/api/auth/saved-jobs?jobId=${encodeURIComponent(idStr)}`, {
-          method: 'DELETE',
-        });
+        if (timerRef.current) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => setShowSavedToast(false), 3000);
       }
       window.dispatchEvent(new Event('saved_jobs_changed'));
     } catch {
@@ -192,6 +177,56 @@ export default function SaveJobButton({ job, variant = 'card' }: SaveJobButtonPr
   };
 
   const renderToast = () => {
+    if (showAuthBanner) {
+      const nextUrl =
+        typeof window !== 'undefined'
+          ? `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`
+          : '/login';
+      return (
+        <div
+          role="alert"
+          aria-live="assertive"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-[90] bg-[var(--bg-inverse)] text-[var(--p-inv-ink)] border border-[var(--border-strong)] px-4 py-3.5 rounded-[var(--r-lg)] shadow-[var(--shadow-overlay)] flex items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <svg className="w-5 h-5 text-[var(--status-amber)] shrink-0 mt-0.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+            <div className="flex flex-col min-w-0">
+              <span className="font-medium text-[14px]">Necesario iniciar sesión</span>
+              <span className="text-[var(--p-inv-muted)] text-[13px]">
+                Inicia sesión para guardar ofertas en favoritos.
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setShowAuthBanner(false);
+                router.push(nextUrl);
+              }}
+              className="px-3 py-1.5 rounded-[var(--r-md)] bg-[var(--accent-primary)] text-white text-[13px] font-medium hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              Iniciar sesión
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAuthBanner(false)}
+              aria-label="Cerrar aviso"
+              className="p-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     if (!showSavedToast) return null;
     return (
       <div
