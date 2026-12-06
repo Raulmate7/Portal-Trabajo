@@ -615,6 +615,41 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         self.assertEqual(cmd[:2], ["nice", "-n"])
         self.assertEqual(cmd[4:8], ["-m", "agents.cli", "--run", "scout"])
 
+    def test_orchestrator_reap_finalizes_timed_out_and_signaled_runs(self):
+        orch = AgentOrchestrator()
+        cursor = FakeCursor()
+        conn = FakeConnection(cursor)
+
+        timed_out_proc = MagicMock()
+        timed_out_proc.poll.return_value = None
+        signaled_proc = MagicMock()
+        signaled_proc.poll.return_value = -9
+        rollup_proc = MagicMock()
+        rollup_proc.poll.return_value = -15
+
+        import time
+        orch.active_procs = {
+            "watchdog_maintainer": (timed_out_proc, time.monotonic() - 250, 180),
+            "scout": (signaled_proc, time.monotonic() - 10, 900),
+            "metrics_rollup": (rollup_proc, time.monotonic() - 10, 300),
+        }
+
+        with patch("agents.orchestrator.get_agents_db_connection", return_value=conn):
+            orch._reap_finished()
+
+        timed_out_proc.kill.assert_called_once()
+        timed_out_proc.wait.assert_called_once()
+        self.assertEqual(orch.active_procs, {})
+
+        run_updates = [(sql, params) for sql, params in cursor.executed if "UPDATE agent_runs" in sql]
+        reg_updates = [(sql, params) for sql, params in cursor.executed if "UPDATE agent_registry" in sql]
+        self.assertEqual(len(run_updates), 2)
+        self.assertEqual(len(reg_updates), 2)
+        self.assertEqual(run_updates[0][1][0], "timeout")
+        self.assertEqual(run_updates[0][1][2], "watchdog_maintainer")
+        self.assertEqual(run_updates[1][1][0], "error")
+        self.assertEqual(run_updates[1][1][2], "scout")
+
     def test_psycopg2_wrapper_escapes_sql_like_literals_with_percent(self):
         wrapper = CursorWrapper(None, None)
         translated, out_vars, _ret = wrapper._translate_sql(

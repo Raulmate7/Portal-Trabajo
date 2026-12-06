@@ -119,6 +119,50 @@ class AgentOrchestrator:
     def _spawn_module(self, proc_key: str, module: str, args: list[str], timeout_sec: int) -> None:
         self._spawn_cmd(proc_key, ["-m", module, *args], timeout_sec)
 
+    def _finalize_aborted_run(self, agent_key: str, reason: str, status: str = "timeout") -> None:
+        """Cierra ejecuciones huérfanas en agent_runs y libera el lock cuando un subproceso muere por timeout o señal."""
+        if agent_key == "metrics_rollup":
+            return
+        safe_status = status if status in ("timeout", "error") else "error"
+        try:
+            conn = get_agents_db_connection(autocommit=True)
+        except Exception:
+            return
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE agent_runs
+                    SET status = %s,
+                        finished_at = NOW(3),
+                        error_trace = COALESCE(error_trace, %s)
+                    WHERE agent_key = %s
+                      AND status = 'running'
+                    """,
+                    (safe_status, reason[:500], agent_key),
+                )
+                cur.execute(
+                    """
+                    UPDATE agent_registry
+                    SET status = 'error',
+                        current_task = NULL,
+                        lock_token = NULL,
+                        lock_expires_at = NULL,
+                        last_run_at = NOW(),
+                        last_error_message = %s
+                    WHERE agent_key = %s
+                      AND status = 'running'
+                    """,
+                    (reason[:500], agent_key),
+                )
+        except Exception:
+            pass
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
     def _reap_finished(self) -> None:
         done_keys: list[str] = []
         for key, (proc, started, timeout_sec) in self.active_procs.items():
@@ -129,11 +173,14 @@ class AgentOrchestrator:
                     # Disparar messenger tras scout para publicar nuevas ofertas si las hubiera
                     if "messenger" not in self.active_procs:
                         self._spawn("messenger", "event", 300)
+                elif ret < 0:
+                    self._finalize_aborted_run(key, f"Subprocess killed by signal {-ret}", status="error")
             elif (time.monotonic() - started) > timeout_sec:
                 print(f"⏱️ Timeout duro ({timeout_sec}s) en subproceso '{key}'. Terminando...")
                 proc.kill()
                 proc.wait(timeout=5)
                 done_keys.append(key)
+                self._finalize_aborted_run(key, f"Hard timeout exceeded ({timeout_sec}s)", status="timeout")
         for k in done_keys:
             self.active_procs.pop(k, None)
 
@@ -207,6 +254,15 @@ class AgentOrchestrator:
         for key, (proc, _st, _to) in list(self.active_procs.items()):
             print(f"🛑 Deteniendo subproceso '{key}'...")
             proc.terminate()
+        for key, (proc, _st, _to) in list(self.active_procs.items()):
+            try:
+                ret = proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2)
+                ret = -9
+            if ret != 0:
+                self._finalize_aborted_run(key, f"Orchestrator shutdown (exit={ret})", status="error")
         return 0
 
 

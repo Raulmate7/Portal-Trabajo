@@ -168,6 +168,55 @@ class TestMaintInspector(unittest.TestCase):
         self.assertEqual(paused[0]["component"], "freshness")
         self.assertEqual(paused[0]["severity"], "warn")
 
+    def test_utc_mysql_naive_timestamps_do_not_false_positive_with_madrid_now(self):
+        # 12:21:42 Europe/Madrid == 11:21:42 UTC (diferencia de 3600s en invierno)
+        now_madrid = datetime(2026, 12, 6, 12, 21, 42, tzinfo=MADRID_TZ)
+        conn = _FakeConn(
+            [
+                ("UTC_TIMESTAMP(), NOW()", (0,)),
+                (
+                    "FROM AGENT_RUNS",
+                    [
+                        (3320, "watchdog_maintainer", datetime(2026, 12, 6, 11, 21, 42)),  # 0s reales en UTC
+                        (3321, "scout", datetime(2026, 12, 6, 10, 40, 0)),  # 2502s > 1800s -> zombi real
+                    ],
+                ),
+                (
+                    "WHERE STATUS = 'PAUSED'",
+                    [
+                        ("freshness", datetime(2026, 12, 6, 10, 21, 42)),  # 1h real
+                    ],
+                ),
+                (
+                    "FROM AGENT_REGISTRY",
+                    [
+                        ("watchdog_maintainer", "idle", 1, datetime(2026, 12, 6, 11, 19, 42), datetime(2026, 12, 6, 11, 19, 42), 0),
+                    ],
+                ),
+                (
+                    "FROM AGENT_EVENTS",
+                    [
+                        ("sec_perimeter", "critical_p0", datetime(2026, 12, 6, 8, 0, 0)),  # 3h21m reales (<4h)
+                    ],
+                ),
+            ]
+        )
+
+        stuck, _ = check_stuck_runs(conn, now=now_madrid)
+        self.assertEqual(len(stuck), 1)
+        self.assertEqual(stuck[0]["component"], "scout")
+        self.assertEqual(stuck[0]["details"]["elapsed_sec"], 2502)
+
+        stale, _ = check_stale_agents(conn, now=now_madrid)
+        self.assertEqual(stale, [])
+
+        paused, _ = check_paused_long(conn, now=now_madrid)
+        self.assertEqual(paused, [])
+
+        inbox, inbox_meta = check_inbox_aging(conn, now=now_madrid)
+        self.assertEqual(inbox, [])
+        self.assertEqual(inbox_meta["p0_over_4h"], 0)
+
     def test_flapping_requires_three_occurrences(self):
         conn = _FakeConn(
             [

@@ -7,7 +7,7 @@ import os
 import shutil
 import subprocess
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
@@ -52,6 +52,19 @@ def _to_aware_dt(dt: Any, tz: Any = MADRID_TZ) -> Optional[datetime]:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=tz)
     return dt.astimezone(tz)
+
+
+def _resolve_db_tz(conn: Any, fallback_tz: Any = MADRID_TZ) -> Any:
+    """Detecta el offset horario de la sesión MySQL para no confundir UTC con Europe/Madrid."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), NOW())")
+            row = cur.fetchone()
+        if row and row[0] is not None:
+            return timezone(timedelta(seconds=int(row[0])))
+    except Exception:
+        pass
+    return fallback_tz
 
 
 def _rule_gap_minutes(rule: Any) -> int:
@@ -109,6 +122,7 @@ def check_stale_agents(
     """1. Dead-man's switch por agente comparando last_success_at con su cadencia real."""
     current = now or datetime.now(MADRID_TZ)
     tz = current.tzinfo or MADRID_TZ
+    db_tz = _resolve_db_tz(conn, tz)
     expectations = compute_schedule_expectations()
 
     with conn.cursor() as cur:
@@ -133,7 +147,7 @@ def check_stale_agents(
             continue
 
         checked_agents.append(key)
-        last_ok = _to_aware_dt(last_success_at, tz)
+        last_ok = _to_aware_dt(last_success_at, db_tz)
         if last_ok is None:
             never_succeeded.append(key)
             continue
@@ -237,6 +251,7 @@ def check_stuck_runs(
     """3. Detecta ejecuciones zombi en agent_runs que superan 2x su timeout."""
     current = now or datetime.now(MADRID_TZ)
     tz = current.tzinfo or MADRID_TZ
+    db_tz = _resolve_db_tz(conn, tz)
     expectations = compute_schedule_expectations()
 
     with conn.cursor() as cur:
@@ -256,7 +271,7 @@ def check_stuck_runs(
         key = str(agent_key)
         if key == "maint_inspector" or key in seen_agents:
             continue
-        started_dt = _to_aware_dt(started_at, tz)
+        started_dt = _to_aware_dt(started_at, db_tz)
         if started_dt is None:
             continue
         timeout_sec = expectations.get(key, (0.0, 1200))[1]
@@ -289,6 +304,7 @@ def check_paused_long(
     """4. Detecta agentes en estado paused (circuit breaker) durante más de 24h."""
     current = now or datetime.now(MADRID_TZ)
     tz = current.tzinfo or MADRID_TZ
+    db_tz = _resolve_db_tz(conn, tz)
 
     with conn.cursor() as cur:
         cur.execute(
@@ -305,7 +321,7 @@ def check_paused_long(
     findings: list[dict[str, Any]] = []
     for agent_key, last_run_at in rows:
         key = str(agent_key)
-        last_dt = _to_aware_dt(last_run_at, tz)
+        last_dt = _to_aware_dt(last_run_at, db_tz)
         if last_dt is None:
             hours_paused: Optional[float] = None
             is_long = True
@@ -337,6 +353,7 @@ def check_inbox_aging(
     """5. Supervisa la bandeja pendiente de /admin/oficina (48h warn, 7d error, P0 >4h)."""
     current = now or datetime.now(MADRID_TZ)
     tz = current.tzinfo or MADRID_TZ
+    db_tz = _resolve_db_tz(conn, tz)
 
     with conn.cursor() as cur:
         cur.execute(
@@ -359,7 +376,7 @@ def check_inbox_aging(
 
     for agent_key, severity, created_at in rows:
         key = str(agent_key)
-        created_dt = _to_aware_dt(created_at, tz)
+        created_dt = _to_aware_dt(created_at, db_tz)
         if created_dt is None:
             continue
         age_h = max(0.0, (current - created_dt).total_seconds() / 3600.0)
