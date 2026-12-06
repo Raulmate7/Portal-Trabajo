@@ -46,13 +46,20 @@ for ENV_FILE in "${REPO_DIR}/frontend/.env.local" "${REPO_DIR}/backend/.env"; do
       echo "MYSQL_SSL_CA=/var/lib/mysql/ca.pem" >> "$ENV_FILE"
       echo "DB_SSL_REJECT_UNAUTHORIZED=true" >> "$ENV_FILE"
     fi
-    chown ecosierra:ecosierra "$ENV_FILE"
-    chmod 0600 "$ENV_FILE"
+    if [ "$ENV_FILE" = "${REPO_DIR}/frontend/.env.local" ] && getent group portal-web >/dev/null 2>&1; then
+      chown ecosierra:portal-web "$ENV_FILE"
+      chmod 0640 "$ENV_FILE"
+    else
+      chown ecosierra:ecosierra "$ENV_FILE"
+      chmod 0600 "$ENV_FILE"
+    fi
   fi
 done
 
-if command -v pm2 >/dev/null 2>&1; then
-  su - ecosierra -c "pm2 restart portalempleoit --update-env" || true
+if systemctl list-unit-files portal-web.service >/dev/null 2>&1 && systemctl is-enabled --quiet portal-web.service 2>/dev/null; then
+  systemctl restart portal-web.service
+elif command -v pm2 >/dev/null 2>&1; then
+  su - ecosierra -c "pm2 restart portal-trabajo --update-env" || true
 fi
 
 echo "Hardening servidor Bajas S4 completado."

@@ -43,8 +43,13 @@ EOF
     if [ -f "$ENV_FILE" ]; then
       sed -i '/^REDIS_URL=/d' "$ENV_FILE"
       echo "REDIS_URL=${REDIS_URL_VAL}" >> "$ENV_FILE"
-      chown ecosierra:ecosierra "$ENV_FILE"
-      chmod 0600 "$ENV_FILE"
+      if [ "$ENV_FILE" = "${REPO_DIR}/frontend/.env.local" ] && getent group portal-web >/dev/null 2>&1; then
+        chown ecosierra:portal-web "$ENV_FILE"
+        chmod 0640 "$ENV_FILE"
+      else
+        chown ecosierra:ecosierra "$ENV_FILE"
+        chmod 0600 "$ENV_FILE"
+      fi
     fi
   done
   REDISCLI_AUTH="${REDIS_PASS}" redis-cli ping | grep -q PONG && echo "Redis auth OK"
@@ -91,7 +96,15 @@ install -d -o ecosierra -g ecosierra -m 0750 "${RUNTIME_ROOT}" "${RUNTIME_ROOT}/
 chown -R ecosierra:ecosierra "${RUNTIME_ROOT}" "${LOG_ROOT}"
 chmod 0750 "${RUNTIME_ROOT}" "${RUNTIME_ROOT}/runtime" "${LOG_ROOT}"
 chmod 0640 "${LOG_ROOT}"/*.log 2>/dev/null || true
-chmod 0600 "${REPO_DIR}/backend/.env" "${REPO_DIR}/frontend/.env.local" /etc/proyecto_empleo_migrator.env 2>/dev/null || true
+chmod 0600 "${REPO_DIR}/backend/.env" /etc/proyecto_empleo_migrator.env 2>/dev/null || true
+if [ -f "${REPO_DIR}/frontend/.env.local" ]; then
+  if getent group portal-web >/dev/null 2>&1; then
+    chown ecosierra:portal-web "${REPO_DIR}/frontend/.env.local"
+    chmod 0640 "${REPO_DIR}/frontend/.env.local"
+  else
+    chmod 0600 "${REPO_DIR}/frontend/.env.local"
+  fi
+fi
 
 cat > /etc/logrotate.d/portal_empleo <<'EOF'
 /var/log/portal_empleo/*.log {

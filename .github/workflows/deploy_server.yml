@@ -88,10 +88,10 @@ jobs:
 
           reload_frontend() {
             if getent group portal-web >/dev/null 2>&1 && [ -d "${APP_DIR}/frontend/.next" ]; then
-              chgrp -R portal-web "${APP_DIR}/frontend/.next" || true
-              chmod -R g+rX "${APP_DIR}/frontend/.next" || true
+              chgrp -R portal-web "${APP_DIR}/frontend/.next" 2>/dev/null || true
+              chmod -R g+rX "${APP_DIR}/frontend/.next" 2>/dev/null || true
               mkdir -p "${APP_DIR}/frontend/.next/cache"
-              chmod -R g+rwX "${APP_DIR}/frontend/.next/cache" || true
+              chmod -R g+rwX "${APP_DIR}/frontend/.next/cache" 2>/dev/null || true
             fi
             if systemctl list-unit-files portal-web.service >/dev/null 2>&1 && systemctl is-enabled portal-web.service >/dev/null 2>&1; then
               sudo /usr/bin/systemctl restart portal-web.service

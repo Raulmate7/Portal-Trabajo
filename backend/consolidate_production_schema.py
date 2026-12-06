@@ -945,6 +945,7 @@ def _run_migration_steps(execute):
         "ENUM('auto_scraper', 'auto_paid', 'pending_ai', 'auto_approved_ai', 'flagged_ai', 'manual_approved', 'manual_rejected') NOT NULL DEFAULT 'auto_scraper'",
     )
     ensure_column("jobs", "moderation_notes", "TEXT NULL")
+    ensure_column("jobs", "updated_at", "TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP")
 
     ensure_column("blog_posts", "post_type", "ENUM('evergreen', 'news', 'trends') NOT NULL DEFAULT 'evergreen'")
     ensure_column("blog_posts", "is_protected", "BOOLEAN NOT NULL DEFAULT FALSE")
