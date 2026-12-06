@@ -2,6 +2,7 @@ import React from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
+import { getAmazonBookUrl, getCourseraUrl } from '@/lib/affiliates';
 import { BASE_URL } from '@/lib/constants';
 
 export const revalidate = 86400; // Cache de 24 horas para páginas estáticas de recursos
@@ -48,24 +49,6 @@ export default async function RecursosPage({ searchParams }: Props) {
   const isEnglish = lang === 'en';
   const queryParam = isEnglish ? '?lang=en' : '';
 
-  const amazonTag = process.env.NEXT_PUBLIC_AMAZON_TAG || 'portalit0e-21';
-  const getAmazonUrl = (url: string) => {
-    if (amazonTag) {
-      return url.replace('TU_AMAZON_TAG', amazonTag);
-    } else {
-      return url.replace(/[&?]tag=TU_AMAZON_TAG/, '');
-    }
-  };
-
-  const courseraId = process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID || '';
-  const getCourseraUrl = (url: string) => {
-    if (courseraId) {
-      return url.replace('TU_AFFILIATE_ID_COURSERA', courseraId);
-    } else {
-      return url.replace(/[&?]c=TU_AFFILIATE_ID_COURSERA/, '');
-    }
-  };
-
   const resources = {
     formacion: {
       title: isEnglish ? '🎓 Top Courses & Certifications' : '🎓 Cursos y Certificaciones',
@@ -83,7 +66,7 @@ export default async function RecursosPage({ searchParams }: Props) {
           desc: isEnglish ? 'Official career certificates from Google, IBM, Meta and AWS. Accelerate your job search.' : 'Certificados profesionales oficiales de Google, IBM, Meta y AWS. Acelera tu búsqueda de empleo.',
           tag: 'Coursera',
           cta: isEnglish ? 'View Certificates' : 'Ver Certificados',
-          href: getCourseraUrl('https://coursera.pxf.io/c/TU_AFFILIATE_ID_COURSERA/1164968/14726?subid=recursos_page'),
+          href: getCourseraUrl('recursos_page'),
           featured: false,
         }
       ]
@@ -96,7 +79,7 @@ export default async function RecursosPage({ searchParams }: Props) {
           desc: isEnglish ? 'Robert C. Martin’s classic handbook for writing clean, maintainable software.' : 'El manual clásico de Robert C. Martin para escribir software limpio y superar entrevistas técnicas.',
           tag: 'Amazon',
           cta: isEnglish ? 'View on Amazon' : 'Ver en Amazon',
-          href: getAmazonUrl('https://www.amazon.es/dp/8441532109?tag=TU_AMAZON_TAG'),
+          href: getAmazonBookUrl('8441532109'),
           featured: true,
         },
         {
@@ -104,7 +87,7 @@ export default async function RecursosPage({ searchParams }: Props) {
           desc: isEnglish ? 'Timeless advice on software craftsmanship, architecture and career growth.' : 'Guía fundamental para perfeccionar tu criterio técnico y avanzar hacia roles Senior.',
           tag: 'Amazon',
           cta: isEnglish ? 'View on Amazon' : 'Ver en Amazon',
-          href: getAmazonUrl('https://www.amazon.es/dp/8441542694?tag=TU_AMAZON_TAG'),
+          href: getAmazonBookUrl('8441542694'),
           featured: false,
         },
         {
@@ -112,7 +95,7 @@ export default async function RecursosPage({ searchParams }: Props) {
           desc: isEnglish ? 'Martin Kleppmann’s bible on scalable, reliable and distributed systems.' : 'La referencia de Martin Kleppmann sobre bases de datos, escalabilidad y sistemas distribuidos.',
           tag: 'Amazon',
           cta: isEnglish ? 'View on Amazon' : 'Ver en Amazon',
-          href: getAmazonUrl('https://www.amazon.es/dp/1449373321?tag=TU_AMAZON_TAG'),
+          href: getAmazonBookUrl('1449373321'),
           featured: false,
         }
       ]

@@ -3,6 +3,13 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
 import { sendSafeGAEvent as sendGAEvent } from '@/lib/analytics';
+import {
+  getAmazonBookUrl,
+  getCourseraUrl,
+  getDomestikaUrl,
+  getLinkedinLearningUrl,
+  getUdemyUrl,
+} from '@/lib/affiliates';
 
 // ─── Singleton de actividad del usuario ──────────────────────────────────────
 // En lugar de registrar 5 event listeners por cada instancia de AdBanner,
@@ -40,50 +47,21 @@ function subscribeActivityTracker(): () => void {
 
 
 // Banners de afiliado internos (no AdSense) — rápidos, sin JS externo, sin ad-blockers.
-const UDEMY_LINK = "https://trk.udemy.com/9VMAEj";
-
-const getAmazonLink = (url: string) => {
-  const tag = typeof process !== 'undefined' ? (process.env.NEXT_PUBLIC_AMAZON_TAG || '') : '';
-  if (tag) {
-    return url.replace('TU_AMAZON_TAG', tag);
-  } else {
-    return url.replace(/[&?]tag=TU_AMAZON_TAG/, '');
-  }
-};
-
-const getLinkedinLink = (url: string) => {
-  const affiliateId = typeof process !== 'undefined' ? (process.env.NEXT_PUBLIC_LINKEDIN_AFFILIATE_ID || '') : '';
-  if (affiliateId) {
-    return url.replace('TU_AFFILIATE_ID_LINKEDIN', affiliateId);
-  } else {
-    return url.replace(/[&?]upsellOrderOrigin=aff_TU_AFFILIATE_ID_LINKEDIN/, '');
-  }
-};
-
-const getCourseraLink = (url: string) => {
-  const affiliateId = typeof process !== 'undefined' ? (process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID || '') : '';
-  if (affiliateId) {
-    return url.replace('TU_AFFILIATE_ID_COURSERA', affiliateId);
-  } else {
-    return url.replace(/[&?]c=TU_AFFILIATE_ID_COURSERA/, '');
-  }
-};
-
 const BOOKS = [
   {
     title: 'Libro: Código Limpio (Clean Code)',
     desc: 'El manual clásico de Robert C. Martin para escribir software limpio, legible y fácil de mantener.',
-    href: getAmazonLink('https://www.amazon.es/dp/8441532109?tag=TU_AMAZON_TAG'),
+    href: getAmazonBookUrl('8441532109'),
   },
   {
     title: 'Libro: El Programador Pragmático',
     desc: 'La guía fundamental para perfeccionar tu oficio como desarrollador y crear software de alta calidad.',
-    href: getAmazonLink('https://www.amazon.es/dp/8441542694?tag=TU_AMAZON_TAG'),
+    href: getAmazonBookUrl('8441542694'),
   },
   {
     title: 'Libro: Designing Data-Intensive Applications',
     desc: 'La biblia de Martin Kleppmann para comprender la arquitectura de datos, escalabilidad y sistemas distribuidos.',
-    href: getAmazonLink('https://www.amazon.es/dp/1449373321?tag=TU_AMAZON_TAG'),
+    href: getAmazonBookUrl('1449373321'),
   }
 ];
 
@@ -94,7 +72,7 @@ const ADS = [
     title: 'Domina las tecnologías más demandadas',
     desc: 'Cursos de programación con certificado. Aprende a tu ritmo.',
     cta: 'Ver Cursos →',
-    href: `${UDEMY_LINK}?subId1=bootcamp&ulp=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fthe-web-developer-bootcamp%2F`,
+    href: getUdemyUrl('https://www.udemy.com/course/the-web-developer-bootcamp/', 'bootcamp'),
   },
   {
     id: 'fullstack',
@@ -102,7 +80,7 @@ const ADS = [
     title: 'Conviértete en Fullstack Developer',
     desc: 'React, Node.js, bases de datos y despliegue. Todo en un curso.',
     cta: 'Empezar ahora →',
-    href: `${UDEMY_LINK}?subId1=fullstack&ulp=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fthe-complete-web-development-bootcamp%2F`,
+    href: getUdemyUrl('https://www.udemy.com/course/the-complete-web-development-bootcamp/', 'fullstack'),
   },
   {
     id: 'data',
@@ -110,7 +88,7 @@ const ADS = [
     title: 'Aprende Data Science y Machine Learning',
     desc: 'El perfil más demandado de 2026. Python, SQL y más.',
     cta: 'Ver formación →',
-    href: `${UDEMY_LINK}?subId1=data&ulp=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fcomplete-python-bootcamp%2F`,
+    href: getUdemyUrl('https://www.udemy.com/course/complete-python-bootcamp/', 'data'),
   },
   {
     id: 'cloud-cert',
@@ -118,7 +96,7 @@ const ADS = [
     title: 'Certificaciones Cloud oficiales (AWS, GCP, Azure)',
     desc: 'Consigue tu certificado en la nube con cursos de Coursera.',
     cta: 'Ver Cursos →',
-    href: getCourseraLink('https://coursera.pxf.io/c/TU_AFFILIATE_ID_COURSERA/1164968/14726'),
+    href: getCourseraUrl(),
   },
   {
     id: 'react-advanced',
@@ -126,7 +104,7 @@ const ADS = [
     title: 'Advanced React & Frontend Architecture',
     desc: 'Diseño de sistemas, patrones avanzados, rendimiento y testing en React.',
     cta: 'Ver Certificación →',
-    href: getCourseraLink('https://coursera.pxf.io/c/TU_AFFILIATE_ID_COURSERA/1164968/14726?subid=react-advanced'),
+    href: getCourseraUrl('react-advanced'),
   },
   {
     id: 'devops-adv',
@@ -134,7 +112,7 @@ const ADS = [
     title: 'GitOps & Kubernetes en Producción',
     desc: 'Escalabilidad, despliegue continuo, Docker y Kubernetes avanzado.',
     cta: 'Ver Certificación →',
-    href: getCourseraLink('https://coursera.pxf.io/c/TU_AFFILIATE_ID_COURSERA/1164968/14726?subid=devops-adv'),
+    href: getCourseraUrl('devops-adv'),
   },
   {
     id: 'linkedin-learning',
@@ -142,7 +120,7 @@ const ADS = [
     title: 'Aprende habilidades IT en LinkedIn Learning',
     desc: 'Cursos prácticos impartidos por expertos. Primer mes gratis.',
     cta: 'Empezar gratis →',
-    href: getLinkedinLink('https://linkedin-learning.pxf.io/c/TU_AFFILIATE_ID_LINKEDIN/1164968/14726'),
+    href: getLinkedinLearningUrl(),
   },
   {
     id: 'domestika-tech',
@@ -150,7 +128,7 @@ const ADS = [
     title: 'Diseño Web y Frontend en Domestika',
     desc: 'Figma, HTML, CSS y Javascript con profesionales del sector.',
     cta: 'Ver Cursos →',
-    href: 'https://domestika.sjv.io/c/42bf01704253/1164968/14726?subid=domestika-tech',
+    href: getDomestikaUrl('domestika-tech'),
   },
   {
     id: 'platzi-tech',
@@ -497,7 +475,7 @@ export default function AdBanner({
       title: 'Advanced React & Architecture',
       desc: 'Patrones avanzados, rendimiento y diseño de sistemas en frontend.',
       cta: 'Ver Curso →',
-      href: getCourseraLink('https://coursera.pxf.io/c/TU_AFFILIATE_ID_COURSERA/1164968/14726?subid=react-advanced'),
+      href: getCourseraUrl('react-advanced'),
     },
     'node': {
       id: 'node-backend',
@@ -505,7 +483,7 @@ export default function AdBanner({
       title: 'Node.js: Backend de Cero a Experto',
       desc: 'Crea APIs robustas, autenticación y despliegue real en producción.',
       cta: 'Ver Curso →',
-      href: `${UDEMY_LINK}?subid=node-backend&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fnode-de-cero-a-master%2F`,
+      href: getUdemyUrl('https://www.udemy.com/course/node-de-cero-a-master/', 'node-backend'),
     },
     'python': {
       id: 'python-bootcamp',
@@ -513,7 +491,7 @@ export default function AdBanner({
       title: 'Masterclass Completa de Python',
       desc: 'Aprende programación, análisis de datos y machine learning con Python.',
       cta: 'Empezar →',
-      href: `${UDEMY_LINK}?subid=python-bootcamp&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fcomplete-python-bootcamp%2F`,
+      href: getUdemyUrl('https://www.udemy.com/course/complete-python-bootcamp/', 'python-bootcamp'),
     },
     'java': {
       id: 'java-master',
@@ -521,7 +499,7 @@ export default function AdBanner({
       title: 'Java Master Class & Spring Boot',
       desc: 'El lenguaje corporativo más cotizado. De cero a arquitecto de software.',
       cta: 'Ver Curso →',
-      href: `${UDEMY_LINK}?subid=java-master&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fjava-the-complete-reference%2F`,
+      href: getUdemyUrl('https://www.udemy.com/course/java-the-complete-reference/', 'java-master'),
     },
     'typescript': {
       id: 'typescript-master',
@@ -529,7 +507,7 @@ export default function AdBanner({
       title: 'TypeScript: Guía Completa de Programación',
       desc: 'Domina tipos, genéricos, clases y diseño de tipos seguros en frontend y backend.',
       cta: 'Ver Curso →',
-      href: `${UDEMY_LINK}?subid=typescript-master&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Funderstanding-typescript%2F`,
+      href: getUdemyUrl('https://www.udemy.com/course/understanding-typescript/', 'typescript-master'),
     },
     'aws': {
       id: 'aws-cert',
@@ -537,7 +515,7 @@ export default function AdBanner({
       title: 'AWS Certified Solutions Architect',
       desc: 'Certifícate oficialmente en la nube con mayor demanda laboral en España.',
       cta: 'Ver Curso →',
-      href: getCourseraLink('https://coursera.pxf.io/c/TU_AFFILIATE_ID_COURSERA/1164968/14726?subid=aws-cert'),
+      href: getCourseraUrl('aws-cert'),
     },
     'docker': {
       id: 'docker-k8s',
@@ -545,7 +523,7 @@ export default function AdBanner({
       title: 'Docker y Kubernetes de Cero a Héroe',
       desc: 'Automatiza, escala y administra contenedores en producción.',
       cta: 'Ver Curso →',
-      href: `${UDEMY_LINK}?subid=docker-k8s&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fdocker-and-kubernetes-the-complete-guide%2F`,
+      href: getUdemyUrl('https://www.udemy.com/course/docker-and-kubernetes-the-complete-guide/', 'docker-k8s'),
     },
     'rust': {
       id: 'rust-lang',
@@ -553,7 +531,7 @@ export default function AdBanner({
       title: 'Rust Programming: The Complete Guide',
       desc: 'Domina la gestión de memoria sin recolector y concurrencia segura en Rust.',
       cta: 'Ver Curso →',
-      href: `${UDEMY_LINK}?subid=rust-lang&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Frust-programming%2F`,
+      href: getUdemyUrl('https://www.udemy.com/course/rust-programming/', 'rust-lang'),
     },
     'go': {
       id: 'go-lang',
@@ -561,7 +539,7 @@ export default function AdBanner({
       title: 'Desarrollo Backend con Go (Golang)',
       desc: 'Aprende el lenguaje de Google para crear microservicios ultrarrápidos.',
       cta: 'Ver Curso →',
-      href: `${UDEMY_LINK}?subid=go-lang&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fgo-the-complete-developers-guide%2F`,
+      href: getUdemyUrl('https://www.udemy.com/course/go-the-complete-developers-guide/', 'go-lang'),
     },
     'php': {
       id: 'php-laravel',
@@ -569,7 +547,7 @@ export default function AdBanner({
       title: 'PHP con Laravel de Principiante a Master',
       desc: 'Crea aplicaciones dinámicas robustas y seguras usando el framework Laravel.',
       cta: 'Ver Curso →',
-      href: `${UDEMY_LINK}?subid=php-laravel&redirect=https%3A%2F%2Fwww.udemy.com%2Fcourse%2Fphp-with-laravel-for-beginners%2F`,
+      href: getUdemyUrl('https://www.udemy.com/course/php-with-laravel-for-beginners/', 'php-laravel'),
     }
   };
 
@@ -583,10 +561,19 @@ export default function AdBanner({
 
   // Si no está configurada la variable de entorno o hay un error de carga, usar integración editorial nativa
   if (!adsenseClientId || adError) {
-    const providerName = ad.id.includes('coursera') || ad.id.includes('react-advanced') || ad.id.includes('devops-adv')
+    const providerName =
+      ad.id.includes('coursera') ||
+      ad.id.includes('cloud-cert') ||
+      ad.id.includes('aws-cert') ||
+      ad.id.includes('react-advanced') ||
+      ad.id.includes('devops-adv')
       ? 'Coursera'
       : ad.id.includes('linkedin')
       ? 'LinkedIn'
+      : ad.id.includes('domestika')
+      ? 'Domestika'
+      : ad.id.includes('platzi')
+      ? 'Platzi'
       : ad.id.includes('books')
       ? 'Amazon'
       : 'Udemy';

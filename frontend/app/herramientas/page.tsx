@@ -2,6 +2,7 @@ import React from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
+import { getCourseraUrl } from '@/lib/affiliates';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import Breadcrumbs from '@/components/Breadcrumbs';
 
@@ -61,15 +62,6 @@ export default async function HerramientasPage({ searchParams }: Props) {
   const resolvedSearchParams = await searchParams;
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
-
-  const courseraId = process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID || '';
-  const getCourseraUrl = (url: string) => {
-    if (courseraId) {
-      return url.replace('TU_AFFILIATE_ID_COURSERA', courseraId);
-    } else {
-      return url.replace(/[&?]c=TU_AFFILIATE_ID_COURSERA/, '');
-    }
-  };
 
   const tools = {
     software: {
@@ -162,6 +154,8 @@ export default async function HerramientasPage({ searchParams }: Props) {
             : 'Certificados profesionales oficiales de Google, IBM, Meta y AWS. Acelera tu búsqueda de empleo y destaca.',
           tag: 'Coursera',
           cta: isEnglish ? 'View Certificates' : 'Ver Certificados',
+          href: getCourseraUrl('herramientas_page'),
+          featured: false,
         }
       ]
     }

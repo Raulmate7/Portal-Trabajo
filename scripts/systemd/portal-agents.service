@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=notify
 User=ecosierra
 Group=ecosierra
+SupplementaryGroups=portal-agents
 WorkingDirectory=/var/www/proyecto_empleo/backend
 Environment=PYTHONUNBUFFERED=1
 Environment=PORTAL_RUNTIME_DIR=/var/lib/portal_empleo/runtime

@@ -1,0 +1,79 @@
+/**
+ * Helpers centralizados para construcción segura de enlaces de afiliados.
+ * Evitan placeholders rotos (404) haciendo fallback a URLs oficiales válidas
+ * cuando los IDs opcionales no están configurados en el entorno.
+ */
+
+const DEFAULT_UDEMY_TRACK_URL = 'https://trk.udemy.com/9VMAEj';
+const DEFAULT_COURSERA_FALLBACK = 'https://www.coursera.org/professional-certificates';
+const DEFAULT_LINKEDIN_LEARNING_FALLBACK = 'https://www.linkedin.com/learning/';
+const DEFAULT_DOMESTIKA_FALLBACK = 'https://www.domestika.org/es/courses/area/26-diseno-web-y-apps';
+const DEFAULT_AMAZON_TAG = 'portalit0e-21';
+
+function isValidAffiliateId(value: string | undefined): value is string {
+  const trimmed = (value || '').trim();
+  return Boolean(trimmed) && !trimmed.startsWith('TU_');
+}
+
+export function getUdemyUrl(courseOrSearchUrl: string, subid?: string): string {
+  const configuredBase = (process.env.NEXT_PUBLIC_UDEMY_AFFILIATE_URL || '').trim();
+  const baseUrl = configuredBase || DEFAULT_UDEMY_TRACK_URL;
+
+  try {
+    const parsed = new URL(baseUrl);
+    if (subid) {
+      parsed.searchParams.set('subId1', subid);
+    }
+    parsed.searchParams.set('ulp', courseOrSearchUrl);
+    return parsed.toString();
+  } catch {
+    return courseOrSearchUrl;
+  }
+}
+
+export function getCourseraUrl(subid?: string): string {
+  const affiliateId = process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID;
+  if (!isValidAffiliateId(affiliateId)) {
+    return DEFAULT_COURSERA_FALLBACK;
+  }
+
+  const base = `https://coursera.pxf.io/c/${encodeURIComponent(affiliateId.trim())}/1164968/14726`;
+  return subid ? `${base}?subid=${encodeURIComponent(subid)}` : base;
+}
+
+export function getLinkedinLearningUrl(subid?: string): string {
+  const affiliateId = process.env.NEXT_PUBLIC_LINKEDIN_AFFILIATE_ID;
+  if (!isValidAffiliateId(affiliateId)) {
+    return DEFAULT_LINKEDIN_LEARNING_FALLBACK;
+  }
+
+  const base = `https://linkedin-learning.pxf.io/c/${encodeURIComponent(affiliateId.trim())}/1164968/14726`;
+  return subid ? `${base}?subid=${encodeURIComponent(subid)}` : base;
+}
+
+export function getDomestikaUrl(subid?: string): string {
+  const configuredUrl = (process.env.NEXT_PUBLIC_DOMESTIKA_AFFILIATE_URL || '').trim();
+  if (!configuredUrl) {
+    return DEFAULT_DOMESTIKA_FALLBACK;
+  }
+
+  try {
+    const parsed = new URL(configuredUrl);
+    if (parsed.protocol !== 'https:') {
+      return DEFAULT_DOMESTIKA_FALLBACK;
+    }
+    if (subid) {
+      parsed.searchParams.set('subid', subid);
+    }
+    return parsed.toString();
+  } catch {
+    return DEFAULT_DOMESTIKA_FALLBACK;
+  }
+}
+
+export function getAmazonBookUrl(asin: string): string {
+  const cleanAsin = asin.trim();
+  const envTag = process.env.NEXT_PUBLIC_AMAZON_TAG;
+  const tag = isValidAffiliateId(envTag) ? envTag.trim() : DEFAULT_AMAZON_TAG;
+  return `https://www.amazon.es/dp/${encodeURIComponent(cleanAsin)}?tag=${encodeURIComponent(tag)}`;
+}
