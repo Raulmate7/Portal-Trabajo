@@ -44,8 +44,8 @@ jobs:
 
       - name: Deploy on ecosierraserver with Auto-Rollback
         env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST || '100.121.196.18' }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER || 'ecosierra' }}
+          DEPLOY_HOST: '100.121.196.18'
+          DEPLOY_USER: 'ecosierra'
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID }}
