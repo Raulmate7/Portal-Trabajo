@@ -173,6 +173,19 @@ class BaseAgentRunner:
 
                 cur.execute(
                     """
+                    UPDATE agent_runs
+                    SET status = 'timeout',
+                        finished_at = NOW(3),
+                        error_trace = COALESCE(error_trace, 'Orphaned run closed automatically on next lock acquisition')
+                    WHERE agent_key = %s
+                      AND status = 'running'
+                      AND started_at < DATE_SUB(NOW(), INTERVAL %s SECOND)
+                    """,
+                    (self.agent_key, max(60, self.lock_ttl_seconds * 2)),
+                )
+
+                cur.execute(
+                    """
                     INSERT INTO agent_runs (agent_key, trigger_type, status)
                     VALUES (%s, %s, 'running')
                     """,

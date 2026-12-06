@@ -276,7 +276,7 @@ class TestSecurityLegalAgents(unittest.TestCase):
         google_secret = "AIza" + "SyDaGmWKa4JsXZ-HjGw7ISLn_3namBGt2EX"
         stripe_secret = "sk_live_" + "51AbCdEfGhIjKlMnOpQrStUvWxYz"
         tg_secret = "123456789:" + "AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw9"
-        pem_secret = "-----BEGIN RSA PRIVATE KEY-----"
+        pem_secret = "-----BEGIN RSA " + "PRIVATE KEY-----"
         gen_secret = 'api_key = "super_real_prod_token_987654321"'
 
         sample = "\n".join(

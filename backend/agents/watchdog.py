@@ -72,12 +72,39 @@ class WatchdogAgent(BaseAgentRunner):
     def _check_redis(self) -> bool:
         try:
             import socket
+            from urllib.parse import urlparse
+
+            redis_url = os.getenv("REDIS_URL", "").strip()
+            if not redis_url:
+                fe_env = Path(__file__).resolve().parents[2] / "frontend" / ".env.local"
+                if fe_env.is_file() and os.access(fe_env, os.R_OK):
+                    for line in fe_env.read_text(encoding="utf-8", errors="ignore").splitlines():
+                        if line.startswith("REDIS_URL="):
+                            redis_url = line.split("=", 1)[1].strip().strip("'\"")
+                            break
 
             host = os.getenv("REDIS_HOST", "127.0.0.1")
             port = int(os.getenv("REDIS_PORT", "6379"))
+            password = os.getenv("REDIS_PASSWORD", "").strip()
+            if redis_url:
+                parsed = urlparse(redis_url)
+                if parsed.hostname:
+                    host = parsed.hostname
+                if parsed.port:
+                    port = parsed.port
+                if parsed.password and not password:
+                    password = parsed.password
+
             with socket.create_connection((host, port), timeout=2) as sock:
+                if password:
+                    pw_bytes = password.encode("utf-8")
+                    auth_cmd = b"*2\r\n$4\r\nAUTH\r\n$" + str(len(pw_bytes)).encode("ascii") + b"\r\n" + pw_bytes + b"\r\n"
+                    sock.sendall(auth_cmd)
+                    auth_resp = sock.recv(64)
+                    if not auth_resp.startswith(b"+OK"):
+                        return False
                 sock.sendall(b"PING\r\n")
-                resp = sock.recv(16)
+                resp = sock.recv(32)
                 return b"PONG" in resp
         except Exception:
             return False
@@ -199,8 +226,16 @@ class WatchdogAgent(BaseAgentRunner):
                 "warn",
                 "redis_unreachable",
                 "Redis (127.0.0.1:6379) no responde a PING",
+                details={"component": "redis"},
                 run_id=context.run_id,
+                requires_human_review=True,
                 telegram_delivery="queued_window",
+            )
+        else:
+            resolve_pending_agent_events(
+                context.conn,
+                agent_key=self.agent_key,
+                event_types=("redis_unreachable",),
             )
 
         if disk_info["used_pct"] >= 92.0:
