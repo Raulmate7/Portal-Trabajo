@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from agents.db import record_agent_event
+from agents.db import cleanup_resolved_telegram_messages, record_agent_event
 from logic.privacy import redact_secrets
 from logic.runtime_paths import get_runtime_dir
 
@@ -249,6 +249,37 @@ class FindingSink:
                 tuple(to_close_ids),
             )
         self.closed_count += len(to_close_ids)
+
+        # Resolver también los agent_events asociados y limpiar sus mensajes de Telegram
+        try:
+            ev_ids: list[int] = []
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT id FROM agent_events
+                    WHERE agent_key = %s
+                      AND CAST(JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.finding_id')) AS UNSIGNED) IN ({id_placeholders})
+                    """,
+                    (self.agent_key, *to_close_ids),
+                )
+                ev_ids = [int(r[0]) for r in (cur.fetchall() or []) if r and r[0] is not None]
+                if ev_ids:
+                    ev_ph = ", ".join(["%s"] * len(ev_ids))
+                    cur.execute(
+                        f"""
+                        UPDATE agent_events
+                        SET review_status = 'approved'
+                        WHERE id IN ({ev_ph})
+                          AND requires_human_review = 1
+                          AND review_status = 'pending'
+                        """,
+                        tuple(ev_ids),
+                    )
+            if ev_ids:
+                cleanup_resolved_telegram_messages(self.conn, ev_ids)
+        except Exception:
+            pass
+
         return len(to_close_ids)
 
     def emit_summary_event(self) -> None:

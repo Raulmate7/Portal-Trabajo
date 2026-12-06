@@ -429,7 +429,7 @@ def _extract_scope_label(raw_details: Any) -> str:
     except Exception:
         return "general"
     val = det.get("component") or det.get("source") or "general"
-    return str(val).strip()[:60] or "general"
+    return str(val).strip()[:120] or "general"
 
 
 def check_flapping(conn: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
