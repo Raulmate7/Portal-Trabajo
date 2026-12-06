@@ -623,6 +623,9 @@ class MessengerAgent(BaseAgentRunner):
                         )
                 sent_p0 += 1
 
+        # 1.5 Resumen matinal privado (08:00 Europe/Madrid) fuera del grupo si hay >0 alertas abiertas
+        self._maybe_send_morning_dm_alerts(context, token, admin_id, now_madrid)
+
         # 2. En modo Supergrupo con Temas: entrega inmediata 24/7 en cuanto haya hallazgos
         if instant_mode:
             sent_digest, _ = self._flush_queued_events(context, token, admin_id, immediate=True)
@@ -728,6 +731,100 @@ class MessengerAgent(BaseAgentRunner):
                 self._maybe_send_weekly_metrics_digest(context, token, admin_id, now_madrid)
 
         return {"sent_p0": sent_p0, "sent_digest": sent_digest, "daily_sent": daily_sent}
+
+    def _maybe_send_morning_dm_alerts(
+        self,
+        context: AgentContext,
+        token: str,
+        admin_id: str,
+        now_madrid: datetime,
+    ) -> bool:
+        """Envía a las 08:00 al chat privado (DM) el número de alertas abiertas, salvo si hay 0."""
+        dm_id = (admin_id or "").strip()
+        if not dm_id or now_madrid.hour != 8 or not (0 <= now_madrid.minute < 15):
+            return False
+
+        today_str = now_madrid.date().isoformat()
+        try:
+            with context.conn.cursor() as cur:
+                cur.execute(
+                    "SELECT state_value FROM metrics_ingest_state WHERE state_key = 'last_dm_open_alerts_date' LIMIT 1"
+                )
+                row = cur.fetchone()
+                if row and str(row[0]) == today_str:
+                    return False
+
+                cur.execute(
+                    """
+                    SELECT severity, COUNT(*)
+                    FROM agent_events
+                    WHERE requires_human_review = 1
+                      AND review_status = 'pending'
+                    GROUP BY severity
+                    """
+                )
+                sev_rows = cur.fetchall() or []
+        except Exception:
+            return False
+
+        sev_counts: dict[str, int] = {str(s): int(c or 0) for s, c in sev_rows}
+        open_events = sum(sev_counts.values())
+
+        open_seclegal = 0
+        try:
+            with context.conn.cursor() as cur:
+                cur.execute("SELECT COUNT(*) FROM security_legal_findings WHERE status = 'open'")
+                sec_row = cur.fetchone()
+                open_seclegal = int(sec_row[0] or 0) if sec_row else 0
+        except Exception:
+            open_seclegal = 0
+
+        if open_events == 0 and open_seclegal == 0:
+            try:
+                with context.conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO metrics_ingest_state (state_key, state_value)
+                        VALUES ('last_dm_open_alerts_date', %s)
+                        ON DUPLICATE KEY UPDATE state_value = VALUES(state_value)
+                        """,
+                        (today_str,),
+                    )
+            except Exception:
+                pass
+            return False
+
+        parts: list[str] = []
+        if sev_counts.get("critical_p0", 0):
+            parts.append(f"🚨 {sev_counts['critical_p0']} P0")
+        if sev_counts.get("error", 0):
+            parts.append(f"🔴 {sev_counts['error']} error(es)")
+        if sev_counts.get("warn", 0):
+            parts.append(f"⚠️ {sev_counts['warn']} aviso(s)")
+        detail_str = f" ({', '.join(parts)})" if parts else ""
+
+        lines = [
+            f"🔔 <b>Alertas abiertas ({today_str} · 08:00)</b>",
+            f"• En La Oficina: <b>{open_events}</b>{detail_str}",
+        ]
+        if open_seclegal > 0:
+            lines.append(f"• En Seguridad/Legal: <b>{open_seclegal}</b>")
+
+        sent = send_telegram_admin(token, dm_id, "\n".join(lines))
+        if sent:
+            try:
+                with context.conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO metrics_ingest_state (state_key, state_value)
+                        VALUES ('last_dm_open_alerts_date', %s)
+                        ON DUPLICATE KEY UPDATE state_value = VALUES(state_value)
+                        """,
+                        (today_str,),
+                    )
+            except Exception:
+                pass
+        return bool(sent)
 
     def _maybe_send_weekly_metrics_digest(
         self,
