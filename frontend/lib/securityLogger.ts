@@ -1,4 +1,4 @@
-import { sendTelegramAdminMessage } from '@/lib/telegramAdmin';
+import { sendTelegramAdminMessage } from './telegramAdmin';
 
 /**
  * SEC-065: Telemetría estructurada de seguridad y alertas operativas tempranas.
