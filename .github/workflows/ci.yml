@@ -83,4 +83,5 @@ jobs:
             backend/tests/test_job_spider.py \
             backend/tests/test_social_bots.py \
             backend/tests/test_telegram_bot.py \
+            backend/tests/test_maint_inspector.py \
             backend/tests/test_security_legal_agents.py -v

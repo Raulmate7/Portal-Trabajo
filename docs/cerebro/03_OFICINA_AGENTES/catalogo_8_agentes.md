@@ -1,11 +1,11 @@
 ---
-title: Catálogo de los 14 Agentes Autónomos
+title: Catálogo de los 15 Agentes Autónomos
 tags: [agentes, catalogo, oficina]
 updated: 2026-12-06
 status: activo
 ---
 
-# 🤖 Catálogo de los 14 Agentes Autónomos
+# 🤖 Catálogo de los 15 Agentes Autónomos
 
 Volver a [[00_INDICE]].
 
@@ -25,3 +25,4 @@ Volver a [[00_INDICE]].
 | **12** | `legal_sources` | `legal` | Híbrido (TDM/ToS + LLM) | Diario `03:45` (licencias D) | Cumplimiento `robots.txt`/TDM, inventario `SOURCES_REGISTRY`, cambios en ToS y licencias OSS (domingos). |
 | **13** | `legal_privacy` | `legal` | Híbrido (SQL/HTTP + terceros) | Diario `05:15` | Retención RGPD (`RETENTION_TASKS`), fugas PII en logs/eventos, páginas legales/cookies y terceros. |
 | **14** | `legal_content` | `legal` | Híbrido (SQL/Regex/RSS + LLM) | Diario `05:45` (BOE/UE L) | Transparencia Art. 50 AI Act, ofertas potencialmente discriminatorias y vigilancia normativa BOE/EUR-Lex (lunes). |
+| **15** | `maint_inspector` | `sre` | Python determinista (0 tokens) | Horario `:20` y `:50` + parte `12:50` | Dead-man's switch de agentes, fallos crónicos, runs zombi, bandeja envejecida, flapping, cola Telegram, systemd/PM2, presupuestos LLM, runtime y árbol Git. Solo informa, nunca repara. |

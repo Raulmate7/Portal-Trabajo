@@ -16,6 +16,7 @@ const ALLOWED_AGENT_KEYS = new Set([
   'quality_gate',
   'blog_pruner',
   'watchdog_maintainer',
+  'maint_inspector',
   'messenger',
   'sec_perimeter',
   'sec_codeguard',

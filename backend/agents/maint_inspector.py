@@ -1,0 +1,994 @@
+"""Agente 15: Jefe de Mantenimiento (maint_inspector, observabilidad determinista 0 tokens)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable, Optional
+from zoneinfo import ZoneInfo
+
+from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
+from agents.db import record_agent_event, resolve_pending_agent_events
+from agents.orchestrator import SCHEDULE_RULES
+
+
+MADRID_TZ = ZoneInfo("Europe/Madrid")
+
+DEFAULT_SYSTEMD_UNITS: tuple[str, ...] = (
+    "portal-agents",
+    "nginx",
+    "cloudflared",
+    "mysql",
+    "redis-server",
+)
+
+MANAGED_EVENT_TYPES: dict[str, tuple[str, ...]] = {
+    "stale_agents": ("agent_stale",),
+    "chronic_failures": ("agent_failing_repeatedly",),
+    "stuck_runs": ("agent_run_stuck",),
+    "paused_long": ("agent_paused_long",),
+    "inbox_aging": ("inbox_backlog_aging", "inbox_p0_unreviewed"),
+    "flapping": ("issue_flapping",),
+    "notification_queue": ("notification_queue_stuck",),
+    "services": ("systemd_unit_failed", "pm2_process_down", "pm2_restart_loop"),
+    "llm_budgets": ("llm_budget_near_limit",),
+    "runtime_dir": ("runtime_dir_bloat",),
+    "repo_tree": ("repo_tree_dirty",),
+}
+
+
+def _default_run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
+
+
+def _to_aware_dt(dt: Any, tz: Any = MADRID_TZ) -> Optional[datetime]:
+    if not isinstance(dt, datetime):
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=tz)
+    return dt.astimezone(tz)
+
+
+def _rule_gap_minutes(rule: Any) -> int:
+    if getattr(rule, "every_minutes", None) is not None:
+        return max(1, int(rule.every_minutes))
+
+    hours = getattr(rule, "hours", None)
+    if hours:
+        hs = sorted({int(h) % 24 for h in hours})
+        if len(hs) == 1:
+            hours_gap = 24 * 60
+        else:
+            gaps = [hs[i + 1] - hs[i] for i in range(len(hs) - 1)]
+            gaps.append(24 - hs[-1] + hs[0])
+            hours_gap = max(gaps) * 60
+    else:
+        hours_gap = 24 * 60
+
+    weekdays = getattr(rule, "weekdays", None)
+    if weekdays:
+        wds = sorted({int(w) % 7 for w in weekdays})
+        if len(wds) == 1:
+            day_gap = 7 * 1440
+        else:
+            day_gaps = [wds[i + 1] - wds[i] for i in range(len(wds) - 1)]
+            day_gaps.append(7 - wds[-1] + wds[0])
+            day_gap = max(day_gaps) * 1440
+        return max(hours_gap, day_gap)
+
+    return hours_gap
+
+
+def compute_schedule_expectations() -> dict[str, tuple[float, int]]:
+    """Devuelve {agent_key: (threshold_minutes, timeout_sec)} a partir de SCHEDULE_RULES."""
+    by_agent: dict[str, list[Any]] = {}
+    for rule in SCHEDULE_RULES:
+        by_agent.setdefault(rule.agent_key, []).append(rule)
+
+    expectations: dict[str, tuple[float, int]] = {}
+    for agent_key, rules in by_agent.items():
+        gap_min = min(_rule_gap_minutes(r) for r in rules)
+        timeout_sec = max(int(getattr(r, "timeout_sec", 600)) for r in rules)
+        threshold_min = (2.0 * gap_min) + (timeout_sec / 60.0) + 15.0
+        expectations[agent_key] = (threshold_min, timeout_sec)
+
+    # enricher se dispara por evento tras scout
+    expectations.setdefault("enricher", (24.0 * 60.0, 600))
+    return expectations
+
+
+def check_stale_agents(
+    conn: Any,
+    now: Optional[datetime] = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """1. Dead-man's switch por agente comparando last_success_at con su cadencia real."""
+    current = now or datetime.now(MADRID_TZ)
+    tz = current.tzinfo or MADRID_TZ
+    expectations = compute_schedule_expectations()
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT agent_key, status, is_enabled, last_run_at, last_success_at, consecutive_failures
+            FROM agent_registry
+            """
+        )
+        rows = cur.fetchall()
+
+    findings: list[dict[str, Any]] = []
+    never_succeeded: list[str] = []
+    checked_agents: list[str] = []
+
+    for row in rows:
+        agent_key, status, is_enabled, _last_run_at, last_success_at, _consec = row
+        key = str(agent_key)
+        if key == "maint_inspector":
+            continue
+        if not bool(is_enabled) or status == "paused":
+            continue
+
+        checked_agents.append(key)
+        last_ok = _to_aware_dt(last_success_at, tz)
+        if last_ok is None:
+            never_succeeded.append(key)
+            continue
+
+        elapsed_min = max(0.0, (current - last_ok).total_seconds() / 60.0)
+        threshold_min = expectations.get(key, (24.0 * 60.0, 600))[0]
+
+        if key == "watchdog_maintainer" and elapsed_min > 45.0:
+            findings.append(
+                {
+                    "event_type": "agent_stale",
+                    "severity": "critical_p0",
+                    "component": key,
+                    "title": f"Vigía silencioso: {key} sin éxito desde hace {int(elapsed_min)} min",
+                    "details": {
+                        "agent_key": key,
+                        "elapsed_min": round(elapsed_min, 1),
+                        "threshold_min": 45.0,
+                    },
+                }
+            )
+        elif elapsed_min > threshold_min:
+            findings.append(
+                {
+                    "event_type": "agent_stale",
+                    "severity": "warn",
+                    "component": key,
+                    "title": f"Agente silencioso: {key} sin éxito desde hace {round(elapsed_min / 60.0, 1)}h",
+                    "details": {
+                        "agent_key": key,
+                        "elapsed_min": round(elapsed_min, 1),
+                        "threshold_min": round(threshold_min, 1),
+                    },
+                }
+            )
+
+    return findings, {
+        "checked_agents": checked_agents,
+        "never_succeeded": never_succeeded,
+    }
+
+
+def check_chronic_failures(conn: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """2. Detecta agentes con fallos consecutivos >=3 o tasa >50% de error/timeout en 24h."""
+    chronic: dict[str, dict[str, Any]] = {}
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT agent_key, consecutive_failures
+            FROM agent_registry
+            WHERE is_enabled = 1
+              AND agent_key <> 'maint_inspector'
+              AND consecutive_failures >= 3
+            """
+        )
+        reg_rows = cur.fetchall()
+
+        cur.execute(
+            """
+            SELECT agent_key,
+                   COUNT(*) AS total_runs,
+                   SUM(CASE WHEN status IN ('error', 'timeout') THEN 1 ELSE 0 END) AS failed_runs
+            FROM agent_runs
+            WHERE started_at >= NOW() - INTERVAL 24 HOUR
+              AND agent_key <> 'maint_inspector'
+            GROUP BY agent_key
+            HAVING COUNT(*) >= 4
+               AND SUM(CASE WHEN status IN ('error', 'timeout') THEN 1 ELSE 0 END) * 2 > COUNT(*)
+            """
+        )
+        run_rows = cur.fetchall()
+
+    for agent_key, consec in reg_rows:
+        key = str(agent_key)
+        chronic[key] = {"agent_key": key, "consecutive_failures": int(consec or 0)}
+
+    for agent_key, total_runs, failed_runs in run_rows:
+        key = str(agent_key)
+        entry = chronic.setdefault(key, {"agent_key": key})
+        entry["runs_24h"] = int(total_runs or 0)
+        entry["failed_24h"] = int(failed_runs or 0)
+
+    findings = [
+        {
+            "event_type": "agent_failing_repeatedly",
+            "severity": "error",
+            "component": key,
+            "title": f"Fallos crónicos en {key}",
+            "details": det,
+        }
+        for key, det in sorted(chronic.items())
+    ]
+    return findings, {"chronic_agents": sorted(chronic.keys())}
+
+
+def check_stuck_runs(
+    conn: Any,
+    now: Optional[datetime] = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """3. Detecta ejecuciones zombi en agent_runs que superan 2x su timeout."""
+    current = now or datetime.now(MADRID_TZ)
+    tz = current.tzinfo or MADRID_TZ
+    expectations = compute_schedule_expectations()
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, agent_key, started_at
+            FROM agent_runs
+            WHERE status = 'running'
+            ORDER BY id DESC
+            """
+        )
+        rows = cur.fetchall()
+
+    findings: list[dict[str, Any]] = []
+    seen_agents: set[str] = set()
+    for run_id, agent_key, started_at in rows:
+        key = str(agent_key)
+        if key == "maint_inspector" or key in seen_agents:
+            continue
+        started_dt = _to_aware_dt(started_at, tz)
+        if started_dt is None:
+            continue
+        timeout_sec = expectations.get(key, (0.0, 1200))[1]
+        max_sec = 2 * timeout_sec
+        elapsed_sec = (current - started_dt).total_seconds()
+        if elapsed_sec > max_sec:
+            seen_agents.add(key)
+            findings.append(
+                {
+                    "event_type": "agent_run_stuck",
+                    "severity": "error",
+                    "component": key,
+                    "title": f"Ejecución zombi en {key} (run #{run_id}, {int(elapsed_sec)}s)",
+                    "details": {
+                        "run_id": int(run_id),
+                        "agent_key": key,
+                        "elapsed_sec": int(elapsed_sec),
+                        "limit_sec": max_sec,
+                    },
+                }
+            )
+
+    return findings, {"stuck_count": len(findings)}
+
+
+def check_paused_long(
+    conn: Any,
+    now: Optional[datetime] = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """4. Detecta agentes en estado paused (circuit breaker) durante más de 24h."""
+    current = now or datetime.now(MADRID_TZ)
+    tz = current.tzinfo or MADRID_TZ
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT agent_key, last_run_at
+            FROM agent_registry
+            WHERE status = 'paused'
+              AND is_enabled = 1
+              AND agent_key <> 'maint_inspector'
+            """
+        )
+        rows = cur.fetchall()
+
+    findings: list[dict[str, Any]] = []
+    for agent_key, last_run_at in rows:
+        key = str(agent_key)
+        last_dt = _to_aware_dt(last_run_at, tz)
+        if last_dt is None:
+            hours_paused: Optional[float] = None
+            is_long = True
+        else:
+            hours_paused = (current - last_dt).total_seconds() / 3600.0
+            is_long = hours_paused > 24.0
+
+        if is_long:
+            findings.append(
+                {
+                    "event_type": "agent_paused_long",
+                    "severity": "warn",
+                    "component": key,
+                    "title": f"Circuit breaker olvidado en {key} (>24h pausado)",
+                    "details": {
+                        "agent_key": key,
+                        "hours_paused": round(hours_paused, 1) if hours_paused is not None else None,
+                    },
+                }
+            )
+
+    return findings, {"paused_long_count": len(findings)}
+
+
+def check_inbox_aging(
+    conn: Any,
+    now: Optional[datetime] = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """5. Supervisa la bandeja pendiente de /admin/oficina (48h warn, 7d error, P0 >4h)."""
+    current = now or datetime.now(MADRID_TZ)
+    tz = current.tzinfo or MADRID_TZ
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT agent_key, severity, created_at
+            FROM agent_events
+            WHERE requires_human_review = 1
+              AND review_status = 'pending'
+              AND agent_key <> 'maint_inspector'
+            """
+        )
+        rows = cur.fetchall()
+
+    over_48h = 0
+    over_7d = 0
+    p0_over_4h = 0
+    by_agent_48h: Counter[str] = Counter()
+    by_agent_p0: Counter[str] = Counter()
+    age_buckets = {"lt_24h": 0, "h24_48": 0, "h48_7d": 0, "gt_7d": 0}
+
+    for agent_key, severity, created_at in rows:
+        key = str(agent_key)
+        created_dt = _to_aware_dt(created_at, tz)
+        if created_dt is None:
+            continue
+        age_h = max(0.0, (current - created_dt).total_seconds() / 3600.0)
+        if age_h < 24.0:
+            age_buckets["lt_24h"] += 1
+        elif age_h <= 48.0:
+            age_buckets["h24_48"] += 1
+        elif age_h <= 24.0 * 7.0:
+            age_buckets["h48_7d"] += 1
+            over_48h += 1
+            by_agent_48h[key] += 1
+        else:
+            age_buckets["gt_7d"] += 1
+            over_48h += 1
+            over_7d += 1
+            by_agent_48h[key] += 1
+
+        if str(severity) == "critical_p0" and age_h > 4.0:
+            p0_over_4h += 1
+            by_agent_p0[key] += 1
+
+    findings: list[dict[str, Any]] = []
+    if over_48h > 0:
+        sev = "error" if over_7d > 0 else "warn"
+        findings.append(
+            {
+                "event_type": "inbox_backlog_aging",
+                "severity": sev,
+                "component": "inbox",
+                "title": f"Bandeja envejecida: {over_48h} eventos >48h ({over_7d} >7d)",
+                "details": {
+                    "over_48h": over_48h,
+                    "over_7d": over_7d,
+                    "by_agent": dict(by_agent_48h),
+                },
+            }
+        )
+
+    if p0_over_4h > 0:
+        findings.append(
+            {
+                "event_type": "inbox_p0_unreviewed",
+                "severity": "critical_p0",
+                "component": "inbox_p0",
+                "title": f"Hay {p0_over_4h} avisos critical_p0 sin revisar (>4h)",
+                "details": {
+                    "p0_over_4h": p0_over_4h,
+                    "by_agent": dict(by_agent_p0),
+                },
+            }
+        )
+
+    return findings, {
+        "pending_total": len(rows),
+        "age_buckets": age_buckets,
+        "over_48h": over_48h,
+        "over_7d": over_7d,
+        "p0_over_4h": p0_over_4h,
+    }
+
+
+def _extract_scope_label(raw_details: Any) -> str:
+    if not raw_details:
+        return "general"
+    try:
+        det = json.loads(raw_details) if isinstance(raw_details, str) else dict(raw_details)
+    except Exception:
+        return "general"
+    val = det.get("component") or det.get("source") or "general"
+    return str(val).strip()[:60] or "general"
+
+
+def check_flapping(conn: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """6. Detecta incidencias recurrentes (>=3 veces en 7 días para el mismo componente)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT agent_key, event_type, details_json
+            FROM agent_events
+            WHERE agent_key <> 'maint_inspector'
+              AND created_at >= NOW() - INTERVAL 7 DAY
+              AND severity IN ('warn', 'error', 'critical_p0')
+            """
+        )
+        rows = cur.fetchall()
+
+    counts: Counter[tuple[str, str, str]] = Counter()
+    for agent_key, event_type, raw_details in rows:
+        scope = _extract_scope_label(raw_details)
+        counts[(str(agent_key), str(event_type), scope)] += 1
+
+    findings: list[dict[str, Any]] = []
+    top_recurring: list[dict[str, Any]] = []
+    for (agent_key, event_type, scope), count in counts.most_common():
+        if count < 3:
+            continue
+        comp = f"{agent_key}:{event_type}:{scope}"[:120]
+        findings.append(
+            {
+                "event_type": "issue_flapping",
+                "severity": "warn",
+                "component": comp,
+                "title": f"Incidencia recurrente ({count}x/7d): {agent_key} · {event_type}",
+                "details": {
+                    "agent_key": agent_key,
+                    "source_event_type": event_type,
+                    "scope": scope,
+                    "count_7d": count,
+                },
+            }
+        )
+        if len(top_recurring) < 5:
+            top_recurring.append(
+                {
+                    "agent_key": agent_key,
+                    "event_type": event_type,
+                    "scope": scope,
+                    "count_7d": count,
+                }
+            )
+
+    return findings, {"flapping_count": len(findings), "top_recurring": top_recurring}
+
+
+def check_notification_queue(conn: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """7. Detecta avisos queued_window sin enviar desde hace >26h."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM agent_events
+            WHERE agent_key <> 'maint_inspector'
+              AND telegram_delivery = 'queued_window'
+              AND telegram_sent_at IS NULL
+              AND created_at < NOW() - INTERVAL 26 HOUR
+            """
+        )
+        row = cur.fetchone()
+
+    stuck_count = int(row[0] or 0) if row else 0
+    findings: list[dict[str, Any]] = []
+    if stuck_count > 0:
+        findings.append(
+            {
+                "event_type": "notification_queue_stuck",
+                "severity": "error",
+                "component": "telegram_queue",
+                "title": f"Cola Telegram atascada: {stuck_count} avisos >26h sin enviar",
+                "details": {"stuck_count": stuck_count},
+            }
+        )
+    return findings, {"stuck_count": stuck_count}
+
+
+def check_services(
+    conn: Any,
+    run_cmd: Optional[Callable[[list[str]], subprocess.CompletedProcess[str]]] = None,
+    which_fn: Callable[[str], Optional[str]] = shutil.which,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """8. Comprueba unidades systemd clave, unidades fallidas y procesos PM2 si está disponible."""
+    runner = run_cmd or _default_run_cmd
+    findings: list[dict[str, Any]] = []
+    meta: dict[str, Any] = {"systemd": {}, "pm2": {}, "pm2_restarts": {}}
+
+    if which_fn("systemctl") is None:
+        meta["systemd"] = "unavailable"
+    else:
+        reported_units: set[str] = set()
+        unit_states: dict[str, str] = {}
+        for unit in DEFAULT_SYSTEMD_UNITS:
+            proc = runner(["systemctl", "is-active", unit])
+            state = (proc.stdout or "").strip() or (proc.stderr or "").strip() or f"rc_{proc.returncode}"
+            unit_states[unit] = state
+            if proc.returncode != 0 or state != "active":
+                reported_units.add(unit)
+                findings.append(
+                    {
+                        "event_type": "systemd_unit_failed",
+                        "severity": "error",
+                        "component": unit,
+                        "title": f"Servicio systemd inactivo: {unit} ({state})",
+                        "details": {"unit": unit, "state": state},
+                    }
+                )
+
+        failed_proc = runner(["systemctl", "--failed", "--no-legend", "--plain"])
+        if failed_proc.returncode == 0 and failed_proc.stdout:
+            for line in failed_proc.stdout.splitlines():
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                unit_name = stripped.split()[0]
+                norm = unit_name.removesuffix(".service")
+                if unit_name in reported_units or norm in reported_units:
+                    continue
+                reported_units.add(unit_name)
+                findings.append(
+                    {
+                        "event_type": "systemd_unit_failed",
+                        "severity": "error",
+                        "component": unit_name[:80],
+                        "title": f"Unidad systemd en estado failed: {unit_name}",
+                        "details": {"unit": unit_name, "state": "failed"},
+                    }
+                )
+        meta["systemd"] = unit_states
+
+    if which_fn("pm2") is None:
+        meta["pm2"] = "unavailable"
+    else:
+        try:
+            pm2_proc = runner(["pm2", "jlist"])
+            if pm2_proc.returncode != 0:
+                raise RuntimeError(f"pm2 rc={pm2_proc.returncode}")
+            processes = json.loads(pm2_proc.stdout or "[]")
+            if not isinstance(processes, list):
+                raise ValueError("pm2 jlist non-list")
+
+            prev_restarts: dict[str, int] = {}
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT metrics_json
+                        FROM agent_runs
+                        WHERE agent_key = 'maint_inspector'
+                          AND status IN ('success', 'partial')
+                        ORDER BY id DESC
+                        LIMIT 1
+                        """
+                    )
+                    prev_row = cur.fetchone()
+                if prev_row and prev_row[0]:
+                    prev_metrics = json.loads(prev_row[0]) if isinstance(prev_row[0], str) else dict(prev_row[0])
+                    if isinstance(prev_metrics.get("pm2_restarts"), dict):
+                        prev_restarts = {
+                            str(k): int(v) for k, v in prev_metrics["pm2_restarts"].items()
+                        }
+            except Exception:
+                prev_restarts = {}
+
+            pm2_statuses: dict[str, str] = {}
+            current_restarts: dict[str, int] = {}
+            for item in processes:
+                if not isinstance(item, dict):
+                    continue
+                name = str(item.get("name") or "").strip()
+                if not name:
+                    continue
+                pm2_env = item.get("pm2_env") if isinstance(item.get("pm2_env"), dict) else {}
+                proc_status = str(pm2_env.get("status") or "unknown")
+                restarts = int(pm2_env.get("restart_time") or 0)
+                pm2_statuses[name] = proc_status
+                current_restarts[name] = restarts
+
+                if proc_status != "online":
+                    findings.append(
+                        {
+                            "event_type": "pm2_process_down",
+                            "severity": "error",
+                            "component": f"pm2:{name}",
+                            "title": f"Proceso PM2 caído: {name} ({proc_status})",
+                            "details": {"process": name, "status": proc_status},
+                        }
+                    )
+                if name in prev_restarts and (restarts - prev_restarts[name]) > 3:
+                    delta = restarts - prev_restarts[name]
+                    findings.append(
+                        {
+                            "event_type": "pm2_restart_loop",
+                            "severity": "warn",
+                            "component": f"pm2:{name}",
+                            "title": f"Reinicios en bucle PM2: {name} (+{delta})",
+                            "details": {
+                                "process": name,
+                                "restart_delta": delta,
+                                "restart_time": restarts,
+                            },
+                        }
+                    )
+
+            meta["pm2"] = pm2_statuses
+            meta["pm2_restarts"] = current_restarts
+        except Exception:
+            meta["pm2"] = "unavailable"
+
+    return findings, meta
+
+
+def check_llm_budgets(conn: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """9. Detecta presupuestos diarios LLM o de ejecuciones al >=90%."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT scope_key, max_requests, used_requests, max_tokens, used_tokens
+            FROM agent_daily_budgets
+            WHERE budget_date = CURDATE()
+              AND (
+                (max_requests > 0 AND used_requests >= 0.9 * max_requests)
+                OR (max_tokens > 0 AND used_tokens >= 0.9 * max_tokens)
+              )
+            """
+        )
+        rows = cur.fetchall()
+
+    findings: list[dict[str, Any]] = []
+    for scope_key, max_req, used_req, max_tok, used_tok in rows:
+        scope = str(scope_key)
+        findings.append(
+            {
+                "event_type": "llm_budget_near_limit",
+                "severity": "warn",
+                "component": scope,
+                "title": f"Presupuesto diario al >=90%: {scope}",
+                "details": {
+                    "scope_key": scope,
+                    "used_requests": int(used_req or 0),
+                    "max_requests": int(max_req or 0),
+                    "used_tokens": int(used_tok or 0),
+                    "max_tokens": int(max_tok or 0),
+                },
+            }
+        )
+
+    return findings, {"near_limit_count": len(findings)}
+
+
+def check_runtime_dir(
+    runtime_dir: Optional[str | Path] = None,
+    max_gb: Optional[float] = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """10. Vigila el tamaño de PORTAL_RUNTIME_DIR para evitar crecimiento descontrolado."""
+    path = Path(runtime_dir or os.getenv("PORTAL_RUNTIME_DIR", "/var/lib/portal_empleo/runtime"))
+    if not path.is_dir():
+        return [], {"status": "skipped_missing"}
+
+    limit_gb = float(max_gb if max_gb is not None else os.getenv("MAINT_RUNTIME_MAX_GB", "5"))
+    total_bytes = 0
+    for root, _dirs, files in os.walk(path, onerror=lambda _e: None):
+        for fname in files:
+            fpath = os.path.join(root, fname)
+            try:
+                total_bytes += os.path.getsize(fpath)
+            except OSError:
+                continue
+
+    used_gb = round(total_bytes / (1024**3), 3)
+    findings: list[dict[str, Any]] = []
+    if total_bytes > limit_gb * (1024**3):
+        findings.append(
+            {
+                "event_type": "runtime_dir_bloat",
+                "severity": "warn",
+                "component": "runtime_dir",
+                "title": f"Carpeta runtime ocupa {used_gb} GB (límite {limit_gb} GB)",
+                "details": {"used_gb": used_gb, "max_gb": limit_gb},
+            }
+        )
+    return findings, {"used_gb": used_gb, "max_gb": limit_gb}
+
+
+def check_repo_tree(
+    run_cmd: Optional[Callable[[list[str]], subprocess.CompletedProcess[str]]] = None,
+    repo_dir: Optional[str | Path] = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """11. Comprobación de solo lectura de que el árbol Git no tiene archivos sueltos."""
+    repo_path = Path(repo_dir or os.getenv("PORTAL_REPO_DIR", "/var/www/proyecto_empleo"))
+    if not (repo_path / ".git").exists():
+        return [], {"status": "skipped_no_git"}
+
+    runner = run_cmd or _default_run_cmd
+    proc = runner(["git", "-c", f"safe.directory={repo_path}", "-C", str(repo_path), "status", "--porcelain"])
+    if proc.returncode != 0:
+        return [], {"status": f"git_rc_{proc.returncode}"}
+
+    dirty_paths: list[str] = []
+    for raw_line in (proc.stdout or "").splitlines():
+        if not raw_line.strip():
+            continue
+        entry = raw_line[3:].strip() if len(raw_line) > 3 else raw_line.strip()
+        dirty_paths.append(entry[:120])
+
+    findings: list[dict[str, Any]] = []
+    if dirty_paths:
+        findings.append(
+            {
+                "event_type": "repo_tree_dirty",
+                "severity": "warn",
+                "component": "repo_tree",
+                "title": f"Árbol Git con {len(dirty_paths)} cambios sin commitear",
+                "details": {
+                    "dirty_count": len(dirty_paths),
+                    "sample_paths": dirty_paths[:10],
+                },
+            }
+        )
+    return findings, {"dirty_count": len(dirty_paths)}
+
+
+class MaintInspectorAgent(BaseAgentRunner):
+    """Supervisa a los demás agentes, bandeja pendiente y servicios (solo informa)."""
+
+    agent_key = "maint_inspector"
+    lock_ttl_seconds = 300
+    default_max_runs_per_day = 60
+
+    def _collect_pending_events(self, conn: Any) -> dict[tuple[str, str], str]:
+        pending: dict[tuple[str, str], str] = {}
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT event_type, details_json
+                    FROM agent_events
+                    WHERE agent_key = %s
+                      AND requires_human_review = 1
+                      AND review_status = 'pending'
+                    """,
+                    (self.agent_key,),
+                )
+                rows = cur.fetchall()
+            for ev_type, raw_det in rows:
+                scope = _extract_scope_label(raw_det)
+                if scope != "general":
+                    pending[(str(ev_type), scope)] = scope
+        except Exception:
+            pass
+        return pending
+
+    def _emit_daily_report_if_due(
+        self,
+        context: AgentContext,
+        now: datetime,
+        findings: list[dict[str, Any]],
+        inbox_meta: dict[str, Any],
+        flapping_meta: dict[str, Any],
+    ) -> bool:
+        is_manual = context.trigger_type in ("manual_admin", "manual_telegram")
+        is_window = now.hour == 12 and 45 <= now.minute <= 59
+        if not is_manual and not is_window:
+            return False
+
+        if not is_manual:
+            try:
+                with context.conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT 1
+                        FROM agent_events
+                        WHERE agent_key = %s
+                          AND event_type = 'maintenance_report_daily'
+                          AND created_at >= CURDATE()
+                        LIMIT 1
+                        """,
+                        (self.agent_key,),
+                    )
+                    if cur.fetchone():
+                        return False
+            except Exception:
+                pass
+
+        by_agent_sev: dict[str, str] = {}
+        for f in findings:
+            comp = str(f.get("component") or "")
+            sev = str(f.get("severity") or "warn")
+            if f["event_type"] in ("agent_stale", "agent_failing_repeatedly", "agent_run_stuck", "agent_paused_long"):
+                prev = by_agent_sev.get(comp)
+                if sev in ("error", "critical_p0") or prev is None:
+                    by_agent_sev[comp] = sev
+
+        green: list[str] = []
+        yellow: list[str] = []
+        red: list[str] = []
+        try:
+            with context.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT agent_key, status
+                    FROM agent_registry
+                    WHERE is_enabled = 1 AND agent_key <> 'maint_inspector'
+                    ORDER BY agent_key ASC
+                    """
+                )
+                reg_rows = cur.fetchall()
+            for ag_key, ag_status in reg_rows:
+                k = str(ag_key)
+                sev = by_agent_sev.get(k)
+                if sev in ("error", "critical_p0") or ag_status == "error":
+                    red.append(k)
+                elif sev == "warn" or ag_status == "paused":
+                    yellow.append(k)
+                else:
+                    green.append(k)
+        except Exception:
+            pass
+
+        total_open = int(inbox_meta.get("pending_total") or 0)
+        record_agent_event(
+            context.conn,
+            self.agent_key,
+            "info",
+            "maintenance_report_daily",
+            f"Parte de mantenimiento: {total_open} incidencias abiertas",
+            details={
+                "open_by_age": inbox_meta.get("age_buckets", {}),
+                "agents": {"green": green, "yellow": yellow, "red": red},
+                "top_recurring": flapping_meta.get("top_recurring", [])[:5],
+            },
+            run_id=context.run_id,
+            requires_human_review=False,
+            telegram_delivery="queued_window",
+        )
+        return True
+
+    def execute(self, context: AgentContext) -> AgentRunResult:
+        now = datetime.now(MADRID_TZ)
+        all_findings: list[dict[str, Any]] = []
+        check_metrics: dict[str, Any] = {}
+        succeeded_checks: set[str] = set()
+        failed_checks = 0
+        checks_total = 11
+
+        check_calls: list[tuple[str, Callable[[], tuple[list[dict[str, Any]], dict[str, Any]]]]] = [
+            ("stale_agents", lambda: check_stale_agents(context.conn, now=now)),
+            ("chronic_failures", lambda: check_chronic_failures(context.conn)),
+            ("stuck_runs", lambda: check_stuck_runs(context.conn, now=now)),
+            ("paused_long", lambda: check_paused_long(context.conn, now=now)),
+            ("inbox_aging", lambda: check_inbox_aging(context.conn, now=now)),
+            ("flapping", lambda: check_flapping(context.conn)),
+            ("notification_queue", lambda: check_notification_queue(context.conn)),
+            ("services", lambda: check_services(context.conn)),
+            ("llm_budgets", lambda: check_llm_budgets(context.conn)),
+            ("runtime_dir", lambda: check_runtime_dir()),
+            ("repo_tree", lambda: check_repo_tree()),
+        ]
+
+        for name, fn in check_calls:
+            try:
+                found, meta = fn()
+                all_findings.extend(found)
+                check_metrics[name] = meta
+                succeeded_checks.add(name)
+            except Exception as exc:
+                failed_checks += 1
+                check_metrics[name] = {"error": str(exc)[:140]}
+                record_agent_event(
+                    context.conn,
+                    self.agent_key,
+                    "warn",
+                    "maint_check_error",
+                    f"Error en comprobación {name}: {str(exc)[:140]}",
+                    details={"component": f"check:{name}"},
+                    run_id=context.run_id,
+                    requires_human_review=True,
+                    telegram_delivery="queued_window",
+                )
+
+        # Registrar hallazgos (incluyendo warn con requires_human_review=True para deduplicar por component)
+        active_pairs: set[tuple[str, str]] = set()
+        for f in all_findings:
+            ev_type = str(f["event_type"])
+            comp = str(f["component"])
+            sev = str(f["severity"])
+            active_pairs.add((ev_type, comp))
+            det = dict(f.get("details") or {})
+            det["component"] = comp
+            record_agent_event(
+                context.conn,
+                self.agent_key,
+                sev,
+                ev_type,
+                str(f["title"]),
+                details=det,
+                run_id=context.run_id,
+                requires_human_review=True,
+                telegram_delivery="queued_window",
+            )
+
+        # Auto-resolución de eventos previos ya sanados (solo de checks que ejecutaron sin error)
+        allowed_resolve_types: set[str] = set()
+        for chk_name in succeeded_checks:
+            allowed_resolve_types.update(MANAGED_EVENT_TYPES.get(chk_name, ()))
+
+        # 1) Resolver eventos pendientes detectados en BD que ya no están activos
+        pending_map = self._collect_pending_events(context.conn)
+        resolved_targets: set[tuple[str, str]] = set()
+        for ev_type, comp in pending_map:
+            if ev_type in allowed_resolve_types and (ev_type, comp) not in active_pairs:
+                resolve_pending_agent_events(
+                    context.conn,
+                    agent_key=self.agent_key,
+                    event_types=(ev_type,),
+                    target_name=comp,
+                )
+                resolved_targets.add((ev_type, comp))
+
+        # 2) Resolver componentes fijos sanos explícitamente
+        static_components: list[tuple[str, str, str]] = [
+            ("inbox_aging", "inbox_backlog_aging", "inbox"),
+            ("inbox_aging", "inbox_p0_unreviewed", "inbox_p0"),
+            ("notification_queue", "notification_queue_stuck", "telegram_queue"),
+            ("runtime_dir", "runtime_dir_bloat", "runtime_dir"),
+            ("repo_tree", "repo_tree_dirty", "repo_tree"),
+        ]
+        for chk_name, ev_type, comp in static_components:
+            if chk_name in succeeded_checks and (ev_type, comp) not in active_pairs and (ev_type, comp) not in resolved_targets:
+                resolve_pending_agent_events(
+                    context.conn,
+                    agent_key=self.agent_key,
+                    event_types=(ev_type,),
+                    target_name=comp,
+                )
+
+        inbox_meta = check_metrics.get("inbox_aging") if isinstance(check_metrics.get("inbox_aging"), dict) else {}
+        flapping_meta = check_metrics.get("flapping") if isinstance(check_metrics.get("flapping"), dict) else {}
+        daily_sent = self._emit_daily_report_if_due(context, now, all_findings, inbox_meta, flapping_meta)
+
+        has_severe = any(f["severity"] in ("error", "critical_p0") for f in all_findings) or failed_checks > 0
+        services_meta = check_metrics.get("services") if isinstance(check_metrics.get("services"), dict) else {}
+
+        return AgentRunResult(
+            status="partial" if has_severe else "success",
+            items_processed=checks_total,
+            items_succeeded=checks_total - failed_checks,
+            items_failed=failed_checks,
+            metrics={
+                "findings_count": len(all_findings),
+                "daily_report_emitted": daily_sent,
+                "pm2_restarts": services_meta.get("pm2_restarts", {}),
+                "checks": check_metrics,
+            },
+        )

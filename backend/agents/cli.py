@@ -17,6 +17,7 @@ from agents.freshness import FreshnessAgent
 from agents.legal_content import LegalContentAgent
 from agents.legal_privacy import LegalPrivacyAgent
 from agents.legal_sources import LegalSourcesAgent
+from agents.maint_inspector import MaintInspectorAgent
 from agents.messenger import MessengerAgent
 from agents.quality_gate import QualityGateAgent
 from agents.scout import ScoutAgent
@@ -35,6 +36,7 @@ AGENT_REGISTRY_MAP = {
     "quality_gate": QualityGateAgent,
     "blog_pruner": BlogPrunerAgent,
     "watchdog_maintainer": WatchdogAgent,
+    "maint_inspector": MaintInspectorAgent,
     "messenger": MessengerAgent,
     "sec_perimeter": SecPerimeterAgent,
     "sec_codeguard": SecCodeguardAgent,

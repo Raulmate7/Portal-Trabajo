@@ -35,7 +35,7 @@ status: activo
 
 ### 3. Oficina Autónoma de Agentes (24/7)
 - [[03_OFICINA_AGENTES/arquitectura_orquestador|Arquitectura del Orquestador]] — `portal-agents.service`, `BaseAgentRunner`, locks con TTL, circuit breaker y cola silenciosa.
-- [[03_OFICINA_AGENTES/catalogo_8_agentes|Catálogo de los 14 Agentes]] — Frecuencias, costes en tokens, entradas/salidas y mapa de transición desde `backend/`.
+- [[03_OFICINA_AGENTES/catalogo_8_agentes|Catálogo de los 15 Agentes]] — Frecuencias, costes en tokens, entradas/salidas y mapa de transición desde `backend/`.
 - [[03_OFICINA_AGENTES/agentes_seguridad_legal|Oficina de Cumplimiento (6 Agentes de Seguridad y Legal)]] — Perímetro, código, amenazas, TDM/licencias, RGPD, AI Act, `/admin/seguridad-legal` y `PENDIENTES_COMPLEJOS.md`.
 - [[03_OFICINA_AGENTES/router_ia_coste_cero|Router IA Coste 0,00 €]] — `FreeLLMRouter` (`google-genai >= 3.5.0`, Groq, OpenRouter `:free`) y `agent_daily_budgets`.
 - [[03_OFICINA_AGENTES/protocolo_mantenimiento_ab|Protocolo de Mantenimiento Modo A/B]] — Sandbox `--dry-run` + `pytest` (Modo B) vs PR `autofix/*` en GitHub (Modo A).
