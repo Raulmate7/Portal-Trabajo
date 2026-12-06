@@ -1,8 +1,8 @@
 """Sanitización y moderación básica para bots sociales (SEC-032)."""
 
-import os
 import re
-import requests
+
+from logic.telegram_admin import notify_telegram_topic
 
 _URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 _CTRL_RE = re.compile(r"[\r\n\x00-\x1f\x7f]")
@@ -34,19 +34,8 @@ def notify_admin_auth_error(service: str, status_code: int, detail: str = "") ->
     """Envía alerta inmediata por Telegram cuando un token OAuth/API devuelve 401/403 (SEC-055/SEC-061)."""
     if status_code not in (401, 403):
         return
-    bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-    admin_id = os.getenv("TELEGRAM_ADMIN_ID", "").strip()
-    if not bot_token or not admin_id:
-        return
     msg = (
         f"🔐 Alerta de credencial/token en {service} (HTTP {status_code}). "
         f"Requiere renovación o revisión.\nDetalle: {str(detail)[:200]}"
     )
-    try:
-        requests.post(
-            f"https://api.telegram.org/bot{bot_token}/sendMessage",
-            json={"chat_id": admin_id, "text": msg},
-            timeout=5,
-        )
-    except Exception:
-        pass
+    notify_telegram_topic("security", msg, parse_mode=None, timeout=5)

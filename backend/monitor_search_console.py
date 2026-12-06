@@ -268,21 +268,16 @@ def monitor_gsc_and_indexation():
     else:
         print(f"\n⚠️  Diagnóstico: Se detectaron {warn_count + error_count} páginas con schemas incompletos o inaccesibles.")
         print("   → Revisar las páginas marcadas con ⚠️ o ❌ y regenerar datos estructurados.")
-        tg_token = os.getenv("TELEGRAM_TOKEN")
-        tg_admin = os.getenv("TELEGRAM_ADMIN_ID")
-        if tg_token and tg_admin:
-            try:
-                import requests as _req
-                _req.post(
-                    f"https://api.telegram.org/bot{tg_token}/sendMessage",
-                    json={
-                        "chat_id": tg_admin,
-                        "text": f"⚠️ Alerta SEO Monitor ({BASE_URL}): {warn_count} advertencias, {error_count} errores en schemas/sitemaps.",
-                    },
-                    timeout=10,
-                )
-            except Exception as tg_err:
-                print(f"   ⚠️ No se pudo enviar alerta Telegram SEO: {tg_err}")
+        from logic.telegram_admin import notify_telegram_topic
+
+        ok_tg = notify_telegram_topic(
+            "seo",
+            f"⚠️ Alerta SEO Monitor ({BASE_URL}): {warn_count} advertencias, {error_count} errores en schemas/sitemaps.",
+            parse_mode=None,
+            timeout=10,
+        )
+        if not ok_tg:
+            print("   ⚠️ No se pudo enviar alerta Telegram SEO (revisar TELEGRAM_TOKEN / destino).")
 
 
 if __name__ == "__main__":

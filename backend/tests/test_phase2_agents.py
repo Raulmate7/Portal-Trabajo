@@ -33,6 +33,7 @@ from agents.orchestrator import AgentOrchestrator, AgentScheduleRule, SCHEDULE_R
 from agents.quality_gate import QualityGateAgent
 from agents.scout import ScoutAgent
 from agents.watchdog import WatchdogAgent
+from logic.telegram_admin import resolve_admin_destination, resolve_topic_for_agent
 from psycopg2 import CursorWrapper
 
 
@@ -623,6 +624,121 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         self.assertIn("LIKE '%%@deleted.local'", translated)
         self.assertIn("u.role = %s", translated)
         self.assertEqual(out_vars, ("admin",))
+
+    def test_telegram_topic_routing_and_dm_fallback(self):
+        self.assertEqual(resolve_topic_for_agent("sec_codeguard", "warn", "finding"), "security")
+        self.assertEqual(resolve_topic_for_agent("legal_privacy", "info", "audit"), "security")
+        self.assertEqual(resolve_topic_for_agent("watchdog_maintainer", "critical_p0", "portal_outage_p0"), "security")
+        self.assertEqual(resolve_topic_for_agent("blog_pruner", "info", "pruned"), "seo")
+        self.assertEqual(resolve_topic_for_agent("seo_writer", "info", "post"), "seo")
+        self.assertEqual(resolve_topic_for_agent("scout", "warn", "source_empty"), "agents")
+
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(resolve_admin_destination("999", topic="security"), ("999", None))
+
+        with patch.dict(
+            os.environ,
+            {
+                "TELEGRAM_ADMIN_GROUP_ID": "-100999888",
+                "TELEGRAM_TOPIC_SECURITY": "11",
+                "TELEGRAM_TOPIC_SEO": "abc",
+            },
+            clear=True,
+        ):
+            self.assertEqual(resolve_admin_destination("999", topic="security"), ("-100999888", 11))
+            # Topic malformado o ausente cae de forma segura al DM
+            self.assertEqual(resolve_admin_destination("999", topic="seo"), ("999", None))
+            self.assertEqual(resolve_admin_destination("999", topic="reports"), ("999", None))
+
+    def test_queued_digest_splits_events_across_configured_topics(self):
+        tz = ZoneInfo("Europe/Madrid")
+        cursor = FakeCursor(
+            fetchall_queue=[
+                [],  # p0_rows
+                [
+                    (401, "warn", "sec_perimeter", "tls_warn", "Aviso TLS", None),
+                    (402, "info", "blog_pruner", "pruned_posts", "2 posts podados", None),
+                    (403, "warn", "freshness", "dead_links", "10 enlaces caídos", None),
+                ],
+            ],
+            fetchone_queue=[("2026-06-15_12:00",)],
+        )
+        ctx = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=20, conn=FakeConnection(cursor), config={})
+        agent = MessengerAgent()
+        dispatched: list[tuple[str, str, int | None]] = []
+
+        def fake_send(_tok, chat_id, msg, **kwargs):
+            dispatched.append((chat_id, msg, kwargs.get("message_thread_id")))
+            return True
+
+        env_cfg = {
+            "TELEGRAM_ADMIN_GROUP_ID": "-100555",
+            "TELEGRAM_TOPIC_SECURITY": "10",
+            "TELEGRAM_TOPIC_SEO": "20",
+            "TELEGRAM_TOPIC_AGENTS": "30",
+        }
+        with patch.dict(os.environ, env_cfg, clear=False), \
+             patch("agents.messenger.send_telegram_admin", side_effect=fake_send):
+            stats = agent._deliver_admin_notifications(ctx, "tok", "999", datetime(2026, 6, 15, 20, 4, tzinfo=tz))
+
+        self.assertEqual(stats, {"sent_p0": 0, "sent_digest": 3, "daily_sent": 0})
+        self.assertEqual(len(dispatched), 3)
+        by_thread = {tid: (cid, msg) for cid, msg, tid in dispatched}
+        self.assertEqual(by_thread[10][0], "-100555")
+        self.assertIn("sec_perimeter", by_thread[10][1])
+        self.assertEqual(by_thread[20][0], "-100555")
+        self.assertIn("blog_pruner", by_thread[20][1])
+        self.assertEqual(by_thread[30][0], "-100555")
+        self.assertIn("freshness", by_thread[30][1])
+
+    def test_telegram_admin_commands_reply_in_originating_topic(self):
+        updates_payload = {
+            "ok": True,
+            "result": [
+                {
+                    "update_id": 20,
+                    "message": {
+                        "from": {"id": 111},
+                        "chat": {"id": -100555, "type": "supergroup"},
+                        "message_thread_id": 30,
+                        "text": "/pause scout",
+                    },
+                },
+                {
+                    "update_id": 21,
+                    "message": {
+                        "from": {"id": 999},
+                        "chat": {"id": -100555, "type": "supergroup"},
+                        "message_thread_id": 30,
+                        "text": "/pause scout",
+                    },
+                },
+            ],
+        }
+        cursor = FakeCursor(rowcount_queue=[1])
+        ctx = AgentContext(
+            agent_key="messenger",
+            trigger_type="schedule",
+            run_id=21,
+            conn=FakeConnection(cursor),
+            config={"telegram_update_offset": 19},
+        )
+        agent = MessengerAgent()
+        replies: list[tuple[str, str, int | None]] = []
+
+        def fake_send(_tok, chat_id, msg, **kwargs):
+            replies.append((chat_id, msg, kwargs.get("message_thread_id")))
+            return True
+
+        with patch("agents.messenger.requests.get", return_value=SimpleNamespace(json=lambda: updates_payload)), \
+             patch("agents.messenger.send_telegram_admin", side_effect=fake_send):
+            handled = agent._process_admin_commands(ctx, "tok", "999")
+
+        self.assertEqual(handled, 1)
+        self.assertEqual(len(replies), 1)
+        self.assertEqual(replies[0][0], "-100555")
+        self.assertEqual(replies[0][2], 30)
+        self.assertIn("pausado", replies[0][1])
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 ---
 title: Canales de Difusión Activos y Conectores Futuros
 tags: [negocio, mensajeria, telegram, email, push]
-updated: 2026-12-01
+updated: 2026-12-06
 status: activo
 ---
 
@@ -9,11 +9,18 @@ status: activo
 
 Volver a [[00_INDICE]].
 
-## 1. Canal Privado de Administración (Telegram Admin)
-- **Ventana activa:** `12:00 – 20:00` (`Europe/Madrid`). Incluye Parte Diario a las `13:00`, alertas de mantenimiento, falsos negativos (`flagged_ai`) e hitos SEO.
-- **Modo silencioso (`20:00 – 12:00`):** Todo evento se encola en `agent_events` (`telegram_delivery = 'queued_window'`) para consolidarse a las `12:00`.
+## 1. Canal Privado de Administración (Telegram Admin por Temas + DM 2FA)
+- **Supergrupo privado con Temas (`TELEGRAM_ADMIN_GROUP_ID`):** Organiza las notificaciones en 6 secciones independientes mediante `message_thread_id` (con fallback automático a `TELEGRAM_ADMIN_ID` si no está configurado):
+  1. `TELEGRAM_TOPIC_SECURITY` (**Crítico/P0 & Seguridad**): Caídas P0 24/7, `SECURITY_CRITICAL` (`securityLogger.ts`), errores de credenciales (`social_sanitize.py`) y hallazgos `sec_*` / `legal_*`.
+  2. `TELEGRAM_TOPIC_BUSINESS` (**Negocio y Leads**): Nuevos candidatos de Talento Premium (sin PII) y solicitudes de publicación de empresas (`actions.ts`).
+  3. `TELEGRAM_TOPIC_AGENTS` (**Oficina Agentes & Moderación**): Cuarentena IA (`offer_flagged_ai` con botones inline) y eventos operativos de agentes.
+  4. `TELEGRAM_TOPIC_REPORTS` (**Resúmenes y Métricas**): Parte Diario (`13:00`) y Parte Semanal de métricas e ingresos (lunes).
+  5. `TELEGRAM_TOPIC_DEPLOY` (**Despliegues CI/CD**): Resultados de deploy y auto-rollback desde `.github/workflows/deploy_server.yml`.
+  6. `TELEGRAM_TOPIC_SEO` (**SEO y Search Console**): Alertas de `monitor_search_console.py` y actividad de `seo_writer` / `blog_pruner`.
+- **Chat directo privado (`TELEGRAM_ADMIN_ID`):** Mantiene en exclusiva los códigos 2FA (`admin2fa.ts`) y sirve como identidad autorizada para comandos (`/status`, `/pause`, `/resume`, `/run`) y botones inline tanto en DM como en cualquier tema del supergrupo.
+- **Ventana activa:** `12:00 – 20:00` (`Europe/Madrid`).
+- **Modo silencioso (`20:00 – 12:00`):** Todo evento no P0 se encola en `agent_events` (`telegram_delivery = 'queued_window'`) para consolidarse por sección a las `12:00` y `20:00`.
 - **Única excepción nocturna:** Caída total P0 de `https://portalempleoit.com`.
-- **Comandos firmados por `TELEGRAM_ADMIN_ID`:** `/status`, `/pause`, `/resume`, `/run` y botones inline de aprobación.
 
 ## 2. Canales Públicos y de Usuarios Activos
 1. **Telegram público:** `telegram_bot.py` y `telegram_digest.py`.

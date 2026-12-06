@@ -17,6 +17,12 @@ import requests
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
 from agents.db import build_agent_database_url, record_agent_event
+from logic.telegram_admin import (
+    ADMIN_TOPICS,
+    resolve_admin_destination,
+    resolve_topic_for_agent,
+    send_telegram_admin_message,
+)
 
 
 MADRID_TZ = ZoneInfo("Europe/Madrid")
@@ -77,26 +83,15 @@ def send_telegram_admin(
     admin_chat_id: str,
     text_html: str,
     reply_markup: dict[str, Any] | None = None,
+    message_thread_id: int | None = None,
 ) -> bool:
-    if not token or not admin_chat_id:
-        return False
-    payload: dict[str, Any] = {
-        "chat_id": admin_chat_id,
-        "text": text_html[:4000],
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-    }
-    if reply_markup:
-        payload["reply_markup"] = reply_markup
-    try:
-        resp = requests.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json=payload,
-            timeout=10,
-        )
-        return resp.status_code == 200 and bool(resp.json().get("ok"))
-    except Exception:
-        return False
+    return send_telegram_admin_message(
+        token,
+        admin_chat_id,
+        text_html,
+        reply_markup=reply_markup,
+        message_thread_id=message_thread_id,
+    )
 
 
 class MessengerAgent(BaseAgentRunner):
@@ -105,6 +100,30 @@ class MessengerAgent(BaseAgentRunner):
     agent_key = "messenger"
     lock_ttl_seconds = 300
     default_max_runs_per_day = 2000  # Polling continuo + triggers
+
+    def _send_to_topic(
+        self,
+        token: str,
+        admin_id: str,
+        text_html: str,
+        *,
+        topic: str | None = None,
+        reply_markup: dict[str, Any] | None = None,
+        chat_id_override: str | int | None = None,
+        thread_id_override: int | None = None,
+    ) -> bool:
+        target_chat_id, thread_id = resolve_admin_destination(
+            admin_id,
+            topic=topic,
+            chat_id_override=chat_id_override,
+            thread_id_override=thread_id_override,
+        )
+        kwargs: dict[str, Any] = {}
+        if reply_markup is not None:
+            kwargs["reply_markup"] = reply_markup
+        if thread_id is not None:
+            kwargs["message_thread_id"] = thread_id
+        return send_telegram_admin(token, target_chat_id, text_html, **kwargs)
 
     def _run_legacy_channel(self, script_name: str, env: dict[str, str], timeout_sec: int = 120) -> tuple[bool, str]:
         python_bin = str(BACKEND_DIR / "venv" / "bin" / "python3")
@@ -212,7 +231,17 @@ class MessengerAgent(BaseAgentRunner):
                         )
                     except Exception:
                         pass
-                    send_telegram_admin(token, admin_id, f"{cb_reply} (<code>{html.escape(target_job_id)}</code>)")
+                    cb_msg = cb.get("message") or {}
+                    cb_chat_id = (cb_msg.get("chat") or {}).get("id")
+                    cb_thread_id = cb_msg.get("message_thread_id")
+                    self._send_to_topic(
+                        token,
+                        admin_id,
+                        f"{cb_reply} (<code>{html.escape(target_job_id)}</code>)",
+                        topic="agents",
+                        chat_id_override=cb_chat_id,
+                        thread_id_override=cb_thread_id,
+                    )
                     handled += 1
                 continue
 
@@ -222,6 +251,8 @@ class MessengerAgent(BaseAgentRunner):
             if sender_id != str(admin_id).strip() or not text.startswith("/"):
                 continue
 
+            msg_chat_id = (msg.get("chat") or {}).get("id")
+            msg_thread_id = msg.get("message_thread_id")
             parts = text.split()
             cmd = parts[0].split("@")[0].lower()
             arg = parts[1].strip().lower() if len(parts) > 1 else ""
@@ -238,7 +269,13 @@ class MessengerAgent(BaseAgentRunner):
                 for k, st, en, fails, lvl in rows:
                     flag = "🟢" if en and st in ("idle", "running", "sleeping") else ("⏸️" if not en else "🔴")
                     lines.append(f"{flag} <code>{html.escape(str(k))}</code> · {html.escape(str(st))} (Nv.{lvl}, fallos:{fails})")
-                send_telegram_admin(token, admin_id, "\n".join(lines))
+                self._send_to_topic(
+                    token,
+                    admin_id,
+                    "\n".join(lines),
+                    chat_id_override=msg_chat_id,
+                    thread_id_override=msg_thread_id,
+                )
                 handled += 1
 
             elif cmd == "/pause" and arg:
@@ -246,7 +283,13 @@ class MessengerAgent(BaseAgentRunner):
                     cur.execute("UPDATE agent_registry SET is_enabled = FALSE WHERE agent_key = %s", (arg,))
                     changed = cur.rowcount
                 reply = f"⏸️ Agente <code>{html.escape(arg)}</code> pausado." if changed else f"❓ Agente desconocido: <code>{html.escape(arg)}</code>"
-                send_telegram_admin(token, admin_id, reply)
+                self._send_to_topic(
+                    token,
+                    admin_id,
+                    reply,
+                    chat_id_override=msg_chat_id,
+                    thread_id_override=msg_thread_id,
+                )
                 handled += 1
 
             elif cmd == "/resume" and arg:
@@ -257,7 +300,13 @@ class MessengerAgent(BaseAgentRunner):
                     )
                     changed = cur.rowcount
                 reply = f"▶️ Agente <code>{html.escape(arg)}</code> reanudado." if changed else f"❓ Agente desconocido: <code>{html.escape(arg)}</code>"
-                send_telegram_admin(token, admin_id, reply)
+                self._send_to_topic(
+                    token,
+                    admin_id,
+                    reply,
+                    chat_id_override=msg_chat_id,
+                    thread_id_override=msg_thread_id,
+                )
                 handled += 1
 
             elif cmd == "/run" and arg:
@@ -270,9 +319,21 @@ class MessengerAgent(BaseAgentRunner):
                         cwd=str(BACKEND_DIR),
                         start_new_session=True,
                     )
-                    send_telegram_admin(token, admin_id, f"🚀 Lanzado <code>{html.escape(arg)}</code> en subproceso aislado.")
+                    self._send_to_topic(
+                        token,
+                        admin_id,
+                        f"🚀 Lanzado <code>{html.escape(arg)}</code> en subproceso aislado.",
+                        chat_id_override=msg_chat_id,
+                        thread_id_override=msg_thread_id,
+                    )
                 else:
-                    send_telegram_admin(token, admin_id, f"❓ Agente desconocido: <code>{html.escape(arg)}</code>")
+                    self._send_to_topic(
+                        token,
+                        admin_id,
+                        f"❓ Agente desconocido: <code>{html.escape(arg)}</code>",
+                        chat_id_override=msg_chat_id,
+                        thread_id_override=msg_thread_id,
+                    )
                 handled += 1
 
         if max_update_id >= offset:
@@ -309,7 +370,7 @@ class MessengerAgent(BaseAgentRunner):
 
         for ev_id, ev_agent, ev_title in p0_rows:
             msg = f"🚨 <b>ALERTA P0 [{html.escape(str(ev_agent))}]</b>\n{html.escape(str(ev_title))}"
-            if send_telegram_admin(token, admin_id, msg):
+            if self._send_to_topic(token, admin_id, msg, topic="security"):
                 with context.conn.cursor() as cur:
                     cur.execute(
                         "UPDATE agent_events SET telegram_delivery = 'sent_immediate', telegram_sent_at = NOW() WHERE id = %s",
@@ -350,12 +411,11 @@ class MessengerAgent(BaseAgentRunner):
 
                 digest_ok = True
                 if queued_rows:
-                    digest_lines = [f"📬 <b>Resumen de eventos en cola ({slot_label} · Oficina 24/7)</b>"]
-                    ev_ids: list[int] = []
-                    grouped: dict[tuple[str, str, str], int] = {}
-                    grouped_order: list[tuple[str, str, str]] = []
+                    delivered_ev_ids: list[int] = []
+                    dest_buckets: dict[tuple[str, int | None], dict[str, Any]] = {}
+                    dest_order: list[tuple[str, int | None]] = []
+
                     for ev_id, sev, ag, ev_type, ttl, raw_details in queued_rows:
-                        ev_ids.append(ev_id)
                         if ev_type == "offer_flagged_ai":
                             details = {}
                             if raw_details:
@@ -372,37 +432,72 @@ class MessengerAgent(BaseAgentRunner):
                                         {"text": "🗑️ Descartar", "callback_data": f"flagged_reject:{jid}"},
                                     ]]
                                 }
-                                send_telegram_admin(
+                                ok_flag = self._send_to_topic(
                                     token,
                                     admin_id,
                                     f"⚠️ <b>Cuarentena IA (posible falso negativo)</b>\n"
                                     f"{html.escape(str(ttl))}\n"
                                     f"Motivo: <i>{html.escape(reason[:180])}</i>",
+                                    topic="agents",
                                     reply_markup=markup,
                                 )
+                                if ok_flag:
+                                    delivered_ev_ids.append(ev_id)
+                                else:
+                                    digest_ok = False
                                 continue
+
+                        topic_key = resolve_topic_for_agent(str(ag or ""), str(sev or "info"), str(ev_type or ""))
+                        dest = resolve_admin_destination(admin_id, topic=topic_key)
+                        if dest not in dest_buckets:
+                            dest_buckets[dest] = {
+                                "topic": topic_key,
+                                "ev_ids": [],
+                                "grouped": {},
+                                "grouped_order": [],
+                            }
+                            dest_order.append(dest)
+
+                        bucket = dest_buckets[dest]
+                        bucket["ev_ids"].append(ev_id)
                         gkey = (str(sev or "info"), str(ag or ""), str(ttl or ""))
-                        if gkey not in grouped:
-                            grouped[gkey] = 0
-                            grouped_order.append(gkey)
-                        grouped[gkey] += 1
+                        if gkey not in bucket["grouped"]:
+                            bucket["grouped"][gkey] = 0
+                            bucket["grouped_order"].append(gkey)
+                        bucket["grouped"][gkey] += 1
 
-                    for gkey in grouped_order:
-                        sev, ag, ttl = gkey
-                        count = grouped[gkey]
-                        icon = "🔴" if sev == "error" else ("⚠️" if sev == "warn" else "ℹ️")
-                        suffix = f" (×{count})" if count > 1 else ""
-                        digest_lines.append(f"{icon} <code>{html.escape(ag)}</code>: {html.escape(ttl)}{suffix}")
+                    for dest in dest_order:
+                        target_chat_id, thread_id = dest
+                        bucket = dest_buckets[dest]
+                        topic_label = ADMIN_TOPICS.get(bucket["topic"], ("", ""))[1]
+                        if thread_id is not None and topic_label:
+                            header = f"📬 <b>Resumen · {topic_label} ({slot_label} · Oficina 24/7)</b>"
+                        else:
+                            header = f"📬 <b>Resumen de eventos en cola ({slot_label} · Oficina 24/7)</b>"
+                        digest_lines = [header]
+                        for gkey in bucket["grouped_order"]:
+                            sev, ag, ttl = gkey
+                            count = bucket["grouped"][gkey]
+                            icon = "🔴" if sev == "error" else ("⚠️" if sev == "warn" else "ℹ️")
+                            suffix = f" (×{count})" if count > 1 else ""
+                            digest_lines.append(f"{icon} <code>{html.escape(ag)}</code>: {html.escape(ttl)}{suffix}")
 
-                    digest_ok = len(digest_lines) == 1 or send_telegram_admin(token, admin_id, "\n".join(digest_lines))
-                    if digest_ok:
-                        ph = ", ".join(["%s"] * len(ev_ids))
+                        kwargs_send: dict[str, Any] = {}
+                        if thread_id is not None:
+                            kwargs_send["message_thread_id"] = thread_id
+                        if send_telegram_admin(token, target_chat_id, "\n".join(digest_lines), **kwargs_send):
+                            delivered_ev_ids.extend(bucket["ev_ids"])
+                        else:
+                            digest_ok = False
+
+                    if delivered_ev_ids:
+                        ph = ", ".join(["%s"] * len(delivered_ev_ids))
                         with context.conn.cursor() as cur:
                             cur.execute(
                                 f"UPDATE agent_events SET telegram_delivery = 'sent_digest', telegram_sent_at = NOW() WHERE id IN ({ph})",
-                                tuple(ev_ids),
+                                tuple(delivered_ev_ids),
                             )
-                        sent_digest = len(ev_ids)
+                        sent_digest = len(delivered_ev_ids)
 
                 if digest_ok:
                     try:
@@ -463,7 +558,7 @@ class MessengerAgent(BaseAgentRunner):
                     f"⚠️ {run_stats.get('partial', 0)} · ❌ {run_stats.get('error', 0)}\n"
                     f"• Gasto IA acumulado: <b>0,00 €</b>"
                 )
-                if send_telegram_admin(token, admin_id, digest_msg):
+                if self._send_to_topic(token, admin_id, digest_msg, topic="reports"):
                     record_agent_event(
                         context.conn,
                         self.agent_key,
@@ -579,7 +674,7 @@ class MessengerAgent(BaseAgentRunner):
             for q_txt, q_cnt in gaps:
                 lines.append(f"  - <code>{html.escape(str(q_txt))}</code> ({int(q_cnt or 0)})")
 
-        if not send_telegram_admin(token, admin_id, "\n".join(lines)):
+        if not self._send_to_topic(token, admin_id, "\n".join(lines), topic="reports"):
             return False
 
         try:

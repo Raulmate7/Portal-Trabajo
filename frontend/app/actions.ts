@@ -24,6 +24,10 @@ import {
   validateCandidateToken,
   verifySecureToken,
 } from '@/lib/magicTokens';
+import {
+  resolveTelegramAdminDestination,
+  sendTelegramAdminMessage,
+} from '@/lib/telegramAdmin';
 import { z } from 'zod';
 
 // --- Rate Limiter Unificado (Redis local/Upstash + fallback LRU, SEC-027) ---
@@ -417,31 +421,26 @@ export async function submitPremiumLead(formData: FormData) {
 
     // Vector 7 & RGPD Art. 5.1.c (Minimización) + Art. 44 (Sin transferencia internacional indebida de PII):
     // Notificación operativa al administrador sin filtrar datos identificativos personales (nombre, correo o URL de LinkedIn) a la API externa de Telegram.
-    const telegramToken = process.env.TELEGRAM_TOKEN;
-    const adminChatId = process.env.TELEGRAM_ADMIN_ID;
+    const telegramToken = process.env.TELEGRAM_TOKEN?.trim();
+    const adminDestination = resolveTelegramAdminDestination('business');
 
-    if (telegramToken && adminChatId) {
+    if (telegramToken && adminDestination) {
       const text = `🚨 <b>NUEVO CANDIDATO EN TALENTO PREMIUM</b> 🚨\n\n` +
         `💻 <b>Stack:</b> ${escapeTelegramHtml(stack)}\n` +
         `⏱ <b>Experiencia:</b> ${escapeTelegramHtml(experience)} años\n` +
         `📅 <b>Fecha:</b> ${new Date().toISOString()}\n\n` +
         `🔒 <i>Por cumplimiento del RGPD, los datos personales identificativos (PII) se almacenan de forma segura en la base de datos interna y no se envían a plataformas externas de mensajería. Consulta el panel de administración privado para revisarlos.</i>`;
-      
-      try {
-        await fetch(`https://api.telegram.org/bot${telegramToken}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: adminChatId,
-            text: text,
-            parse_mode: 'HTML'
-          })
-        });
-      } catch (e) {
-        console.error("Error enviando notificación de Telegram:", e);
+
+      const sent = await sendTelegramAdminMessage(text, {
+        topic: 'business',
+        parseMode: 'HTML',
+        disableWebPagePreview: false,
+      });
+      if (!sent) {
+        console.error("Error enviando notificación de Telegram (Talento Premium).");
       }
-    } else if (!adminChatId) {
-      console.warn('[SECURITY] TELEGRAM_ADMIN_ID no configurado; no se envía lead al canal público para evitar filtración de PII.');
+    } else if (!adminDestination) {
+      console.warn('[SECURITY] Destino Telegram Admin no configurado; no se envía lead al canal público para evitar filtración de PII.');
     }
 
     return { message: '¡Gracias! Hemos recibido tu solicitud.', success: true };
@@ -635,15 +634,15 @@ export async function submitSponsoredJob(formData: FormData) {
 
     await client.query('COMMIT');
 
-    // Vector 7: Notificar por Telegram EXCLUSIVAMENTE al chat de administración privada (TELEGRAM_ADMIN_ID).
+    // Vector 7: Notificar por Telegram EXCLUSIVAMENTE al entorno de administración privada (Supergrupo Admin o DM).
     // NUNCA enviar solicitudes con datos de contacto o solicitudes de publicación al canal público para evitar filtración de PII.
-    const telegramToken = process.env.TELEGRAM_TOKEN;
-    const adminChatId = process.env.TELEGRAM_ADMIN_ID;
+    const telegramToken = process.env.TELEGRAM_TOKEN?.trim();
+    const adminDestination = resolveTelegramAdminDestination('business');
     // SEC-2026-035: Acotar alertas Telegram inmediatas para altas gratuitas (cola pendiente sigue en /admin)
     const allowImmediateTelegram =
       plan !== 'basico' || (await checkRateLimit('tg_admin_free_job_notify', 60000));
 
-    if (telegramToken && adminChatId && allowImmediateTelegram) {
+    if (telegramToken && adminDestination && allowImmediateTelegram) {
       let planLabel = '📋 Básico (Gratis - Pendiente de Moderación)';
       if (plan === 'destacado_basico') planLabel = '⭐ Destacado Básico (9€)';
       else if (plan === 'destacado_pro') planLabel = '⭐ Destacado Pro (19€)';
@@ -664,21 +663,16 @@ export async function submitSponsoredJob(formData: FormData) {
         `🔗 <b>URL:</b> ${escapeTelegramHtml(cleanJobUrl)}\n\n` +
         `🛡️ <a href="https://portalempleoit.com/admin">Moderar en Panel Admin</a>`;
 
-      try {
-        await fetch(`https://api.telegram.org/bot${telegramToken}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: adminChatId,
-            text: text,
-            parse_mode: 'HTML'
-          })
-        });
-      } catch (e) {
-        console.error("Error enviando notificación de Telegram:", e);
+      const sent = await sendTelegramAdminMessage(text, {
+        topic: 'business',
+        parseMode: 'HTML',
+        disableWebPagePreview: false,
+      });
+      if (!sent) {
+        console.error("Error enviando notificación de Telegram (Solicitud de oferta).");
       }
-    } else if (!adminChatId) {
-      console.warn('[SECURITY] TELEGRAM_ADMIN_ID no configurado; no se envía solicitud de oferta al canal público para evitar filtración de PII corporativo.');
+    } else if (!adminDestination) {
+      console.warn('[SECURITY] Destino Telegram Admin no configurado; no se envía solicitud de oferta al canal público para evitar filtración de PII corporativo.');
     }
 
     return { 

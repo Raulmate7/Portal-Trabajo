@@ -49,14 +49,23 @@ jobs:
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID }}
+          TELEGRAM_ADMIN_GROUP_ID: ${{ secrets.TELEGRAM_ADMIN_GROUP_ID }}
+          TELEGRAM_TOPIC_DEPLOY: ${{ secrets.TELEGRAM_TOPIC_DEPLOY }}
         run: |
           set -euo pipefail
 
           notify_telegram() {
             local msg="$1"
-            if [ -n "${TELEGRAM_TOKEN:-}" ] && [ -n "${TELEGRAM_ADMIN_ID:-}" ]; then
+            local target_chat="${TELEGRAM_ADMIN_ID:-}"
+            local thread_args=()
+            if [ -n "${TELEGRAM_ADMIN_GROUP_ID:-}" ] && [[ "${TELEGRAM_TOPIC_DEPLOY:-}" =~ ^[1-9][0-9]*$ ]]; then
+              target_chat="${TELEGRAM_ADMIN_GROUP_ID}"
+              thread_args=(-d "message_thread_id=${TELEGRAM_TOPIC_DEPLOY}")
+            fi
+            if [ -n "${TELEGRAM_TOKEN:-}" ] && [ -n "${target_chat}" ]; then
               curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
-                -d "chat_id=${TELEGRAM_ADMIN_ID}" \
+                -d "chat_id=${target_chat}" \
+                ${thread_args[@]+"${thread_args[@]}"} \
                 --data-urlencode "text=${msg}" >/dev/null || true
             fi
           }
