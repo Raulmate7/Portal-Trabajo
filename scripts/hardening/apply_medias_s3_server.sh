@@ -73,7 +73,7 @@ if systemctl list-unit-files | grep -q '^cloudflared.service'; then
   if [ -d /etc/cloudflared ]; then
     chown -R root:cloudflared /etc/cloudflared
     chmod 0750 /etc/cloudflared
-    chmod 0640 /etc/cloudflared/*.json /etc/cloudflared/*.yml 2>/dev/null || true
+    chmod 0640 /etc/cloudflared/*.json /etc/cloudflared/*.yml /etc/cloudflared/token 2>/dev/null || true
   fi
   mkdir -p /etc/systemd/system/cloudflared.service.d
   cat > /etc/systemd/system/cloudflared.service.d/hardening.conf <<'EOF'
