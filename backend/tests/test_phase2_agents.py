@@ -564,13 +564,15 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
              patch("scraper_infoempleo.scrape_stratos", return_value=None), \
              patch.object(agent, "_run_tecnoempleo_bounded", return_value=(True, "ok")) as mock_tec, \
              patch("index_new_jobs.index_new_jobs", return_value=None), \
-             patch("agents.scout.trigger_internal_revalidate", return_value=True) as mock_rev:
+             patch("agents.scout.trigger_internal_revalidate", return_value=True) as mock_rev, \
+             patch("agents.scout.subprocess.Popen") as mock_popen:
             res = agent.execute(ctx)
 
         self.assertEqual(res.status, "success")
         self.assertEqual(res.items_succeeded, 3)
         mock_tec.assert_called_once()
         mock_rev.assert_called_once()
+        mock_popen.assert_called_once()
 
     def test_scout_records_remoteok_healthy_filtered_empty_without_failing(self):
         cursor = FakeCursor(fetchone_queue=[(100,), (100,), (0,)])
