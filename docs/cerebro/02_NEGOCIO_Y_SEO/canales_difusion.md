@@ -18,9 +18,8 @@ Volver a [[00_INDICE]].
   5. `TELEGRAM_TOPIC_DEPLOY` (**Despliegues CI/CD**): Resultados de deploy y auto-rollback desde `.github/workflows/deploy_server.yml`.
   6. `TELEGRAM_TOPIC_SEO` (**SEO y Search Console**): Alertas de `monitor_search_console.py` y actividad de `seo_writer` / `blog_pruner`.
 - **Chat directo privado (`TELEGRAM_ADMIN_ID`):** Mantiene en exclusiva los códigos 2FA (`admin2fa.ts`) y sirve como identidad autorizada para comandos (`/status`, `/pause`, `/resume`, `/run`) y botones inline tanto en DM como en cualquier tema del supergrupo.
-- **Ventana activa:** `12:00 – 20:00` (`Europe/Madrid`).
-- **Modo silencioso (`20:00 – 12:00`):** Todo evento no P0 se encola en `agent_events` (`telegram_delivery = 'queued_window'`) para consolidarse por sección a las `12:00` y `20:00`.
-- **Única excepción nocturna:** Caída total P0 de `https://portalempleoit.com`.
+- **Entrega inmediata 24/7 en el Supergrupo (`TELEGRAM_ADMIN_GROUP_ID`):** Con el supergrupo configurado, `messenger` (cada 1 minuto) entrega de inmediato cualquier hallazgo o evento nuevo en su tema correspondiente sin esperar franja horaria (`sent_immediate`). Los resúmenes periódicos (Parte Diario a las `13:00` y Parte Semanal los lunes) mantienen su cadencia en `TELEGRAM_TOPIC_REPORTS`.
+- **Fallback clásico DM:** Si `TELEGRAM_ADMIN_GROUP_ID` no está definido, se conserva la ventana diurna (`12:00 – 20:00`) con consolidación a las `12:00` y `20:00` y excepción nocturna solo para P0.
 
 ## 2. Canales Públicos y de Usuarios Activos
 1. **Telegram público:** `telegram_bot.py` y `telegram_digest.py`.

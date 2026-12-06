@@ -19,6 +19,7 @@ from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
 from agents.db import build_agent_database_url, record_agent_event
 from logic.telegram_admin import (
     ADMIN_TOPICS,
+    is_instant_group_delivery_enabled,
     resolve_admin_destination,
     resolve_topic_for_agent,
     send_telegram_admin_message,
@@ -347,12 +348,136 @@ class MessengerAgent(BaseAgentRunner):
 
         return handled
 
+    def _flush_queued_events(
+        self,
+        context: AgentContext,
+        token: str,
+        admin_id: str,
+        *,
+        immediate: bool,
+        slot_label: str = "",
+    ) -> tuple[int, bool]:
+        """Envía los eventos en cola agrupados por sección; devuelve (total_enviados, todo_ok)."""
+        with context.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, severity, agent_key, event_type, title, details_json
+                FROM agent_events
+                WHERE telegram_delivery = 'queued_window'
+                  AND severity != 'critical_p0'
+                ORDER BY created_at ASC
+                LIMIT 100
+                """
+            )
+            queued_rows = cur.fetchall()
+
+        if not queued_rows:
+            return 0, True
+
+        all_ok = True
+        delivered_ev_ids: list[int] = []
+        dest_buckets: dict[tuple[str, int | None], dict[str, Any]] = {}
+        dest_order: list[tuple[str, int | None]] = []
+
+        for ev_id, sev, ag, ev_type, ttl, raw_details in queued_rows:
+            if ev_type == "offer_flagged_ai":
+                details = {}
+                if raw_details:
+                    try:
+                        details = json.loads(raw_details) if isinstance(raw_details, str) else dict(raw_details)
+                    except Exception:
+                        details = {}
+                jid = str(details.get("job_id") or "")
+                reason = str(details.get("reason") or "Revisión manual sugerida")
+                if jid:
+                    markup = {
+                        "inline_keyboard": [[
+                            {"text": "✅ Aprobar igualmente", "callback_data": f"flagged_approve:{jid}"},
+                            {"text": "🗑️ Descartar", "callback_data": f"flagged_reject:{jid}"},
+                        ]]
+                    }
+                    ok_flag = self._send_to_topic(
+                        token,
+                        admin_id,
+                        f"⚠️ <b>Cuarentena IA (posible falso negativo)</b>\n"
+                        f"{html.escape(str(ttl))}\n"
+                        f"Motivo: <i>{html.escape(reason[:180])}</i>",
+                        topic="agents",
+                        reply_markup=markup,
+                    )
+                    if ok_flag:
+                        delivered_ev_ids.append(ev_id)
+                    else:
+                        all_ok = False
+                    continue
+
+            topic_key = resolve_topic_for_agent(str(ag or ""), str(sev or "info"), str(ev_type or ""))
+            dest = resolve_admin_destination(admin_id, topic=topic_key)
+            if dest not in dest_buckets:
+                dest_buckets[dest] = {
+                    "topic": topic_key,
+                    "ev_ids": [],
+                    "grouped": {},
+                    "grouped_order": [],
+                }
+                dest_order.append(dest)
+
+            bucket = dest_buckets[dest]
+            bucket["ev_ids"].append(ev_id)
+            gkey = (str(sev or "info"), str(ag or ""), str(ttl or ""))
+            if gkey not in bucket["grouped"]:
+                bucket["grouped"][gkey] = 0
+                bucket["grouped_order"].append(gkey)
+            bucket["grouped"][gkey] += 1
+
+        for dest in dest_order:
+            target_chat_id, thread_id = dest
+            bucket = dest_buckets[dest]
+            topic_label = ADMIN_TOPICS.get(bucket["topic"], ("", ""))[1]
+            if immediate:
+                header = (
+                    f"🔔 <b>{topic_label}</b>"
+                    if thread_id is not None and topic_label
+                    else "🔔 <b>Aviso · Oficina 24/7</b>"
+                )
+            elif thread_id is not None and topic_label:
+                header = f"📬 <b>Resumen · {topic_label} ({slot_label} · Oficina 24/7)</b>"
+            else:
+                header = f"📬 <b>Resumen de eventos en cola ({slot_label} · Oficina 24/7)</b>"
+
+            digest_lines = [header]
+            for gkey in bucket["grouped_order"]:
+                sev, ag, ttl = gkey
+                count = bucket["grouped"][gkey]
+                icon = "🔴" if sev == "error" else ("⚠️" if sev == "warn" else "ℹ️")
+                suffix = f" (×{count})" if count > 1 else ""
+                digest_lines.append(f"{icon} <code>{html.escape(ag)}</code>: {html.escape(ttl)}{suffix}")
+
+            kwargs_send: dict[str, Any] = {}
+            if thread_id is not None:
+                kwargs_send["message_thread_id"] = thread_id
+            if send_telegram_admin(token, target_chat_id, "\n".join(digest_lines), **kwargs_send):
+                delivered_ev_ids.extend(bucket["ev_ids"])
+            else:
+                all_ok = False
+
+        if delivered_ev_ids:
+            delivery_state = "sent_immediate" if immediate else "sent_digest"
+            ph = ", ".join(["%s"] * len(delivered_ev_ids))
+            with context.conn.cursor() as cur:
+                cur.execute(
+                    f"UPDATE agent_events SET telegram_delivery = '{delivery_state}', telegram_sent_at = NOW() WHERE id IN ({ph})",
+                    tuple(delivered_ev_ids),
+                )
+        return len(delivered_ev_ids), all_ok
+
     def _deliver_admin_notifications(self, context: AgentContext, token: str, admin_id: str, now_madrid: datetime) -> dict[str, int]:
         sent_p0 = 0
         sent_digest = 0
         daily_sent = 0
         in_window = is_in_active_window(now_madrid)
-        due_slot = get_due_queued_digest_slot(now_madrid)
+        instant_mode = is_instant_group_delivery_enabled()
+        due_slot = None if instant_mode else get_due_queued_digest_slot(now_madrid)
 
         # 1. Excepción absoluta 24h: alertas critical_p0 pendientes
         with context.conn.cursor() as cur:
@@ -378,140 +503,48 @@ class MessengerAgent(BaseAgentRunner):
                     )
                 sent_p0 += 1
 
-        if not in_window and due_slot is None:
-            return {"sent_p0": sent_p0, "sent_digest": 0, "daily_sent": 0}
+        # 2. En modo Supergrupo con Temas: entrega inmediata 24/7 en cuanto haya hallazgos
+        if instant_mode:
+            sent_digest, _ = self._flush_queued_events(context, token, admin_id, immediate=True)
+        else:
+            if not in_window and due_slot is None:
+                return {"sent_p0": sent_p0, "sent_digest": 0, "daily_sent": 0}
 
-        # 2. Vaciar cola acumulada únicamente en las dos entregas diarias programadas (12:00 y 20:00 Madrid)
-        if due_slot is not None:
-            slot_key, slot_label = due_slot
-            slot_already_sent = False
-            try:
-                with context.conn.cursor() as cur:
-                    cur.execute(
-                        "SELECT state_value FROM metrics_ingest_state WHERE state_key = 'last_queued_digest_slot' LIMIT 1"
-                    )
-                    slot_row = cur.fetchone()
-                    slot_already_sent = bool(slot_row and str(slot_row[0]) == slot_key)
-            except Exception:
+            # Modo clásico DM: vaciar cola acumulada únicamente a las 12:00 y 20:00 Madrid
+            if due_slot is not None:
+                slot_key, slot_label = due_slot
                 slot_already_sent = False
+                try:
+                    with context.conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT state_value FROM metrics_ingest_state WHERE state_key = 'last_queued_digest_slot' LIMIT 1"
+                        )
+                        slot_row = cur.fetchone()
+                        slot_already_sent = bool(slot_row and str(slot_row[0]) == slot_key)
+                except Exception:
+                    slot_already_sent = False
 
-            if not slot_already_sent:
-                with context.conn.cursor() as cur:
-                    cur.execute(
-                        """
-                        SELECT id, severity, agent_key, event_type, title, details_json
-                        FROM agent_events
-                        WHERE telegram_delivery = 'queued_window'
-                          AND severity != 'critical_p0'
-                        ORDER BY created_at ASC
-                        LIMIT 100
-                        """
+                if not slot_already_sent:
+                    sent_digest, digest_ok = self._flush_queued_events(
+                        context,
+                        token,
+                        admin_id,
+                        immediate=False,
+                        slot_label=slot_label,
                     )
-                    queued_rows = cur.fetchall()
-
-                digest_ok = True
-                if queued_rows:
-                    delivered_ev_ids: list[int] = []
-                    dest_buckets: dict[tuple[str, int | None], dict[str, Any]] = {}
-                    dest_order: list[tuple[str, int | None]] = []
-
-                    for ev_id, sev, ag, ev_type, ttl, raw_details in queued_rows:
-                        if ev_type == "offer_flagged_ai":
-                            details = {}
-                            if raw_details:
-                                try:
-                                    details = json.loads(raw_details) if isinstance(raw_details, str) else dict(raw_details)
-                                except Exception:
-                                    details = {}
-                            jid = str(details.get("job_id") or "")
-                            reason = str(details.get("reason") or "Revisión manual sugerida")
-                            if jid:
-                                markup = {
-                                    "inline_keyboard": [[
-                                        {"text": "✅ Aprobar igualmente", "callback_data": f"flagged_approve:{jid}"},
-                                        {"text": "🗑️ Descartar", "callback_data": f"flagged_reject:{jid}"},
-                                    ]]
-                                }
-                                ok_flag = self._send_to_topic(
-                                    token,
-                                    admin_id,
-                                    f"⚠️ <b>Cuarentena IA (posible falso negativo)</b>\n"
-                                    f"{html.escape(str(ttl))}\n"
-                                    f"Motivo: <i>{html.escape(reason[:180])}</i>",
-                                    topic="agents",
-                                    reply_markup=markup,
+                    if digest_ok:
+                        try:
+                            with context.conn.cursor() as cur:
+                                cur.execute(
+                                    """
+                                    INSERT INTO metrics_ingest_state (state_key, state_value)
+                                    VALUES ('last_queued_digest_slot', %s)
+                                    ON DUPLICATE KEY UPDATE state_value = VALUES(state_value)
+                                    """,
+                                    (slot_key,),
                                 )
-                                if ok_flag:
-                                    delivered_ev_ids.append(ev_id)
-                                else:
-                                    digest_ok = False
-                                continue
-
-                        topic_key = resolve_topic_for_agent(str(ag or ""), str(sev or "info"), str(ev_type or ""))
-                        dest = resolve_admin_destination(admin_id, topic=topic_key)
-                        if dest not in dest_buckets:
-                            dest_buckets[dest] = {
-                                "topic": topic_key,
-                                "ev_ids": [],
-                                "grouped": {},
-                                "grouped_order": [],
-                            }
-                            dest_order.append(dest)
-
-                        bucket = dest_buckets[dest]
-                        bucket["ev_ids"].append(ev_id)
-                        gkey = (str(sev or "info"), str(ag or ""), str(ttl or ""))
-                        if gkey not in bucket["grouped"]:
-                            bucket["grouped"][gkey] = 0
-                            bucket["grouped_order"].append(gkey)
-                        bucket["grouped"][gkey] += 1
-
-                    for dest in dest_order:
-                        target_chat_id, thread_id = dest
-                        bucket = dest_buckets[dest]
-                        topic_label = ADMIN_TOPICS.get(bucket["topic"], ("", ""))[1]
-                        if thread_id is not None and topic_label:
-                            header = f"📬 <b>Resumen · {topic_label} ({slot_label} · Oficina 24/7)</b>"
-                        else:
-                            header = f"📬 <b>Resumen de eventos en cola ({slot_label} · Oficina 24/7)</b>"
-                        digest_lines = [header]
-                        for gkey in bucket["grouped_order"]:
-                            sev, ag, ttl = gkey
-                            count = bucket["grouped"][gkey]
-                            icon = "🔴" if sev == "error" else ("⚠️" if sev == "warn" else "ℹ️")
-                            suffix = f" (×{count})" if count > 1 else ""
-                            digest_lines.append(f"{icon} <code>{html.escape(ag)}</code>: {html.escape(ttl)}{suffix}")
-
-                        kwargs_send: dict[str, Any] = {}
-                        if thread_id is not None:
-                            kwargs_send["message_thread_id"] = thread_id
-                        if send_telegram_admin(token, target_chat_id, "\n".join(digest_lines), **kwargs_send):
-                            delivered_ev_ids.extend(bucket["ev_ids"])
-                        else:
-                            digest_ok = False
-
-                    if delivered_ev_ids:
-                        ph = ", ".join(["%s"] * len(delivered_ev_ids))
-                        with context.conn.cursor() as cur:
-                            cur.execute(
-                                f"UPDATE agent_events SET telegram_delivery = 'sent_digest', telegram_sent_at = NOW() WHERE id IN ({ph})",
-                                tuple(delivered_ev_ids),
-                            )
-                        sent_digest = len(delivered_ev_ids)
-
-                if digest_ok:
-                    try:
-                        with context.conn.cursor() as cur:
-                            cur.execute(
-                                """
-                                INSERT INTO metrics_ingest_state (state_key, state_value)
-                                VALUES ('last_queued_digest_slot', %s)
-                                ON DUPLICATE KEY UPDATE state_value = VALUES(state_value)
-                                """,
-                                (slot_key,),
-                            )
-                    except Exception:
-                        pass
+                        except Exception:
+                            pass
 
         if not in_window:
             return {"sent_p0": sent_p0, "sent_digest": sent_digest, "daily_sent": 0}
@@ -769,9 +802,10 @@ class MessengerAgent(BaseAgentRunner):
             items_processed=processed,
             items_succeeded=succeeded,
             items_failed=len(failed_channels),
-            resting_status="idle" if in_window else "sleeping",
+            resting_status="idle" if (in_window or is_instant_group_delivery_enabled()) else "sleeping",
             metrics={
                 "in_active_window": in_window,
+                "instant_group_delivery": is_instant_group_delivery_enabled(),
                 "commands_handled": cmds,
                 **notif_stats,
                 **channel_stats,

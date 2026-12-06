@@ -201,7 +201,8 @@ class TestPhase5PrepMetrics(unittest.TestCase):
         agent = MessengerAgent()
         sent_texts = []
 
-        with patch("agents.messenger.send_telegram_admin", side_effect=lambda _t, _c, msg: sent_texts.append(msg) or True), \
+        with patch.dict(os.environ, {"TELEGRAM_ADMIN_GROUP_ID": "", "TELEGRAM_INSTANT_DELIVERY": ""}), \
+             patch("agents.messenger.send_telegram_admin", side_effect=lambda _t, _c, msg: sent_texts.append(msg) or True), \
              patch("agents.messenger.record_agent_event"):
             ok = agent._maybe_send_weekly_metrics_digest(
                 ctx, "tok", "123", datetime(2026, 12, 7, 13, 0, tzinfo=MADRID_TZ)

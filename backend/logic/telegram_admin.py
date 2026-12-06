@@ -25,6 +25,16 @@ def get_telegram_token() -> str:
     return (os.getenv("TELEGRAM_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
 
 
+def is_instant_group_delivery_enabled() -> bool:
+    """Indica si los hallazgos deben enviarse de inmediato 24/7 al Supergrupo sin esperar franja."""
+    override = os.getenv("TELEGRAM_INSTANT_DELIVERY", "").strip().lower()
+    if override in ("1", "true", "yes", "on"):
+        return True
+    if override in ("0", "false", "no", "off"):
+        return False
+    return bool(os.getenv("TELEGRAM_ADMIN_GROUP_ID", "").strip())
+
+
 def resolve_topic_for_agent(agent_key: str, severity: str = "info", event_type: str = "") -> str:
     """Determina la sección (topic) adecuada para un evento o agente."""
     ag = (agent_key or "").strip().lower()

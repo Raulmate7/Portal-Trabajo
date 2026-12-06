@@ -314,7 +314,8 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         agent = MessengerAgent()
         day = datetime(2026, 6, 15, 13, 5, tzinfo=ZoneInfo("Europe/Madrid"))
 
-        with patch("agents.messenger.send_telegram_admin", return_value=True) as mock_send:
+        with patch.dict(os.environ, {"TELEGRAM_ADMIN_GROUP_ID": "", "TELEGRAM_INSTANT_DELIVERY": ""}), \
+             patch("agents.messenger.send_telegram_admin", return_value=True) as mock_send:
             stats = agent._deliver_admin_notifications(ctx, "tok", "999", day)
 
         # A las 13:05 no toca resumen en cola (solo 12:00 y 20:00), únicamente Parte Diario
@@ -346,7 +347,8 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         ctx_20 = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=10, conn=FakeConnection(cursor_20), config={})
         agent = MessengerAgent()
         sent_msgs = []
-        with patch("agents.messenger.send_telegram_admin", side_effect=lambda _t, _c, msg: sent_msgs.append(msg) or True):
+        with patch.dict(os.environ, {"TELEGRAM_ADMIN_GROUP_ID": "", "TELEGRAM_INSTANT_DELIVERY": ""}), \
+             patch("agents.messenger.send_telegram_admin", side_effect=lambda _t, _c, msg: sent_msgs.append(msg) or True):
             stats_20 = agent._deliver_admin_notifications(ctx_20, "tok", "999", datetime(2026, 6, 15, 20, 2, tzinfo=tz))
 
         self.assertEqual(stats_20, {"sent_p0": 0, "sent_digest": 2, "daily_sent": 0})
@@ -360,7 +362,8 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
             fetchone_queue=[("2026-06-15_20:00",)],
         )
         ctx_dup = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=11, conn=FakeConnection(cursor_dup), config={})
-        with patch("agents.messenger.send_telegram_admin", return_value=True) as mock_dup:
+        with patch.dict(os.environ, {"TELEGRAM_ADMIN_GROUP_ID": "", "TELEGRAM_INSTANT_DELIVERY": ""}), \
+             patch("agents.messenger.send_telegram_admin", return_value=True) as mock_dup:
             stats_dup = agent._deliver_admin_notifications(ctx_dup, "tok", "999", datetime(2026, 6, 15, 20, 3, tzinfo=tz))
         self.assertEqual(stats_dup, {"sent_p0": 0, "sent_digest": 0, "daily_sent": 0})
         mock_dup.assert_not_called()
@@ -652,6 +655,7 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
 
     def test_queued_digest_splits_events_across_configured_topics(self):
         tz = ZoneInfo("Europe/Madrid")
+        # Con TELEGRAM_ADMIN_GROUP_ID configurado, envía de inmediato a cualquier hora (incluso 03:15 AM)
         cursor = FakeCursor(
             fetchall_queue=[
                 [],  # p0_rows
@@ -661,7 +665,6 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
                     (403, "warn", "freshness", "dead_links", "10 enlaces caídos", None),
                 ],
             ],
-            fetchone_queue=[("2026-06-15_12:00",)],
         )
         ctx = AgentContext(agent_key="messenger", trigger_type="schedule", run_id=20, conn=FakeConnection(cursor), config={})
         agent = MessengerAgent()
@@ -679,7 +682,7 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         }
         with patch.dict(os.environ, env_cfg, clear=False), \
              patch("agents.messenger.send_telegram_admin", side_effect=fake_send):
-            stats = agent._deliver_admin_notifications(ctx, "tok", "999", datetime(2026, 6, 15, 20, 4, tzinfo=tz))
+            stats = agent._deliver_admin_notifications(ctx, "tok", "999", datetime(2026, 6, 15, 3, 15, tzinfo=tz))
 
         self.assertEqual(stats, {"sent_p0": 0, "sent_digest": 3, "daily_sent": 0})
         self.assertEqual(len(dispatched), 3)
@@ -690,6 +693,8 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         self.assertIn("blog_pruner", by_thread[20][1])
         self.assertEqual(by_thread[30][0], "-100555")
         self.assertIn("freshness", by_thread[30][1])
+        sql_blob = "\n".join(sql for sql, _ in cursor.executed)
+        self.assertIn("telegram_delivery = 'sent_immediate'", sql_blob)
 
     def test_telegram_admin_commands_reply_in_originating_topic(self):
         updates_payload = {
