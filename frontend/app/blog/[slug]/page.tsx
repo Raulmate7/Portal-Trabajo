@@ -13,6 +13,7 @@ import AuthorBox from '@/components/AuthorBox';
 import pool from '@/lib/db';
 import { Markdown } from '@/lib/markdown';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { getJobSlug } from '@/lib/slug';
 import Image from 'next/image';
 import AffiliateCourseCard from '@/components/AffiliateCourseCard';
 import ReadingProgressBar from '@/components/ReadingProgressBar';
@@ -442,19 +443,22 @@ export default async function BlogPostPage({ params }: Props) {
                 <div className="mt-10 pt-8 border-t border-[var(--border-subtle)]">
                   <h3 className="text-xl font-medium text-[var(--text-primary)] mb-4">Ofertas de empleo relacionadas</h3>
                   <div className="space-y-3">
-                    {relatedJobs.map((job: any) => (
-                      <div key={job.id} className="p-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition-colors flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
-                        <div>
-                          <Link href={`/job/${job.id}`} className="font-medium text-[15px] text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline">
-                            {job.title}
+                    {relatedJobs.map((job: any) => {
+                      const jobSlug = getJobSlug(job);
+                      return (
+                        <div key={job.id} className="p-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition-colors flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+                          <div>
+                            <Link href={`/job/${jobSlug}`} className="font-medium text-[15px] text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline">
+                              {job.title}
+                            </Link>
+                            <div className="text-[13px] text-[var(--text-secondary)] mt-1">{job.company} · {job.location}</div>
+                          </div>
+                          <Link href={`/job/${jobSlug}`} className="btn-primary min-h-[44px] inline-flex items-center justify-center text-[13px] px-4 shrink-0">
+                            Ver Oferta →
                           </Link>
-                          <div className="text-[13px] text-[var(--text-secondary)] mt-1">{job.company} · {job.location}</div>
                         </div>
-                        <Link href={`/job/${job.id}`} className="btn-primary min-h-[44px] inline-flex items-center justify-center text-[13px] px-4 shrink-0">
-                          Ver Oferta →
-                        </Link>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}

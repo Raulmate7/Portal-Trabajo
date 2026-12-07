@@ -544,8 +544,9 @@ export default async function JobPage({ params, searchParams }: Props) {
   const lang = resolvedSearchParams?.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
-  // Redirección permanente solo para ofertas activas si la URL no contiene el slug descriptivo correcto (BUG-044)
-  if (!isExpired && idParam !== correctSlug) {
+  // Redirección permanente solo cuando la URL carece de slug descriptivo (/job/<id>);
+  // si ya trae un slug antiguo (p.ej. antes de traducir title_es o normalizar .net), servimos 200 con canonical.
+  if (!isExpired && idParam === numericId && idParam !== correctSlug) {
     const queryStr = isEnglish ? '?lang=en' : '';
     permanentRedirect(`/job/${correctSlug}${queryStr}`);
   }

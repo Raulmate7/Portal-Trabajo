@@ -6,6 +6,7 @@ import AdBanner from "@/components/AdBanner";
 import Link from "next/link";
 import { Metadata } from "next";
 import { BASE_URL, safeJsonLdString } from "@/lib/constants";
+import { getJobSlug } from "@/lib/slug";
 
 export const dynamic = "force-dynamic";
 
@@ -162,7 +163,7 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
       '@type': 'ListItem',
       position: idx + 1,
       name: job.title,
-      url: `${BASE_URL}/job/${job.id}`
+      url: `${BASE_URL}/job/${getJobSlug(job)}`
     }))
   };
 

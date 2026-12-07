@@ -7,6 +7,7 @@ import SubscribeForm from '@/components/SubscribeForm';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import pool from '@/lib/db';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { getJobSlug } from '@/lib/slug';
 import { extractAnnualSalaryEur } from '@/lib/salary';
 
 export const revalidate = 86400; // Cache de 24 horas (ISR)
@@ -67,7 +68,7 @@ async function getProfessionStats(techKey: string) {
       : null;
 
     // 3. Related jobs (3 results)
-    const jobsSql = `SELECT id, title, company, location, salary FROM jobs WHERE is_active = TRUE AND (${whereClause}) ORDER BY created_at DESC LIMIT 3`;
+    const jobsSql = `SELECT id, title, title_es, company, location, salary FROM jobs WHERE is_active = TRUE AND (${whereClause}) ORDER BY created_at DESC LIMIT 3`;
     const jobsRes = await client.query(jobsSql, params);
 
     return {
@@ -298,10 +299,10 @@ export default async function ConvertirseEnPage({ params }: Props) {
               <div className="space-y-3">
                 {relatedJobs.map((job: any) => (
                   <div key={job.id} className="text-[13px] p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition-colors">
-                    <Link href={`/job/${job.id}`} className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline block leading-snug">
+                    <Link href={`/job/${getJobSlug(job)}`} className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline block leading-snug">
                       {job.title}
                     </Link>
-                    <span className="text-[var(--text-secondary)] mt-1 block">{job.company} · {job.location}</span>
+                    <span className="text-[13px] text-[var(--text-secondary)] mt-1 block">{job.company} · {job.location}</span>
                   </div>
                 ))}
               </div>
