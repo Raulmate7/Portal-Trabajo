@@ -117,5 +117,29 @@ class TestSocialBots(unittest.TestCase):
         run_twitter_bot()
         mock_print.assert_any_call("⚠️  Faltan credenciales de Twitter en las variables de entorno. Omitiendo publicación.")
 
+    def test_twitter_oauth1_header_and_post(self):
+        from twitter_bot import _build_oauth1_header, _twitter_post_tweet
+
+        hdr = _build_oauth1_header(
+            "POST",
+            "https://api.twitter.com/2/tweets",
+            "ck",
+            "cs",
+            "at",
+            "as",
+        )
+        self.assertTrue(hdr.startswith("OAuth "))
+        self.assertIn("oauth_signature=", hdr)
+        self.assertIn('oauth_signature_method="HMAC-SHA1"', hdr)
+
+        with patch("twitter_bot.requests.post") as mock_post:
+            mock_res = MagicMock()
+            mock_res.status_code = 201
+            mock_res.json.return_value = {"data": {"id": "tw-999"}}
+            mock_post.return_value = mock_res
+            tid = _twitter_post_tweet("Hola mundo", "ck", "cs", "at", "as")
+            self.assertEqual(tid, "tw-999")
+            mock_post.assert_called_once()
+
 if __name__ == '__main__':
     unittest.main()

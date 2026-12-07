@@ -42,7 +42,8 @@ async function getTrendsData() {
     const activeModerationFilter = `is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))`;
 
     // 1. Total jobs count
-    const totalRes = await client.query(`SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter}`);
+    const totalSql = `SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter}`;
+    const totalRes = await client.query(totalSql);
     const totalJobs = parseInt(totalRes.rows[0]?.count || '0', 10);
 
     // 2. Work mode counts

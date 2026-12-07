@@ -6,6 +6,8 @@ import path from 'path';
 import { isPrivateOrReservedIp } from '../lib/urlSafetyServer';
 import { isValidApiOrigin } from '../lib/urlSafety';
 import { escapeLikePattern } from '../lib/sqlUtils';
+import { buildJobFiltersWhere } from '../lib/jobFiltersSql';
+import { sanitizeMarkdownHtml } from '../lib/htmlSanitize';
 import {
   createSignedRecruiterCookieToken,
   verifySignedRecruiterCookieToken,
@@ -81,4 +83,28 @@ test('SEC-2026-068 & SEC-2026-070: escapeLikePattern neutraliza comodines y OG d
   );
   assert.match(ogContent, /export const runtime = 'nodejs'/);
   assert.equal(ogContent.includes('db_proxy.php'), false);
+});
+
+test('SQLi & XSS defense: buildJobFiltersWhere parametriza payloads y sanitizeMarkdownHtml limpia vectores XSS', () => {
+  const sqliQuery = "' OR 1=1 --; DROP TABLE jobs;";
+  const sqliLoc = "Madrid%' UNION SELECT password_hash FROM users--";
+  const { whereSql, params } = buildJobFiltersWhere({
+    query: sqliQuery,
+    location: sqliLoc,
+    minSalary: 40000,
+    modality: 'remoto',
+  });
+
+  assert.equal(whereSql.includes('DROP TABLE'), false);
+  assert.equal(whereSql.includes('UNION SELECT'), false);
+  assert.equal(whereSql.includes('OR 1=1'), false);
+  assert.ok(params.some((p) => typeof p === 'string' && p.includes('drop table')));
+  assert.ok(params.some((p) => typeof p === 'string' && p.includes('union select')));
+
+  const dirtyHtml = '<p>Hola</p><img src=x onerror="alert(1)"><script>alert(2)</script><a href="javascript:alert(3)">click</a>';
+  const cleanHtml = sanitizeMarkdownHtml(dirtyHtml);
+  assert.equal(cleanHtml.includes('<script'), false);
+  assert.equal(cleanHtml.includes('onerror'), false);
+  assert.equal(cleanHtml.includes('javascript:'), false);
+  assert.match(cleanHtml, /<p>Hola<\/p>/);
 });

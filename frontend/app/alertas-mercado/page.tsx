@@ -36,17 +36,20 @@ async function getMarketAlertsData() {
   const client = await pool.connect();
   try {
     const activeMod = `is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))`;
-    const [totalJobsRes, remoteRes, weeklyRowsRes] = await Promise.all([
-      client.query(`SELECT COUNT(*) as total FROM jobs WHERE ${activeMod}`),
-      client.query(`SELECT COUNT(*) as remote FROM jobs WHERE ${activeMod} AND (work_mode = 'remote' OR location ILIKE '%remoto%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%remote%')`),
-      client.query(`
+    const totalSql = `SELECT COUNT(*) as total FROM jobs WHERE ${activeMod}`;
+    const remoteSql = `SELECT COUNT(*) as remote FROM jobs WHERE ${activeMod} AND (work_mode = 'remote' OR location ILIKE '%remoto%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%remote%')`;
+    const weeklySql = `
         SELECT title, salary, salary_min, salary_max, salary_currency, location, work_mode, created_at
         FROM jobs
         WHERE ${activeMod}
           AND created_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)
         ORDER BY created_at DESC
         LIMIT 1200
-      `),
+      `;
+    const [totalJobsRes, remoteRes, weeklyRowsRes] = await Promise.all([
+      client.query(totalSql),
+      client.query(remoteSql),
+      client.query(weeklySql),
     ]);
 
     const totalJobs = parseInt(totalJobsRes.rows[0]?.total || '0', 10);

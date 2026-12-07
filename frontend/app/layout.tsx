@@ -7,6 +7,7 @@ import Header from "@/components/Header";
 import { Suspense } from "react";
 import { headers } from "next/headers";
 import ClientOnlyWidgets from "@/components/ClientOnlyWidgets";
+import { CONSENT_MODE_INIT_SCRIPT, THEME_INITIALIZER_SCRIPT } from "@/lib/headScripts";
 
 
 const geistSans = Geist({
@@ -160,74 +161,14 @@ export default async function RootLayout({
           <script
             nonce={nonce}
             id="google-consent-mode-init"
-            dangerouslySetInnerHTML={{
-              __html: `
-              window.dataLayer = window.dataLayer || [];
-              function gtag(){dataLayer.push(arguments);}
-              
-              var defaultConsent = {
-                'analytics_storage': 'denied',
-                'ad_storage': 'denied',
-                'ad_user_data': 'denied',
-                'ad_personalization': 'denied'
-              };
-
-              try {
-                var saved = localStorage.getItem('cookies_consent');
-                if (saved) {
-                  var parsed = JSON.parse(saved);
-                  if (parsed && typeof parsed === 'object') {
-                    if (parsed.analytics === true) defaultConsent.analytics_storage = 'granted';
-                    if (parsed.advertising === true) {
-                      defaultConsent.ad_storage = 'granted';
-                      defaultConsent.ad_user_data = 'granted';
-                      defaultConsent.ad_personalization = 'granted';
-                    }
-                  }
-                }
-              } catch(e) {}
-
-              gtag('consent', 'default', defaultConsent);
-            `
-            }}
+            dangerouslySetInnerHTML={{ __html: CONSENT_MODE_INIT_SCRIPT }}
           />
         )}
         {/* Inicializador de Tema Oscuro automático según sistema para evitar flash de color */}
         <script
           nonce={nonce}
           id="theme-initializer"
-          dangerouslySetInnerHTML={{
-            __html: `
-              (function() {
-                var savedTheme = null;
-                try { savedTheme = localStorage.getItem('theme'); } catch(e) {}
-                var mq = window.matchMedia('(prefers-color-scheme: dark)');
-                function applyTheme(isDark) {
-                  if (isDark) {
-                    document.documentElement.classList.add('dark');
-                  } else {
-                    document.documentElement.classList.remove('dark');
-                  }
-                }
-                if (savedTheme === 'dark') {
-                  applyTheme(true);
-                } else if (savedTheme === 'light') {
-                  applyTheme(false);
-                } else {
-                  applyTheme(mq.matches);
-                }
-                if (mq.addEventListener) {
-                  mq.addEventListener('change', function(e) {
-                    var currentSaved = null;
-                    try { currentSaved = localStorage.getItem('theme'); } catch(err) {}
-                    if (currentSaved !== 'dark' && currentSaved !== 'light') {
-                      applyTheme(e.matches);
-                    }
-                  });
-                }
-              })();
-            `
-          }}
+          dangerouslySetInnerHTML={{ __html: THEME_INITIALIZER_SCRIPT }}
         />
         {!isAdminPath && (
           <script
@@ -400,23 +341,6 @@ export default async function RootLayout({
         </div>
         <Footer />
         <ClientOnlyWidgets />
-        {/* Service Worker PWA */}
-        <script
-          nonce={nonce}
-          dangerouslySetInnerHTML={{
-            __html: `
-              if ('serviceWorker' in navigator) {
-                window.addEventListener('load', function() {
-                  navigator.serviceWorker.register('/sw.js').then(function(registration) {
-                    console.log('SW registered: ', registration.scope);
-                  }, function(err) {
-                    console.log('SW registration failed: ', err);
-                  });
-                });
-              }
-            `,
-          }}
-        />
       </body>
     </html>
   );

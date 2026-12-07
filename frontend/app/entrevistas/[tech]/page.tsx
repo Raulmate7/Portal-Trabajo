@@ -7,6 +7,8 @@ import StickyDesktopAd from '@/components/StickyDesktopAd';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { generateHowToSteps } from '@/lib/howto';
+import { sanitizeMarkdownLinkUrl } from '@/lib/urlSafety';
+import SafeHtml from '@/components/SafeHtml';
 
 export const revalidate = 86400; // 24h
 
@@ -68,7 +70,11 @@ function formatAnswerLineHtml(line: string): string {
   return escaped
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/`([^`]+)`/g, '<code class="bg-[var(--bg-subtle)] px-1.5 py-0.5 rounded text-[var(--accent-primary)] text-[14px] font-mono">$1</code>')
-    .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^)\s]+)\)/g, '<a href="$2" class="text-[var(--accent-primary)] hover:underline">$1</a>');
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, label, rawUrl) => {
+      const { safeHref, isExternal } = sanitizeMarkdownLinkUrl(rawUrl || '');
+      const relAttr = isExternal ? ' rel="nofollow ugc noopener noreferrer"' : '';
+      return `<a href="${safeHref}" class="text-[var(--accent-primary)] hover:underline"${relAttr}>${label}</a>`;
+    });
 }
 
 export default async function InterviewTechPage({ params }: Props) {
@@ -188,7 +194,7 @@ export default async function InterviewTechPage({ params }: Props) {
                 <div className="px-5 pb-6 pt-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                   <div className="measure text-[var(--text-primary)] text-[15px] leading-[1.7] space-y-2.5 max-w-none">
                     {q.answer.split('\n').map((line, i) => (
-                      <p key={i} dangerouslySetInnerHTML={{ __html: formatAnswerLineHtml(line) }} />
+                      <SafeHtml as="p" key={i} html={formatAnswerLineHtml(line)} />
                     ))}
                   </div>
                 </div>

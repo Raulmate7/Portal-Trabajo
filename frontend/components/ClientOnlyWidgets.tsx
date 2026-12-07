@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import dynamic from 'next/dynamic';
 
 const CookieBanner = dynamic(() => import('@/components/CookieBanner'), { ssr: false });
@@ -12,6 +13,19 @@ const DevBreakUiToggle = dynamic(() => import('@/components/DevBreakUiToggle'), 
 const SiteMetricsTracker = dynamic(() => import('@/components/SiteMetricsTracker'), { ssr: false });
 
 export default function ClientOnlyWidgets() {
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    const registerSw = () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    };
+    if (document.readyState === 'complete') {
+      registerSw();
+      return;
+    }
+    window.addEventListener('load', registerSw, { once: true });
+    return () => window.removeEventListener('load', registerSw);
+  }, []);
+
   return (
     <>
       <SiteMetricsTracker />

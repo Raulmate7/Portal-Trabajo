@@ -141,6 +141,8 @@ jobs:
 
           if [ -x "${APP_DIR}/backend/venv/bin/python3" ]; then
             if [ -x "${APP_DIR}/backend/venv/bin/pip" ]; then
+              "${APP_DIR}/backend/venv/bin/pip" install -q --upgrade pip
+              "${APP_DIR}/backend/venv/bin/pip" uninstall -y deep-translator tweepy oauthlib requests-oauthlib >/dev/null 2>&1 || true
               "${APP_DIR}/backend/venv/bin/pip" install -q -r "${APP_DIR}/backend/requirements.txt"
             fi
             "${APP_DIR}/backend/venv/bin/python3" "${APP_DIR}/backend/consolidate_production_schema.py"

@@ -69,33 +69,29 @@ export async function queryPseoMatrix(
       const p2 = `$${params.length}`;
       return `(title ILIKE ${p1} OR description_snippet ILIKE ${p2})`;
     });
-    let where = `is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected')) AND (${termConds.join(' OR ')})`;
+    const modeClauses: Record<'junior' | 'freelance' | 'remote_companies' | 'salary_guide', string> = {
+      junior: ` AND (title ILIKE '%junior%' OR title ILIKE '%jr%' OR title ILIKE '%trainee%' OR title ILIKE '%beca%' OR title ILIKE '%prácticas%' OR description_snippet ILIKE '%sin experiencia%' OR seniority_level = 'junior')`,
+      freelance: ` AND (title ILIKE '%freelance%' OR title ILIKE '%contractor%' OR title ILIKE '%autónomo%' OR description_snippet ILIKE '%freelance%' OR description_snippet ILIKE '%contractor%')`,
+      remote_companies: ` AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%worldwide%')`,
+      salary_guide: '',
+    };
+    const where = `is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected')) AND (${termConds.join(' OR ')})${modeClauses[mode]}`;
 
-    if (mode === 'junior') {
-      where += ` AND (title ILIKE '%junior%' OR title ILIKE '%jr%' OR title ILIKE '%trainee%' OR title ILIKE '%beca%' OR title ILIKE '%prácticas%' OR description_snippet ILIKE '%sin experiencia%' OR seniority_level = 'junior')`;
-    } else if (mode === 'freelance') {
-      where += ` AND (title ILIKE '%freelance%' OR title ILIKE '%contractor%' OR title ILIKE '%autónomo%' OR description_snippet ILIKE '%freelance%' OR description_snippet ILIKE '%contractor%')`;
-    } else if (mode === 'remote_companies') {
-      where += ` AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%worldwide%')`;
-    }
-
-    const [jobsRes, countRes, statsRes, insights] = await Promise.all([
-      client.query(
-        `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, category, created_at, url_source, is_featured
+    const jobsSql = `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, category, created_at, url_source, is_featured
          FROM jobs
          WHERE ${where}
          ORDER BY is_featured DESC, created_at DESC
-         LIMIT 24`,
-        params
-      ),
-      client.query(`SELECT COUNT(*) AS cnt FROM jobs WHERE ${where}`, params),
-      client.query(
-        `SELECT company, salary, salary_min, salary_max, salary_currency, location
+         LIMIT 24`;
+    const countSql = `SELECT COUNT(*) AS cnt FROM jobs WHERE ${where}`;
+    const statsSql = `SELECT company, salary, salary_min, salary_max, salary_currency, location
          FROM jobs
          WHERE ${where}
-         LIMIT 400`,
-        params
-      ),
+         LIMIT 400`;
+
+    const [jobsRes, countRes, statsRes, insights] = await Promise.all([
+      client.query(jobsSql, params),
+      client.query(countSql, params),
+      client.query(statsSql, params),
       getProgrammaticMarketInsights(cleanSlug),
     ]);
 

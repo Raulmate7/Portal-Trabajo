@@ -1,11 +1,106 @@
+import base64
+import hashlib
+import hmac
 import os
 import random
-import psycopg2
-import tweepy
-from datetime import datetime, timedelta
+import secrets
 import time
+import urllib.parse
+from datetime import datetime, timedelta
+
+import psycopg2
+import requests
+
 from logic.image_generator import generate_job_card
 from logic.slug import get_job_slug
+
+
+def _oauth_percent_encode(val: str) -> str:
+    return urllib.parse.quote(str(val), safe="~")
+
+
+def _build_oauth1_header(
+    method: str,
+    url: str,
+    consumer_key: str,
+    consumer_secret: str,
+    access_token: str,
+    access_secret: str,
+) -> str:
+    """Genera cabecera Authorization OAuth 1.0a (HMAC-SHA1) sin depender de tweepy/oauthlib."""
+    oauth_params = {
+        "oauth_consumer_key": consumer_key,
+        "oauth_nonce": secrets.token_hex(16),
+        "oauth_signature_method": "HMAC-SHA1",
+        "oauth_timestamp": str(int(time.time())),
+        "oauth_token": access_token,
+        "oauth_version": "1.0",
+    }
+    parsed = urllib.parse.urlsplit(url)
+    base_url = urllib.parse.urlunsplit((parsed.scheme.lower(), parsed.netloc.lower(), parsed.path, "", ""))
+    query_pairs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+    all_params = sorted(
+        [(_oauth_percent_encode(k), _oauth_percent_encode(v)) for k, v in list(oauth_params.items()) + query_pairs]
+    )
+    param_str = "&".join(f"{k}={v}" for k, v in all_params)
+    base_string = "&".join([method.upper(), _oauth_percent_encode(base_url), _oauth_percent_encode(param_str)])
+    signing_key = f"{_oauth_percent_encode(consumer_secret)}&{_oauth_percent_encode(access_secret)}"
+    digest = hmac.new(signing_key.encode("utf-8"), base_string.encode("utf-8"), hashlib.sha1).digest()
+    oauth_params["oauth_signature"] = base64.b64encode(digest).decode("ascii")
+    header_items = ", ".join(
+        f'{_oauth_percent_encode(k)}="{_oauth_percent_encode(v)}"' for k, v in sorted(oauth_params.items())
+    )
+    return f"OAuth {header_items}"
+
+
+def _twitter_post_tweet(
+    text: str,
+    consumer_key: str,
+    consumer_secret: str,
+    access_token: str,
+    access_secret: str,
+    media_ids: list[str] | None = None,
+) -> str:
+    url = "https://api.twitter.com/2/tweets"
+    payload: dict = {"text": text}
+    if media_ids:
+        payload["media"] = {"media_ids": [str(m) for m in media_ids]}
+    auth_header = _build_oauth1_header("POST", url, consumer_key, consumer_secret, access_token, access_secret)
+    resp = requests.post(
+        url,
+        json=payload,
+        headers={"Authorization": auth_header, "Content-Type": "application/json"},
+        timeout=15,
+    )
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Twitter v2 HTTP {resp.status_code}: {resp.text[:200]}")
+    data = resp.json() or {}
+    return str((data.get("data") or {}).get("id") or "")
+
+
+def _twitter_upload_media(
+    image_path: str,
+    consumer_key: str,
+    consumer_secret: str,
+    access_token: str,
+    access_secret: str,
+) -> str:
+    url = "https://upload.twitter.com/1.1/media/upload.json"
+    auth_header = _build_oauth1_header("POST", url, consumer_key, consumer_secret, access_token, access_secret)
+    with open(image_path, "rb") as fh:
+        resp = requests.post(
+            url,
+            files={"media": fh},
+            headers={"Authorization": auth_header},
+            timeout=20,
+        )
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Twitter media upload HTTP {resp.status_code}: {resp.text[:200]}")
+    data = resp.json() or {}
+    media_id = data.get("media_id_string") or data.get("media_id")
+    if not media_id:
+        raise RuntimeError("Respuesta sin media_id al subir imagen a Twitter")
+    return str(media_id)
 
 def get_sector_slug(title, category):
     title_lower = (title or "").lower()
@@ -61,18 +156,8 @@ def run_twitter_bot():
         print("❌ No se encontró DATABASE_URL.")
         return
 
-    # 2. Conectar a Twitter
-    try:
-        client = tweepy.Client(
-            consumer_key=twitter_api_key,
-            consumer_secret=twitter_api_secret,
-            access_token=twitter_access_token,
-            access_token_secret=twitter_access_secret
-        )
-        print("✅ Conectado a la API de Twitter (X) v2.")
-    except Exception as e:
-        print(f"❌ Error al conectar con Twitter: {e}")
-        return
+    # 2. Verificar configuración OAuth 1.0a para API Twitter v2
+    print("✅ Cliente OAuth 1.0a listo para la API de Twitter (X) v2.")
 
     # Lista de artículos recomendados para publicar cuando no hay ofertas nuevas
     BLOG_ARTICLES = [
@@ -115,8 +200,14 @@ def run_twitter_bot():
             f"#BlogIT #DesarrolloSoftware #Programacion #EmpleoIT #Frontend #Backend"
         )
         try:
-            response = client.create_tweet(text=tweet_text)
-            print(f"✅ Tweet de blog publicado con éxito! ID: {response.data['id']}")
+            tweet_id = _twitter_post_tweet(
+                tweet_text,
+                twitter_api_key,
+                twitter_api_secret,
+                twitter_access_token,
+                twitter_access_secret,
+            )
+            print(f"✅ ¡Tweet de blog publicado con éxito! ID: {tweet_id}")
         except Exception as e:
             print(f"❌ Error al publicar tweet de blog: {e}")
         
@@ -190,22 +281,36 @@ def run_twitter_bot():
             # Intentamos subir la imagen con API v1.1
             if has_image:
                 try:
-                    auth = tweepy.OAuth1UserHandler(
-                        twitter_api_key, twitter_api_secret,
-                        twitter_access_token, twitter_access_secret
+                    media_id = _twitter_upload_media(
+                        image_path,
+                        twitter_api_key,
+                        twitter_api_secret,
+                        twitter_access_token,
+                        twitter_access_secret,
                     )
-                    api = tweepy.API(auth)
-                    media = api.media_upload(filename=image_path)
-                    response = client.create_tweet(text=tweet_text, media_ids=[media.media_id])
-                    print(f"✅ ¡Tweet {idx+1} publicado con imagen! ID: {response.data['id']}")
+                    tweet_id = _twitter_post_tweet(
+                        tweet_text,
+                        twitter_api_key,
+                        twitter_api_secret,
+                        twitter_access_token,
+                        twitter_access_secret,
+                        media_ids=[media_id],
+                    )
+                    print(f"✅ ¡Tweet {idx+1} publicado con imagen! ID: {tweet_id}")
                     published = True
                 except Exception as media_err:
                     print(f"⚠️ Falló la subida de imagen a Twitter ({media_err}). Reintentando solo texto...")
             
             # Fallback a tweet de solo texto
             if not published:
-                response = client.create_tweet(text=tweet_text)
-                print(f"✅ ¡Tweet {idx+1} publicado (solo texto)! ID: {response.data['id']}")
+                tweet_id = _twitter_post_tweet(
+                    tweet_text,
+                    twitter_api_key,
+                    twitter_api_secret,
+                    twitter_access_token,
+                    twitter_access_secret,
+                )
+                print(f"✅ ¡Tweet {idx+1} publicado (solo texto)! ID: {tweet_id}")
                 published = True
                 
         except Exception as e:

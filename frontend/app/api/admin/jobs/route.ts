@@ -34,19 +34,18 @@ export async function GET(req: NextRequest) {
       params.push(pattern, pattern);
     }
 
-    const countRes = await pool.query(`SELECT COUNT(*) AS count FROM jobs ${whereClause}`, params);
+    const countSql = `SELECT COUNT(*) AS count FROM jobs ${whereClause}`;
+    const countRes = await pool.query(countSql, params);
     const total = parseInt(countRes.rows?.[0]?.count || '0', 10);
 
     const limitIdx = params.length + 1;
     const offsetIdx = params.length + 2;
-    const listRes = await pool.query(
-      `SELECT id, title, company, location, salary, url_source, description_snippet, created_at
+    const listSql = `SELECT id, title, company, location, salary, url_source, description_snippet, created_at
        FROM jobs
        ${whereClause}
        ORDER BY created_at DESC
-       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
-      [...params, limit, offset]
-    );
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`;
+    const listRes = await pool.query(listSql, [...params, limit, offset]);
 
     return NextResponse.json({
       jobs: (listRes.rows || []).map((row: any) => ({

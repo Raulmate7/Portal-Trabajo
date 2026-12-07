@@ -74,18 +74,18 @@ export async function GET(req: NextRequest) {
 
     const client = await pool.connect();
     try {
-      const [rowsRes, totalRes, countsRes, reportsRes] = await Promise.all([
-        client.query(
-          `SELECT id, fingerprint, agent_key, domain, check_id, target, severity, complexity,
+      const listSql = `SELECT id, fingerprint, agent_key, domain, check_id, target, severity, complexity,
                   status, title, details_json, remediation, occurrences, first_seen_at,
                   last_seen_at, resolved_at, resolution_note
            FROM security_legal_findings
            ${whereSql}
            ORDER BY FIELD(severity, 'critical', 'high', 'medium', 'low', 'info'), last_seen_at DESC
-           LIMIT $${idx} OFFSET $${idx + 1}`,
-          [...params, limit, offset]
-        ),
-        client.query(`SELECT COUNT(*) AS cnt FROM security_legal_findings ${whereSql}`, params),
+           LIMIT $${idx} OFFSET $${idx + 1}`;
+      const countSql = `SELECT COUNT(*) AS cnt FROM security_legal_findings ${whereSql}`;
+
+      const [rowsRes, totalRes, countsRes, reportsRes] = await Promise.all([
+        client.query(listSql, [...params, limit, offset]),
+        client.query(countSql, params),
         client.query(
           `SELECT severity, COUNT(*) AS cnt
            FROM security_legal_findings

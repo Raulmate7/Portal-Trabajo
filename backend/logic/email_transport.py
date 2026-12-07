@@ -17,11 +17,11 @@ import os
 import smtplib
 import ssl
 import time
-import urllib.error
-import urllib.request
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Any, Optional
+
+import requests
 
 from logic.legal import build_unsubscribe_headers, sanitize_header
 from logic.privacy import mask_email
@@ -145,32 +145,27 @@ class EmailTransportClient:
 
         last_err: Optional[Exception] = None
         for attempt in range(3):
-            req = urllib.request.Request(
-                "https://api.resend.com/emails",
-                data=data,
-                headers={
-                    "Authorization": f"Bearer {self.resend_api_key}",
-                    "Content-Type": "application/json",
-                    "User-Agent": "PortalEmpleoIT-Mailer/1.0",
-                },
-                method="POST",
-            )
             try:
-                with urllib.request.urlopen(req, timeout=15) as resp:
-                    if 200 <= resp.status < 300:
-                        return
-                    raise RuntimeError(f"Resend HTTP {resp.status}")
-            except urllib.error.HTTPError as http_err:
-                body_text = ""
-                try:
-                    body_text = http_err.read().decode("utf-8", errors="ignore")[:240]
-                except Exception:
-                    pass
-                if http_err.code in (400, 422) and ("bounce" in body_text.lower() or "invalid" in body_text.lower()):
-                    raise PermanentEmailBounce(f"Resend {http_err.code}: {body_text}") from http_err
-                last_err = RuntimeError(f"Resend HTTP {http_err.code}: {body_text}")
-                if http_err.code not in (429, 500, 502, 503, 504):
+                resp = requests.post(
+                    "https://api.resend.com/emails",
+                    data=data,
+                    headers={
+                        "Authorization": f"Bearer {self.resend_api_key}",
+                        "Content-Type": "application/json",
+                        "User-Agent": "PortalEmpleoIT-Mailer/1.0",
+                    },
+                    timeout=15,
+                )
+                if 200 <= resp.status_code < 300:
+                    return
+                body_text = (resp.text or "")[:240]
+                if resp.status_code in (400, 422) and ("bounce" in body_text.lower() or "invalid" in body_text.lower()):
+                    raise PermanentEmailBounce(f"Resend {resp.status_code}: {body_text}")
+                last_err = RuntimeError(f"Resend HTTP {resp.status_code}: {body_text}")
+                if resp.status_code not in (429, 500, 502, 503, 504):
                     break
+            except PermanentEmailBounce:
+                raise
             except Exception as err:
                 last_err = err
             if attempt < 2:

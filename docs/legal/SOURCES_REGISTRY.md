@@ -19,3 +19,4 @@
 | `jobfluent` | JobFluent | Metadatos factuales con atribución | 280 chars |
 | `tecnoempleo` | Tecnoempleo | Metadatos factuales con atribución | 240 chars |
 | `infoempleo` | Infoempleo | Metadatos factuales con atribución | 240 chars |
+| `stratos` | Stratos | Metadatos factuales con atribución | 240 chars |

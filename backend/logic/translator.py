@@ -2,7 +2,46 @@ import concurrent.futures
 import re
 import threading
 import time
-from deep_translator import GoogleTranslator
+
+import requests
+from bs4 import BeautifulSoup
+
+_GOOGLE_TRANSLATE_M_URL = "https://translate.google.com/m"
+
+
+class GoogleTranslator:
+    """Cliente ligero compatible para Google Translate móvil sin depender de deep-translator (PYSEC-2022-252)."""
+
+    def __init__(self, source: str = "auto", target: str = "es", timeout: float = 7.0) -> None:
+        self.source = (source or "auto").strip()
+        self.target = (target or "es").strip()
+        self.timeout = timeout
+
+    def translate(self, text: str) -> str:
+        if not isinstance(text, str):
+            raise ValueError("El texto a traducir debe ser str")
+        cleaned = text.strip()
+        if not cleaned or len(cleaned) > 5000:
+            raise ValueError("Texto vacío o excede 5000 caracteres")
+        if self.source == self.target:
+            return cleaned
+
+        resp = requests.get(
+            _GOOGLE_TRANSLATE_M_URL,
+            params={"tl": self.target, "sl": self.source, "q": cleaned},
+            headers={"User-Agent": "Mozilla/5.0 (compatible; PortalTrabajoIT/1.0)"},
+            timeout=self.timeout,
+        )
+        if resp.status_code == 429:
+            raise RuntimeError("Google Translate rate limit (429)")
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Google Translate HTTP {resp.status_code}")
+
+        soup = BeautifulSoup(resp.text, "html.parser")
+        el = soup.find("div", {"class": "result-container"}) or soup.find("div", {"class": "t0"})
+        if not el:
+            raise ValueError("No se encontró el bloque de traducción en la respuesta")
+        return el.get_text(strip=True)
 
 _CONSECUTIVE_FAILURES = 0
 _CIRCUIT_OPEN_UNTIL = 0.0
@@ -106,7 +145,7 @@ def translate_text_strict(text: str, target_lang: str = "es") -> str | None:
         if failures >= _MAX_FAILURES:
             print(f"⚠️ Circuit breaker de traducción abierto durante {_COOLDOWN_SECONDS}s tras {failures} fallos: {e}")
         else:
-            print(f"⚠️ Error en traducción automática con deep-translator: {e}")
+            print(f"⚠️ Error en traducción automática: {e}")
 
     return None
 

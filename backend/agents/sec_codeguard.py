@@ -119,7 +119,7 @@ def scan_nextjs_rules(frontend_dir: Path, public_env_allowlist: list[str] | None
 
     findings: list[Finding] = []
     sql_interp_re = re.compile(r"\.query\(\s*`[^`]*\$\{")
-    eval_re = re.compile(r"(?:\beval\s*\(|\bnew\s+Function\s*\()")
+    eval_re = re.compile(r"(?:(?<![.\w$])eval\s*\(|\b(?:window|globalThis|self)\.eval\s*\(|\bnew\s+Function\s*\()")
     pub_env_re = re.compile(r"\b(NEXT_PUBLIC_[A-Z0-9_]*(?:SECRET|PRIVATE|TOKEN|PASSWORD)[A-Z0-9_]*)\b")
 
     for path in sorted(targets):
@@ -146,10 +146,19 @@ def scan_nextjs_rules(frontend_dir: Path, public_env_allowlist: list[str] | None
                 )
 
         for idx, line in enumerate(lines, start=1):
-            # (b) dangerouslySetInnerHTML sin sanitizador o JSON.stringify cercano
+            # (b) dangerouslySetInnerHTML sin sanitizador, JSON-LD seguro o script CSP con nonce estático
             if "dangerouslySetInnerHTML" in line:
                 window = "\n".join(lines[max(0, idx - 6) : min(len(lines), idx + 5)])
-                if not any(tok in window for tok in ("sanitize", "DOMPurify", "JSON.stringify", "safeJsonLdString", "safeJsonLd")):
+                tag_ctx = "\n".join(lines[max(0, idx - 4) : idx])
+                last_open_tag = tag_ctx.rsplit("<", 1)[-1] if "<" in tag_ctx else ""
+                is_static_nonce_script = (
+                    last_open_tag.lstrip().startswith("script")
+                    and "nonce={nonce}" in last_open_tag
+                    and "${" not in window
+                )
+                if not is_static_nonce_script and not any(
+                    tok in window for tok in ("sanitize", "DOMPurify", "JSON.stringify", "safeJsonLdString", "safeJsonLd")
+                ):
                     findings.append(
                         Finding(
                             check_id="nextjs_dangerously_set_html",

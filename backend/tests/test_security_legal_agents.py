@@ -6,13 +6,16 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
-from agents.legal_sources import classify_npm_license, classify_pypi_license
+from agents.legal_content import is_regulatory_noise
+from agents.legal_sources import _detect_code_active_sources, classify_npm_license, classify_pypi_license
 from agents.legal_privacy import delete_sql_to_count_sql
 from agents.sec_codeguard import (
     extract_osv_fixed_version,
     map_osv_severity,
     parse_package_lock_deps,
+    scan_nextjs_rules,
 )
+from logic.sources_registry import SOURCES_REGISTRY
 from agents.sec_perimeter import evaluate_http_headers, parse_ss_listening
 from agents.sec_threatwatch import analyze_nginx_lines, scan_text_for_secrets, truncate_ip_24
 from agents.seclegal.discrimination_patterns import scan_job_discrimination
@@ -446,6 +449,80 @@ class TestSecurityLegalAgents(unittest.TestCase):
         self.assertIn("Prompt sugerido para tu IA", md)
         self.assertNotIn("secretToken123456", md)
         self.assertNotIn("Complejidad baja excluida", md)
+
+    def test_sources_registry_parity_and_stratos_documented(self):
+        from pathlib import Path
+
+        repo_root = Path(__file__).resolve().parents[2]
+        terms_cfg = json.loads((repo_root / "docs" / "legal" / "sources_terms.json").read_text(encoding="utf-8"))
+        md_text = (repo_root / "docs" / "legal" / "SOURCES_REGISTRY.md").read_text(encoding="utf-8")
+
+        active_sources = _detect_code_active_sources()
+        self.assertIn("stratos", active_sources)
+        for src in active_sources:
+            self.assertIn(src, SOURCES_REGISTRY, f"Falta {src} en SOURCES_REGISTRY")
+            self.assertIn(src, terms_cfg, f"Falta {src} en docs/legal/sources_terms.json")
+            self.assertIn(f"`{src}`", md_text, f"Falta `{src}` en docs/legal/SOURCES_REGISTRY.md")
+
+    def test_privacy_page_covers_all_required_third_parties(self):
+        from pathlib import Path
+
+        repo_root = Path(__file__).resolve().parents[2]
+        tp_cfg = json.loads((repo_root / "docs" / "legal" / "third_parties.json").read_text(encoding="utf-8"))
+        priv_text = (repo_root / "frontend" / "app" / "privacy" / "page.tsx").read_text(encoding="utf-8").lower()
+        for domain, meta in tp_cfg.items():
+            if not isinstance(meta, dict) or not meta.get("in_privacy_policy"):
+                continue
+            keywords = [str(k).lower() for k in (meta.get("privacy_keywords") or [domain])]
+            self.assertTrue(
+                any(kw in priv_text for kw in keywords),
+                f"Proveedor {domain} ({keywords}) ausente en frontend/app/privacy/page.tsx",
+            )
+
+    def test_regulatory_noise_filters_individual_boe_appointments(self):
+        self.assertTrue(
+            is_regulatory_noise(
+                {
+                    "source": "BOE",
+                    "title": "Resolución de 26 de noviembre de 2026, de la Secretaría de Estado de Función Pública, por la que, en estimación de recurso, se nombra funcionaria de carrera",
+                    "summary": "Ministerio para la Transformación Digital y de la Función Pública",
+                }
+            )
+        )
+        self.assertFalse(
+            is_regulatory_noise(
+                {
+                    "source": "BOE",
+                    "title": "Real Decreto sobre transparencia algorítmica y cumplimiento RGPD en intermediación laboral",
+                    "summary": "Agencia Española de Protección de Datos",
+                }
+            )
+        )
+
+    def test_nextjs_rules_precision_for_eval_and_static_nonce_scripts(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fe = Path(tmpdir) / "frontend"
+            (fe / "lib").mkdir(parents=True)
+            (fe / "app").mkdir(parents=True)
+            (fe / "lib" / "sample.ts").write_text(
+                "export const q = '¿Por qué usar model.eval() y torch.no_grad()?';\n"
+                "export function danger(x: string) { return eval(x); }\n"
+                "export function dangerWin(x: string) { return window.eval(x); }\n",
+                encoding="utf-8",
+            )
+            (fe / "app" / "layout.tsx").write_text(
+                '<script nonce={nonce} id="init" dangerouslySetInnerHTML={{ __html: STATIC_SCRIPT }} />\n'
+                '<div dangerouslySetInnerHTML={{ __html: rawHtml }} />\n',
+                encoding="utf-8",
+            )
+            findings = scan_nextjs_rules(fe)
+            eval_targets = [f.target for f in findings if f.check_id == "nextjs_dynamic_eval"]
+            self.assertEqual(eval_targets, ["frontend/lib/sample.ts:2", "frontend/lib/sample.ts:3"])
+            html_targets = [f.target for f in findings if f.check_id == "nextjs_dangerously_set_html"]
+            self.assertEqual(html_targets, ["frontend/app/layout.tsx:2"])
 
 
 if __name__ == "__main__":

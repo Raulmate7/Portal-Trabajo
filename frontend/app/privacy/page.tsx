@@ -23,7 +23,7 @@ export default function PrivacyPage() {
         </Link>
         
         <h1 className="text-3xl font-medium text-[var(--text-primary)] tracking-[-0.025em] mb-2">Política de Privacidad</h1>
-        <p className="text-[var(--text-muted)] mb-8 text-[14px]">Última actualización: Noviembre de 2026 (Adaptada al RGPD y LOPDGDD)</p>
+        <p className="text-[var(--text-muted)] mb-8 text-[14px]">Última actualización: Diciembre de 2026 (Adaptada al RGPD y LOPDGDD)</p>
         
         <div className="prose text-[var(--text-secondary)] space-y-6 text-sm leading-relaxed font-sans">
           <section>
@@ -62,7 +62,7 @@ export default function PrivacyPage() {
                 <em>Base legal:</em> Ejecución de la relación contractual o de servicio solicitada (Art. 6.1.b RGPD).
               </li>
               <li>
-                <strong>Compras digitales (Informes de Mercado IT y Candidato Premium):</strong> Email de entrega y datos de transacción gestionados mediante Stripe Payments Europe Ltd.
+                <strong>Compras digitales (Informes de Mercado IT y Candidato Premium):</strong> Email de entrega y datos de transacción gestionados mediante Stripe Payments Europe Ltd. o PayPal (Europe) S.à r.l. et Cie, S.C.A.
                 <br />
                 <em>Base legal:</em> Ejecución contractual y cumplimiento de obligaciones fiscales y contables (Art. 6.1.b y 6.1.c RGPD).
               </li>
@@ -80,7 +80,7 @@ export default function PrivacyPage() {
               De conformidad con el artículo 28 del RGPD y dentro de nuestro Registro de Actividades de Tratamiento (RAT), tus datos personales pueden ser procesados a través de proveedores de infraestructura que actúan como encargados de tratamiento bajo estrictas cláusulas de confidencialidad y seguridad:
             </p>
             <ul className="list-disc pl-5 mt-2 space-y-1.5">
-              <li><strong>Pasarelas de Pagos:</strong> Stripe Payments Europe, Ltd. (sede en Irlanda, UE), certificada bajo el estándar de seguridad PCI-DSS.</li>
+              <li><strong>Pasarelas de Pagos:</strong> Stripe Payments Europe, Ltd. (sede en Irlanda, UE), certificada bajo el estándar de seguridad PCI-DSS, y PayPal (Europe) S.à r.l. et Cie, S.C.A. (sede en Luxemburgo, UE, entidad de crédito supervisada en el Espacio Económico Europeo).</li>
               <li><strong>Notificaciones Push en Navegador:</strong> OneSignal, Inc. (adherida al marco de privacidad Data Privacy Framework UE-EE.UU.), actuando únicamente si el usuario activa voluntariamente las alertas push.</li>
               <li><strong>Programas de Afiliación (Cursos y Recursos):</strong> Enlaces recomendados a plataformas educativas externas (Udemy Ireland Ltd., Coursera Inc., Domestika, Platzi y Amazon EU). Al hacer clic en un enlace de afiliado, el usuario es redirigido a la plataforma externa con parámetros de campaña sin que Portal Trabajo IT transmita datos de carácter personal.</li>
               <li><strong>Infraestructura de Alojamiento y Seguridad:</strong> Servidor dedicado propio en la Unión Europea (<code>ecosierraserver</code>) bajo túnel cifrado Cloudflare, MySQL 8, caché Redis local y copias de seguridad cifradas en origen.</li>
@@ -120,6 +120,7 @@ export default function PrivacyPage() {
             <ul className="list-disc pl-5 mt-2 space-y-1">
               <li><strong>Infraestructura Propia en la UE (ecosierraserver):</strong> Ejecución nativa de Next.js, MySQL 8 y caché Redis local en la Unión Europea sin terceros intermediarios en la persistencia de sesiones.</li>
               <li><strong>Stripe Payments Europe, Ltd. / Stripe Inc.:</strong> Procesamiento seguro de pagos y facturación (Irlanda/EEE y EE.UU. bajo EU-US DPF y SCCs).</li>
+              <li><strong>PayPal (Europe) S.à r.l. et Cie, S.C.A. / PayPal Inc.:</strong> Procesamiento alternativo de pagos y verificación de transacciones (Luxemburgo/EEE y EE.UU. amparado por Normas Corporativas Vinculantes aprobadas y SCCs).</li>
               <li><strong>Google Ireland / Google LLC:</strong> Analytics 4 previo consentimiento y API Gemini sin envío de PII ni entrenamiento con datos personales (Irlanda/EE.UU., EU-US DPF).</li>
               <li><strong>OneSignal Inc.:</strong> Notificaciones push previo consentimiento explícito (EE.UU., SCCs).</li>
               <li><strong>Cloudflare Inc.:</strong> Protección anti-bot Turnstile, túnel cifrado y almacenamiento cifrado R2 de copias de seguridad (UE/EE.UU., EU-US DPF).</li>

@@ -2,9 +2,9 @@ import os
 import sys
 import json
 import re
-import urllib.request
-import urllib.error
+import urllib.parse
 import psycopg2
+import requests
 from datetime import datetime, timedelta
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
@@ -92,16 +92,22 @@ def get_all_types(schema: dict | list) -> set:
 
 
 def fetch_page_html(url: str, timeout: int = 10) -> str | None:
-    """Descarga el HTML de una URL. Devuelve None si falla."""
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "PortalTrabajoIT-SchemaMonitor/1.0 (+https://portalempleoit.com)"}
-    )
+    """Descarga el HTML de una URL HTTP/HTTPS validada. Devuelve None si falla."""
+    parsed = urllib.parse.urlparse((url or "").strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        print(f"   ⚠️  Esquema de URL no permitido: {url}")
+        return None
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read().decode("utf-8", errors="replace")
-    except urllib.error.URLError as e:
-        print(f"   ⚠️  No se pudo acceder a {url}: {e.reason}")
+        resp = requests.get(
+            url,
+            headers={"User-Agent": "PortalTrabajoIT-SchemaMonitor/1.0 (+https://portalempleoit.com)"},
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        resp.encoding = resp.encoding or "utf-8"
+        return resp.text
+    except requests.RequestException as e:
+        print(f"   ⚠️  No se pudo acceder a {url}: {e}")
         return None
     except Exception as e:
         print(f"   ⚠️  Error descargando {url}: {e}")

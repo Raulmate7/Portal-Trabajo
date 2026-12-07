@@ -30,6 +30,7 @@ import { GLOSSARY_TERMS } from '@/lib/glosario';
 import Image from 'next/image';
 import { RecentlyViewedTracker } from '@/components/RecentlyViewed';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
+import SafeHtml from '@/components/SafeHtml';
 import { buildJobPostingJsonLd, CompanySchemaRecord } from '@/lib/schemas/jobPosting';
 
 export const revalidate = 3600; // Cache de 1 hora — las ofertas individuales no cambian con frecuencia; las nuevas se indexan vía Google Indexing API
@@ -1068,7 +1069,7 @@ export default async function JobPage({ params, searchParams }: Props) {
 
               <div className="job-description measure text-[16px] leading-[1.65] text-[var(--text-secondary)]">
                 {displayDesc ? (
-                  <p className="whitespace-pre-line m-0" dangerouslySetInnerHTML={{ __html: autoLinkDescription(displayDesc, isEnglish) }} />
+                  <SafeHtml as="p" className="whitespace-pre-line m-0" html={autoLinkDescription(displayDesc, isEnglish)} />
                 ) : (
                   <p className="whitespace-pre-line m-0">
                     {isEnglish ? 'View details on original website.' : 'Ver detalles en la web original.'}

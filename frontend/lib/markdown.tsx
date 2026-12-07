@@ -1,6 +1,9 @@
 import React from 'react';
-import DOMPurify from 'isomorphic-dompurify';
-import { SAFE_MARKDOWN_URI_RE, sanitizeMarkdownLinkUrl } from '@/lib/urlSafety';
+import SafeHtml from '@/components/SafeHtml';
+import { sanitizeMarkdownHtml } from '@/lib/htmlSanitize';
+import { sanitizeMarkdownLinkUrl } from '@/lib/urlSafety';
+
+export { sanitizeMarkdownHtml };
 
 function escapeHtml(text: string): string {
   return text
@@ -9,22 +12,6 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
-}
-
-/**
- * Sanitiza HTML generado usando DOMPurify (WHATWG HTML5) para neutralizar XSS y mXSS (SEC-039).
- */
-export function sanitizeMarkdownHtml(html: string): string {
-  if (!html) return '';
-  return DOMPurify.sanitize(html, {
-    ALLOWED_TAGS: [
-      'p', 'br', 'strong', 'b', 'em', 'i', 'code', 'pre',
-      'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'a', 'span',
-    ],
-    ALLOWED_ATTR: ['href', 'class', 'rel', 'target'],
-    ALLOW_DATA_ATTR: false,
-    ALLOWED_URI_REGEXP: SAFE_MARKDOWN_URI_RE,
-  });
 }
 
 export function parseInline(text: string): string {
@@ -172,10 +159,11 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
           htmlContent = autoLinkHtml(htmlContent, isEnglish, linkContext);
         }
         blocks.push(
-          <p
+          <SafeHtml
             key={key}
+            as="p"
             className="mb-4 text-gray-700 leading-relaxed text-lg"
-            dangerouslySetInnerHTML={{ __html: htmlContent }}
+            html={htmlContent}
           />
         );
       }
@@ -188,12 +176,7 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
             if (autoLink) {
               htmlContent = autoLinkHtml(htmlContent, isEnglish, linkContext);
             }
-            return (
-              <li
-                key={idx}
-                dangerouslySetInnerHTML={{ __html: htmlContent }}
-              />
-            );
+            return <SafeHtml key={idx} as="li" html={htmlContent} />;
           })}
         </ul>
       );
@@ -206,12 +189,7 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
             if (autoLink) {
               htmlContent = autoLinkHtml(htmlContent, isEnglish, linkContext);
             }
-            return (
-              <li
-                key={idx}
-                dangerouslySetInnerHTML={{ __html: htmlContent }}
-              />
-            );
+            return <SafeHtml key={idx} as="li" html={htmlContent} />;
           })}
         </ol>
       );
@@ -238,8 +216,9 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
                       key={idx}
                       scope="col"
                       className="px-6 py-3.5 text-left text-sm font-bold text-gray-900 uppercase tracking-wider border-b border-gray-200"
-                      dangerouslySetInnerHTML={{ __html: parseInline(header) }}
-                    />
+                    >
+                      <SafeHtml as="span" html={parseInline(header)} />
+                    </th>
                   ))}
                 </tr>
               </thead>
@@ -247,10 +226,11 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
                 {bodyRows.map((row, rowIdx) => (
                   <tr key={rowIdx} className={rowIdx % 2 === 0 ? 'bg-white' : 'bg-gray-50/50'}>
                     {row.map((cell, cellIdx) => (
-                      <td
+                      <SafeHtml
                         key={cellIdx}
+                        as="td"
                         className="px-6 py-4 text-sm text-gray-700 whitespace-nowrap"
-                        dangerouslySetInnerHTML={{ __html: parseInline(cell) }}
+                        html={parseInline(cell)}
                       />
                     ))}
                   </tr>
@@ -296,14 +276,14 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
             <span className="text-2xl shrink-0">{icon}</span>
             <div>
               <h4 className="font-extrabold text-sm uppercase tracking-wider mb-1">{label}</h4>
-              <p className="text-sm leading-relaxed m-0 animate-fade-in" dangerouslySetInnerHTML={{ __html: parseInline(remainingContent) }} />
+              <SafeHtml as="p" className="text-sm leading-relaxed m-0 animate-fade-in" html={parseInline(remainingContent)} />
             </div>
           </div>
         );
       } else {
         blocks.push(
           <blockquote key={key} className="pl-4 border-l-4 border-indigo-500 italic text-gray-600 my-4 py-1 text-lg">
-            <p dangerouslySetInnerHTML={{ __html: parseInline(joined) }} />
+            <SafeHtml as="p" html={parseInline(joined)} />
           </blockquote>
         );
       }
@@ -331,7 +311,7 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
       const cleanText = parseInline(text);
       
       if (level === 1) {
-        blocks.push(<h1 key={blockIdx++} className="text-3xl md:text-4xl font-extrabold text-gray-900 mt-8 mb-4 leading-tight" dangerouslySetInnerHTML={{ __html: cleanText }} />);
+        blocks.push(<SafeHtml key={blockIdx++} as="h1" className="text-3xl md:text-4xl font-extrabold text-gray-900 mt-8 mb-4 leading-tight" html={cleanText} />);
       } else if (level === 2) {
         const cleanTextStr = text.replace(/<[^>]*>?/gm, '');
         const headingId = cleanTextStr
@@ -344,15 +324,16 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
           .replace(/-+$/, '');
 
         blocks.push(
-          <h2 
-            key={blockIdx++} 
-            id={headingId} 
-            className="text-2xl font-bold text-gray-900 mt-8 mb-4 leading-tight scroll-mt-20" 
-            dangerouslySetInnerHTML={{ __html: cleanText }} 
+          <SafeHtml
+            key={blockIdx++}
+            as="h2"
+            id={headingId}
+            className="text-2xl font-bold text-gray-900 mt-8 mb-4 leading-tight scroll-mt-20"
+            html={cleanText}
           />
         );
       } else {
-        blocks.push(<h3 key={blockIdx++} className="text-xl font-bold text-gray-900 mt-6 mb-3 leading-tight" dangerouslySetInnerHTML={{ __html: cleanText }} />);
+        blocks.push(<SafeHtml key={blockIdx++} as="h3" className="text-xl font-bold text-gray-900 mt-6 mb-3 leading-tight" html={cleanText} />);
       }
       continue;
     }

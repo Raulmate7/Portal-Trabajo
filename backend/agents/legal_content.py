@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import re
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -47,6 +48,22 @@ REG_KEYWORDS = (
     "accessibility",
     "scraping",
 )
+
+BOE_NOISE_PATTERNS = (
+    re.compile(r"\bse\s+nombra(?:n)?\s+funcionari[oa]s?\b", re.IGNORECASE),
+    re.compile(r"\bnombramiento\s+de\s+funcionari[oa]s?\b", re.IGNORECASE),
+    re.compile(r"\bse\s+adjudica(?:n)?\s+(?:el\s+|los\s+)?puestos?\b", re.IGNORECASE),
+    re.compile(r"\badjudicaci[oó]n\s+de\s+(?:destinos?|puestos?)\b", re.IGNORECASE),
+    re.compile(r"\blista(?:s)?\s+(?:provisional(?:es)?|definitiva(?:s)?)\s+de\s+(?:admitidos|excluidos|aspirantes)\b", re.IGNORECASE),
+    re.compile(r"\bemplazamiento\s+a\s+interesados\b", re.IGNORECASE),
+    re.compile(r"\bextrav[ií]o\s+de\s+t[ií]tulo\b", re.IGNORECASE),
+)
+
+
+def is_regulatory_noise(item: dict[str, str]) -> bool:
+    """Descarta resoluciones individuales de personal/trámite sin impacto normativo general."""
+    blob = f"{item.get('title', '')} {item.get('summary', '')}"
+    return any(rx.search(blob) for rx in BOE_NOISE_PATTERNS)
 
 
 class DiscriminationJudgeResult(BaseModel):
@@ -268,6 +285,8 @@ class LegalContentAgent(SecLegalAgent):
         candidates: list[dict[str, str]] = []
         for it in raw_items:
             if it["link"] in seen_set:
+                continue
+            if is_regulatory_noise(it):
                 continue
             blob = f"{it['title']} {it.get('summary', '')}".lower()
             if any(kw in blob for kw in REG_KEYWORDS):

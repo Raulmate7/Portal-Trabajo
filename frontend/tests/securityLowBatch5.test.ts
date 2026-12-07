@@ -199,8 +199,9 @@ test('SEC-2026-051: sanitizeMarkdownLinkUrl y SAFE_MARKDOWN_URI_RE bloquean URIs
   const internal = sanitizeMarkdownLinkUrl('/trabajos/python');
   assert.deepEqual(internal, { safeHref: '/trabajos/python', isExternal: false });
 
+  const sanitizeSrc = fs.readFileSync(path.join(FE_DIR, 'lib/htmlSanitize.ts'), 'utf8');
   const mdSrc = fs.readFileSync(path.join(FE_DIR, 'lib/markdown.tsx'), 'utf8');
-  assert.match(mdSrc, /SAFE_MARKDOWN_URI_RE/);
+  assert.match(sanitizeSrc, /SAFE_MARKDOWN_URI_RE/);
   assert.match(mdSrc, /nofollow ugc noopener noreferrer/);
 });
 
