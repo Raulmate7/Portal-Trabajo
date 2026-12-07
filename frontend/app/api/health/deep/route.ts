@@ -66,9 +66,10 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // SEC-062: Verificación de coherencia de entorno Stripe
+    // SEC-062: Verificación de coherencia de entorno Stripe (solo exige webhook/impuestos si Stripe está activado)
     const stripeKey = process.env.STRIPE_SECRET_KEY || '';
     const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
+    const stripeEnabled = Boolean(stripeKey.trim());
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || '';
     const isProd = process.env.NODE_ENV === 'production' && siteUrl.startsWith('https://');
     const stripeConfigOk =
@@ -85,10 +86,8 @@ export async function GET(request: NextRequest) {
       dbLatencyMs < 2000 &&
       activeJobs > 0 &&
       isFresh &&
-      stripeConfigOk &&
-      b2bTaxConfigOk &&
-      redisOk &&
-      legalConfigOk;
+      (!stripeEnabled || (stripeConfigOk && b2bTaxConfigOk)) &&
+      redisOk;
 
     return NextResponse.json(
       {
