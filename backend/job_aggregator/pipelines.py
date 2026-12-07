@@ -1,3 +1,5 @@
+import logging
+
 from dotenv import load_dotenv
 from scrapy.exceptions import DropItem
 
@@ -15,25 +17,37 @@ class PostgresPipeline:
     Se mantiene el nombre de clase PostgresPipeline para no alterar settings.py.
     """
 
-    def open_spider(self, spider):
+    @classmethod
+    def from_crawler(cls, crawler):
+        pipeline = cls()
+        pipeline.crawler = crawler
+        return pipeline
+
+    def _get_logger(self, spider=None):
+        active_spider = spider or getattr(getattr(self, "crawler", None), "spider", None)
+        return getattr(active_spider, "logger", None) or logging.getLogger(__name__)
+
+    def open_spider(self, spider=None):
         load_dotenv()
+        log = self._get_logger(spider)
         try:
             self.connection = get_db_connection()
             self.connection.autocommit(False)
             self.cur = self.connection.cursor()
-            spider.logger.info("🔌 Conexión a MySQL establecida en Scrapy Pipeline.")
+            log.info("🔌 Conexión a MySQL establecida en Scrapy Pipeline.")
         except Exception as e:
-            spider.logger.error(f"❌ Error de conexión inicial a MySQL: {e}")
+            log.error(f"❌ Error de conexión inicial a MySQL: {e}")
             raise e
 
-    def close_spider(self, spider):
+    def close_spider(self, spider=None):
         if hasattr(self, "cur") and self.cur:
             self.cur.close()
         if hasattr(self, "connection") and self.connection:
             self.connection.close()
-        spider.logger.info("🔌 Conexión a MySQL cerrada en Scrapy Pipeline.")
+        self._get_logger(spider).info("🔌 Conexión a MySQL cerrada en Scrapy Pipeline.")
 
-    def process_item(self, item, spider):
+    def process_item(self, item, spider=None):
+        log = self._get_logger(spider)
         try:
             url_source = str(item.get("url_source") or "").strip()
             if not url_source or not is_safe_public_url(url_source, resolve_dns=True):
@@ -91,7 +105,7 @@ class PostgresPipeline:
                     (dedup_hash, title, company),
                 )
                 if self.cur.fetchone():
-                    spider.logger.info(f"🚫 Oferta duplicada omitida (14d): {title} - {company}")
+                    log.info(f"🚫 Oferta duplicada omitida (14d): {title} - {company}")
                     return item
 
                 self.cur.execute(
@@ -103,7 +117,7 @@ class PostgresPipeline:
                     (company, work_mode or ""),
                 )
                 if any(token_jaccard_similarity(title, row[0]) >= 0.85 for row in self.cur.fetchall()):
-                    spider.logger.info(f"🚫 Oferta difusa omitida (Jaccard >= 0.85): {title} - {company}")
+                    log.info(f"🚫 Oferta difusa omitida (Jaccard >= 0.85): {title} - {company}")
                     return item
 
             self.cur.execute(
@@ -139,7 +153,7 @@ class PostgresPipeline:
             )
 
             self.connection.commit()
-            spider.logger.info(f"💾 Oferta procesada/guardada: {title}")
+            log.info(f"💾 Oferta procesada/guardada: {title}")
 
         except DropItem:
             try:
@@ -148,7 +162,7 @@ class PostgresPipeline:
                 pass
             raise
         except Exception as e:
-            spider.logger.error(f"❌ Error guardando oferta en MySQL: {e}")
+            log.error(f"❌ Error guardando oferta en MySQL: {e}")
             try:
                 self.connection.rollback()
             except Exception:

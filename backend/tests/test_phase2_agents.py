@@ -667,6 +667,21 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         self.assertEqual(res.metrics["source_raw_counts"], {"RemoteOK": 99})
         mock_resolve.assert_called_once()
 
+    def test_scout_records_tecnoempleo_raw_count_from_stdout(self):
+        cursor = FakeCursor(fetchone_queue=[(datetime.now(), 100), (0,), (100,), (0,)])
+        conn = FakeConnection(cursor)
+        ctx = AgentContext(agent_key="scout", trigger_type="schedule", run_id=11, conn=conn, source_filter="Tecnoempleo")
+        agent = ScoutAgent()
+
+        fake_proc = MagicMock(returncode=0, stdout="TECNOEMPLEO_RAW_COUNT=45\n", stderr="")
+        with patch("agents.scout.subprocess.run", return_value=fake_proc):
+            res = agent.execute(ctx)
+
+        self.assertEqual(res.status, "success")
+        self.assertEqual(res.metrics["source_counts"]["Tecnoempleo"], 0)
+        self.assertEqual(res.metrics["source_raw_counts"]["Tecnoempleo"], 45)
+        self.assertIn("Tecnoempleo", res.metrics["sources_ok"])
+
     def test_orchestrator_schedule_rules_and_spawn(self):
         keys = {r.agent_key: r for r in SCHEDULE_RULES}
         self.assertEqual(keys["watchdog_maintainer"].every_minutes, 15)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -48,6 +49,8 @@ class ScoutAgent(BaseAgentRunner):
     default_max_runs_per_day = 12
 
     def _run_tecnoempleo_bounded(self, env: dict[str, str], max_pages: int = 5, timeout_sec: int = 180) -> tuple[bool, str]:
+        self._last_tecnoempleo_raw_count = 0
+        self._last_tecnoempleo_tdm_blocked = False
         scrapy_bin = str(BACKEND_DIR / "venv" / "bin" / "scrapy")
         if not os.path.exists(scrapy_bin):
             scrapy_bin = "scrapy"
@@ -73,9 +76,15 @@ class ScoutAgent(BaseAgentRunner):
                 timeout=timeout_sec,
                 check=False,
             )
+            stdout_text = proc.stdout or ""
+            m_raw = re.search(r"TECNOEMPLEO_RAW_COUNT=(\d+)", stdout_text)
+            if m_raw:
+                self._last_tecnoempleo_raw_count = int(m_raw.group(1))
+            if "TECNOEMPLEO_TDM_BLOCKED=1" in stdout_text:
+                self._last_tecnoempleo_tdm_blocked = True
             if proc.returncode == 0:
                 return True, "ok"
-            return False, (proc.stderr or proc.stdout or f"exit {proc.returncode}")[-300:]
+            return False, (proc.stderr or stdout_text or f"exit {proc.returncode}")[-300:]
         except subprocess.TimeoutExpired:
             return False, f"timeout>{timeout_sec}s"
         except FileNotFoundError:
@@ -189,6 +198,11 @@ class ScoutAgent(BaseAgentRunner):
                 except Exception:
                     tec_count = 0
                 source_counts["Tecnoempleo"] = tec_count
+                raw_tec = int(getattr(self, "_last_tecnoempleo_raw_count", 0) or 0)
+                if raw_tec > 0:
+                    source_raw_counts["Tecnoempleo"] = raw_tec
+                elif bool(getattr(self, "_last_tecnoempleo_tdm_blocked", False)):
+                    source_statuses["Tecnoempleo"] = "blocked_tdm"
                 fetched_total += tec_count
                 sources_ok.append("Tecnoempleo")
             else:

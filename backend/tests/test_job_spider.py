@@ -1,3 +1,6 @@
+import asyncio
+import contextlib
+import io
 import unittest
 from scrapy.http import HtmlResponse
 from job_aggregator.spiders.job_spider import JobSpider
@@ -63,6 +66,22 @@ class TestJobSpider(unittest.TestCase):
         self.assertEqual(results[1]['company'], 'Beta Tech')
         self.assertEqual(results[1]['location'], 'España')
         self.assertEqual(results[1]['url_source'], 'https://www.tecnoempleo.com/ofertas-trabajo/react-frontend/rf-456')
+
+    def test_start_async_yields_requests_and_closed_prints_raw_count(self):
+        spider = JobSpider()
+
+        async def _collect():
+            return [req async for req in spider.start()]
+
+        reqs = asyncio.run(_collect())
+        self.assertGreaterEqual(len(reqs), 1)
+        self.assertIn("tecnoempleo.com/ofertas-trabajo/informatica-telecomunicaciones?pagina=1", reqs[0].url)
+
+        spider._raw_items_count = 2
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            spider.closed("finished")
+        self.assertIn("TECNOEMPLEO_RAW_COUNT=2", buf.getvalue())
 
 if __name__ == '__main__':
     unittest.main()

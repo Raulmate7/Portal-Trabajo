@@ -20,6 +20,11 @@ class JobSpider(scrapy.Spider):
         }
     }
 
+    async def start(self):
+        """Punto de entrada estándar en Scrapy 2.13+ delegando en start_requests()."""
+        for req in self.start_requests():
+            yield req
+
     def start_requests(self):
         import os
         max_pages = max(1, min(20, int(os.getenv("TECNOEMPLEO_MAX_PAGES", "8"))))
@@ -35,6 +40,7 @@ class JobSpider(scrapy.Spider):
         raw_xrobots = response.headers.get(b'X-Robots-Tag', b'') or b''
         xrobots_hdr = raw_xrobots.decode('utf-8', errors='ignore').strip().lower() if isinstance(raw_xrobots, bytes) else str(raw_xrobots).strip().lower()
         if tdm_hdr == '1' or any(flag in xrobots_hdr for flag in ('noindex', 'noai', 'noimageai')) or has_html_tdm_reservation(response.text):
+            self._tdm_blocked = True
             self.logger.warning(f"⛔ TecnoEmpleo restringe TDM/indexación en {response.url}. Abortando.")
             return
 
@@ -114,6 +120,7 @@ class JobSpider(scrapy.Spider):
                 location = "España"
             # --------------------------------------
 
+            self._raw_items_count = getattr(self, "_raw_items_count", 0) + 1
             yield {
                 'title': title,
                 'company': company.strip(),
@@ -124,3 +131,13 @@ class JobSpider(scrapy.Spider):
                 'sector_slug': 'informatica-tecnologia',
                 'created_at': datetime.now().isoformat()
             }
+
+    def closed(self, reason):
+        """Expone métricas agregadas a stdout para que ScoutAgent distinga 0 nuevos vs fallo real."""
+        raw_count = int(getattr(self, "_raw_items_count", 0) or 0)
+        crawler = getattr(self, "crawler", None)
+        if crawler is not None and getattr(crawler, "stats", None) is not None:
+            raw_count = max(raw_count, int(crawler.stats.get_value("item_scraped_count", 0) or 0))
+        print(f"TECNOEMPLEO_RAW_COUNT={raw_count}", flush=True)
+        if getattr(self, "_tdm_blocked", False):
+            print("TECNOEMPLEO_TDM_BLOCKED=1", flush=True)
