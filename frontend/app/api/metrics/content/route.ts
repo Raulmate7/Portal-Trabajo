@@ -11,13 +11,40 @@ import {
   isPrefetchRequest,
   isSameSiteBrowserOrigin,
 } from '@/lib/metricsCollect';
-import { getClientIp, metricsCollectLimiter } from '@/lib/rate-limit';
+import { execLocalRedisCommands, getClientIp, metricsCollectLimiter } from '@/lib/rate-limit';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 
 export const dynamic = 'force-dynamic';
 
 const SLUG_RE = /^[a-z0-9-]{2,200}$/;
 const recentContentMetrics = new Map<string, number>();
+
+async function isDuplicateContentMetric(dedupKey: string, ttlSeconds: number): Promise<boolean> {
+  const redisUrl = process.env.REDIS_URL;
+  if (redisUrl) {
+    try {
+      const res = await execLocalRedisCommands(redisUrl, [
+        ['SET', `content_metrics:dedup:${dedupKey}`, '1', 'EX', String(ttlSeconds), 'NX'],
+      ]);
+      if (res && res[0] === null) return true;
+      if (res && res[0] === 'OK') return false;
+    } catch {
+      // Fallback en memoria si Redis no responde
+    }
+  }
+  const now = Date.now();
+  const prevExp = recentContentMetrics.get(dedupKey);
+  if (prevExp && prevExp > now) {
+    return true;
+  }
+  if (recentContentMetrics.size > 4000) {
+    for (const [k, exp] of recentContentMetrics.entries()) {
+      if (exp <= now) recentContentMetrics.delete(k);
+    }
+  }
+  recentContentMetrics.set(dedupKey, now + ttlSeconds * 1000);
+  return false;
+}
 
 export async function POST(request: NextRequest) {
   const ua = request.headers.get('user-agent') || '';
@@ -38,7 +65,7 @@ export async function POST(request: NextRequest) {
   const trustedDevice = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_trusted_device');
   if (
     (adminSession && (await verifyAdminSessionTokenAsync(adminSession))) ||
-    (trustedDevice && (await verifyAdminTrustedDeviceTokenAsync(trustedDevice)))
+    (trustedDevice && (await verifyAdminTrustedDeviceTokenAsync(trustedDevice, ua)))
   ) {
     return NextResponse.json({ ok: true, ignored: 'admin' });
   }
@@ -57,21 +84,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid parameters' }, { status: 400 });
   }
 
-  const visitorHash = computeDailyVisitorHash(clientIp, ua, getMadridDateKey());
+  const madridDateKey = getMadridDateKey();
+  const visitorHash = computeDailyVisitorHash(clientIp, ua, madridDateKey);
   const dedupKey = `${visitorHash}:${eventType}:${slug}`;
-  const now = Date.now();
-  const prevExp = recentContentMetrics.get(dedupKey);
-  if (prevExp && prevExp > now) {
+  const isDup = await isDuplicateContentMetric(dedupKey, eventType === 'view' ? 1800 : 60);
+  if (isDup) {
     return NextResponse.json({ ok: true, ignored: 'duplicate_window' });
   }
-  if (recentContentMetrics.size > 4000) {
-    for (const [k, exp] of recentContentMetrics.entries()) {
-      if (exp <= now) recentContentMetrics.delete(k);
-    }
-  }
-  recentContentMetrics.set(dedupKey, now + (eventType === 'view' ? 1800 : 60) * 1000);
 
-  // Sin cookies, sin IPs y sin datos personales (RGPD-by-design)
+  // Sin cookies, sin IPs y sin datos personales (RGPD-by-design, ADM-016 fecha Madrid explícita)
   try {
     if (eventType === 'view') {
       const upd = await pool.query(
@@ -83,9 +104,9 @@ export async function POST(request: NextRequest) {
       }
       await pool.query(
         `INSERT INTO blog_post_metrics_daily (slug, metric_date, internal_views)
-         VALUES ($1, CURDATE(), 1)
+         VALUES ($1, $2, 1)
          ON DUPLICATE KEY UPDATE internal_views = internal_views + 1`,
-        [slug]
+        [slug, madridDateKey]
       );
     } else {
       const upd = await pool.query(
@@ -97,15 +118,15 @@ export async function POST(request: NextRequest) {
       }
       await pool.query(
         `INSERT INTO blog_post_metrics_daily (slug, metric_date, cta_job_clicks)
-         VALUES ($1, CURDATE(), 1)
+         VALUES ($1, $2, 1)
          ON DUPLICATE KEY UPDATE cta_job_clicks = cta_job_clicks + 1`,
-        [slug]
+        [slug, madridDateKey]
       );
     }
 
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error('Error recording blog content metrics:', err);
-    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+    console.error('Error en POST /api/metrics/content:', err);
+    return NextResponse.json({ error: 'Database error' }, { status: 500 });
   }
 }

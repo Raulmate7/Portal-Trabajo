@@ -48,7 +48,7 @@ const nextConfig: NextConfig = {
           },
           {
             key: 'Permissions-Policy',
-            value: 'camera=(), microphone=(), geolocation=()',
+            value: 'camera=(), microphone=(), geolocation=(), usb=()',
           },
           {
             key: 'Cross-Origin-Opener-Policy',
@@ -142,6 +142,26 @@ const nextConfig: NextConfig = {
       {
         source: '/empleadores/:sector',
         destination: '/trabajos/:sector/empresas',
+        permanent: true,
+      },
+      {
+        source: '/guardados',
+        destination: '/ofertas-guardadas',
+        permanent: true,
+      },
+      {
+        source: '/publicar',
+        destination: '/publicar-oferta',
+        permanent: true,
+      },
+      {
+        source: '/calculadora-sueldo-neto',
+        destination: '/salarios',
+        permanent: true,
+      },
+      {
+        source: '/preferencias',
+        destination: '/mi-perfil',
         permanent: true,
       },
     ];

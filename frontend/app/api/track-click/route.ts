@@ -1,6 +1,6 @@
 import pool from '@/lib/db';
 import { NextRequest, NextResponse } from 'next/server';
-import { trackClickLimiter, getClientIp } from '@/lib/rate-limit';
+import { execLocalRedisCommands, trackClickLimiter, getClientIp } from '@/lib/rate-limit';
 import { isSafePublicUrl } from '@/lib/urlSafety';
 import { verifyOpaqueTrackingToken, verifyTrackingSignature } from '@/lib/trackingAuth';
 
@@ -16,6 +16,31 @@ function cleanupRecentClicks() {
       recentClicks.delete(key);
     }
   }
+}
+
+async function isDuplicateClick(dedupKey: string): Promise<boolean> {
+  const redisUrl = process.env.REDIS_URL;
+  if (redisUrl) {
+    try {
+      const res = await execLocalRedisCommands(redisUrl, [
+        ['SET', `email_click:dedup:${dedupKey}`, '1', 'EX', '10', 'NX'],
+      ]);
+      if (res && res[0] === null) return true;
+      if (res && res[0] === 'OK') return false;
+    } catch {
+      // Fallback en memoria si Redis no responde
+    }
+  }
+  const now = Date.now();
+  const lastClickTime = recentClicks.get(dedupKey);
+  if (lastClickTime && now - lastClickTime <= 10000) {
+    return true;
+  }
+  recentClicks.set(dedupKey, now);
+  if (recentClicks.size > 2000) {
+    cleanupRecentClicks();
+  }
+  return false;
 }
 
 function getSanitizedRedirect(redirectParam: string, requestUrl: string): string {
@@ -139,24 +164,17 @@ export async function GET(request: NextRequest) {
   const cleanEmail = rawEmail.trim().toLowerCase();
   const cleanCampaign = rawCampaign.trim();
 
-  // 2. Validación estricta de parámetros + firma HMAC obligatoria (SEC-042)
-  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) && cleanEmail.length <= 100;
+  const dntOrGpc = request.headers.get('dnt') === '1' || request.headers.get('sec-gpc') === '1';
+
+  // 2. Validación estricta de parámetros + firma HMAC obligatoria (SEC-042, ADM-019)
+  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) && cleanEmail.length <= 255;
   const isCampaignValid = /^[a-zA-Z0-9\-_:]{1,60}$/.test(cleanCampaign);
   const isTargetUrlSafe = targetUrl.length <= 500;
 
-  if (isAuthorized && isEmailValid && isCampaignValid && isTargetUrlSafe) {
-    // 3. Deduplicación temporal (evita que un clic repetido o bot inserte múltiples filas en < 10 segundos)
+  if (!dntOrGpc && isAuthorized && isEmailValid && isCampaignValid && isTargetUrlSafe) {
+    // 3. Deduplicación distribuida (Redis + RAM fallback) para evitar múltiples filas en < 10 segundos
     const dedupKey = `${cleanEmail}:${cleanCampaign}:${targetUrl.slice(0, 80)}`;
-    const now = Date.now();
-    const lastClickTime = recentClicks.get(dedupKey);
-
-    if (!lastClickTime || now - lastClickTime > 10000) {
-      recentClicks.set(dedupKey, now);
-
-      if (recentClicks.size > 2000) {
-        cleanupRecentClicks();
-      }
-
+    if (!(await isDuplicateClick(dedupKey))) {
       const client = await pool.connect();
       try {
         await client.query(

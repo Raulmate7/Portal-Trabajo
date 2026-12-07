@@ -169,6 +169,8 @@ class LegalSourcesAgent(SecLegalAgent):
                     )
                     if resp.status_code == 200 and resp.text:
                         soup = BeautifulSoup(resp.text, "html.parser")
+                        for noise_tag in soup(["script", "style", "noscript", "nav", "header", "footer"]):
+                            noise_tag.decompose()
                         clean_text = re.sub(r"\s+", " ", soup.get_text(" ", strip=True)).strip()
                         new_hash = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()
                         prev_hash = hashes_state.get(src_key)
@@ -219,6 +221,8 @@ class LegalSourcesAgent(SecLegalAgent):
                                     remediation="Revisar los nuevos términos legales de la fuente y actualizar SOURCES_REGISTRY.md.",
                                 )
                             )
+                    elif resp.status_code != 200:
+                        print(f"⚠️ [legal_sources] HTTP {resp.status_code} consultando ToS de {src_key}")
                 except Exception:
                     # Error transitorio de red al consultar ToS: no generar falso positivo de cambio
                     continue
@@ -226,7 +230,8 @@ class LegalSourcesAgent(SecLegalAgent):
         if hashes_dirty:
             save_state("sources_terms_hashes", hashes_state)
 
-        return findings, {"source_unregistered", "source_tdm_blocked", "source_terms_changed"}
+        # Excluir source_terms_changed del autocierre automático (requiere revisión humana explícita)
+        return findings, {"source_unregistered", "source_tdm_blocked"}
 
     def _check_licenses(self, _context: AgentContext) -> tuple[list[Finding], set[str]]:
         if datetime.now(MADRID_TZ).weekday() != 6:

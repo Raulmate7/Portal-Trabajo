@@ -73,6 +73,14 @@ export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMore
       if (sort) params.set('sort', sort);
       params.set('page', page.toString());
       if (lang === 'en') params.set('lang', 'en');
+      if (sort !== 'salary' && jobs.length > 0) {
+        const lastJob = jobs[jobs.length - 1];
+        if (lastJob?.created_at && lastJob?.id) {
+          const isoDate = new Date(lastJob.created_at).toISOString().slice(0, 19).replace('T', ' ');
+          params.set('before_created_at', isoDate);
+          params.set('before_id', String(lastJob.id));
+        }
+      }
 
       const response = await fetch(`/api/jobs?${params.toString()}`, {
         signal: controller.signal,
@@ -106,7 +114,7 @@ export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMore
       }
       setLoading(false);
     }
-  }, [loading, q, location, minSalary, modality, dateRange, experience, withSalary, sort, page, lang]);
+  }, [loading, q, location, minSalary, modality, dateRange, experience, withSalary, sort, page, lang, jobs]);
 
   // Cancelar peticiones en vuelo si cambian filtros o al desmontar
   useEffect(() => {
@@ -174,7 +182,7 @@ export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMore
         </div>
       )}
 
-      {/* Botón de Cargar Más + enlace de paginación rastreable (SEO-049) */}
+      {/* Botón de Cargar Más + enlace de paginación rastreable (SEO-049 / CAT-008) */}
       {hasMore && !loading && (() => {
         const nextParams = new URLSearchParams();
         if (q) nextParams.set('q', q);
@@ -183,6 +191,9 @@ export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMore
         if (modality) nextParams.set('modality', modality);
         if (dateRange) nextParams.set('date_range', dateRange);
         if (experience) nextParams.set('experience', experience);
+        if (withSalary) nextParams.set('with_salary', withSalary);
+        if (sort) nextParams.set('sort', sort);
+        if (lang === 'en') nextParams.set('lang', 'en');
         nextParams.set('page', page.toString());
         const basePath = lang === 'en' ? '/en' : '/';
         const nextPageHref = `${basePath}?${nextParams.toString()}`;

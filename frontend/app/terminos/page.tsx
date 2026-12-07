@@ -5,7 +5,7 @@ import { BASE_URL } from "@/lib/constants";
 import { LEGAL_CONFIG } from "@/lib/legalConfig";
 
 export const metadata: Metadata = {
-  title: "Términos y Condiciones Generales de Contratación | Portal Trabajo IT",
+  title: "Términos y Condiciones Generales de Contratación",
   description: "Términos del servicio, condiciones de contratación de publicaciones para empresas, planes premium y desistimiento en Portal Trabajo IT.",
   alternates: {
     canonical: "/terminos",
@@ -21,7 +21,7 @@ export default function TerminosPage() {
   const { owner: legalOwner, nif: legalNif, address: legalAddress, email: legalEmail, registry: legalRegistry, domain } = LEGAL_CONFIG;
 
   return (
-    <main className="min-h-screen bg-gray-50 py-10 px-4 sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-10 px-4 sm:px-6 lg:px-8">
       <div className="max-w-4xl mx-auto">
         <Breadcrumbs items={breadcrumbItems} />
 
@@ -39,11 +39,11 @@ export default function TerminosPage() {
           </header>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-gray-900">1. Objeto y Datos del Prestador</h2>
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">1. Objeto y Datos del Prestador</h2>
             <p>
               Las presentes Condiciones Generales regulan el acceso, uso y contratación de los servicios prestados a través del sitio web <strong>{domain}</strong> por su titular:
             </p>
-            <ul className="list-disc pl-5 space-y-1 text-xs sm:text-sm">
+            <ul className="list-disc pl-5 space-y-1 text-[13px] sm:text-sm">
               <li><strong>Titular:</strong> {legalOwner}</li>
               <li><strong>NIF / CIF:</strong> {legalNif}</li>
               <li><strong>Domicilio:</strong> {legalAddress}</li>
@@ -53,17 +53,17 @@ export default function TerminosPage() {
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-gray-900">2. Servicios para Candidatos y Profesionales IT</h2>
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">2. Servicios para Candidatos y Profesionales IT</h2>
             <p>
               El acceso al buscador de empleo, visualización de vacantes, calculadora salarial y guías de carrera es completamente <strong>gratuito e incondicional</strong> para los usuarios particulares.
             </p>
             <p>
-              El servicio voluntario de <strong>Candidato Premium</strong> permite el acceso a recomendaciones exclusivas y priorización en ofertas mediante suscripción mensual (4,99 €/mes, IVA incluido). El usuario puede cancelar la suscripción en cualquier momento sin penalización ni permanencia desde su correo de confirmación o escribiendo a contacto@portalempleoit.com.
+              El servicio voluntario de <strong>Candidato Premium</strong> permite el acceso a recomendaciones exclusivas y priorización en ofertas mediante suscripción mensual (4,99 €/mes, IVA incluido). El usuario puede cancelar la suscripción en cualquier momento sin penalización ni permanencia desde su correo de confirmación o escribiendo a <strong>{legalEmail}</strong>.
             </p>
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-gray-900">3. Contratación de Publicaciones para Empresas (B2B)</h2>
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">3. Contratación de Publicaciones para Empresas (B2B)</h2>
             <p>
               Las empresas, consultoras y agencias de selección pueden contratar planes de difusión destacados (Básico, Pro o Enterprise) para publicar vacantes tecnológicas. Los precios se indican sin IVA (+21% legal aplicable) y se expide factura reglamentaria con arreglo al RD 1619/2012.
             </p>
@@ -73,14 +73,14 @@ export default function TerminosPage() {
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-gray-900">4. Excepción al Derecho de Desistimiento (Art. 103.m TRLGDCU)</h2>
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">4. Excepción al Derecho de Desistimiento (Art. 103.m TRLGDCU)</h2>
             <p>
               En la adquisición de contenidos digitales sin soporte material (tales como el Informe de Mercado IT descargable de forma inmediata) o servicios cuya ejecución comienza instantáneamente con el previo consentimiento expreso del comprador, no será de aplicación el derecho de desistimiento de 14 días conforme al Art. 103 letra m) del TRLGDCU.
             </p>
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-gray-900">5. Resolución de Litigios y Jurisdicción</h2>
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">5. Resolución de Litigios y Jurisdicción</h2>
             <p>
               Para consultar el clausulado completo de intermediación neutral, protocolo de retirada DSA o propiedad intelectual, puedes remitirte a nuestro{" "}
               <Link href="/aviso-legal" className="text-[var(--accent-primary)] font-medium underline">

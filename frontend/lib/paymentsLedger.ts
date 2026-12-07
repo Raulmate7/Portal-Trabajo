@@ -1,4 +1,5 @@
 import { resolveDomainSecret } from '@/lib/secrets';
+import { logSecurityEvent } from '@/lib/securityLogger';
 import crypto from 'crypto';
 import pool from '@/lib/db';
 import {
@@ -68,10 +69,12 @@ export async function recordPaymentLedgerEntry(params: RecordLedgerParams): Prom
          currency, status, customer_hash, metadata_json, occurred_at
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11, NOW()))
        ON DUPLICATE KEY UPDATE
+         product_line = VALUES(product_line),
          status = VALUES(status),
          amount_gross_cents = VALUES(amount_gross_cents),
          fee_cents = VALUES(fee_cents),
-         amount_net_cents = VALUES(amount_net_cents)`,
+         amount_net_cents = VALUES(amount_net_cents),
+         metadata_json = COALESCE(VALUES(metadata_json), metadata_json)`,
       [
         params.provider,
         params.providerEventId.slice(0, 128),
@@ -87,6 +90,12 @@ export async function recordPaymentLedgerEntry(params: RecordLedgerParams): Prom
       ]
     );
   } catch (err) {
-    console.error('Error no bloqueante registrando apunte en payments_ledger:', err);
+    console.error('Error registrando apunte en payments_ledger:', err);
+    await logSecurityEvent('SECURITY_WARN', 'ledger_write_failed', {
+      provider: params.provider,
+      providerEventId: params.providerEventId,
+      productLine: params.productLine,
+      status: params.status,
+    }).catch(() => {});
   }
 }

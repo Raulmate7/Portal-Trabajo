@@ -7,10 +7,29 @@ import { Metadata } from 'next';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 
 export const metadata: Metadata = {
-  title: 'Calculadora de Salarios IT en España [2026] | Portal Trabajo IT',
-  description: 'Descubre cuánto cobra un desarrollador o profesional de tecnología en España. Calcula el salario medio bruto anual por tecnología, ciudad y experiencia.',
+  title: 'Calculadora de Salarios IT en España [2026]',
+  description: 'Descubre cuánto cobra un desarrollador o profesional de tecnología en España. Salarios reales de React, Python, Java, Node.js, DevOps y más por ciudad y experiencia.',
   alternates: {
     canonical: `${BASE_URL}/salarios`,
+  },
+  openGraph: {
+    title: 'Calculadora de Salarios IT — ¿Cuánto cobran los programadores en España?',
+    description: 'Datos reales de salarios tech en España: React, Python, Java, Cloud y más. Filtra por tecnología, ciudad y experiencia.',
+    url: `${BASE_URL}/salarios`,
+    images: [
+      {
+        url: `${BASE_URL}/salarios/opengraph-image`,
+        width: 1200,
+        height: 630,
+        alt: 'Calculadora de Salarios IT en España',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Calculadora de Salarios IT en España [2026]',
+    description: 'Descubre cuánto cobra un programador en España.',
+    images: [`${BASE_URL}/salarios/opengraph-image`],
   },
 };
 
@@ -18,9 +37,11 @@ type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
 
-const formatTableEur = (val: number | null, fallback: number) => {
-  const value = val || fallback;
-  return `${value.toLocaleString('es-ES')}€`;
+const formatTableEur = (val: number | null | undefined, fallback: number, count?: number) => {
+  if (val && (!count || count >= 3)) {
+    return `${val.toLocaleString('es-ES')}€`;
+  }
+  return `${(val || fallback).toLocaleString('es-ES')}€*`;
 };
 
 export default async function SalariosPage({ searchParams }: Props) {
@@ -54,7 +75,7 @@ export default async function SalariosPage({ searchParams }: Props) {
     calculateSalaryStats('python', '', ''),
     calculateSalaryStats('java', '', ''),
     calculateSalaryStats('typescript', '', ''),
-    calculateSalaryStats('devops', '', ''),
+    calculateSalaryStats('docker', '', ''),
     calculateSalaryStats('php', '', ''),
     calculateSalaryStats('sql', '', '')
   ]);
@@ -136,19 +157,6 @@ export default async function SalariosPage({ searchParams }: Props) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(webApplicationSchema) }}
       />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: safeJsonLdString({
-            '@context': 'https://schema.org',
-            '@type': 'BreadcrumbList',
-            itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'Inicio', item: BASE_URL },
-              { '@type': 'ListItem', position: 2, name: 'Salarios IT', item: `${BASE_URL}/salarios` },
-            ],
-          }),
-        }}
-      />
 
       {/* Cabecera Operativa Limpia */}
       <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
@@ -158,7 +166,7 @@ export default async function SalariosPage({ searchParams }: Props) {
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
               ESTADÍSTICAS RETRIBUTIVAS · ESPAÑA 2026
             </span>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               Calculadora de salarios IT en España
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
@@ -203,19 +211,20 @@ export default async function SalariosPage({ searchParams }: Props) {
                     { label: 'Python / Data', stats: pythonStats, fallback: { p25: 28000, avg: 43000, p75: 62000 } },
                     { label: 'Java Enterprise', stats: javaStats, fallback: { p25: 26000, avg: 40000, p75: 58000 } },
                     { label: 'TypeScript', stats: typescriptStats, fallback: { p25: 28000, avg: 42000, p75: 60000 } },
-                    { label: 'DevOps / Cloud', stats: devopsStats, fallback: { p25: 35000, avg: 48000, p75: 70000 } },
+                    { label: 'Docker / DevOps', stats: devopsStats, fallback: { p25: 35000, avg: 48000, p75: 70000 } },
                     { label: 'PHP / Laravel', stats: phpStats, fallback: { p25: 22000, avg: 34000, p75: 48000 } },
                     { label: 'SQL / Bases de Datos', stats: sqlStats, fallback: { p25: 24000, avg: 36000, p75: 50000 } },
                   ].map((row, index) => {
-                    const avg = row.stats?.average || row.fallback.avg;
-                    const p25 = row.stats?.p25 || row.fallback.p25;
-                    const p75 = row.stats?.p75 || row.fallback.p75;
+                    const avg = row.stats?.average;
+                    const p25 = row.stats?.p25;
+                    const p75 = row.stats?.p75;
+                    const count = row.stats?.count ?? 0;
                     return (
                       <tr key={index} className="hover:bg-[var(--bg-canvas)] transition-colors">
                         <td className="py-3.5 px-4 font-medium text-[var(--text-primary)]">{row.label}</td>
-                        <td className="py-3.5 px-4 font-mono tabular-nums text-right text-[var(--text-secondary)]">{formatTableEur(p25, row.fallback.p25)}</td>
-                        <td className="py-3.5 px-4 font-mono tabular-nums text-right font-medium text-[var(--status-emerald)]">{formatTableEur(avg, row.fallback.avg)}</td>
-                        <td className="py-3.5 px-4 font-mono tabular-nums text-right font-medium text-[var(--text-primary)]">{formatTableEur(p75, row.fallback.p75)}</td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-right text-[var(--text-secondary)]">{formatTableEur(p25, row.fallback.p25, count)}</td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-right font-medium text-[var(--status-emerald)]">{formatTableEur(avg, row.fallback.avg, count)}</td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-right font-medium text-[var(--text-primary)]">{formatTableEur(p75, row.fallback.p75, count)}</td>
                       </tr>
                     );
                   })}

@@ -22,7 +22,7 @@ def submit_index_now():
         
         # Obtener vacantes creadas en las últimas 12 horas
         cur.execute("""
-            SELECT id, title, company, location 
+            SELECT id, title, company, location, title_es 
             FROM jobs 
             WHERE is_active = TRUE AND created_at >= NOW() - INTERVAL 12 HOUR
             ORDER BY created_at DESC 
@@ -37,7 +37,7 @@ def submit_index_now():
             conn.close()
             return
 
-        urls = [f"{frontend_url}/job/{get_job_slug(j[0], j[1], j[3], j[2])}" for j in jobs]
+        urls = [f"{frontend_url}/job/{get_job_slug(j[0], j[1], j[3], j[2], title_es=j[4])}" for j in jobs]
         urls.append(f"{frontend_url}/sitemap-news.xml")
 
         submit_urls_to_indexnow(urls, frontend_url, timeout=15)

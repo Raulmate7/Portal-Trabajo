@@ -18,15 +18,15 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const isEnglish = lang === 'en';
 
   const title = isEnglish 
-    ? 'Technical Interview Preparation Guide | IT Job Portal' 
-    : 'Guía de Preparación para Entrevistas Técnicas IT | Portal Trabajo IT';
+    ? 'Technical Interview Preparation Guide' 
+    : 'Guía de Preparación para Entrevistas Técnicas IT';
 
   const description = isEnglish
     ? 'Comprehensive roadmap to prepare for live coding, system design, and behavioral tech interviews in Spain.'
     : 'Guía completa con trucos, fases de reclutamiento y simulacros para superar con éxito entrevistas de programación y sistemas en España.';
 
   return {
-    title,
+    title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     alternates: {
       canonical: `${BASE_URL}/recursos/guia-entrevistas`,

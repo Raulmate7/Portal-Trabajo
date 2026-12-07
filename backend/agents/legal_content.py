@@ -263,6 +263,8 @@ class LegalContentAgent(SecLegalAgent):
                 continue
         raw_items.extend(self._fetch_boe_sumario_items())
 
+        max_llm = max(0, int(context.config.get("max_llm_calls_per_run", 8)))
+        llm_budget = [0]
         candidates: list[dict[str, str]] = []
         for it in raw_items:
             if it["link"] in seen_set:
@@ -270,16 +272,18 @@ class LegalContentAgent(SecLegalAgent):
             blob = f"{it['title']} {it.get('summary', '')}".lower()
             if any(kw in blob for kw in REG_KEYWORDS):
                 candidates.append(it)
-            if len(candidates) >= 10:
+            if max_llm > 0 and len(candidates) >= max_llm:
                 break
 
         findings: list[Finding] = []
-        llm_budget = [0]
-        max_llm = int(context.config.get("max_llm_calls_per_run", 8))
+        seen_dirty = False
 
         for it in candidates:
+            if max_llm > 0 and llm_budget[0] >= max_llm:
+                break
             seen_set.add(it["link"])
             seen_links.append(it["link"])
+            seen_dirty = True
 
             llm_res = summarize_with_free_llm(
                 conn=context.conn,
@@ -326,7 +330,8 @@ class LegalContentAgent(SecLegalAgent):
                 )
             )
 
-        if candidates:
+        if seen_dirty:
             save_state("regulatory_seen_links", {"links": seen_links[-1000:]})
 
-        return findings, {"regulatory_change_detected"}
+        # Excluir regulatory_change_detected del autocierre automático (requiere revisión humana explícita)
+        return findings, set()

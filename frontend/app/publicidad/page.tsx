@@ -1,16 +1,23 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { isSafeStripeRedirectUrl } from '@/lib/urlSafety';
 import TurnstileWidget from '@/components/TurnstileWidget';
 
-export default function PublicidadPage() {
+function PublicidadContent() {
+  const searchParams = useSearchParams();
+  const isSuccess = searchParams.get('success') === 'true';
+  const isCanceled = searchParams.get('canceled') === 'true';
+  const sponsorId = searchParams.get('sponsor_id') || '';
+
   // Form newsletter sponsor states
   const [companyName, setCompanyName] = useState('');
   const [companyEmail, setCompanyEmail] = useState('');
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -44,9 +51,11 @@ export default function PublicidadPage() {
         window.location.href = data.url;
       } else {
         setErrorMsg(data.error || 'Ocurrió un error al procesar la reserva o la URL devuelta no es válida.');
+        setTurnstileResetKey((k) => k + 1);
       }
     } catch (err) {
       setErrorMsg('Error de red. Inténtalo de nuevo.');
+      setTurnstileResetKey((k) => k + 1);
     } finally {
       setLoading(false);
     }
@@ -175,13 +184,29 @@ export default function PublicidadPage() {
             Compra Directa: Patrocinio de Newsletter
           </h3>
           <p className="text-[var(--text-secondary)] text-[14px] mb-6">
-            Introduce el nombre de tu empresa y correo de contacto. Te redirigiremos de forma segura a la pasarela Stripe para completar el pago de 49€. Una vez completado, nos pondremos en contacto contigo para redactar el anuncio.
+            Introduce el nombre de tu empresa y correo de contacto. Te redirigiremos de forma segura a la pasarela Stripe para completar el pago de 49€ (+21% IVA). Una vez completado, nos pondremos en contacto contigo para redactar el anuncio.
           </p>
+
+          {isSuccess && (
+            <div role="status" className="mb-6 p-4 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[var(--status-emerald)] text-[14px] space-y-1">
+              <p className="font-medium m-0">✓ Reserva de patrocinio confirmada {sponsorId ? `(Ref. #${sponsorId})` : ''}</p>
+              <p className="text-[var(--text-secondary)] text-[13px] m-0">
+                Hemos recibido tu pago correctamente. En menos de 24 horas laborables contactaremos contigo por email para coordinar la publicación en la próxima edición de la newsletter.
+              </p>
+            </div>
+          )}
+
+          {isCanceled && (
+            <div role="alert" className="mb-6 p-4 rounded-[var(--r-md)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-[var(--status-amber)] text-[14px]">
+              El pago del patrocinio ha sido cancelado en Stripe. Puedes intentarlo de nuevo cuando lo desees.
+            </div>
+          )}
 
           <form onSubmit={handleSponsorCheckout} className="space-y-4">
             <div>
-              <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Nombre de la Empresa</label>
+              <label htmlFor="sponsor-company-name" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Nombre de la Empresa</label>
               <input
+                id="sponsor-company-name"
                 type="text"
                 required
                 placeholder="Empresa Tech S.L."
@@ -191,8 +216,9 @@ export default function PublicidadPage() {
               />
             </div>
             <div>
-              <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Email de Contacto</label>
+              <label htmlFor="sponsor-company-email" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Email de Contacto</label>
               <input
+                id="sponsor-company-email"
                 type="email"
                 required
                 placeholder="contacto@empresa.com"
@@ -227,7 +253,7 @@ export default function PublicidadPage() {
               <p><strong>Responsable:</strong> Portal Trabajo IT (<Link href="/aviso-legal" className="underline text-[var(--accent-primary)]">ver datos</Link>). <strong>Finalidad:</strong> Gestión de la contratación publicitaria, cobro y facturación fiscal. <strong>Legitimación:</strong> Ejecución de contrato (Art. 6.1.b RGPD) y obligación tributaria (Art. 6.1.c RGPD). <strong>Destinatarios:</strong> Stripe Payments Europe Ltd. y Administración Tributaria. <strong>Derechos:</strong> Acceso, rectificación y supresión en contacto@portalempleoit.com.</p>
             </div>
 
-            <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
+            <TurnstileWidget onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} className="flex justify-center" />
 
             <button
               type="submit"
@@ -238,7 +264,7 @@ export default function PublicidadPage() {
             </button>
           </form>
 
-          {errorMsg && <p className="text-[var(--status-danger)] text-[13px] text-center mt-4 font-medium">{errorMsg}</p>}
+          {errorMsg && <p role="alert" className="text-[var(--status-danger)] text-[13px] text-center mt-4 font-medium">{errorMsg}</p>}
         </div>
       </section>
 
@@ -258,5 +284,13 @@ export default function PublicidadPage() {
         </div>
       </section>
     </main>
+  );
+}
+
+export default function PublicidadPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[var(--bg-canvas)]" />}>
+      <PublicidadContent />
+    </Suspense>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 declare global {
   interface Window {
@@ -14,6 +14,8 @@ declare global {
 
 interface TurnstileWidgetProps {
   onTokenChange?: (token: string) => void;
+  onError?: (reason: string) => void;
+  resetKey?: number | string;
   theme?: 'light' | 'dark' | 'auto';
   className?: string;
 }
@@ -22,11 +24,14 @@ const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '';
 const SCRIPT_ID = 'cf-turnstile-api-script';
 
 /**
- * Widget reutilizable de Cloudflare Turnstile (SEC-2026-015).
- * Rellena automáticamente el input oculto `turnstileToken` y notifica vía `onTokenChange`.
+ * Widget reutilizable de Cloudflare Turnstile (SEC-2026-015 / CAND-033).
+ * Rellena automáticamente el input oculto `turnstileToken`, expone errores de carga/CSP
+ * y soporta reinicio mediante `resetKey` tras envíos fallidos.
  */
 export default function TurnstileWidget({
   onTokenChange,
+  onError,
+  resetKey,
   theme = 'auto',
   className = '',
 }: TurnstileWidgetProps) {
@@ -34,38 +39,63 @@ export default function TurnstileWidget({
   const hiddenInputRef = useRef<HTMLInputElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
   const callbackRef = useRef(onTokenChange);
+  const errorCallbackRef = useRef(onError);
   const fallbackId = useId();
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     callbackRef.current = onTokenChange;
   }, [onTokenChange]);
 
   useEffect(() => {
+    errorCallbackRef.current = onError;
+  }, [onError]);
+
+  const setToken = useCallback((tok: string) => {
+    if (hiddenInputRef.current) {
+      hiddenInputRef.current.value = tok;
+    }
+    callbackRef.current?.(tok);
+  }, []);
+
+  const renderWidget = useCallback(() => {
+    if (!containerRef.current || !window.turnstile) return;
+    if (widgetIdRef.current) return;
+    try {
+      widgetIdRef.current = window.turnstile.render(containerRef.current, {
+        sitekey: SITE_KEY,
+        theme,
+        callback: (token: string) => {
+          setLoadError(false);
+          setToken(token);
+        },
+        'expired-callback': () => setToken(''),
+        'error-callback': () => {
+          setToken('');
+          setLoadError(true);
+          errorCallbackRef.current?.('widget_error');
+        },
+      });
+    } catch {
+      setToken('');
+      setLoadError(true);
+      errorCallbackRef.current?.('render_error');
+    }
+  }, [theme, setToken]);
+
+  useEffect(() => {
     if (!SITE_KEY || !containerRef.current) return;
 
     let cancelled = false;
 
-    const setToken = (tok: string) => {
-      if (hiddenInputRef.current) {
-        hiddenInputRef.current.value = tok;
-      }
-      callbackRef.current?.(tok);
+    const handleLoad = () => {
+      if (!cancelled) renderWidget();
     };
-
-    const renderWidget = () => {
-      if (cancelled || !containerRef.current || !window.turnstile) return;
-      if (widgetIdRef.current) return;
-      try {
-        widgetIdRef.current = window.turnstile.render(containerRef.current, {
-          sitekey: SITE_KEY,
-          theme,
-          callback: (token: string) => setToken(token),
-          'expired-callback': () => setToken(''),
-          'error-callback': () => setToken(''),
-        });
-      } catch {
-        setToken('');
-      }
+    const handleScriptError = () => {
+      if (cancelled) return;
+      setToken('');
+      setLoadError(true);
+      errorCallbackRef.current?.('script_blocked');
     };
 
     if (window.turnstile) {
@@ -80,10 +110,12 @@ export default function TurnstileWidget({
         script.defer = true;
         document.head.appendChild(script);
       }
-      script.addEventListener('load', renderWidget);
+      script.addEventListener('load', handleLoad);
+      script.addEventListener('error', handleScriptError);
       return () => {
         cancelled = true;
-        script?.removeEventListener('load', renderWidget);
+        script?.removeEventListener('load', handleLoad);
+        script?.removeEventListener('error', handleScriptError);
         if (widgetIdRef.current && window.turnstile?.remove) {
           try {
             window.turnstile.remove(widgetIdRef.current);
@@ -102,7 +134,41 @@ export default function TurnstileWidget({
         widgetIdRef.current = null;
       }
     };
-  }, [theme]);
+  }, [renderWidget, setToken]);
+
+  useEffect(() => {
+    if (resetKey === undefined || resetKey === 0) return;
+    setToken('');
+    if (widgetIdRef.current && window.turnstile?.reset) {
+      try {
+        window.turnstile.reset(widgetIdRef.current);
+      } catch {}
+    }
+  }, [resetKey, setToken]);
+
+  const handleManualRetry = () => {
+    setLoadError(false);
+    setToken('');
+    if (widgetIdRef.current && window.turnstile?.reset) {
+      try {
+        window.turnstile.reset(widgetIdRef.current);
+        return;
+      } catch {}
+    }
+    const existing = document.getElementById(SCRIPT_ID);
+    existing?.remove();
+    const script = document.createElement('script');
+    script.id = SCRIPT_ID;
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    script.async = true;
+    script.defer = true;
+    script.addEventListener('load', renderWidget);
+    script.addEventListener('error', () => {
+      setLoadError(true);
+      errorCallbackRef.current?.('script_blocked');
+    });
+    document.head.appendChild(script);
+  };
 
   if (!SITE_KEY) {
     return <input ref={hiddenInputRef} type="hidden" name="turnstileToken" value="" />;
@@ -112,6 +178,18 @@ export default function TurnstileWidget({
     <div className={className}>
       <div id={`cf-turnstile-${fallbackId}`} ref={containerRef} />
       <input ref={hiddenInputRef} type="hidden" name="turnstileToken" defaultValue="" />
+      {loadError && (
+        <div role="alert" className="mt-2 p-2.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--status-danger-tint)] text-[13px] text-[var(--status-danger)] flex flex-wrap items-center justify-between gap-2">
+          <span>No se pudo cargar la verificación anti-bot (revisa bloqueadores de anuncios o conexión).</span>
+          <button
+            type="button"
+            onClick={handleManualRetry}
+            className="min-h-[44px] px-3 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium cursor-pointer"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
     </div>
   );
 }

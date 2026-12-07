@@ -20,10 +20,10 @@ export async function GET(
 
     const response = NextResponse.redirect(new URL('/', request.url));
 
-    // Validar si el email decodificado es válido y cumple longitud y formato RFC 5322
+    // Validar si el email decodificado es válido y guardar el código cifrado opaco en cookie HttpOnly (CAND-030)
     const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
     if (referrerEmail && referrerEmail.length <= 254 && EMAIL_REGEX.test(referrerEmail)) {
-      response.cookies.set('referrer_email', referrerEmail, {
+      response.cookies.set('referrer_email', code, {
         maxAge: 7 * 24 * 60 * 60, // 7 días (SEC-056)
         path: '/',
         httpOnly: true, // Protegida contra robo o exfiltración por XSS (Vector 10)

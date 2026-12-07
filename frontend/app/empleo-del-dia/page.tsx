@@ -4,6 +4,7 @@ import pool from '@/lib/db';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { getJobOfTheDay } from '@/lib/jobs';
 import { getJobSlug } from '@/lib/slug';
+import { buildJobPostingJsonLd } from '@/lib/schemas/jobPosting';
 import AdBanner from '@/components/AdBanner';
 import SubscribeForm from '@/components/SubscribeForm';
 import PushSubscribe from '@/components/PushSubscribe';
@@ -18,8 +19,8 @@ export const revalidate = 3600; // Actualizar cada hora
 export async function generateMetadata(): Promise<Metadata> {
   const job = await getJobOfTheDay();
   const title = job
-    ? `${job.title_es || job.title} en ${job.company} — Oferta del Día | Portal Trabajo IT`
-    : 'Oferta de Empleo IT del Día | Portal Trabajo IT';
+    ? `${job.title_es || job.title} en ${job.company} — Oferta del Día`
+    : 'Oferta de Empleo IT del Día';
   const description = job
     ? `La mejor oferta de empleo tech de hoy: ${job.title_es || job.title} en ${job.company} (${job.location}). Descúbrela en Portal Trabajo IT.`
     : 'Descubre la mejor oferta de empleo IT del día en nuestro portal de trabajo para programadores en España.';
@@ -76,23 +77,35 @@ async function getRecentJobs(excludeId: number | string, limit = 6) {
 export default async function EmpleoDelDiaPage() {
   const job = await getJobOfTheDay();
 
-  const jsonLd = job
+  const createdMs = job?.created_at ? new Date(job.created_at).getTime() : Date.now();
+  const validThroughDate = new Date((Number.isNaN(createdMs) ? Date.now() : createdMs) + 45 * 24 * 60 * 60 * 1000);
+  const locLower = `${job?.location || ''} ${job?.title || ''}`.toLowerCase();
+  const isWorldwide = /worldwide|anywhere|global|latam|europe/i.test(locLower);
+  const salaryMin = job?.salary_min ? Number(job.salary_min) : null;
+  const salaryMax = job?.salary_max ? Number(job.salary_max) : null;
+  const baseSalaryObj = salaryMin || salaryMax
     ? {
-        '@context': 'https://schema.org',
-        '@type': 'JobPosting',
-        title: job.title_es || job.title,
-        hiringOrganization: {
-          '@type': 'Organization',
-          name: job.company,
-        },
-        jobLocation: {
-          '@type': 'Place',
-          address: { '@type': 'PostalAddress', addressLocality: job.location, addressCountry: 'ES' },
-        },
-        datePosted: job.created_at,
-        description: job.description_snippet || `Oferta de empleo para ${job.title_es || job.title} en ${job.company}.`,
-        url: `${BASE_URL}/empleo-del-dia`,
-      }
+      currency: job.salary_currency || 'EUR',
+      value: {
+        minValue: salaryMin ?? salaryMax,
+        maxValue: salaryMax ?? salaryMin,
+        unitText: 'YEAR',
+      },
+    }
+    : null;
+
+  const jsonLd = job
+    ? buildJobPostingJsonLd({
+      job,
+      baseSalaryObj,
+      employmentTypes: ['FULL_TIME'],
+      tecLabel: job.category || null,
+      sourceLabel: 'Portal Trabajo IT',
+      countryCode: 'ES',
+      isWorldwide,
+      isEnglish: false,
+      validThroughDate,
+    })
     : null;
 
   const breadcrumbItems = [

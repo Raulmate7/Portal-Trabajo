@@ -137,6 +137,7 @@ def check_stale_agents(
     findings: list[dict[str, Any]] = []
     never_succeeded: list[str] = []
     checked_agents: list[str] = []
+    pending_enrich_count: Optional[int] = None
 
     for row in rows:
         agent_key, status, is_enabled, _last_run_at, last_success_at, _consec = row
@@ -170,6 +171,24 @@ def check_stale_agents(
                 }
             )
         elif elapsed_min > threshold_min:
+            if key == "enricher":
+                if pending_enrich_count is None:
+                    try:
+                        with conn.cursor() as cur:
+                            cur.execute(
+                                """
+                                SELECT COUNT(*)
+                                FROM jobs
+                                WHERE is_active = 1
+                                  AND (enriched_at IS NULL OR enrichment_version < 1)
+                                """
+                            )
+                            row_enrich = cur.fetchone()
+                            pending_enrich_count = int(row_enrich[0] or 0) if row_enrich else 1
+                    except Exception:
+                        pending_enrich_count = 1
+                if pending_enrich_count == 0:
+                    continue
             findings.append(
                 {
                     "event_type": "agent_stale",
@@ -769,17 +788,19 @@ def check_services(
 
 def check_llm_budgets(conn: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """9. Detecta presupuestos diarios LLM o de ejecuciones al >=90%."""
+    today_madrid = datetime.now(MADRID_TZ).date().isoformat()
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT scope_key, max_requests, used_requests, max_tokens, used_tokens
             FROM agent_daily_budgets
-            WHERE budget_date = CURDATE()
+            WHERE budget_date = %s
               AND (
                 (max_requests > 0 AND used_requests >= 0.9 * max_requests)
                 OR (max_tokens > 0 AND used_tokens >= 0.9 * max_tokens)
               )
-            """
+            """,
+            (today_madrid,),
         )
         rows = cur.fetchall()
 
@@ -1060,6 +1081,12 @@ class MaintInspectorAgent(BaseAgentRunner):
         allowed_resolve_types: set[str] = set()
         for chk_name in succeeded_checks:
             allowed_resolve_types.update(MANAGED_EVENT_TYPES.get(chk_name, ()))
+            resolve_pending_agent_events(
+                context.conn,
+                agent_key=self.agent_key,
+                event_types=("maint_check_error",),
+                target_name=f"check:{chk_name}",
+            )
 
         # 1) Resolver eventos pendientes detectados en BD que ya no están activos
         pending_map = self._collect_pending_events(context.conn)

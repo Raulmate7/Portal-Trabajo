@@ -72,7 +72,7 @@ def run_telegram_digest():
     # 1. Buscar ofertas activas recientes (últimas 24 horas)
     try:
         cur.execute("""
-            SELECT id, title, company, location, salary, category, is_featured
+            SELECT id, title, company, location, salary, category, is_featured, title_es
             FROM jobs
             WHERE is_active = TRUE AND created_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)
             ORDER BY is_featured DESC, created_at DESC
@@ -83,7 +83,7 @@ def run_telegram_digest():
         if len(jobs) < 5:
             print("ℹ️ Pocas ofertas en las últimas 24h. Ampliando búsqueda a 72h...")
             cur.execute("""
-                SELECT id, title, company, location, salary, category, is_featured
+                SELECT id, title, company, location, salary, category, is_featured, title_es
                 FROM jobs
                 WHERE is_active = TRUE AND created_at >= DATE_SUB(NOW(), INTERVAL 3 DAY)
                 ORDER BY is_featured DESC, created_at DESC
@@ -94,7 +94,7 @@ def run_telegram_digest():
         if len(jobs) < 5:
             print("ℹ️ Pocas ofertas en 72h. Ampliando búsqueda a 7 días...")
             cur.execute("""
-                SELECT id, title, company, location, salary, category, is_featured
+                SELECT id, title, company, location, salary, category, is_featured, title_es
                 FROM jobs
                 WHERE is_active = TRUE AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
                 ORDER BY is_featured DESC, created_at DESC
@@ -105,7 +105,7 @@ def run_telegram_digest():
         if len(jobs) < 5:
             print("ℹ️ Pocas ofertas en 7 días. Tomando las ofertas activas más recientes...")
             cur.execute("""
-                SELECT id, title, company, location, salary, category, is_featured
+                SELECT id, title, company, location, salary, category, is_featured, title_es
                 FROM jobs
                 WHERE is_active = TRUE
                 ORDER BY is_featured DESC, created_at DESC
@@ -147,13 +147,13 @@ def run_telegram_digest():
     
     emojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
     for idx, job in enumerate(top_jobs):
-        job_id, title, company, location, salary, category, is_featured = job
+        job_id, title, company, location, salary, category, is_featured, title_es = job
         emoji = emojis[idx] if idx < len(emojis) else "▪"
         
-        job_slug = get_job_slug(job_id, title, location, company)
+        job_slug = get_job_slug(job_id, title, location, company, title_es=title_es)
         job_url = f"{BASE_URL}/job/{job_slug}?utm_source=telegram&utm_medium=social&utm_campaign=tg_digest"
         
-        title_clean = html.escape(str(title or ''), quote=True)
+        title_clean = html.escape(str((title_es or title) or ''), quote=True)
         company_clean = html.escape(str(company or 'Empresa Destacada'), quote=True)
         
         loc_lower = (location or "").lower()

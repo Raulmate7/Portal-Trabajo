@@ -4,31 +4,45 @@ import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import TurnstileWidget from '@/components/TurnstileWidget';
+import { buildAuthHref } from '@/lib/urlSafety';
+
+const RESET_TOKEN_SESSION_KEY = 'portal_pwd_reset_token';
 
 function RecuperarPasswordContent() {
   const searchParams = useSearchParams();
   const rawToken = searchParams.get('token') || '';
+  const nextParam = searchParams.get('next') || '';
   const lang = searchParams.get('lang') === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const loginHref = buildAuthHref('/login', { lang, next: nextParam });
 
   const [token, setToken] = useState(rawToken);
   const [email, setEmail] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
     if (rawToken) {
       setToken(rawToken);
-      if (typeof window !== 'undefined') {
-        const url = new URL(window.location.href);
-        url.searchParams.delete('token');
-        window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
-      }
+      try {
+        sessionStorage.setItem(RESET_TOKEN_SESSION_KEY, rawToken);
+      } catch {}
+      const url = new URL(window.location.href);
+      url.searchParams.delete('token');
+      window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+    } else {
+      try {
+        const stored = sessionStorage.getItem(RESET_TOKEN_SESSION_KEY);
+        if (stored) setToken(stored);
+      } catch {}
     }
   }, [rawToken]);
 
@@ -49,9 +63,11 @@ function RecuperarPasswordContent() {
         setStatusMsg(data.message);
       } else {
         setErrorMsg(data.error || 'No se pudo procesar la solicitud.');
+        setTurnstileResetKey((k) => k + 1);
       }
     } catch {
       setErrorMsg('Error de red.');
+      setTurnstileResetKey((k) => k + 1);
     } finally {
       setLoading(false);
     }
@@ -61,6 +77,15 @@ function RecuperarPasswordContent() {
     e.preventDefault();
     setStatusMsg('');
     setErrorMsg('');
+
+    if (newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setErrorMsg(
+        isEnglish
+          ? 'Password must be at least 8 characters and include a letter and a number.'
+          : 'La contraseña debe tener al menos 8 caracteres e incluir una letra y un número.'
+      );
+      return;
+    }
 
     if (newPassword !== confirmPassword) {
       setErrorMsg(isEnglish ? 'Passwords do not match.' : 'Las contraseñas no coinciden.');
@@ -76,6 +101,9 @@ function RecuperarPasswordContent() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        try {
+          sessionStorage.removeItem(RESET_TOKEN_SESSION_KEY);
+        } catch {}
         setStatusMsg(data.message);
       } else {
         setErrorMsg(data.error || 'El enlace ha caducado o no es válido.');
@@ -117,33 +145,60 @@ function RecuperarPasswordContent() {
         {token ? (
           <form onSubmit={handleConfirmReset} className="space-y-4">
             <div>
-              <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+              <label htmlFor="reset-new-password" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
                 {isEnglish ? 'New password' : 'Nueva contraseña'}
               </label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-[16px]"
-              />
+              <div className="relative">
+                <input
+                  id="reset-new-password"
+                  type={showNewPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full min-h-[48px] px-4 pr-20 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-[16px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword((v) => !v)}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[44px] px-2.5 text-[13px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                >
+                  {showNewPassword ? (isEnglish ? 'Hide' : 'Ocultar') : isEnglish ? 'Show' : 'Mostrar'}
+                </button>
+              </div>
+              <p className="text-[12px] text-[var(--text-muted)] mt-1">
+                {isEnglish ? 'Minimum 8 characters, at least 1 letter and 1 number.' : 'Mínimo 8 caracteres, incluyendo al menos una letra y un número.'}
+              </p>
             </div>
 
             <div>
-              <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+              <label htmlFor="reset-confirm-password" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
                 {isEnglish ? 'Confirm password' : 'Repetir contraseña'}
               </label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-[16px]"
-              />
+              <div className="relative">
+                <input
+                  id="reset-confirm-password"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full min-h-[48px] px-4 pr-20 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-[16px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((v) => !v)}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[44px] px-2.5 text-[13px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                >
+                  {showConfirmPassword ? (isEnglish ? 'Hide' : 'Ocultar') : isEnglish ? 'Show' : 'Mostrar'}
+                </button>
+              </div>
             </div>
 
             {errorMsg && (
@@ -154,7 +209,7 @@ function RecuperarPasswordContent() {
             {statusMsg && (
               <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[13px] font-medium text-[var(--status-emerald)] space-y-2">
                 <p>{statusMsg}</p>
-                <Link href={`/login${queryParam}`} className="inline-block font-medium underline">
+                <Link href={loginHref} className="inline-block font-medium underline">
                   {isEnglish ? 'Go to Sign in →' : 'Ir a Iniciar sesión →'}
                 </Link>
               </div>
@@ -171,12 +226,14 @@ function RecuperarPasswordContent() {
         ) : (
           <form onSubmit={handleRequestReset} className="space-y-4">
             <div>
-              <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+              <label htmlFor="reset-email" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
                 {isEnglish ? 'Email address' : 'Correo electrónico'}
               </label>
               <input
+                id="reset-email"
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="tu@email.com"
@@ -186,6 +243,7 @@ function RecuperarPasswordContent() {
 
             <TurnstileWidget
               onTokenChange={setTurnstileToken}
+              resetKey={turnstileResetKey}
               className="flex justify-center"
             />
 
@@ -211,7 +269,7 @@ function RecuperarPasswordContent() {
         )}
 
         <p className="text-center text-[13px] text-[var(--text-muted)]">
-          <Link href={`/login${queryParam}`} className="font-medium text-[var(--accent-primary)] hover:underline">
+          <Link href={loginHref} className="font-medium text-[var(--accent-primary)] hover:underline">
             ← {isEnglish ? 'Back to Sign in' : 'Volver a Iniciar sesión'}
           </Link>
         </p>

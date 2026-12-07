@@ -6,73 +6,147 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import pool from '@/lib/db';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { extractAnnualSalaryEur } from '@/lib/salary';
 
 export const revalidate = 7200; // 2 horas
 
 export const metadata: Metadata = {
   title: 'Alertas de Mercado IT [2026] | Cambios de Demanda y Salarios en España',
-  description: 'Monitoriza en tiempo real las variaciones del mercado laboral IT: tecnologías en alza, ciudades con mayor crecimiento de vacantes y variaciones salariales.',
+  description: 'Monitoriza las variaciones semanales reales del mercado laboral IT: tecnologías en alza, teletrabajo y sueldos detectados en España.',
   alternates: {
     canonical: `${BASE_URL}/alertas-mercado`,
   },
   openGraph: {
     title: 'Alertas de Mercado IT [2026] | Tendencias de Empleo',
-    description: 'Alertas objetivas sobre subidas de demanda salarial y vacantes tecnológicas en España.',
+    description: 'Alertas objetivas calculadas sobre vacantes reales publicadas en España.',
     url: `${BASE_URL}/alertas-mercado`,
   }
 };
 
+interface DynamicMarketAlert {
+  id: number;
+  badge: string;
+  title: string;
+  description: string;
+  tech: string;
+  date: string;
+}
+
 async function getMarketAlertsData() {
   const client = await pool.connect();
   try {
-    const totalJobsRes = await client.query(`SELECT COUNT(*) as total FROM jobs WHERE is_active = TRUE`);
-    const totalJobs = parseInt(totalJobsRes.rows[0]?.total || '0', 10);
+    const activeMod = `is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))`;
+    const [totalJobsRes, remoteRes, weeklyRowsRes] = await Promise.all([
+      client.query(`SELECT COUNT(*) as total FROM jobs WHERE ${activeMod}`),
+      client.query(`SELECT COUNT(*) as remote FROM jobs WHERE ${activeMod} AND (work_mode = 'remote' OR location ILIKE '%remoto%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%remote%')`),
+      client.query(`
+        SELECT title, salary, salary_min, salary_max, salary_currency, location, work_mode, created_at
+        FROM jobs
+        WHERE ${activeMod}
+          AND created_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)
+        ORDER BY created_at DESC
+        LIMIT 1200
+      `),
+    ]);
 
-    const remoteRes = await client.query(`SELECT COUNT(*) as remote FROM jobs WHERE is_active = TRUE AND (location ILIKE '%remoto%' OR location ILIKE '%teletrabajo%')`);
+    const totalJobs = parseInt(totalJobsRes.rows[0]?.total || '0', 10);
     const remoteJobs = parseInt(remoteRes.rows[0]?.remote || '0', 10);
+    const remotePct = totalJobs > 0 ? Math.round((remoteJobs / totalJobs) * 100) : 0;
+
+    const nowMs = Date.now();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const stackCounts7d: Record<string, { label: string; slug: string; cur: number; prev: number }> = {
+      python: { label: 'Python / AI', slug: 'python', cur: 0, prev: 0 },
+      react: { label: 'React / Frontend', slug: 'react', cur: 0, prev: 0 },
+      java: { label: 'Java / Backend', slug: 'java', cur: 0, prev: 0 },
+      aws: { label: 'AWS / Cloud', slug: 'aws', cur: 0, prev: 0 },
+      docker: { label: 'Docker / Kubernetes', slug: 'docker', cur: 0, prev: 0 },
+    };
+
+    const salariesRecent: number[] = [];
+    let remote7d = 0;
+    let total7d = 0;
+
+    for (const row of weeklyRowsRes.rows || []) {
+      const createdMs = row.created_at ? new Date(row.created_at).getTime() : 0;
+      const isLast7d = nowMs - createdMs <= sevenDaysMs;
+      const titleLower = String(row.title || '').toLowerCase();
+
+      if (isLast7d) {
+        total7d++;
+        const loc = `${row.location || ''} ${row.work_mode || ''}`.toLowerCase();
+        if (row.work_mode === 'remote' || loc.includes('remoto') || loc.includes('teletrabajo') || loc.includes('remote')) {
+          remote7d++;
+        }
+        const eur = extractAnnualSalaryEur(row, { minEur: 14000, maxEur: 180000 });
+        if (eur !== null) salariesRecent.push(eur);
+      }
+
+      const bucket = isLast7d ? 'cur' : 'prev';
+      if (titleLower.includes('python')) stackCounts7d.python[bucket]++;
+      if (titleLower.includes('react')) stackCounts7d.react[bucket]++;
+      if (/\bjava\b/.test(titleLower)) stackCounts7d.java[bucket]++;
+      if (titleLower.includes('aws')) stackCounts7d.aws[bucket]++;
+      if (titleLower.includes('docker') || titleLower.includes('kubernetes')) stackCounts7d.docker[bucket]++;
+    }
+
+    const alerts: DynamicMarketAlert[] = [];
+    const sortedStacks = Object.values(stackCounts7d)
+      .filter((s) => s.cur > 0)
+      .sort((a, b) => (b.cur - b.prev) - (a.cur - a.prev));
+
+    if (sortedStacks.length > 0) {
+      const top = sortedStacks[0];
+      const deltaPct = top.prev > 0 ? Math.round(((top.cur - top.prev) / top.prev) * 100) : null;
+      alerts.push({
+        id: 1,
+        badge: '🚀 Tendencia semanal',
+        title: deltaPct !== null && deltaPct > 0
+          ? `${top.label} registra +${deltaPct}% en los últimos 7 días (${top.cur} nuevas vacantes)`
+          : `${top.label} lidera la actividad reciente con ${top.cur} nuevas vacantes`,
+        description: `Actividad medida sobre ofertas activas y moderadas publicadas durante la última semana frente a los 7 días anteriores.`,
+        tech: top.slug,
+        date: 'Últimos 7 días',
+      });
+    }
+
+    if (salariesRecent.length > 0) {
+      const avgSal = Math.round(salariesRecent.reduce((a, b) => a + b, 0) / salariesRecent.length);
+      alerts.push({
+        id: 2,
+        badge: '💰 Referencia salarial',
+        title: `Media salarial semanal observada: ${avgSal.toLocaleString('es-ES')}€ brutos anuales`,
+        description: `Calculado en euros anuales (con conversión FX automática) sobre ${salariesRecent.length} vacantes con banda salarial publicada en los últimos 7 días.`,
+        tech: 'informatica-tecnologia',
+        date: 'Últimos 7 días',
+      });
+    }
+
+    if (total7d > 0) {
+      const rem7dPct = Math.round((remote7d / total7d) * 100);
+      alerts.push({
+        id: 3,
+        badge: '📍 Teletrabajo',
+        title: `El ${rem7dPct}% de las vacantes publicadas esta semana permiten trabajo remoto`,
+        description: `De ${total7d} ofertas recientes en los últimos 7 días, ${remote7d} incluyen modalidad 100% remota o teletrabajo.`,
+        tech: 'informatica-tecnologia-remoto',
+        date: 'Últimos 7 días',
+      });
+    }
 
     return {
       totalJobs,
-      remotePct: totalJobs > 0 ? Math.round((remoteJobs / totalJobs) * 100) : 40,
-      updatedDate: new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })
+      remotePct,
+      updatedDate: new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }),
+      alerts,
     };
   } catch (error) {
     console.error("Error fetching market alerts data:", error);
-    return { totalJobs: 2500, remotePct: 42, updatedDate: 'Reciente' };
+    return { totalJobs: 0, remotePct: 0, updatedDate: 'Reciente', alerts: [] as DynamicMarketAlert[] };
   } finally {
     client.release();
   }
 }
-
-const STATIC_ALERTS = [
-  {
-    id: 1,
-    type: 'surge',
-    badge: '🚀 Crecimiento Fuerte',
-    title: 'La demanda de perfiles de IA & RAG sube un +45% este mes',
-    description: 'FastAPI, LangChain y Vector DBs registran un incremento récord de ofertas en Madrid y Barcelona.',
-    tech: 'python',
-    date: 'Hace 2 días'
-  },
-  {
-    id: 2,
-    type: 'salary',
-    badge: '💰 Subida Salarial',
-    title: 'El salario medio Senior de Kubernetes alcanza los 62.000€ en España',
-    description: 'Los ingenieros de Platform Engineering y CKA experimentan un aumento del 12% en bandas salariales ofertadas.',
-    tech: 'kubernetes',
-    date: 'Hace 4 días'
-  },
-  {
-    id: 3,
-    type: 'city',
-    badge: '📍 Nueva Sede Tech',
-    title: 'Málaga y Las Palmas lideran la apertura de hubs de teletrabajo',
-    description: 'Un 65% de las nuevas contrataciones en estas ciudades ofrecen contrato remoto 100% internacional.',
-    tech: 'remoto',
-    date: 'Hace 6 días'
-  }
-];
 
 export default async function MarketAlertsPage() {
   const marketStats = await getMarketAlertsData();
@@ -140,7 +214,11 @@ export default async function MarketAlertsPage() {
               Últimas Alertas Detectadas
             </h2>
 
-            {STATIC_ALERTS.map((alert) => (
+            {marketStats.alerts.length === 0 ? (
+              <div className="ledger-card p-6 text-[14px] text-[var(--text-secondary)]">
+                No hay suficientes ofertas publicadas en la ventana de los últimos 14 días para emitir nuevas señales estadísticas.
+              </div>
+            ) : marketStats.alerts.map((alert) => (
               <div key={alert.id} className="ledger-card p-6 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[13px] font-medium px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--border-subtle)]">
@@ -159,7 +237,7 @@ export default async function MarketAlertsPage() {
 
                 <div className="pt-2">
                   <Link href={`/trabajos/${alert.tech}`} className="link-arrow text-[14px] font-medium min-h-[44px] inline-flex items-center">
-                    Ver ofertas relacionadas con {alert.tech} &rarr;
+                    Ver ofertas relacionadas →
                   </Link>
                 </div>
               </div>

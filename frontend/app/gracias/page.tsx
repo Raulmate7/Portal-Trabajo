@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: '¡Suscripción Confirmada! | Portal Trabajo IT',
+  title: '¡Suscripción Confirmada!',
   description: 'Gracias por suscribirte a nuestras alertas de empleo.',
   robots: { index: false, follow: false },
 };

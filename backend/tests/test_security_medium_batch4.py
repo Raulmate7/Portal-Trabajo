@@ -58,23 +58,12 @@ class TestSecurityMediumBatch4(unittest.TestCase):
         self.assertTrue(_is_public_ip("93.184.216.34"))
         self.assertTrue(_is_public_ip("2606:4700:4700::1111"))
 
-    def test_mode_b_rollback_rejects_unconfined_backup_paths_and_symlinks(self):
-        with tempfile.TemporaryDirectory() as outside_dir, tempfile.TemporaryDirectory() as forensics_dir:
-            outside_file = Path(outside_dir) / "outside_backup.py"
-            outside_file.write_text("def get_wwr_jobs():\n    return []\n", encoding="utf-8")
-
-            link_in_forensics = Path(forensics_dir) / "sym_backup.py"
-            link_in_forensics.symlink_to(outside_file)
-
-            conn = _DummyConn(
-                [
-                    (1, json.dumps({"source": "WeWorkRemotely", "rel_path": "scrapers/wwr.py", "backup_path": str(outside_file)})),
-                    (2, json.dumps({"source": "WeWorkRemotely", "rel_path": "scrapers/wwr.py", "backup_path": str(link_in_forensics)})),
-                ]
-            )
-            with patch.object(maintainer, "_forensics_dir", return_value=Path(forensics_dir)):
-                rolled = maintainer._rollback_failed_mode_b_if_needed(conn, {"WeWorkRemotely"})
-                self.assertEqual(rolled, [])
+    def test_mode_b_rollback_dead_code_removed(self):
+        self.assertFalse(hasattr(maintainer, "_rollback_failed_mode_b_if_needed"))
+        svc = (REPO_ROOT / "scripts" / "systemd" / "portal-agents.service").read_text(encoding="utf-8")
+        rw_lines = [ln for ln in svc.splitlines() if ln.startswith("ReadWritePaths=")]
+        self.assertTrue(rw_lines)
+        self.assertNotIn("/var/www/proyecto_empleo/backend", rw_lines[0])
 
     def test_legacy_db_proxy_and_retired_workflows_removed(self):
         self.assertFalse((REPO_ROOT / "db_proxy.php").exists())
@@ -83,7 +72,7 @@ class TestSecurityMediumBatch4(unittest.TestCase):
 
     def test_retention_cleanup_covers_revoked_tokens_and_mysql_grants(self):
         sql_blob = "\n".join(sql for _, sql in cleanup_retention.RETENTION_TASKS)
-        self.assertIn("INTERVAL 180 DAY", sql_blob)
+        self.assertIn("INTERVAL 30 DAY", sql_blob)
         self.assertNotIn("INTERVAL '180 days'", sql_blob)
         self.assertIn("DELETE FROM revoked_admin_sessions", sql_blob)
         self.assertIn("DELETE FROM revoked_magic_tokens", sql_blob)
@@ -91,9 +80,9 @@ class TestSecurityMediumBatch4(unittest.TestCase):
         self.assertIn("DELETE FROM admin_trusted_devices", sql_blob)
 
         grants = (REPO_ROOT / "backend" / "sql" / "least_privilege_users.sql").read_text(encoding="utf-8")
-        self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE ON subscribers TO 'portal_agents'", grants)
-        self.assertIn("GRANT SELECT, DELETE ON revoked_admin_sessions TO 'portal_agents'", grants)
-        self.assertIn("GRANT SELECT, DELETE ON revoked_magic_tokens TO 'portal_agents'", grants)
+        self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.subscribers TO 'portal_agents'", grants)
+        self.assertIn("GRANT SELECT, DELETE ON portal_empleo.revoked_admin_sessions TO 'portal_agents'", grants)
+        self.assertIn("GRANT SELECT, DELETE ON portal_empleo.revoked_magic_tokens TO 'portal_agents'", grants)
 
     def test_scrapy_limits_and_pipeline_ssrf_filter(self):
         self.assertLessEqual(getattr(scrapy_settings, "DOWNLOAD_MAXSIZE", 99999999), 5 * 1024 * 1024)

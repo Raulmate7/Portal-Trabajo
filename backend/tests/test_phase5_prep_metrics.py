@@ -91,7 +91,7 @@ class TestPhase5PrepMetrics(unittest.TestCase):
         sql_text = (REPO_ROOT / "backend" / "sql" / "least_privilege_users.sql").read_text(encoding="utf-8")
 
         self.assertIn("CREATE USER IF NOT EXISTS 'portal_analyst'@'127.0.0.1'", sql_text)
-        self.assertIn("GRANT SELECT ON payments_ledger TO 'portal_agents'@'127.0.0.1';", sql_text)
+        self.assertIn("GRANT SELECT ON portal_empleo.payments_ledger TO 'portal_agents'@'127.0.0.1';", sql_text)
         self.assertNotIn("INSERT, UPDATE ON payments_ledger", sql_text)
 
         analyst_section = sql_text.split("'portal_analyst'@'127.0.0.1'", 1)[1]

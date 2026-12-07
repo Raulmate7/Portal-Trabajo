@@ -50,7 +50,7 @@ export async function GET() {
             priority: 0.78,
           });
         }
-        if (Number(r.remote_pct || 0) > 0 && Number(r.active_count || 0) >= 10) {
+        if (Math.round((Number(r.active_count || 0) * Number(r.remote_pct || 0)) / 100) >= 5) {
           const remUrl = `${BASE_URL}/empresas-remotas/${r.slug}`;
           if (!seen.has(remUrl)) {
             seen.add(remUrl);

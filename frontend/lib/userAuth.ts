@@ -10,83 +10,14 @@ export function getUserSessionCookieName(): string {
 }
 const SHORT_SESSION_MS = 24 * 60 * 60 * 1000; // 24 horas
 const LONG_SESSION_MS = 30 * 24 * 60 * 60 * 1000; // 30 días
-let userTablesReady = false;
 
 /**
  * Garantiza de forma automática e idempotente que las tablas de usuario existan en MySQL
  * (compatible con db_proxy.php gracias a CREATE TABLE IF NOT EXISTS).
  */
 export async function ensureUserAuthTables(): Promise<void> {
-  if (userTablesReady) return;
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS users (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        uuid CHAR(36) UNIQUE NOT NULL,
-        email VARCHAR(255) UNIQUE NOT NULL,
-        password_hash VARCHAR(255) NOT NULL,
-        full_name VARCHAR(150) NULL,
-        role ENUM('candidate', 'company', 'recruiter') DEFAULT 'candidate',
-        email_verified BOOLEAN DEFAULT FALSE,
-        email_notifications_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-        email_consent_updated_at TIMESTAMP NULL,
-        privacy_policy_version VARCHAR(50) DEFAULT 'v2026.11',
-        consent_ip_hash VARCHAR(64) NULL,
-        session_version INT NOT NULL DEFAULT 1,
-        last_login_at TIMESTAMP NULL,
-        is_active BOOLEAN DEFAULT TRUE,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        INDEX idx_users_email_notif (email_notifications_enabled, is_active)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS user_sessions (
-        jti VARCHAR(64) PRIMARY KEY,
-        user_id INT NOT NULL,
-        ip_hash VARCHAR(64) NULL,
-        user_agent VARCHAR(255) NULL,
-        expires_at BIGINT NOT NULL,
-        revoked BOOLEAN DEFAULT FALSE,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        INDEX idx_user_sessions_user (user_id),
-        INDEX idx_user_sessions_expires (expires_at)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS user_password_resets (
-        token_hash VARCHAR(64) PRIMARY KEY,
-        user_id INT NOT NULL,
-        expires_at BIGINT NOT NULL,
-        used_at TIMESTAMP NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        INDEX idx_password_resets_user (user_id)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS user_saved_jobs (
-        user_id INT NOT NULL,
-        job_id VARCHAR(255) NOT NULL,
-        saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        PRIMARY KEY (user_id, job_id)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS user_email_verifications (
-        token_hash VARCHAR(64) PRIMARY KEY,
-        user_id INT NOT NULL,
-        email VARCHAR(255) NOT NULL,
-        expires_at BIGINT NOT NULL,
-        used_at TIMESTAMP NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        INDEX idx_email_verif_user (user_id),
-        INDEX idx_email_verif_expires (expires_at)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
-    userTablesReady = true;
-  } catch {
-    // Fallback tolerante durante build o entornos sin BD
-  }
+  // CAND-041: El esquema de auth vive exclusivamente en backend/consolidate_production_schema.py
+  return;
 }
 
 export interface AuthenticatedUser {
@@ -103,13 +34,15 @@ export interface AuthenticatedUser {
 }
 
 function getUserSessionSecret(): string {
+  const isProd = process.env.NODE_ENV === 'production';
   const secret =
     process.env.USER_SESSION_SECRET ||
-    (process.env.NODE_ENV === 'production' ? undefined : process.env.APP_SECRET);
+    (isProd ? undefined : process.env.APP_SECRET);
+  const minLen = isProd ? 32 : 16;
 
-  if (!secret || secret.trim().length < 16) {
+  if (!secret || secret.trim().length < minLen) {
     throw new Error(
-      'Configuración de seguridad de sesiones de usuario incompleta (se requiere USER_SESSION_SECRET o APP_SECRET).'
+      'Configuración de seguridad de sesiones de usuario incompleta (se requiere USER_SESSION_SECRET válido).'
     );
   }
   return secret.trim();
@@ -282,6 +215,13 @@ export async function createAndPersistUserSession(params: {
     [jti, params.userId, ipHash, ua, expiresAt]
   );
 
+  // CAND-041: Limpieza probabilística de sesiones caducadas o revocadas antiguas
+  if (Math.random() < 0.05) {
+    pool
+      .query('DELETE FROM user_sessions WHERE expires_at < $1 LIMIT 250', [Date.now()])
+      .catch(() => {});
+  }
+
   return { token, jti, expiresAt, maxAgeSeconds };
 }
 
@@ -346,7 +286,8 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
       sessionVersion: Number(row.session_version),
       jti: parsed.jti,
     };
-  } catch {
+  } catch (err) {
+    console.error('Error consultando sesión de usuario en MySQL:', err);
     return null;
   }
 }

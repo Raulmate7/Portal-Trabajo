@@ -302,7 +302,7 @@ def rollup_daily_analytics(conn: Any) -> dict[str, int]:
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO analytics_daily_pages (metric_date, path, route_group, views, unique_visitors, apply_clicks, cta_clicks)
+            INSERT INTO analytics_daily_pages (metric_date, path, route_group, views, unique_visitors, apply_clicks, cta_clicks, checkout_starts)
             SELECT
                 DATE(created_at) AS metric_date,
                 path,
@@ -310,7 +310,8 @@ def rollup_daily_analytics(conn: Any) -> dict[str, int]:
                 SUM(CASE WHEN event_type = 'pageview' THEN 1 ELSE 0 END) AS views,
                 COUNT(DISTINCT CASE WHEN event_type = 'pageview' THEN visitor_day_hash END) AS unique_visitors,
                 SUM(CASE WHEN event_type = 'apply_click' THEN 1 ELSE 0 END) AS apply_clicks,
-                SUM(CASE WHEN event_type = 'cta_click' THEN 1 ELSE 0 END) AS cta_clicks
+                SUM(CASE WHEN event_type = 'cta_click' THEN 1 ELSE 0 END) AS cta_clicks,
+                SUM(CASE WHEN event_type = 'checkout_start' THEN 1 ELSE 0 END) AS checkout_starts
             FROM analytics_events_raw
             WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 2 DAY)
             GROUP BY DATE(created_at), path
@@ -319,7 +320,8 @@ def rollup_daily_analytics(conn: Any) -> dict[str, int]:
                 views = GREATEST(views, VALUES(views)),
                 unique_visitors = GREATEST(unique_visitors, VALUES(unique_visitors)),
                 apply_clicks = VALUES(apply_clicks),
-                cta_clicks = VALUES(cta_clicks)
+                cta_clicks = VALUES(cta_clicks),
+                checkout_starts = GREATEST(checkout_starts, VALUES(checkout_starts))
             """
         )
         pages_rows = int(cur.rowcount or 0)

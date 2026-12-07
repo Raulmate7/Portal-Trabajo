@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { subscribeUser } from '@/app/actions';
 import { isSafeStripeRedirectUrl } from '@/lib/urlSafety';
-import { buildPayPalCheckoutUrl } from '@/lib/paypal';
+import TurnstileWidget from '@/components/TurnstileWidget';
 
 function InformeMercadoContent() {
   const searchParams = useSearchParams();
@@ -77,6 +77,8 @@ function InformeMercadoContent() {
   // Free report (lead magnet) states
   const [freeEmail, setFreeEmail] = useState('');
   const [freePrivacyAccepted, setFreePrivacyAccepted] = useState(false);
+  const [freeTurnstileToken, setFreeTurnstileToken] = useState('');
+  const [freeDownloadUrl, setFreeDownloadUrl] = useState('');
   const [freeLoading, setFreeLoading] = useState(false);
   const [freeSuccess, setFreeSuccess] = useState(false);
   const [freeError, setFreeError] = useState('');
@@ -85,6 +87,7 @@ function InformeMercadoContent() {
   const [paidEmail, setPaidEmail] = useState('');
   const [reportType, setReportType] = useState<'full' | 'enterprise'>('full');
   const [waiverAccepted, setWaiverAccepted] = useState(false);
+  const [paidTurnstileToken, setPaidTurnstileToken] = useState('');
   const [paidLoading, setPaidLoading] = useState(false);
   const [paidError, setPaidError] = useState('');
 
@@ -105,11 +108,17 @@ function InformeMercadoContent() {
     formData.append('pathname', '/informe-mercado-it');
     formData.append('tech_keywords', 'reporte_mercado_2026');
     formData.append('privacy_accepted', 'true');
+    if (freeTurnstileToken) {
+      formData.append('turnstileToken', freeTurnstileToken);
+    }
 
     try {
-      const res = await subscribeUser(formData);
+      const res: any = await subscribeUser(formData);
       if (res.success) {
         setFreeSuccess(true);
+        if (typeof res.downloadUrl === 'string' && res.downloadUrl.startsWith('/')) {
+          setFreeDownloadUrl(res.downloadUrl);
+        }
       } else {
         setFreeError(res.message);
       }
@@ -133,25 +142,25 @@ function InformeMercadoContent() {
     setPaidError('');
 
     try {
-      const amount = reportType === 'enterprise' ? 49 : 9.99;
-      const itemName = reportType === 'enterprise'
-        ? 'Informe de Mercado IT Custom Empresas (PDF)'
-        : 'Informe de Mercado IT Completo (PDF)';
-
-      const paypalUrl = buildPayPalCheckoutUrl({
-        amount,
-        itemName,
-        returnUrl: `${window.location.origin}/informe-mercado-it?paypal_success=true&type=${reportType}&email=${encodeURIComponent(paidEmail.trim())}`,
-        cancelUrl: `${window.location.origin}/informe-mercado-it?paypal_canceled=true`,
-        custom: `report_${reportType}_${paidEmail.trim()}`,
-        buyerEmail: paidEmail.trim(),
-        applyVat21: reportType === 'enterprise',
-        requireBillingAddress: true,
+      const response = await fetch('/api/checkout/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: paidEmail.trim(),
+          type: reportType,
+          waiver_accepted: true,
+          turnstileToken: paidTurnstileToken,
+        }),
       });
-
-      window.location.href = paypalUrl;
+      const data = await response.json().catch(() => ({}));
+      if (response.ok && data?.url && isSafeStripeRedirectUrl(data.url)) {
+        window.location.href = data.url;
+        return;
+      }
+      setPaidError(data?.error || 'No se pudo iniciar la pasarela de pago en Stripe.');
+      setPaidLoading(false);
     } catch (err) {
-      setPaidError('Error al redirigir a la pasarela de PayPal.');
+      setPaidError('Error al redirigir a la pasarela de Stripe.');
       setPaidLoading(false);
     }
   }
@@ -224,8 +233,16 @@ function InformeMercadoContent() {
 
           <div className="pt-6 border-t border-[var(--border-subtle)] mt-6">
             {freeSuccess ? (
-              <div className="p-4 bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[var(--status-emerald)] rounded-[var(--r-md)] text-center text-[14px] font-medium">
-                Suscrito con éxito. Revisa tu bandeja de entrada para descargar el informe básico.
+              <div className="p-4 bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[var(--status-emerald)] rounded-[var(--r-md)] text-center text-[14px] font-medium space-y-3">
+                <p>Suscrito con éxito. Revisa tu bandeja de entrada para confirmar tu correo y descargar el informe resumido en PDF.</p>
+                {freeDownloadUrl && (
+                  <a
+                    href={freeDownloadUrl}
+                    className="btn-primary inline-flex items-center justify-center min-h-[44px] px-4 text-[13px]"
+                  >
+                    Descargar Resumen PDF →
+                  </a>
+                )}
               </div>
             ) : (
               <form onSubmit={handleFreeSubmit} className="space-y-3.5">
@@ -263,6 +280,8 @@ function InformeMercadoContent() {
                   <p><strong>Destinatarios:</strong> Plataforma de envío (Resend). No se ceden datos a terceros.</p>
                   <p><strong>Derechos:</strong> Baja inmediata en cada email o en <a href="mailto:contacto@portalempleoit.com" className="text-[var(--accent-primary)] underline">contacto@portalempleoit.com</a> (+ info en <Link href="/privacy" className="text-[var(--accent-primary)] underline">Política de Privacidad</Link>).</p>
                 </div>
+
+                <TurnstileWidget onTokenChange={setFreeTurnstileToken} className="flex justify-center" />
 
                 <button
                   type="submit"
@@ -372,16 +391,18 @@ function InformeMercadoContent() {
                     className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] bg-[var(--bg-surface)] accent-[var(--accent-primary)] cursor-pointer shrink-0"
                   />
                   <label htmlFor="waiver-report" className="text-[13px] text-[var(--text-secondary)] leading-snug cursor-pointer">
-                    Solicito la entrega y descarga inmediata del informe digital en PDF y <strong className="text-[var(--text-primary)] font-medium">renuncio expresamente a mi derecho de desistimiento de 14 días</strong> al iniciar la descarga (Art. 103.m TRLGDCU). Acepto las <Link href="/aviso-legal" target="_blank" className="text-[var(--accent-primary)] underline">Condiciones de Contratación</Link> y la <Link href="/privacy" target="_blank" className="text-[var(--accent-primary)] underline">Política de Privacidad</Link>. Precios finales con IVA incluido.
+                    Solicito la entrega y descarga inmediata del informe digital en PDF y <strong className="text-[var(--text-primary)] font-medium">renuncio expresamente a mi derecho de desistimiento de 14 días</strong> al iniciar la descarga (Art. 103.m TRLGDCU). Acepto las <Link href="/aviso-legal" target="_blank" className="text-[var(--accent-primary)] underline">Condiciones de Contratación</Link> y la <Link href="/privacy" target="_blank" className="text-[var(--accent-primary)] underline">Política de Privacidad</Link>. {reportType === 'enterprise' ? 'Precio sujeto a +21% IVA aplicable en Stripe.' : 'Precio final con IVA incluido.'}
                   </label>
                 </div>
+
+                <TurnstileWidget onTokenChange={setPaidTurnstileToken} className="flex justify-center" />
 
                 <button
                   type="submit"
                   disabled={paidLoading}
-                  className="w-full min-h-[48px] bg-[#0070ba] hover:bg-[#003087] text-white font-medium rounded-[var(--r-btn)] transition-colors text-[14px] disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2"
+                  className="btn-primary w-full min-h-[48px] font-medium text-[14px] disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2"
                 >
-                  {paidLoading ? 'Redirigiendo a PayPal...' : `Pagar con PayPal (${reportType === 'full' ? '9,99€ IVA incl.' : '49€ + IVA'}) →`}
+                  {paidLoading ? 'Redirigiendo a Stripe...' : `Pagar con Stripe (${reportType === 'full' ? '9,99€ IVA incl.' : '49€ + IVA'}) →`}
                 </button>
               </form>
             )}

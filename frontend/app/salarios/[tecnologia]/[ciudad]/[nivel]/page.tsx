@@ -6,7 +6,8 @@ import SalaryReportView from '@/components/SalaryReportView';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import { getJobSlug } from '@/lib/slug';
-import { TECH_DETAILS, DISPLAY_CITIES, DISPLAY_LEVELS } from '@/lib/salarios';
+import { TECH_DETAILS, DISPLAY_CITIES, DISPLAY_LEVELS, getTechSalaryTitleFilter } from '@/lib/salarios';
+import { computeSalaryStatsSummary } from '@/lib/salary';
 
 export const revalidate = 3600; // Cache 1 hora
 
@@ -22,16 +23,17 @@ async function getSalaryStatsForTechCityAndLevel(techSlug: string, citySlug: str
   let client;
   try {
     client = await pool.connect();
+    const titleFilter = getTechSalaryTitleFilter(techSlug, techInfo.label, 1);
     let sql = `
-      SELECT salary
+      SELECT salary, salary_min, salary_max, salary_currency
       FROM jobs
-      WHERE salary IS NOT NULL 
-        AND salary != 'Consultar'
-        AND salary != ''
-        AND title ILIKE $1
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
+        AND ${titleFilter.clause}
     `;
-    const params = [`%${techInfo.label}%`];
-    let paramIndex = 2;
+    const params: string[] = [...titleFilter.params];
+    let paramIndex = titleFilter.nextParamIndex;
 
     if (citySlug === 'remoto') {
       sql += ` AND (location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3})`;
@@ -53,62 +55,7 @@ async function getSalaryStatsForTechCityAndLevel(techSlug: string, citySlug: str
     params.push(...levelInfo.keywords.map(k => `%${k}%`));
 
     const result = await client.query(sql, params);
-    const rows = result.rows;
-
-    const salaries: number[] = [];
-
-    for (const row of rows) {
-      const salaryStr = (row.salary || '').toString();
-      const cleanStr = salaryStr.replace(/\./g, '').replace(/,/g, '.').replace(/\s/g, '');
-      const numbers = cleanStr.match(/\d+(\.\d+)?/g);
-      if (!numbers || numbers.length === 0) continue;
-
-      const parsedNums = numbers.map((n: string) => parseFloat(n)).filter((n: number) => !isNaN(n));
-
-      let val = 0;
-      if (parsedNums.length >= 2) {
-        val = (parsedNums[0] + parsedNums[1]) / 2;
-      } else if (parsedNums.length === 1) {
-        val = parsedNums[0];
-      }
-
-      if (val > 0 && val < 5000) val = val * 12;
-
-      if (val >= 15000 && val <= 150000) {
-        salaries.push(Math.round(val));
-      }
-    }
-
-    if (salaries.length === 0) {
-      return {
-        count: 0,
-        average: null,
-        median: null,
-        min: null,
-        max: null,
-        p25: null,
-        p75: null,
-      };
-    }
-
-    salaries.sort((a, b) => a - b);
-
-    const average = Math.round(salaries.reduce((a, b) => a + b, 0) / salaries.length);
-    const median = salaries[Math.floor(salaries.length / 2)];
-    const min = salaries[0];
-    const max = salaries[salaries.length - 1];
-    const p25 = salaries[Math.floor(salaries.length * 0.25)];
-    const p75 = salaries[Math.floor(salaries.length * 0.75)];
-
-    return {
-      count: salaries.length,
-      average,
-      median,
-      min,
-      max,
-      p25,
-      p75,
-    };
+    return computeSalaryStatsSummary(result.rows, { minEur: 15000, maxEur: 180000 });
   } catch (error) {
     console.error(`Error calculating salary stats for ${techSlug} in ${citySlug} for level ${levelSlug}:`, error);
     return null;
@@ -117,16 +64,17 @@ async function getSalaryStatsForTechCityAndLevel(techSlug: string, citySlug: str
   }
 }
 
-async function getRecentJobs(techLabel: string, citySlug: string, levelSlug: string) {
+async function getRecentJobs(techSlug: string, techLabel: string, citySlug: string, levelSlug: string) {
   const levelInfo = DISPLAY_LEVELS[levelSlug];
   if (!levelInfo) return [];
 
   let client;
   try {
     client = await pool.connect();
-    let sql = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max FROM jobs WHERE is_active = TRUE AND title ILIKE $1";
-    const params = [`%${techLabel}%`];
-    let paramIndex = 2;
+    const titleFilter = getTechSalaryTitleFilter(techSlug, techLabel, 1);
+    let sql = `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency FROM jobs WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected')) AND ${titleFilter.clause}`;
+    const params: string[] = [...titleFilter.params];
+    let paramIndex = titleFilter.nextParamIndex;
     
     if (citySlug === 'remoto') {
       sql += " AND (location ILIKE $2 OR location ILIKE $3 OR location ILIKE $4 OR location ILIKE $5)";
@@ -173,6 +121,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     return { title: 'Página no encontrada' };
   }
 
+  const stats = await getSalaryStatsForTechCityAndLevel(techSlug, citySlug, levelSlug);
   const locText = citySlug === 'remoto' ? 'en Remoto' : `en ${cityInfo.label}`;
   const title = `Sueldo de Programador ${techInfo.label} ${levelInfo.label} ${locText} [2026]`;
   const description = `¿Cuánto cobra un desarrollador ${techInfo.label} de nivel ${levelInfo.label.toLowerCase()} ${locText}? Rangos de sueldo, percentiles y vacantes activas.`;
@@ -180,6 +129,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title,
     description,
+    robots: {
+      index: Boolean(stats && stats.count >= 5),
+      follow: true,
+    },
     alternates: {
       canonical: `${BASE_URL}/salarios/${techSlug}/${citySlug}/${levelSlug}`,
     },
@@ -240,7 +193,7 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
   }
 
   const stats = await getSalaryStatsForTechCityAndLevel(techSlug, citySlug, levelSlug);
-  const recentJobs = await getRecentJobs(techInfo.label, citySlug, levelSlug);
+  const recentJobs = await getRecentJobs(techSlug, techInfo.label, citySlug, levelSlug);
 
   const locText = citySlug === 'remoto' ? 'en Remoto' : `en ${cityInfo.label}`;
 
@@ -252,18 +205,14 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
     { label: levelInfo.label }
   ];
 
-  // Cálculo de percentiles con fallback escalado por tecnología, ubicación y nivel
-  const factor = cityInfo.factor;
-  const levelFactor = levelInfo.factor;
-  const baseAvg = techInfo.baseAvg * levelFactor;
-  
-  const avg = stats && stats.count >= 3 ? stats.average : Math.round(baseAvg * factor);
-  const med = stats && stats.count >= 3 ? stats.median : Math.round(baseAvg * 0.96 * factor);
-  const minVal = stats && stats.count >= 3 ? stats.min : Math.round(baseAvg * 0.75 * factor);
-  const maxVal = stats && stats.count >= 3 ? stats.max : Math.round(baseAvg * 1.35 * factor);
-  const p25Val = stats && stats.count >= 3 ? stats.p25 : Math.round(baseAvg * 0.88 * factor);
-  const p75Val = stats && stats.count >= 3 ? stats.p75 : Math.round(baseAvg * 1.15 * factor);
-  const totalCount = stats && stats.count > 0 ? stats.count : 0;
+  const hasSample = Boolean(stats && stats.count >= 3 && stats.average !== null);
+  const avg = hasSample && stats ? stats.average : null;
+  const med = hasSample && stats ? stats.median : null;
+  const minVal = hasSample && stats ? stats.min : null;
+  const maxVal = hasSample && stats ? stats.max : null;
+  const p25Val = hasSample && stats ? stats.p25 : null;
+  const p75Val = hasSample && stats ? stats.p75 : null;
+  const totalCount = stats?.count ?? 0;
 
   const dynamicMarketText = `El mercado de trabajo para desarrolladores de ${techInfo.label} ${locText} se encuentra en una fase de ${
     citySlug === 'remoto' 
@@ -277,21 +226,6 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
         : 'alta competencia y salarios muy atractivos, donde la capacidad de arquitectura, liderazgo técnico y comunicación directa de valor marca la diferencia.'
   }`;
 
-  const rangePercent = minVal && maxVal && avg
-    ? Math.round(((avg - minVal) / (maxVal - minVal)) * 100)
-    : 50;
-
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href ? `${BASE_URL}${item.href}` : undefined
-    }))
-  };
-
   const faqJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
@@ -301,7 +235,9 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
         name: `¿Cuál es el salario medio de un programador ${techInfo.label} ${levelInfo.label} ${locText}?`,
         acceptedAnswer: {
           '@type': 'Answer',
-          text: `El salario medio de un programador ${techInfo.label} ${levelInfo.label} ${locText} es de aproximadamente ${formatEur(avg)} brutos anuales.`
+          text: hasSample && avg !== null
+            ? `El salario medio de un programador ${techInfo.label} ${levelInfo.label} ${locText} es de ${formatEur(avg)} brutos anuales, según ${totalCount} ofertas activas con salario publicado.`
+            : `Actualmente no hay muestra suficiente (${totalCount} ofertas activas con salario publicado; mínimo 3 requeridas) para calcular una media verificada de ${techInfo.label} ${levelInfo.label} ${locText}.`
         }
       },
       {
@@ -309,7 +245,9 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
         name: `¿Cuánto puede ganar como mínimo y máximo un perfil ${levelInfo.label} de ${techInfo.label} ${locText}?`,
         acceptedAnswer: {
           '@type': 'Answer',
-          text: `El rango salarial estimado va desde un mínimo de ${formatEur(minVal)} hasta los ${formatEur(maxVal)} brutos al año.`
+          text: hasSample && minVal !== null && maxVal !== null
+            ? `El rango salarial verificado va desde ${formatEur(minVal)} hasta los ${formatEur(maxVal)} brutos al año.`
+            : `Los percentiles mínimo y máximo se publican automáticamente en cuanto la muestra alcance al menos 3 ofertas activas con sueldo declarado.`
         }
       },
       {
@@ -360,7 +298,7 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
               <Link
                 key={cKey}
                 href={`/salarios/${techSlug}/${cKey}/${levelSlug}`}
-                className={`min-h-[36px] px-3 py-1 rounded-[var(--r-sm)] text-[13px] font-medium inline-flex items-center transition-colors border ${
+                className={`min-h-[44px] px-3 py-1 rounded-[var(--r-sm)] text-[13px] font-medium inline-flex items-center transition-colors border ${
                   isActive
                     ? 'bg-[var(--accent-primary)] text-[var(--p-action-ink)] border-transparent'
                     : 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
@@ -379,17 +317,13 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }}
-      />
-      <script
-        type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }}
       />
       <SalaryReportView
         breadcrumbItems={breadcrumbItems}
         eyebrow={`SALARIO ${levelInfo.label.toUpperCase()} · ${cityInfo.label.toUpperCase()}`}
         title={`Sueldo ${techInfo.label} ${levelInfo.label} ${locText}`}
-        subtitle={`Retribución salarial específica para ${techInfo.label} ${levelInfo.label} ${locText}: rangos estimados, percentiles y vacantes activas.`}
+        subtitle={`Retribución salarial específica para ${techInfo.label} ${levelInfo.label} ${locText}: rangos verificados, percentiles y vacantes activas.`}
         avg={avg}
         med={med}
         p25={p25Val}
@@ -398,9 +332,9 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
         maxVal={maxVal}
         totalCount={totalCount}
         sampleNote={
-          totalCount > 0
-            ? `Calculado sobre ${totalCount} ofertas de nivel ${levelInfo.label.toLowerCase()} localizadas`
-            : `Estimación basada en el factor ${levelInfo.label} y coste de vida local`
+          hasSample
+            ? `Calculado sobre ${totalCount} ofertas activas de nivel ${levelInfo.label.toLowerCase()}`
+            : `Muestra insuficiente (${totalCount} ofertas activas con sueldo; mínimo 3 requeridas)`
         }
         techLabel={techInfo.label}
         techSlug={techSlug}
@@ -410,8 +344,12 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
         faqTitle={`Preguntas frecuentes sobre el sueldo ${techInfo.label} ${levelInfo.label}`}
         faqs={[
           {
-            question: `¿Es ${formatEur(avg)} un salario competitivo para ${techInfo.label} ${levelInfo.label} ${locText}?`,
-            answer: `Sí, se sitúa dentro del rango habitual del sector IT en España para profesionales con esta experiencia en ${cityInfo.label}.`,
+            question: hasSample && avg !== null
+              ? `¿Es ${formatEur(avg)} un salario competitivo para ${techInfo.label} ${levelInfo.label} ${locText}?`
+              : `¿Cómo evoluciona el sueldo de ${techInfo.label} ${levelInfo.label} ${locText}?`,
+            answer: hasSample && avg !== null
+              ? `Sí, se sitúa dentro del rango habitual verificado en el sector IT en España para profesionales con esta experiencia en ${cityInfo.label}.`
+              : `La banda salarial depende del tipo de empresa, tamaño del equipo e inglés; publicaremos percentiles concretos en cuanto haya al menos 3 ofertas activas con salario publicado.`,
           },
           {
             question: '¿Cómo aumentar el rango salarial en este nivel?',

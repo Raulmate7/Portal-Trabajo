@@ -431,8 +431,8 @@ export default function MetricasClient() {
                   </select>
                 </div>
                 <a
-                  href={`/api/admin/metricas?range=${encodeURIComponent(range)}&export=csv_pages`}
-                  className="btn-secondary min-h-[40px] px-3.5 inline-flex items-center text-[13px]"
+                  href={`/api/admin/metricas?range=${encodeURIComponent(range)}&routeGroup=${encodeURIComponent(routeGroup)}&export=csv_pages`}
+                  className="btn-secondary min-h-[44px] px-3.5 inline-flex items-center text-[13px]"
                 >
                   ⬇ Exportar CSV
                 </a>
@@ -635,8 +635,8 @@ export default function MetricasClient() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-base font-medium">Libro Contable (`payments_ledger`)</h2>
                   <a
-                    href="/api/admin/metricas?export=csv_ledger"
-                    className="btn-secondary min-h-[40px] px-3.5 inline-flex items-center text-[13px]"
+                    href={`/api/admin/metricas?range=${encodeURIComponent(range)}&export=csv_ledger`}
+                    className="btn-secondary min-h-[44px] px-3.5 inline-flex items-center text-[13px]"
                   >
                     ⬇ Exportar CSV Fiscal
                   </a>

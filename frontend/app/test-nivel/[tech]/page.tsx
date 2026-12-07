@@ -55,23 +55,22 @@ export default function TestRunnerPage() {
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       {/* Operate Header */}
-      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
-        <div className="wrap max-w-3xl">
-          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-3">
-            {quiz.slug}
-          </span>
-          <h1 className="text-3xl font-medium text-[var(--text-primary)] mb-2">{quiz.name}</h1>
-          <p className="text-[var(--text-secondary)] text-[15px]">{quiz.description}</p>
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap max-w-3xl space-y-4">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Tests de Nivel', href: '/test-nivel' },
+            { label: quiz.name }
+          ]} />
+          <div>
+            <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-3">
+              {quiz.slug}
+            </span>
+            <h1 className="text-3xl font-medium text-[var(--text-primary)] mb-2">{quiz.name}</h1>
+            <p className="text-[var(--text-secondary)] text-[15px]">{quiz.description}</p>
+          </div>
         </div>
       </header>
-
-      <div className="wrap max-w-3xl pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Tests de Nivel', href: '/test-nivel' },
-          { label: quiz.name }
-        ]} />
-      </div>
 
       <div className="wrap max-w-3xl py-8 space-y-6">
         
@@ -105,6 +104,40 @@ export default function TestRunnerPage() {
                 Repetir Test
               </button>
             </div>
+
+            <div className="text-left pt-6 border-t border-[var(--border-subtle)] space-y-4">
+              <h3 className="text-lg font-medium text-[var(--text-primary)]">Revisión de Respuestas</h3>
+              {quiz.questions.map((q, idx) => {
+                const chosen = selectedAnswers[q.id];
+                const isCorrect = chosen === q.correctAnswer;
+                return (
+                  <div
+                    key={q.id}
+                    className={`p-4 rounded-[var(--r-md)] border ${
+                      isCorrect
+                        ? 'bg-[var(--status-emerald-tint)]/30 border-[var(--status-emerald)]/30'
+                        : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)]'
+                    } space-y-1.5`}
+                  >
+                    <p className="text-[14px] font-medium text-[var(--text-primary)]">
+                      {idx + 1}. {q.question}
+                    </p>
+                    <p className="text-[13px] text-[var(--text-secondary)]">
+                      Tu respuesta:{' '}
+                      <strong className={isCorrect ? 'text-[var(--status-emerald)]' : 'text-red-600'}>
+                        {q.options[chosen] ?? 'Sin responder'}
+                      </strong>
+                      {!isCorrect && (
+                        <>
+                          {' · '}Correcta: <strong className="text-[var(--status-emerald)]">{q.options[q.correctAnswer]}</strong>
+                        </>
+                      )}
+                    </p>
+                    <p className="text-[13px] text-[var(--text-muted)] leading-relaxed">{q.explanation}</p>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         ) : (
           <div className="space-y-6">
@@ -114,9 +147,9 @@ export default function TestRunnerPage() {
                   <span className="w-7 h-7 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono font-medium text-[13px] flex items-center justify-center flex-shrink-0 mt-0.5 tabular-nums">
                     {idx + 1}
                   </span>
-                  <h3 className="font-medium text-[var(--text-primary)] text-[15px] md:text-base leading-snug">
+                  <h2 className="font-medium text-[var(--text-primary)] text-[15px] md:text-base leading-snug">
                     {q.question}
-                  </h3>
+                  </h2>
                 </div>
 
                 <div className="space-y-2.5 pl-10">

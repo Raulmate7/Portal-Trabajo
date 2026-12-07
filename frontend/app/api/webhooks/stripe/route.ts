@@ -10,6 +10,7 @@ import { submitUrlsToIndexNow } from '@/lib/indexNow';
 import { getJobSlug, slugify } from '@/lib/slug';
 import { BASE_URL } from '@/lib/constants';
 import { sendTransactionalEmail } from '@/lib/emailSender';
+import { sendTelegramAdminMessage } from '@/lib/telegramAdmin';
 import {
   mapStripeMetadataToProductLine,
   recordPaymentLedgerEntry,
@@ -145,19 +146,40 @@ export async function POST(request: Request) {
           // VULN-03: Bloque transaccional explícito START TRANSACTION / COMMIT para que FOR UPDATE sea efectivo
           await client.query('START TRANSACTION');
           const sponsorRes = await client.query(
-            "SELECT status FROM newsletter_sponsors WHERE id = $1 LIMIT 1 FOR UPDATE",
+            "SELECT status, company_name, company_email FROM newsletter_sponsors WHERE id = $1 LIMIT 1 FOR UPDATE",
             [sponsorId]
           );
-          if (sponsorRes.rows && sponsorRes.rows[0]?.status === 'aprobado') {
+          const sponsorRow = sponsorRes.rows?.[0];
+          const wasAlreadyApproved = sponsorRow?.status === 'aprobado';
+          if (wasAlreadyApproved) {
             console.log(`ℹ️ Patrocinador ID ${sponsorId} ya estaba aprobado previamente. Omitiendo duplicación.`);
           } else {
             await client.query(
-              "UPDATE newsletter_sponsors SET status = 'aprobado' WHERE id = $1",
-              [sponsorId]
+              "UPDATE newsletter_sponsors SET status = 'aprobado', stripe_session_id = COALESCE(stripe_session_id, $2) WHERE id = $1",
+              [sponsorId, session.id]
             );
             console.log(`✅ Patrocinio de newsletter con ID ${sponsorId} marcado como aprobado.`);
           }
           await client.query('COMMIT');
+
+          if (!wasAlreadyApproved) {
+            const sponsorEmail = (sponsorRow?.company_email || session.customer_details?.email || '').toLowerCase().trim();
+            const sponsorCompany = String(sponsorRow?.company_name || 'Patrocinador');
+            if (sponsorEmail) {
+              await sendTransactionalEmail({
+                to: sponsorEmail,
+                from: process.env.EMAIL_FROM || 'Portal Trabajo IT <alertas@portalempleoit.com>',
+                subject: 'Patrocinio de Newsletter confirmado — Envía tu creatividad',
+                context: 'stripe_webhook_newsletter_sponsor',
+                timeoutMs: 4000,
+                html: `<p>Hola ${escapeHtml(sponsorCompany)},</p><p>Hemos confirmado tu pago para patrocinar la próxima edición del boletín semanal de <strong>Portal Trabajo IT</strong>. Tu marca aparecerá en el bloque oficial de patrocinio del próximo envío.</p><p>Para maquetar tu bloque a tiempo, responde a este correo o escribe a <strong>contacto@portalempleoit.com</strong> adjuntando:</p><ul><li>Logotipo en alta resolución (PNG/SVG, fondo transparente).</li><li>Titular breve y texto descriptivo (2-3 líneas, máx. 240 caracteres).</li><li>URL de destino final con parámetros UTM si lo deseas.</li></ul>`,
+              }).catch(() => {});
+            }
+            await sendTelegramAdminMessage(
+              `💎 <b>PATROCINIO NEWSLETTER PAGADO</b>\n\n🆔 <b>Sponsor ID:</b> ${escapeHtml(String(sponsorId))}\n🏢 <b>Empresa:</b> ${escapeHtml(sponsorCompany)}\n📋 <b>Estado:</b> aprobado`,
+              { topic: 'business', parseMode: 'HTML' }
+            ).catch(() => {});
+          }
         } catch (dbErr) {
           try { await client.query('ROLLBACK'); } catch {}
           try { await pool.query("DELETE FROM stripe_processed_events WHERE event_id = $1", [event.id]); } catch {}
@@ -203,14 +225,24 @@ export async function POST(request: Request) {
           if (checkSub.rows && checkSub.rows.length > 0) {
             try {
               await client.query(
-                "UPDATE subscribers SET is_premium = TRUE, stripe_customer_id = COALESCE($2, stripe_customer_id), stripe_subscription_id = COALESCE($3, stripe_subscription_id) WHERE email = $1",
+                `UPDATE subscribers
+                 SET is_premium = TRUE,
+                     is_active = TRUE,
+                     status = 'active',
+                     frequency = 'daily',
+                     confirmed_at = COALESCE(confirmed_at, NOW()),
+                     consent_timestamp = COALESCE(consent_timestamp, NOW()),
+                     marketing_accepted = TRUE,
+                     stripe_customer_id = COALESCE($2, stripe_customer_id),
+                     stripe_subscription_id = COALESCE($3, stripe_subscription_id)
+                 WHERE email = $1`,
                 [email, customerId, subscriptionId]
               );
             } catch (updErr: any) {
               const msg = (updErr?.message || '').toLowerCase();
               if (msg.includes('unknown column') || msg.includes('er_bad_field_error')) {
                 await client.query(
-                  "UPDATE subscribers SET is_premium = TRUE WHERE email = $1",
+                  "UPDATE subscribers SET is_premium = TRUE, is_active = TRUE, status = 'active', confirmed_at = COALESCE(confirmed_at, NOW()), marketing_accepted = TRUE WHERE email = $1",
                   [email]
                 );
               } else {
@@ -220,16 +252,16 @@ export async function POST(request: Request) {
           } else {
             try {
               await client.query(
-                `INSERT INTO subscribers (email, is_premium, frequency, created_at, tech_keywords, stripe_customer_id, stripe_subscription_id)
-                 VALUES ($1, TRUE, 'daily', NOW(), 'todas', $2, $3)`,
+                `INSERT INTO subscribers (email, is_premium, is_active, status, confirmed_at, consent_timestamp, marketing_accepted, frequency, created_at, tech_keywords, stripe_customer_id, stripe_subscription_id)
+                 VALUES ($1, TRUE, TRUE, 'active', NOW(), NOW(), TRUE, 'daily', NOW(), 'todas', $2, $3)`,
                 [email, customerId, subscriptionId]
               );
             } catch (insErr: any) {
               const msg = (insErr?.message || '').toLowerCase();
               if (msg.includes('unknown column') || msg.includes('er_bad_field_error')) {
                 await client.query(
-                  `INSERT INTO subscribers (email, is_premium, frequency, created_at, tech_keywords)
-                   VALUES ($1, TRUE, 'daily', NOW(), 'todas')`,
+                  `INSERT INTO subscribers (email, is_premium, is_active, status, confirmed_at, marketing_accepted, frequency, created_at, tech_keywords)
+                   VALUES ($1, TRUE, TRUE, 'active', NOW(), TRUE, 'daily', NOW(), 'todas')`,
                   [email]
                 );
               } else {
@@ -292,8 +324,12 @@ export async function POST(request: Request) {
               </p>
               <div style="margin: 24px 0;">
                 <a href="${reportDownloadUrl}" style="background-color: #4f46e5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block; font-size: 14px;">
-                  📥 Descargar Dataset del Informe (JSON Oficial) →
+                  📥 Descargar Informe Completo (PDF Oficial) →
                 </a>
+                ${plan === 'enterprise' ? `
+                <a href="${reportDownloadUrl}&format=csv" style="margin-left: 8px; background-color: #0f172a; color: white; padding: 12px 18px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block; font-size: 14px;">
+                  📊 Dataset CSV (12 meses) →
+                </a>` : ''}
               </div>
               <p style="color: #4b5563; font-size: 13px;">
                 También puedes acceder a la consulta online verificada en cualquier momento desde este enlace: <a href="${reportViewerUrl}" style="color: #4f46e5;">Ver informe en la web</a>
@@ -363,6 +399,7 @@ export async function POST(request: Request) {
               UPDATE jobs 
               SET is_active = TRUE, 
                   is_featured = TRUE,
+                  moderation_status = 'auto_paid',
                   featured_expires_at = DATE_ADD(NOW(), ${intervalClause}),
                   plan = $2
               WHERE id = $1
@@ -377,9 +414,9 @@ export async function POST(request: Request) {
           }
 
           const payerEmail = (
+            session.metadata?.company_email ||
             session.customer_details?.email || 
             session.customer_email || 
-            session.metadata?.company_email ||
             ''
           ).toLowerCase().trim();
 
@@ -387,29 +424,32 @@ export async function POST(request: Request) {
           if (payerEmail && existingJob.url_source) {
             try {
               const checkSpon = await client.query(
-                "SELECT id FROM sponsored_jobs WHERE company_email = $1 AND (job_id = $2 OR job_url = $3) LIMIT 1 FOR UPDATE",
-                [payerEmail, jobId, existingJob.url_source]
+                "SELECT id FROM sponsored_jobs WHERE job_id = $1 OR (company_email = $2 AND job_url = $3) LIMIT 1 FOR UPDATE",
+                [jobId, payerEmail, existingJob.url_source]
               );
               if (!checkSpon.rows || checkSpon.rows.length === 0) {
                 await client.query(
-                  `INSERT INTO sponsored_jobs (company_name, company_email, job_title, job_location, job_salary, job_description, job_url, plan, status, job_id, created_at)
-                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'aprobado', $9, NOW())`,
+                  `INSERT INTO sponsored_jobs (company_name, company_email, company_nif, company_fiscal_address, job_title, job_location, job_salary, job_description, job_url, plan, status, stripe_session_id, job_id, created_at)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'aprobado', $11, $12, NOW())`,
                   [
                     existingJob.company,
                     payerEmail,
+                    session.metadata?.company_nif || null,
+                    session.metadata?.company_fiscal_address || null,
                     existingJob.title,
                     existingJob.location || 'Remoto',
                     existingJob.salary || 'Consultar',
                     existingJob.description_snippet || '',
                     existingJob.url_source,
                     plan,
+                    session.id,
                     jobId,
                   ]
                 );
               } else {
                 await client.query(
-                  "UPDATE sponsored_jobs SET status = 'aprobado', plan = $1, job_id = COALESCE(job_id, $2) WHERE id = $3",
-                  [plan, jobId, checkSpon.rows[0].id]
+                  "UPDATE sponsored_jobs SET company_email = COALESCE(NULLIF($1, ''), company_email), status = 'aprobado', plan = $2, stripe_session_id = COALESCE(stripe_session_id, $3), job_id = COALESCE(job_id, $4) WHERE id = $5",
+                  [payerEmail, plan, session.id, jobId, checkSpon.rows[0].id]
                 );
               }
             } catch (sponErr: any) {
@@ -486,21 +526,22 @@ export async function POST(request: Request) {
                 console.warn(`⚠️ Intento de auto-comisión denegado: el reclutador (${maskEmail(recruiterEmail)}) coincide o comparte dominio corporativo/identidad con el pagador (${maskEmail(payerEmail)}).`);
               } else {
                 const companyName = existingJob.company || 'Empresa Referida';
+                const commissionCents = Math.round(Number(session.amount_total || expectedJobAmount || 0) * 0.20);
 
-                // Idempotencia para la comisión del afiliado con FOR UPDATE
+                // Idempotencia para la comisión del afiliado por sesión de pago (permite futuras compras de la misma empresa)
                 const checkExistingAff = await client.query(
-                  "SELECT id FROM recruiter_affiliates WHERE affiliate_code = $1 AND referred_company_name = $2 LIMIT 1 FOR UPDATE",
-                  [affiliateCode.toUpperCase(), companyName]
+                  "SELECT id FROM recruiter_affiliates WHERE affiliate_code = $1 AND stripe_session_id = $2 LIMIT 1 FOR UPDATE",
+                  [affiliateCode.toUpperCase(), session.id]
                 );
 
                 if (checkExistingAff.rows && checkExistingAff.rows.length > 0) {
-                  console.log(`ℹ️ La comisión de afiliado para la empresa ${companyName} y código ${affiliateCode} ya fue registrada previamente.`);
+                  console.log(`ℹ️ La comisión de afiliado para la sesión ${session.id} y código ${affiliateCode} ya fue registrada previamente.`);
                 } else {
                   try {
                     await client.query(
-                      `INSERT INTO recruiter_affiliates (recruiter_email, affiliate_code, referred_company_name, commission_paid, created_at)
-                       VALUES ($1, $2, $3, FALSE, NOW())`,
-                      [recruiterEmail, affiliateCode.toUpperCase(), companyName]
+                      `INSERT INTO recruiter_affiliates (recruiter_email, affiliate_code, referred_company_name, plan, commission_cents, stripe_session_id, commission_paid, created_at)
+                       VALUES ($1, $2, $3, $4, $5, $6, FALSE, NOW())`,
+                      [recruiterEmail, affiliateCode.toUpperCase(), companyName, plan, commissionCents, session.id]
                     );
                     console.log(`✅ Afiliado B2B registrado con éxito para el reclutador ${maskEmail(recruiterEmail)} y la empresa ${companyName}.`);
                   } catch (affErr) {
@@ -524,7 +565,7 @@ export async function POST(request: Request) {
               })}`;
               const indexNowUrls = [jobUrl];
               if (existingJob.company) indexNowUrls.push(`${BASE_URL}/empresas/${slugify(existingJob.company)}`);
-              if (existingJob.category) indexNowUrls.push(`${BASE_URL}/empleos/${slugify(existingJob.category)}`);
+              if (existingJob.category) indexNowUrls.push(`${BASE_URL}/trabajos/${slugify(existingJob.category)}`);
 
               const [googleRes] = await Promise.allSettled([
                 requestGoogleIndexing(jobUrl, 'URL_UPDATED'),
@@ -637,6 +678,7 @@ export async function POST(request: Request) {
             await client.query("UPDATE subscribers SET is_premium = FALSE WHERE email = $1", [target]);
           }
         } catch (err) {
+          try { await pool.query("DELETE FROM stripe_processed_events WHERE event_id = $1", [event.id]); } catch {}
           console.error('Error revocando suscripción premium en base de datos:', err);
           return NextResponse.json({ error: 'Error interno en la BD' }, { status: 500 });
         } finally {
@@ -664,6 +706,7 @@ export async function POST(request: Request) {
           }
           console.log(`✅ Suscripción premium confirmada/renovada tras invoice.payment_succeeded (${maskEmail(customerEmail)}).`);
         } catch (err) {
+          try { await pool.query("DELETE FROM stripe_processed_events WHERE event_id = $1", [event.id]); } catch {}
           console.error('Error renovando suscripción premium en invoice.payment_succeeded:', err);
           return NextResponse.json({ error: 'Error interno en la BD' }, { status: 500 });
         } finally {
@@ -704,6 +747,7 @@ export async function POST(request: Request) {
           await client.query("UPDATE subscribers SET is_premium = FALSE WHERE email = $1", [customerEmail]);
         }
       } catch (err) {
+        try { await pool.query("DELETE FROM stripe_processed_events WHERE event_id = $1", [event.id]); } catch {}
         console.error('Error revocando suscripción premium en base de datos por impago:', err);
         return NextResponse.json({ error: 'Error interno en la BD' }, { status: 500 });
       } finally {
@@ -757,22 +801,42 @@ export async function POST(request: Request) {
 
       const client = await pool.connect();
       try {
-        if ((session?.metadata?.type === 'sponsored_job' || !session?.metadata?.type) && session?.metadata?.jobId) {
-          await client.query("UPDATE jobs SET is_active = FALSE, is_featured = FALSE WHERE id = $1", [session.metadata.jobId]);
-        } else if (session?.metadata?.type === 'newsletter_sponsor' && session.metadata?.sponsorId) {
+        const metaType = session?.metadata?.type;
+        if ((metaType === 'sponsored_job' || !metaType) && session?.metadata?.jobId) {
+          await client.query(
+            "UPDATE jobs SET is_active = FALSE, is_featured = FALSE, archived_reason = $2 WHERE id = $1",
+            [session.metadata.jobId, statusLabel]
+          );
+          await client.query(
+            "UPDATE sponsored_jobs SET status = $2 WHERE job_id = $1",
+            [session.metadata.jobId, statusLabel]
+          );
+          if (session.id) {
+            await client.query(
+              "DELETE FROM recruiter_affiliates WHERE stripe_session_id = $1 AND referred_company_name IS NOT NULL AND commission_paid = FALSE",
+              [session.id]
+            );
+          }
+        } else if (metaType === 'newsletter_sponsor' && session?.metadata?.sponsorId) {
           await client.query("UPDATE newsletter_sponsors SET status = $2 WHERE id = $1", [session.metadata.sponsorId, statusLabel]);
-        } else if (session?.metadata?.type === 'market_report' && session.id) {
-          await client.query("UPDATE report_downloads SET download_count = COALESCE(max_downloads, 5) WHERE session_id = $1", [session.id]);
-        }
-
-        if (customerId) {
-          await client.query("UPDATE subscribers SET is_premium = FALSE WHERE stripe_customer_id = $1", [customerId]);
-        }
-        if (targetEmail && !customerId) {
-          await client.query("UPDATE subscribers SET is_premium = FALSE WHERE email = $1", [targetEmail]);
+        } else if (metaType === 'market_report' && session?.id) {
+          await client.query(
+            `INSERT INTO report_downloads (session_id, email, plan, download_count, max_downloads, last_downloaded_at)
+             VALUES ($1, $2, $3, 5, 5, NOW())
+             ON DUPLICATE KEY UPDATE download_count = COALESCE(max_downloads, 5)`,
+            [session.id, targetEmail || '', session.metadata?.plan || 'full']
+          );
+        } else if (metaType === 'premium_candidate' || !metaType) {
+          if (customerId) {
+            await client.query("UPDATE subscribers SET is_premium = FALSE WHERE stripe_customer_id = $1", [customerId]);
+          }
+          if (targetEmail && !customerId) {
+            await client.query("UPDATE subscribers SET is_premium = FALSE WHERE email = $1", [targetEmail]);
+          }
         }
         console.warn(`🚨 Privilegios revocados por ${event.type} (cliente: ${maskEmail(targetEmail)}, sesión: ${session?.id || 'n/a'}).`);
       } catch (revokeErr) {
+        try { await pool.query("DELETE FROM stripe_processed_events WHERE event_id = $1", [event.id]); } catch {}
         console.error(`Error revocando privilegios tras ${event.type}:`, revokeErr);
         return NextResponse.json({ error: 'Error interno en la BD' }, { status: 500 });
       } finally {

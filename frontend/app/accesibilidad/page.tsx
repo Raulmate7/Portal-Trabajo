@@ -1,10 +1,10 @@
 import Breadcrumbs from "@/components/Breadcrumbs";
 import { Metadata } from "next";
 import Link from "next/link";
-import { BASE_URL } from "@/lib/constants";
+import { LEGAL_CONFIG } from "@/lib/legalConfig";
 
 export const metadata: Metadata = {
-  title: "Declaración de Accesibilidad | Portal Trabajo IT",
+  title: "Declaración de Accesibilidad",
   description: "Declaración oficial de accesibilidad web de Portal Trabajo IT conforme a la Ley 11/2023, la Directiva UE 2019/882 y las pautas WCAG 2.1 AA.",
   alternates: {
     canonical: "/accesibilidad",
@@ -12,6 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default function AccesibilidadPage() {
+  const { email: legalEmail } = LEGAL_CONFIG;
   const breadcrumbItems = [
     { label: "Inicio", href: "/" },
     { label: "Declaración de Accesibilidad" }
@@ -36,7 +37,7 @@ export default function AccesibilidadPage() {
           </header>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white">1. Compromiso con la Accesibilidad Universal</h2>
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">1. Compromiso con la Accesibilidad Universal</h2>
             <p>
               Portal Trabajo IT tiene el firme compromiso de garantizar que todos los desarrolladores, ingenieros y profesionales del sector tecnológico puedan acceder a nuestras ofertas de empleo, guías salariales y recursos informativos en igualdad de condiciones, sin que la edad, discapacidades visuales, auditivas, motrices o cognitivas supongan una barrera de acceso.
             </p>
@@ -46,11 +47,11 @@ export default function AccesibilidadPage() {
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white">2. Estado de Cumplimiento Técnico</h2>
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">2. Estado de Cumplimiento Técnico</h2>
             <p>
               Este sitio web es <strong>parcialmente conforme con las pautas WCAG 2.1 nivel AA</strong> y la norma <strong>UNE-EN 301 549</strong> debido a las áreas en proceso de mejora continua detalladas en el apartado siguiente, contando con las siguientes medidas activas:
             </p>
-            <ul className="list-disc pl-5 space-y-2 text-xs sm:text-sm">
+            <ul className="list-disc pl-5 space-y-2 text-[13px] sm:text-sm">
               <li>
                 <strong>Navegación completa por teclado:</strong> Todos los elementos interactivos (menús, botones de filtros, formularios, acordeones y enlaces de postulación) disponen de indicadores de foco visibles y pueden ser operados mediante el tabulador y las teclas estándar sin bloqueos de teclado (*keyboard traps*).
               </li>
@@ -70,11 +71,11 @@ export default function AccesibilidadPage() {
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white">3. Contenido No Accesible y Limitaciones Conocidas</h2>
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">3. Contenido No Accesible y Limitaciones Conocidas</h2>
             <p>
               Seguimos auditando componentes interactivos, contrastes en modo oscuro y anuncios dinámicos (`aria-live`). Actualmente existen las siguientes excepciones o limitaciones conocidas:
             </p>
-            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm">
+            <ul className="list-disc pl-5 space-y-1.5 text-[13px] sm:text-sm">
               <li>
                 <strong>Componentes de terceros y publicidad (AdSense / afiliación):</strong> Algunos bloques incrustados externos pueden introducir variaciones de contraste o desplazamiento visual en proceso de estabilización.
               </li>
@@ -88,19 +89,19 @@ export default function AccesibilidadPage() {
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-gray-900">4. Mecanismo de Notificación y Contacto de Accesibilidad</h2>
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">4. Mecanismo de Notificación y Contacto de Accesibilidad</h2>
             <p>
               Si encuentras cualquier dificultad o barrera de acceso en nuestro sitio web, detectas un incumplimiento de accesibilidad o deseas solicitar información en un formato alternativo, puedes comunicarte directamente con nuestro equipo técnico y de cumplimiento:
             </p>
             <div className="p-4 bg-[var(--bg-canvas)] border border-[var(--border-featured)] rounded-lg space-y-1.5 text-[14px]">
-              <p><strong>Canal de Accesibilidad:</strong> Correo electrónico a <a href="mailto:contacto@portalempleoit.com?subject=Incidencia%20de%20Accesibilidad%20Web" className="text-[var(--accent-primary)] font-medium underline">contacto@portalempleoit.com</a></p>
+              <p><strong>Canal de Accesibilidad:</strong> Correo electrónico a <a href={`mailto:${legalEmail}?subject=Incidencia%20de%20Accesibilidad%20Web`} className="text-[var(--accent-primary)] font-medium underline">{legalEmail}</a></p>
               <p><strong>Asunto recomendado:</strong> &quot;Incidencia de Accesibilidad Web — [Breve descripción]&quot;</p>
               <p><strong>Plazo de respuesta:</strong> Nos comprometemos a responder y evaluar cualquier sugerencia o incidencia en un plazo inferior a <strong>5 días laborables</strong>.</p>
             </div>
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-gray-900">5. Procedimiento de Reclamación</h2>
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">5. Procedimiento de Reclamación</h2>
             <p>
               Si tras formular una queja o solicitud de información accesible la respuesta fuera desestimada o no estuvieras conforme con la resolución adoptada, podrás iniciar una reclamación de conformidad con los trámites previstos en la <strong>Ley 11/2023</strong> y el <strong>Real Decreto 1112/2018</strong> ante la autoridad ministerial o autonómica competente en materia de no discriminación y accesibilidad de servicios de la sociedad de la información.
             </p>

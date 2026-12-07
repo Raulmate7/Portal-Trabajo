@@ -99,6 +99,14 @@ export function buildJobFiltersWhere(
     }
   }
 
+  // CAT-004: Excluir siempre vacantes pendientes/bloqueadas por moderación
+  whereSql += ` AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')`;
+
+  // CAT-004: Priorizar ámbito IT España/Europa/remoto real cuando no hay búsqueda manual específica
+  if (!filters.query && !filters.location) {
+    whereSql += ` AND LOWER(COALESCE(category, '')) != 'otros' AND LOWER(COALESCE(location, '')) NOT LIKE '%united states%' AND LOWER(COALESCE(location, '')) NOT LIKE '%, us%'`;
+  }
+
   return { whereSql, params, nextIndex: paramIndex };
 }
 
@@ -150,7 +158,7 @@ export async function getJobs(filters: FilterOptions, page: number = 1, limit: n
   const safePage = Math.max(1, Math.min(50, isNaN(page) ? 1 : page));
   const safeLimit = Math.max(1, Math.min(100, isNaN(limit) ? 20 : limit));
   const offset = (safePage - 1) * safeLimit;
-  const baseSelect = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, created_at, url_source, description_snippet, category, is_featured FROM jobs WHERE (is_featured = FALSE OR is_featured IS NULL) AND is_active = TRUE";
+  const baseSelect = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, category, is_featured FROM jobs WHERE (is_featured = FALSE OR is_featured IS NULL) AND is_active = TRUE";
 
   const orderBy =
     filters.sort === 'salary'
@@ -193,7 +201,7 @@ export async function getFilteredJobsCount(filters: FilterOptions): Promise<numb
 
 export async function getFeaturedJobs(filters: FilterOptions, limit: number = 3) {
   const safeLimit = Math.max(1, Math.min(20, isNaN(limit) ? 3 : limit));
-  const baseSelect = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, created_at, url_source, description_snippet, category, is_featured FROM jobs WHERE is_featured = TRUE AND is_active = TRUE";
+  const baseSelect = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, category, is_featured FROM jobs WHERE is_featured = TRUE AND is_active = TRUE";
 
   const rows = await queryJobsWithFilterFallback(baseSelect, filters, (paramIndex) => ({
     tailSql: ` ORDER BY created_at DESC LIMIT $${paramIndex}`,
@@ -207,7 +215,9 @@ const getCachedTotalActiveJobsCount = unstable_cache(
   async () => {
     const client = await pool.connect();
     try {
-      const result = await client.query("SELECT COUNT(*) AS count FROM jobs WHERE is_active = TRUE");
+      const result = await client.query(
+        "SELECT COUNT(*) AS count FROM jobs WHERE is_active = TRUE AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')"
+      );
       const count = parseInt(String(result.rows[0]?.count ?? '0'), 10);
       return Number.isNaN(count) ? 0 : count;
     } catch (error) {
@@ -237,21 +247,25 @@ export async function getJobsCount(filters?: FilterOptions) {
 export async function getJobOfTheDay() {
   const client = await pool.connect();
   try {
-    // Buscar una oferta destacada o con salario alto
+    // Buscar una oferta destacada o con salario alto en ámbito IT España/remoto
     const res = await client.query(`
-      SELECT * FROM jobs 
-      WHERE is_active = TRUE 
-        AND salary_min >= 35000 
-      ORDER BY created_at DESC 
+      SELECT * FROM jobs
+      WHERE is_active = TRUE
+        AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')
+        AND LOWER(COALESCE(category, '')) != 'otros'
+        AND LOWER(COALESCE(location, '')) NOT LIKE '%united states%'
+        AND salary_min >= 35000
+      ORDER BY created_at DESC
       LIMIT 1
     `);
     if (res.rows.length > 0) return res.rows[0];
-    
-    // Fallback a cualquier oferta activa
+
+    // Fallback a cualquier oferta activa moderada
     const fallbackRes = await client.query(`
-      SELECT * FROM jobs 
-      WHERE is_active = TRUE 
-      ORDER BY created_at DESC 
+      SELECT * FROM jobs
+      WHERE is_active = TRUE
+        AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')
+      ORDER BY created_at DESC
       LIMIT 1
     `);
     if (fallbackRes.rows.length > 0) return fallbackRes.rows[0];
@@ -269,35 +283,64 @@ export async function getTrendingTech() {
   try {
     // Calcular ofertas por categoría o tecnología en los últimos 7 días
     const res = await client.query(`
-      SELECT category, COUNT(*) as count 
-      FROM jobs 
-      WHERE is_active = TRUE 
+      SELECT category, COUNT(*) as count
+      FROM jobs
+      WHERE is_active = TRUE
+        AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')
         AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
-        AND category IS NOT NULL 
+        AND category IS NOT NULL
         AND category != 'Otros'
-      GROUP BY category 
-      ORDER BY count DESC 
+      GROUP BY category
+      ORDER BY count DESC
       LIMIT 3
     `);
-    
+
     // Si no hay suficientes ofertas en los últimos 7 días, hacemos consulta global
     if (res.rows.length < 3) {
       const globalRes = await client.query(`
-        SELECT category, COUNT(*) as count 
-        FROM jobs 
-        WHERE is_active = TRUE 
-          AND category IS NOT NULL 
+        SELECT category, COUNT(*) as count
+        FROM jobs
+        WHERE is_active = TRUE
+          AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')
+          AND category IS NOT NULL
           AND category != 'Otros'
-        GROUP BY category 
-        ORDER BY count DESC 
+        GROUP BY category
+        ORDER BY count DESC
         LIMIT 3
       `);
       return globalRes.rows;
     }
-    
+
     return res.rows;
   } catch (error) {
     console.error("Error fetching trending tech:", error);
+    return [];
+  } finally {
+    client.release();
+  }
+}
+
+export async function getJobsByIds(ids: string[]): Promise<any[]> {
+  const cleanIds = Array.from(new Set(ids.map((id) => String(id).trim()).filter(Boolean))).slice(0, 50);
+  if (cleanIds.length === 0) return [];
+  const client = await pool.connect();
+  try {
+    const placeholders = cleanIds.map((_, i) => `$${i + 1}`).join(',');
+    const res = await client.query(
+      `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency,
+              description_snippet, description_snippet_es, category, created_at, is_active
+       FROM jobs
+       WHERE id IN (${placeholders})
+         AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')`,
+      cleanIds
+    );
+    const byId = new Map<string, any>();
+    for (const row of res.rows || []) {
+      byId.set(String(row.id), row);
+    }
+    return cleanIds.map((id) => byId.get(id)).filter(Boolean);
+  } catch (error) {
+    console.error('Error fetching jobs by ids:', error);
     return [];
   } finally {
     client.release();

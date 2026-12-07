@@ -1,23 +1,24 @@
-import os
 from dotenv import load_dotenv
-from logic.classifier import classify_job
-from db_helper import get_db_connection
-from logic.dedup import compute_dedup_hash
-from logic.job_identity import new_job_id, infer_work_mode
-from logic.ssrf import is_safe_public_url
 from scrapy.exceptions import DropItem
+
+from db_helper import get_db_connection
+from logic.classifier import classify_job, is_it_job
+from logic.dedup import compute_dedup_hash, token_jaccard_similarity
+from logic.job_identity import infer_work_mode, new_job_id
+from logic.salary_parser import extract_salary_from_text, parse_salary
+from logic.ssrf import is_safe_public_url
 
 
 class PostgresPipeline:
     """
-    Pipeline que guarda los trabajos scrapeados en MySQL.
+    Pipeline que guarda los trabajos scrapeados en MySQL (BACK-012 unificado con main.py).
     Se mantiene el nombre de clase PostgresPipeline para no alterar settings.py.
     """
+
     def open_spider(self, spider):
         load_dotenv()
         try:
             self.connection = get_db_connection()
-            # BUG-005: transacciones reales (db_helper abre con autocommit=True)
             self.connection.autocommit(False)
             self.cur = self.connection.cursor()
             spider.logger.info("🔌 Conexión a MySQL establecida en Scrapy Pipeline.")
@@ -26,82 +27,126 @@ class PostgresPipeline:
             raise e
 
     def close_spider(self, spider):
-        if hasattr(self, 'cur') and self.cur:
+        if hasattr(self, "cur") and self.cur:
             self.cur.close()
-        if hasattr(self, 'connection') and self.connection:
+        if hasattr(self, "connection") and self.connection:
             self.connection.close()
         spider.logger.info("🔌 Conexión a MySQL cerrada en Scrapy Pipeline.")
 
     def process_item(self, item, spider):
         try:
-            url_source = str(item.get('url_source') or '').strip()
-            if not is_safe_public_url(url_source, resolve_dns=False):
+            url_source = str(item.get("url_source") or "").strip()
+            if not url_source or not is_safe_public_url(url_source, resolve_dns=True):
                 raise DropItem(f"URL descartada por política SSRF: {url_source[:120]}")
 
-            company = item.get('company', 'Desconocida')
-            title = item.get('title', 'Sin título')
-            work_mode = infer_work_mode(title, item.get('location', ''), item.get('description_snippet', ''))
-            dedup_hash = compute_dedup_hash(company, title, work_mode or '')
+            company = str(item.get("company") or "Desconocida").strip()[:250]
+            title = str(item.get("title") or "Sin título").strip()[:250]
+            location = str(item.get("location") or "España").strip()[:250]
+            desc_snippet = str(item.get("description_snippet") or "").strip()
 
-            # BUG-005: la oferta ya existe por URL -> no se toca (no se reactivan ofertas
-            # moderadas o expiradas); solo se enriquece salario/descripcion/categoria.
-            self.cur.execute("SELECT id FROM jobs WHERE url_source = %s LIMIT 1", (item['url_source'],))
+            if not is_it_job(title, desc_snippet):
+                raise DropItem(f"Oferta no-IT descartada: {title[:120]}")
+
+            work_mode = infer_work_mode(title, location, desc_snippet)
+            dedup_hash = compute_dedup_hash(company, title, work_mode or "")
+
+            salary_raw = str(item.get("salary") or "Consultar").strip() or "Consultar"
+            s_min, s_max, s_curr = parse_salary(salary_raw)
+            if s_min is None and s_max is None and desc_snippet:
+                s_min_ext, s_max_ext, s_curr_ext, raw_ext = extract_salary_from_text(desc_snippet)
+                if s_min_ext is not None or s_max_ext is not None:
+                    s_min, s_max, s_curr = s_min_ext, s_max_ext, s_curr_ext
+                    salary_raw = f"{raw_ext} (estimado)"
+
+            category = classify_job(title, desc_snippet)
+
+            self.cur.execute("SELECT id FROM jobs WHERE url_source = %s LIMIT 1", (url_source,))
             existing = self.cur.fetchone()
 
-            category = classify_job(item['title'], item['description_snippet'])
-
             if existing:
-                self.cur.execute("""
+                self.cur.execute(
+                    """
                     UPDATE jobs SET
                         salary = COALESCE(NULLIF(%s, 'Consultar'), salary),
+                        salary_min = COALESCE(salary_min, %s),
+                        salary_max = COALESCE(salary_max, %s),
+                        salary_currency = COALESCE(NULLIF(salary_currency, ''), %s),
                         description_snippet = COALESCE(NULLIF(%s, 'Oferta de TecnoEmpleo'), description_snippet),
                         category = COALESCE(NULLIF(%s, 'Otros'), category)
                     WHERE id = %s
-                """, (item['salary'], item['description_snippet'], category, existing[0]))
+                    """,
+                    (salary_raw, s_min, s_max, s_curr, desc_snippet, category, existing[0]),
+                )
                 self.connection.commit()
                 return item
 
-            # Evitar duplicidad semantica (mismo hash o mismo titulo+empresa en 48h)
-            if company != 'Desconocida':
-                self.cur.execute("""
+            if company != "Desconocida":
+                self.cur.execute(
+                    """
                     SELECT id FROM jobs
                     WHERE (dedup_hash = %s OR (title = %s AND company = %s))
-                      AND created_at > NOW() - INTERVAL 48 HOUR
+                      AND created_at > NOW() - INTERVAL 14 DAY
                     LIMIT 1
-                """, (dedup_hash, title, company))
+                    """,
+                    (dedup_hash, title, company),
+                )
                 if self.cur.fetchone():
-                    spider.logger.info(f"🚫 Oferta duplicada omitida (48h): {title} - {company}")
+                    spider.logger.info(f"🚫 Oferta duplicada omitida (14d): {title} - {company}")
                     return item
 
-            # BUG-005: id (PK sin DEFAULT), dedup_hash y work_mode explicitos; is_active usa el DEFAULT TRUE
-            self.cur.execute("""
+                self.cur.execute(
+                    """
+                    SELECT title FROM jobs
+                    WHERE company = %s AND work_mode = %s AND created_at > NOW() - INTERVAL 14 DAY
+                    LIMIT 10
+                    """,
+                    (company, work_mode or ""),
+                )
+                if any(token_jaccard_similarity(title, row[0]) >= 0.85 for row in self.cur.fetchall()):
+                    spider.logger.info(f"🚫 Oferta difusa omitida (Jaccard >= 0.85): {title} - {company}")
+                    return item
+
+            self.cur.execute(
+                """
                 INSERT INTO jobs (
                     id, title, company, location, salary, description_snippet,
-                    url_source, created_at, sector_id, category, dedup_hash, work_mode
+                    url_source, created_at, sector_id, category,
+                    salary_min, salary_max, salary_currency, dedup_hash, work_mode
                 )
                 VALUES (
                     %s, %s, %s, %s, %s, %s, %s, %s,
                     (SELECT id FROM sectors WHERE slug = %s LIMIT 1),
-                    %s, %s, %s
+                    %s, %s, %s, %s, %s, %s
                 )
-            """, (
-                new_job_id(),
-                item['title'],
-                item['company'],
-                item['location'],
-                item['salary'],
-                item['description_snippet'],
-                item['url_source'],
-                item['created_at'],
-                item['sector_slug'],
-                category,
-                dedup_hash,
-                work_mode,
-            ))
+                """,
+                (
+                    new_job_id(),
+                    title,
+                    company,
+                    location,
+                    salary_raw,
+                    desc_snippet,
+                    url_source,
+                    item["created_at"],
+                    item["sector_slug"],
+                    category,
+                    s_min,
+                    s_max,
+                    s_curr,
+                    dedup_hash,
+                    work_mode,
+                ),
+            )
 
             self.connection.commit()
-            spider.logger.info(f"💾 Oferta procesada/guardada: {item['title']}")
+            spider.logger.info(f"💾 Oferta procesada/guardada: {title}")
 
+        except DropItem:
+            try:
+                self.connection.rollback()
+            except Exception:
+                pass
+            raise
         except Exception as e:
             spider.logger.error(f"❌ Error guardando oferta en MySQL: {e}")
             try:

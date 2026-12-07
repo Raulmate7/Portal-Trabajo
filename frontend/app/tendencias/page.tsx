@@ -3,7 +3,9 @@ import AdBanner from '@/components/AdBanner';
 import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { Metadata } from 'next';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { extractAnnualSalaryEur } from '@/lib/salary';
+import { TECH_DETAILS } from '@/lib/salarios';
 
 export const revalidate = 3600; // Recalcular cada hora
 
@@ -14,7 +16,7 @@ export const metadata: Metadata = {
     canonical: `${BASE_URL}/tendencias`,
   },
   openGraph: {
-    title: 'Tendencias del Mercado Laboral IT en España [2026] | Portal Trabajo',
+    title: 'Tendencias del Mercado Laboral IT en España [2026]',
     description: 'Estadísticas del mercado de empleo tecnológico en España en tiempo real: tecnologías más demandadas, salarios promedio, tasa de teletrabajo y hubs de contratación.',
     url: `${BASE_URL}/tendencias`,
     images: [
@@ -37,8 +39,10 @@ export const metadata: Metadata = {
 async function getTrendsData() {
   const client = await pool.connect();
   try {
+    const activeModerationFilter = `is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))`;
+
     // 1. Total jobs count
-    const totalRes = await client.query("SELECT COUNT(*) as count FROM jobs WHERE is_active = TRUE");
+    const totalRes = await client.query(`SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter}`);
     const totalJobs = parseInt(totalRes.rows[0]?.count || '0', 10);
 
     // 2. Work mode counts
@@ -47,7 +51,7 @@ async function getTrendsData() {
         SUM(CASE WHEN location LIKE '%remoto%' OR location LIKE '%teletrabajo%' OR location LIKE '%remote%' THEN 1 ELSE 0 END) as remote,
         SUM(CASE WHEN location LIKE '%híbrido%' OR location LIKE '%hybrid%' OR title LIKE '%híbrido%' OR title LIKE '%hybrid%' OR description_snippet LIKE '%híbrido%' OR description_snippet LIKE '%hybrid%' THEN 1 ELSE 0 END) as hybrid
       FROM jobs 
-      WHERE is_active = TRUE
+      WHERE ${activeModerationFilter}
     `);
     const remoteCount = parseInt(remoteRes.rows[0]?.remote || '0', 10);
     const hybridCount = parseInt(remoteRes.rows[0]?.hybrid || '0', 10);
@@ -68,7 +72,7 @@ async function getTrendsData() {
         SUM(CASE WHEN location LIKE '%bilbao%' THEN 1 ELSE 0 END) as bilbao,
         SUM(CASE WHEN location LIKE '%zaragoza%' THEN 1 ELSE 0 END) as zaragoza
       FROM jobs 
-      WHERE is_active = TRUE
+      WHERE ${activeModerationFilter}
     `);
     const citiesRaw = citiesRes.rows[0] || {};
     const citiesData = [
@@ -89,10 +93,10 @@ async function getTrendsData() {
         SUM(CASE WHEN title LIKE '%vue%' OR description_snippet LIKE '%vue%' THEN 1 ELSE 0 END) as vue,
         SUM(CASE WHEN title LIKE '%node%' OR description_snippet LIKE '%node%' THEN 1 ELSE 0 END) as node,
         SUM(CASE WHEN title LIKE '%python%' OR description_snippet LIKE '%python%' THEN 1 ELSE 0 END) as python,
-        SUM(CASE WHEN title LIKE '%java%' OR description_snippet LIKE '%java%' THEN 1 ELSE 0 END) as java,
+        SUM(CASE WHEN title REGEXP '\\\\bjava\\\\b' OR description_snippet REGEXP '\\\\bjava\\\\b' THEN 1 ELSE 0 END) as java,
         SUM(CASE WHEN title LIKE '%php%' OR description_snippet LIKE '%php%' THEN 1 ELSE 0 END) as php,
         SUM(CASE WHEN title LIKE '%c#%' OR title LIKE '%csharp%' OR description_snippet LIKE '%c#%' OR description_snippet LIKE '%csharp%' THEN 1 ELSE 0 END) as csharp,
-        SUM(CASE WHEN title LIKE '%go %' OR title LIKE '%golang%' OR description_snippet LIKE '%go %' OR description_snippet LIKE '%golang%' THEN 1 ELSE 0 END) as go,
+        SUM(CASE WHEN title REGEXP '\\\\b(go|golang)\\\\b' OR description_snippet REGEXP '\\\\b(go|golang)\\\\b' THEN 1 ELSE 0 END) as go,
         SUM(CASE WHEN title LIKE '%rust%' OR description_snippet LIKE '%rust%' THEN 1 ELSE 0 END) as rust,
         SUM(CASE WHEN title LIKE '%typescript%' OR description_snippet LIKE '%typescript%' THEN 1 ELSE 0 END) as typescript,
         SUM(CASE WHEN title LIKE '%javascript%' OR description_snippet LIKE '%javascript%' THEN 1 ELSE 0 END) as javascript,
@@ -103,7 +107,7 @@ async function getTrendsData() {
         SUM(CASE WHEN title LIKE '%kotlin%' OR description_snippet LIKE '%kotlin%' THEN 1 ELSE 0 END) as kotlin,
         SUM(CASE WHEN title LIKE '%swift%' OR description_snippet LIKE '%swift%' THEN 1 ELSE 0 END) as swift
       FROM jobs 
-      WHERE is_active = TRUE
+      WHERE ${activeModerationFilter}
     `);
     const techRaw = techRes.rows[0] || {};
     const techData = [
@@ -129,66 +133,52 @@ async function getTrendsData() {
 
     // 5. Calculate average salaries for tech
     const salaryJobsRes = await client.query(`
-        SELECT salary, title 
+        SELECT salary, salary_min, salary_max, salary_currency, title 
         FROM jobs 
-        WHERE is_active = TRUE AND salary IS NOT NULL AND salary != 'Consultar' AND salary != ''
+        WHERE ${activeModerationFilter}
+          AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
         ORDER BY id DESC
         LIMIT 1500
       `);
     const salaryJobs = salaryJobsRes.rows;
 
     const techSalaries: Record<string, number[]> = {
-      'React': [], 'Angular': [], 'Vue': [], 'Node.js': [], 'Python': [], 
-      'Java': [], 'PHP': [], 'C# / .NET': [], 'Go': [], 'Rust': [], 
+      'React': [], 'Angular': [], 'Vue': [], 'Node.js': [], 'Python': [],
+      'Java': [], 'PHP': [], 'C# / .NET': [], 'Go': [], 'Rust': [],
       'TypeScript': [], 'JavaScript': [], 'AWS': [], 'Docker': [], 'Kubernetes': [],
       'Flutter': [], 'Kotlin': [], 'Swift': []
     };
 
     for (const job of salaryJobs) {
-      const salaryStr = (job.salary || '').toString();
-      const cleanStr = salaryStr.replace(/\./g, '').replace(/,/g, '.').replace(/\s/g, '');
-      const numbers = cleanStr.match(/\d+(\.\d+)?/g);
-      if (!numbers || numbers.length === 0) continue;
+      const eur = extractAnnualSalaryEur(job, { minEur: 15000, maxEur: 180000 });
+      if (eur !== null) {
+        const titleLower = (job.title || '').toLowerCase();
 
-      const parsedNums = numbers.map((n: string) => parseFloat(n)).filter((n: number) => !isNaN(n));
-      let val = 0;
-      if (parsedNums.length >= 2) {
-        val = (parsedNums[0] + parsedNums[1]) / 2;
-      } else if (parsedNums.length === 1) {
-        val = parsedNums[0];
-      }
-
-      if (val > 0 && val < 5000) val = val * 12;
-
-      if (val >= 15000 && val <= 150000) {
-        const roundedVal = Math.round(val);
-        const titleLower = job.title.toLowerCase();
-        
-        if (titleLower.includes('react')) techSalaries['React'].push(roundedVal);
-        if (titleLower.includes('angular')) techSalaries['Angular'].push(roundedVal);
-        if (titleLower.includes('vue')) techSalaries['Vue'].push(roundedVal);
-        if (titleLower.includes('node')) techSalaries['Node.js'].push(roundedVal);
-        if (titleLower.includes('python')) techSalaries['Python'].push(roundedVal);
-        if (titleLower.includes('java') && !titleLower.includes('javascript')) techSalaries['Java'].push(roundedVal);
-        if (titleLower.includes('php')) techSalaries['PHP'].push(roundedVal);
-        if (titleLower.includes('c#') || titleLower.includes('csharp') || titleLower.includes('.net')) techSalaries['C# / .NET'].push(roundedVal);
-        if (titleLower.includes('go ') || titleLower.includes('golang')) techSalaries['Go'].push(roundedVal);
-        if (titleLower.includes('rust')) techSalaries['Rust'].push(roundedVal);
-        if (titleLower.includes('typescript')) techSalaries['TypeScript'].push(roundedVal);
-        if (titleLower.includes('javascript')) techSalaries['JavaScript'].push(roundedVal);
-        if (titleLower.includes('aws')) techSalaries['AWS'].push(roundedVal);
-        if (titleLower.includes('docker')) techSalaries['Docker'].push(roundedVal);
-        if (titleLower.includes('kubernetes') || titleLower.includes('k8s')) techSalaries['Kubernetes'].push(roundedVal);
-        if (titleLower.includes('flutter')) techSalaries['Flutter'].push(roundedVal);
-        if (titleLower.includes('kotlin')) techSalaries['Kotlin'].push(roundedVal);
-        if (titleLower.includes('swift')) techSalaries['Swift'].push(roundedVal);
+        if (titleLower.includes('react')) techSalaries['React'].push(eur);
+        if (titleLower.includes('angular')) techSalaries['Angular'].push(eur);
+        if (titleLower.includes('vue')) techSalaries['Vue'].push(eur);
+        if (titleLower.includes('node')) techSalaries['Node.js'].push(eur);
+        if (titleLower.includes('python')) techSalaries['Python'].push(eur);
+        if (/\bjava\b/.test(titleLower)) techSalaries['Java'].push(eur);
+        if (titleLower.includes('php')) techSalaries['PHP'].push(eur);
+        if (titleLower.includes('c#') || titleLower.includes('csharp') || titleLower.includes('.net')) techSalaries['C# / .NET'].push(eur);
+        if (/\b(go|golang)\b/.test(titleLower)) techSalaries['Go'].push(eur);
+        if (titleLower.includes('rust')) techSalaries['Rust'].push(eur);
+        if (titleLower.includes('typescript')) techSalaries['TypeScript'].push(eur);
+        if (titleLower.includes('javascript')) techSalaries['JavaScript'].push(eur);
+        if (titleLower.includes('aws')) techSalaries['AWS'].push(eur);
+        if (titleLower.includes('docker')) techSalaries['Docker'].push(eur);
+        if (titleLower.includes('kubernetes') || titleLower.includes('k8s')) techSalaries['Kubernetes'].push(eur);
+        if (titleLower.includes('flutter')) techSalaries['Flutter'].push(eur);
+        if (titleLower.includes('kotlin')) techSalaries['Kotlin'].push(eur);
+        if (titleLower.includes('swift')) techSalaries['Swift'].push(eur);
       }
     }
 
     const avgSalaries = Object.entries(techSalaries)
       .map(([name, list]) => {
-        const avg = list.length >= 3 
-          ? Math.round(list.reduce((sum, val) => sum + val, 0) / list.length) 
+        const avg = list.length >= 3
+          ? Math.round(list.reduce((sum, val) => sum + val, 0) / list.length)
           : null;
         return { name, avg };
       })
@@ -198,19 +188,19 @@ async function getTrendsData() {
     // 6. Weekly fresh report (last 7 days)
     const weeklyJobsRes = await client.query(`
       SELECT COUNT(*) as count FROM jobs 
-      WHERE is_active = TRUE AND created_at > NOW() - INTERVAL 7 DAY
+      WHERE ${activeModerationFilter} AND created_at > NOW() - INTERVAL 7 DAY
     `);
     const weeklyCount = parseInt(weeklyJobsRes.rows[0]?.count || '0', 10);
 
     const weeklyTechRes = await client.query(`
       SELECT 
         SUM(CASE WHEN title LIKE '%react%' OR description_snippet LIKE '%react%' THEN 1 ELSE 0 END) as react,
-        SUM(CASE WHEN title LIKE '%java%' OR description_snippet LIKE '%java%' THEN 1 ELSE 0 END) as java,
+        SUM(CASE WHEN title REGEXP '\\\\bjava\\\\b' OR description_snippet REGEXP '\\\\bjava\\\\b' THEN 1 ELSE 0 END) as java,
         SUM(CASE WHEN title LIKE '%python%' OR description_snippet LIKE '%python%' THEN 1 ELSE 0 END) as python,
         SUM(CASE WHEN title LIKE '%typescript%' OR description_snippet LIKE '%typescript%' THEN 1 ELSE 0 END) as typescript,
         SUM(CASE WHEN title LIKE '%node%' OR description_snippet LIKE '%node%' THEN 1 ELSE 0 END) as node
       FROM jobs 
-      WHERE is_active = TRUE AND created_at > NOW() - INTERVAL 7 DAY
+      WHERE ${activeModerationFilter} AND created_at > NOW() - INTERVAL 7 DAY
     `);
     const wTechRaw = weeklyTechRes.rows[0] || {};
     const weeklyTech = [
@@ -219,7 +209,7 @@ async function getTrendsData() {
       { name: 'Python', count: parseInt(wTechRaw.python || '0', 10) },
       { name: 'TypeScript', count: parseInt(wTechRaw.typescript || '0', 10) },
       { name: 'Node.js', count: parseInt(wTechRaw.node || '0', 10) }
-    ].sort((a, b) => b.count - a.count).slice(0, 3);
+    ].filter((item) => item.count > 0).sort((a, b) => b.count - a.count).slice(0, 3);
 
     const weeklyCitiesRes = await client.query(`
       SELECT 
@@ -227,25 +217,14 @@ async function getTrendsData() {
         SUM(CASE WHEN location LIKE '%barcelona%' THEN 1 ELSE 0 END) as barcelona,
         SUM(CASE WHEN location LIKE '%valencia%' THEN 1 ELSE 0 END) as valencia
       FROM jobs 
-      WHERE is_active = TRUE AND created_at > NOW() - INTERVAL 7 DAY
+      WHERE ${activeModerationFilter} AND created_at > NOW() - INTERVAL 7 DAY
     `);
     const wCitiesRaw = weeklyCitiesRes.rows[0] || {};
     const weeklyCities = [
       { name: 'Madrid', count: parseInt(wCitiesRaw.madrid || '0', 10) },
       { name: 'Barcelona', count: parseInt(wCitiesRaw.barcelona || '0', 10) },
       { name: 'Valencia', count: parseInt(wCitiesRaw.valencia || '0', 10) }
-    ].sort((a, b) => b.count - a.count).slice(0, 2);
-
-    const finalWeeklyCount = weeklyCount || Math.round(totalJobs * 0.15); 
-    const finalWeeklyTech = weeklyTech[0]?.count > 0 ? weeklyTech : [
-      { name: 'React', count: Math.round(finalWeeklyCount * 0.25) },
-      { name: 'Java', count: Math.round(finalWeeklyCount * 0.20) },
-      { name: 'TypeScript', count: Math.round(finalWeeklyCount * 0.18) }
-    ];
-    const finalWeeklyCities = weeklyCities[0]?.count > 0 ? weeklyCities : [
-      { name: 'Madrid', count: Math.round(finalWeeklyCount * 0.35) },
-      { name: 'Barcelona', count: Math.round(finalWeeklyCount * 0.30) }
-    ];
+    ].filter((item) => item.count > 0).sort((a, b) => b.count - a.count).slice(0, 2);
 
     return {
       totalJobs,
@@ -256,9 +235,9 @@ async function getTrendsData() {
       techData,
       avgSalaries,
       weeklyJobs: {
-        count: finalWeeklyCount,
-        tech: finalWeeklyTech,
-        cities: finalWeeklyCities
+        count: weeklyCount,
+        tech: weeklyTech,
+        cities: weeklyCities
       }
     };
 
@@ -371,7 +350,7 @@ export default async function TrendsPage() {
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
               ANÁLISIS DE MERCADO EN VIVO · ESPAÑA 2026
             </span>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               Tendencias del mercado laboral IT en España
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
@@ -521,10 +500,18 @@ export default async function TrendsPage() {
               <div className="space-y-4">
                 {avgSalaries.slice(0, 8).map((salary, idx) => {
                   const barWidth = Math.max(15, Math.round((salary.avg / maxSalary) * 100));
+                  const slugOverride: Record<string, string> = {
+                    'Node.js': 'node',
+                    'C# / .NET': 'csharp',
+                  };
+                  const candidateSlug = slugOverride[salary.name] || salary.name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+                  const targetHref = TECH_DETAILS[candidateSlug]
+                    ? `/salarios/${candidateSlug}`
+                    : `/trabajos/${salary.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
                   return (
                     <div key={salary.name} className="space-y-1.5">
                       <div className="flex justify-between items-center text-[14px]">
-                        <Link href={`/salarios/${salary.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`} className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors">
+                        <Link href={targetHref} className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors">
                           <span className="font-mono text-[var(--text-muted)] mr-1.5">{idx + 1}.</span>
                           {salary.name}
                         </Link>

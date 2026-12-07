@@ -41,19 +41,20 @@ class TestCoreBackendLogic(unittest.TestCase):
 
     def test_seo_regression_artifacts(self):
         repo_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
-        with open(os.path.join(repo_root, "frontend", "public", "llms.txt"), "r", encoding="utf-8") as f:
+        with open(os.path.join(repo_root, "frontend", "app", "llms.txt", "route.ts"), "r", encoding="utf-8") as f:
             llms_txt = f.read()
-        self.assertIn("https://portalempleoit.com", llms_txt)
+        self.assertIn("Portal Empleo IT España", llms_txt)
+        self.assertIn("${BASE_URL}/sitemap.xml", llms_txt)
         self.assertNotIn("portalempleo-it.vercel.app", llms_txt)
 
         with open(os.path.join(repo_root, "frontend", "components", "CourseAffiliate.tsx"), "r", encoding="utf-8") as f:
             course_aff = f.read()
         self.assertNotIn("'@type': ['Course'", course_aff)
 
-        with open(os.path.join(repo_root, "frontend", "app", "job", "[id]", "page.tsx"), "r", encoding="utf-8") as f:
-            job_page = f.read()
-        self.assertIn("applicantLocationRequirements", job_page)
-        self.assertIn("directApply", job_page)
+        with open(os.path.join(repo_root, "frontend", "lib", "schemas", "jobPosting.ts"), "r", encoding="utf-8") as f:
+            job_schema = f.read()
+        self.assertIn("applicantLocationRequirements", job_schema)
+        self.assertIn("directApply", job_schema)
 
     def test_user_auth_and_email_optout_artifacts(self):
         repo_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))

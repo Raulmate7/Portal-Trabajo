@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
+import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Literal, Optional
 from urllib.parse import urlparse
 
@@ -21,7 +24,10 @@ from agents.llm_router import (
     wrap_untrusted_input,
 )
 from agents.scout import trigger_internal_revalidate
+from logic.slug import get_job_slug
 from logic.ssrf import is_safe_public_url, safe_http_get, safe_http_head
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
 MIN_PUBLISH_SCORE = 85
@@ -101,15 +107,15 @@ def deterministic_article_checks(
     }
 
 
-def deterministic_free_job_checks(title: str, description: str, url_source: str, salary: str) -> tuple[bool, str]:
-    """Comprobación de URL HTTP 200, anti-acortadores/SSRF, anti-estafa y Ley 15/2022."""
+def classify_free_job_checks(title: str, description: str, url_source: str, salary: str) -> tuple[str, str]:
+    """Evalúa oferta gratuita devolviendo ('ok' | 'transient' | 'fail', motivo) sin cuarentenar por fallos HTTP transitorios."""
     if FORBIDDEN_SCAM_RE.search(f"{title} {description}"):
-        return False, "Contenido bloqueado por patrón de estafa o discriminación Ley 15/2022"
+        return "fail", "Contenido bloqueado por patrón de estafa o discriminación Ley 15/2022"
     if not url_source or not is_safe_public_url(url_source, resolve_dns=True):
-        return False, "URL de candidatura inválida o bloqueada por filtro anti-SSRF"
+        return "fail", "URL de candidatura inválida o bloqueada por filtro anti-SSRF"
     host = (urlparse(url_source).hostname or "").lower()
     if any(host == sh or host.endswith(f".{sh}") for sh in URL_SHORTENERS):
-        return False, f"Acortador de URL no permitido ({host})"
+        return "fail", f"Acortador de URL no permitido ({host})"
     try:
         resp = safe_http_head(url_source, timeout=(4, 6), max_redirects=3)
         if resp.status_code in (403, 405, 501):
@@ -120,13 +126,23 @@ def deterministic_free_job_checks(title: str, description: str, url_source: str,
                 max_bytes=256 * 1024,
                 max_redirects=3,
             )
+        if resp.status_code in (429, 500, 502, 503, 504):
+            return "transient", f"URL candidatura con respuesta transitoria (HTTP {resp.status_code})"
         if not (200 <= resp.status_code < 400):
-            return False, f"URL candidatura no responde 200 (HTTP {resp.status_code})"
+            return "fail", f"URL candidatura no responde 200 (HTTP {resp.status_code})"
+    except (httpx.TimeoutException, httpx.TransportError) as exc:
+        return "transient", f"Error de red transitorio al comprobar URL: {str(exc)[:80]}"
     except Exception as exc:
-        return False, f"URL candidatura inaccesible: {str(exc)[:80]}"
+        return "transient", f"Fallo temporal verificando URL: {str(exc)[:80]}"
     if not (salary or "").strip():
-        return False, "Falta banda salarial orientativa"
-    return True, "ok"
+        return "fail", "Falta banda salarial orientativa"
+    return "ok", "ok"
+
+
+def deterministic_free_job_checks(title: str, description: str, url_source: str, salary: str) -> tuple[bool, str]:
+    """Comprobación de URL HTTP 200, anti-acortadores/SSRF, anti-estafa y Ley 15/2022."""
+    state, reason = classify_free_job_checks(title, description, url_source, salary)
+    return state == "ok", reason
 
 
 class QualityGateAgent(BaseAgentRunner):
@@ -322,10 +338,11 @@ class QualityGateAgent(BaseAgentRunner):
                 flagged += 1
 
         # B) Evaluar ofertas gratuitas en cuarentena (moderation_status = 'pending_ai')
+        approved_jobs = 0
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id, title, company, salary, url_source, LEFT(COALESCE(description_snippet, ''), 1200)
+                SELECT id, title, company, location, salary, url_source, LEFT(COALESCE(description_snippet, ''), 1200)
                 FROM jobs
                 WHERE moderation_status = 'pending_ai'
                 ORDER BY created_at ASC
@@ -334,10 +351,13 @@ class QualityGateAgent(BaseAgentRunner):
             )
             pending_jobs = cur.fetchall()
 
-        for jid, j_title, j_company, j_salary, j_url, j_desc in pending_jobs:
+        for jid, j_title, j_company, j_loc, j_salary, j_url, j_desc in pending_jobs:
             processed += 1
-            det_ok, det_reason = deterministic_free_job_checks(j_title or "", j_desc or "", j_url or "", j_salary or "")
-            if not det_ok:
+            det_state, det_reason = classify_free_job_checks(j_title or "", j_desc or "", j_url or "", j_salary or "")
+            if det_state == "transient":
+                # Error transitorio (timeout/429/5xx): reintentar en la siguiente ejecución sin cuarentenar (AGT-012)
+                continue
+            if det_state != "ok":
                 approved, note = False, det_reason
             else:
                 ia_ok, ia_note = self._evaluate_free_job(router, j_title or "", j_company or "", j_desc or "")
@@ -358,6 +378,8 @@ class QualityGateAgent(BaseAgentRunner):
                         """,
                         (note[:400], jid),
                     )
+                job_url = f"{frontend_url}/job/{get_job_slug(jid, j_title or '', location=j_loc or '', company=j_company or '')}"
+                published_urls.append(job_url)
                 revalidate_paths.extend(["/", "/trabajos/informatica-tecnologia", "/sitemaps/jobs-today.xml"])
                 resolve_pending_agent_events(
                     conn,
@@ -365,6 +387,7 @@ class QualityGateAgent(BaseAgentRunner):
                     event_types=("offer_flagged_ai",),
                     job_id=str(jid),
                 )
+                approved_jobs += 1
                 succeeded += 1
             else:
                 with conn.cursor() as cur:
@@ -403,6 +426,21 @@ class QualityGateAgent(BaseAgentRunner):
         if revalidate_paths:
             revalidated = trigger_internal_revalidate(list(dict.fromkeys(revalidate_paths)))
 
+        enricher_triggered = False
+        if approved_jobs > 0 and context.trigger_type != "autofix_dryrun":
+            try:
+                py_bin = str(BACKEND_DIR / "venv" / "bin" / "python3")
+                if not os.path.exists(py_bin):
+                    py_bin = sys.executable
+                subprocess.Popen(
+                    ["nice", "-n", "10", py_bin, "-m", "agents.cli", "--run", "enricher", "--trigger", "event"],
+                    cwd=str(BACKEND_DIR),
+                    start_new_session=True,
+                )
+                enricher_triggered = True
+            except Exception:
+                enricher_triggered = False
+
         return AgentRunResult(
             status="success",
             items_processed=processed,
@@ -410,6 +448,8 @@ class QualityGateAgent(BaseAgentRunner):
             items_failed=0,
             metrics={
                 "articles_published": len(published_urls),
+                "jobs_approved": approved_jobs,
+                "enricher_triggered": enricher_triggered,
                 "flagged_for_review": flagged,
                 "revalidated": revalidated,
             },

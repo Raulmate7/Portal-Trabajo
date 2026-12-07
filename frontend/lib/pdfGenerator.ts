@@ -4,6 +4,11 @@
 function encodeWinAnsiPdfText(text: string): string {
   const safe = text
     .replace(/€/g, 'EUR')
+    .replace(/[\u2013\u2014\u2212]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/\u2022/g, '*')
+    .replace(/\u2026/g, '...')
     .replace(/\\/g, '\\\\')
     .replace(/\(/g, '\\(')
     .replace(/\)/g, '\\)');
@@ -42,7 +47,9 @@ function wrapLines(lines: string[], maxChars: number = 88): string[] {
 }
 
 export function buildSimplePdfBuffer(title: string, lines: string[]): Buffer {
-  const allLines = wrapLines([title, '', ...lines]);
+  const titleLines = wrapLines([title], 64);
+  const bodyLines = wrapLines(lines, 88);
+  const allLines = [...titleLines, '', ...bodyLines];
   const linesPerPage = 44;
   const pageChunks: string[][] = [];
   for (let i = 0; i < allLines.length; i += linesPerPage) {
@@ -66,8 +73,14 @@ export function buildSimplePdfBuffer(title: string, lines: string[]): Buffer {
     const chunk = pageChunks[p];
     const ops: string[] = ['BT'];
     if (p === 0) {
-      ops.push('/F1 13 Tf', '48 790 Td', `(${encodeWinAnsiPdfText(chunk[0] || '')}) Tj`, '/F1 10 Tf');
-      for (let i = 1; i < chunk.length; i++) {
+      ops.push('/F1 13 Tf', '48 790 Td', `(${encodeWinAnsiPdfText(chunk[0] || '')}) Tj`);
+      let bodyStartIdx = 1;
+      while (bodyStartIdx < titleLines.length && bodyStartIdx < chunk.length) {
+        ops.push('0 -18 Td', `(${encodeWinAnsiPdfText(chunk[bodyStartIdx])}) Tj`);
+        bodyStartIdx++;
+      }
+      ops.push('/F1 10 Tf');
+      for (let i = bodyStartIdx; i < chunk.length; i++) {
         ops.push('0 -16 Td', `(${encodeWinAnsiPdfText(chunk[i])}) Tj`);
       }
     } else {

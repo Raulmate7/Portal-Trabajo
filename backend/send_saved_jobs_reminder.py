@@ -18,6 +18,9 @@ from email.mime.text import MIMEText
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from logic.privacy import mask_email
+from logic.email_renderer import render_email_html
+from logic.email_transport import EmailTransportClient
+from logic.tracking import build_track_click_url, build_track_open_url
 
 load_dotenv()
 
@@ -38,24 +41,10 @@ def generate_unsubscribe_link(email: str) -> str:
     return f"{BASE_URL}/api/unsubscribe?email={urllib.parse.quote(clean_email)}&token={token}"
 
 HTML_TEMPLATE = """
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>⭐ Tienes ofertas guardadas por revisar</title>
-</head>
-<body style="margin:0;padding:0;background:#f8fafc;font-family:'Segoe UI',Arial,sans-serif;">
-  <div style="max-width:520px;margin:40px auto;background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08);border:1px solid #e2e8f0;">
-    <!-- Header -->
-    <div style="background:linear-gradient(135deg,#4f46e5,#7c3aed);padding:32px 28px;text-align:center;">
-      <div style="font-size:52px;margin-bottom:8px;">⭐</div>
-      <h1 style="margin:0;color:#fff;font-size:22px;font-weight:900;letter-spacing:-.5px;">Tienes ofertas guardadas</h1>
-      <p style="margin:8px 0 0;color:rgba(255,255,255,.85);font-size:14px;">Revísalas antes de que caduquen</p>
-    </div>
-
-    <!-- Body -->
-    <div style="padding:28px 28px 20px;">
+      <div style="text-align:center;margin-bottom:20px;">
+        <div style="font-size:44px;margin-bottom:8px;">⭐</div>
+        <h2 style="margin:0;color:#1e1b4b;font-size:20px;font-weight:900;">Tienes ofertas guardadas por revisar</h2>
+      </div>
       <p style="color:#374151;font-size:15px;line-height:1.6;margin:0 0 16px;">
         Hola 👋,
       </p>
@@ -65,15 +54,13 @@ HTML_TEMPLATE = """
         Las ofertas de empleo tech suelen cubrirse rápido.
       </p>
 
-      <!-- Warning box -->
       <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:14px;padding:18px 20px;margin-bottom:24px;text-align:center;">
         <p style="margin:0 0 4px;font-size:13px;color:#1e40af;font-weight:700;text-transform:uppercase;letter-spacing:.5px;">⏰ No esperes más</p>
         <p style="margin:0;color:#1e3a8a;font-size:14px;line-height:1.5;">
-          Muchas ofertas expiran en los primeros 25-30 días. Revísalas y postúlate antes de que sea tarde.
+          Muchas ofertas expiran automáticamente a los 45 días de publicación (conservadas en tus guardadas hasta 85 días). Revísalas y postúlate antes de que cierren.
         </p>
       </div>
 
-      <!-- Tips -->
       <p style="font-size:13px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.5px;margin:0 0 12px;">Tips para postularte:</p>
       <ul style="margin:0 0 24px;padding-left:20px;color:#374151;font-size:14px;line-height:1.8;">
         <li>Personaliza tu CV para cada oferta específica</li>
@@ -81,58 +68,49 @@ HTML_TEMPLATE = """
         <li>Postúlate en las primeras 24-48h de publicación</li>
       </ul>
 
-      <!-- CTA -->
-      <div style="text-align:center;margin-bottom:24px;">
-        <a href="{base_url}/ofertas-guardadas" style="display:inline-block;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;font-weight:900;font-size:15px;padding:14px 32px;border-radius:14px;text-decoration:none;box-shadow:0 4px 14px rgba(79,70,229,.35);">
+      <div style="text-align:center;margin-bottom:20px;">
+        <a href="{saved_track_url}" style="display:inline-block;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;font-weight:900;font-size:15px;padding:14px 32px;border-radius:14px;text-decoration:none;">
           ⭐ Ver mis ofertas guardadas
         </a>
       </div>
 
-      <!-- Secondary CTA -->
-      <div style="text-align:center;margin-bottom:24px;">
-        <a href="{base_url}/recursos" style="display:inline-block;color:#4f46e5;font-weight:700;font-size:13px;text-decoration:none;">
+      <div style="text-align:center;margin-bottom:8px;">
+        <a href="{resources_track_url}" style="display:inline-block;color:#4f46e5;font-weight:700;font-size:13px;text-decoration:none;">
           📚 Ver recursos para mejorar tu candidatura →
         </a>
       </div>
-
-      <div style="background: #f9fafb; padding: 18px 16px; text-align: center; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; line-height: 1.5; margin-top: 24px; border-radius: 0 0 20px 20px;">
-        <p style="margin: 0 0 4px 0;">
-          <strong>Portal Trabajo IT</strong> · Recordatorio de empleo tech.<br>
-          Recibes este aviso puntual porque guardaste ofertas en portalempleoit.com.
-        </p>
-        <p style="margin: 0;">
-          <a href="{base_url}" style="color: #6366f1; text-decoration: none;">portalempleoit.com</a> · 
-          <a href="{base_url}/privacy" style="color: #6b7280; text-decoration: underline;">Política de Privacidad</a> · 
-          <a href="{unsubscribe_link}" style="color: #ef4444; text-decoration: underline; font-weight: bold;">Darme de baja en 1 clic</a>
-        </p>
-        <p style="margin: 4px 0 0 0; color: #d1d5db; font-size: 9px;">
-          Derechos de protección de datos: contacto@portalempleoit.com
-        </p>
-      </div>
-    </div>
-  </div>
-</body>
-</html>
+      {open_pixel_html}
 """
 
 
-def setup_table(conn):
-    """Crea la tabla de control si no existe."""
-    try:
-        cur = conn.cursor()
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS saved_jobs_reminders (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                email VARCHAR(255) NOT NULL,
-                sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                INDEX idx_saved_jobs_email (email)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-        """)
-        conn.commit()
-        cur.close()
-    except Exception as e:
-        print(f"ℹ️ No se pudo crear tabla saved_jobs_reminders: {e}")
-        conn.rollback()
+def send_reminder_email(transport: EmailTransportClient, to_email: str) -> bool:
+    """Envía el email de recordatorio de ofertas guardadas vía EmailTransportClient + plantilla _base.html."""
+    subject = "⭐ Tienes ofertas de empleo guardadas — ¡Revísalas antes de que caduquen!"
+    unsubscribe_link = generate_unsubscribe_link(to_email)
+    saved_orig = f"{BASE_URL}/ofertas-guardadas?utm_source=reminder&utm_medium=email&utm_campaign=saved_jobs_reminder"
+    resources_orig = f"{BASE_URL}/recursos?utm_source=reminder&utm_medium=email&utm_campaign=saved_jobs_reminder"
+    saved_track_url = build_track_click_url(BASE_URL, to_email, "saved_jobs_reminder", saved_orig)
+    resources_track_url = build_track_click_url(BASE_URL, to_email, "saved_jobs_reminder", resources_orig)
+    open_pixel_url = build_track_open_url(BASE_URL, to_email, "saved_jobs_reminder")
+    open_pixel_html = f'<img src="{open_pixel_url}" width="1" height="1" style="display:none;" alt="" />' if open_pixel_url else ""
+
+    inner_html = (
+        HTML_TEMPLATE.replace("{saved_track_url}", saved_track_url)
+        .replace("{resources_track_url}", resources_track_url)
+        .replace("{open_pixel_html}", open_pixel_html)
+    )
+    html_content = render_email_html(
+        subject=subject,
+        body_html=inner_html,
+        unsubscribe_url=unsubscribe_link,
+        preheader="Revísalas antes de que caduquen en 45 días",
+    )
+    return transport.send(
+        to_email=to_email,
+        subject=subject,
+        html_body=html_content,
+        unsubscribe_url=unsubscribe_link,
+    )
 
 
 def get_pending_subscribers(conn):
@@ -157,7 +135,7 @@ def get_pending_subscribers(conn):
               )
               AND NOT EXISTS (
                 SELECT 1 FROM users u
-                WHERE u.email = s.email
+                WHERE u.id = s.user_id
                   AND u.email_notifications_enabled = FALSE
               )
               AND s.created_at BETWEEN %s AND %s
@@ -172,21 +150,6 @@ def get_pending_subscribers(conn):
     except Exception as e:
         print(f"⚠️ Error consultando suscriptores pendientes: {e}")
         return []
-
-
-def send_reminder_email(smtp, to_email: str):
-    """Envía el email de recordatorio de ofertas guardadas."""
-    unsubscribe_link = generate_unsubscribe_link(to_email)
-    msg = MIMEMultipart('alternative')
-    msg['Subject'] = "⭐ Tienes ofertas de empleo guardadas — ¡Revísalas antes de que caduquen!"
-    msg['From'] = f"Portal Trabajo IT <{FROM_EMAIL}>"
-    msg['To'] = to_email
-    msg['List-Unsubscribe'] = f"<mailto:contacto@portalempleoit.com?subject=unsubscribe>, <{unsubscribe_link}>"
-    msg['List-Unsubscribe-Post'] = "List-Unsubscribe=One-Click"
-
-    html_content = HTML_TEMPLATE.replace('{base_url}', BASE_URL).replace('{email}', to_email).replace('{unsubscribe_link}', unsubscribe_link)
-    msg.attach(MIMEText(html_content, 'html', 'utf-8'))
-    smtp.sendmail(FROM_EMAIL, to_email, msg.as_string())
 
 
 def mark_sent(conn, email: str):
@@ -207,11 +170,6 @@ def send_saved_jobs_reminders():
     print("===============================================")
     print("⭐ INICIANDO RECORDATORIOS DE OFERTAS GUARDADAS")
 
-    if not SMTP_USER or not SMTP_PASS:
-        print("⚠️ No hay credenciales SMTP configuradas. Omitiendo.")
-        print("===============================================")
-        return
-
     try:
         conn = psycopg2.connect(os.getenv("DATABASE_URL"))
     except Exception as e:
@@ -219,7 +177,6 @@ def send_saved_jobs_reminders():
         return
 
     try:
-        setup_table(conn)
         subscribers = get_pending_subscribers(conn)
 
         if not subscribers:
@@ -230,26 +187,27 @@ def send_saved_jobs_reminders():
         sent = 0
         errors = 0
 
+        cur = conn.cursor()
+        transport = EmailTransportClient(batch_size=50, conn=conn, cur=cur)
         try:
-            import ssl
-            ssl_ctx = ssl.create_default_context()
-            smtp_ctx = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=30, context=ssl_ctx) if SMTP_PORT == 465 else smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=30)
-            with smtp_ctx as smtp:
-                smtp.ehlo()
-                if SMTP_PORT != 465:
-                    smtp.starttls(context=ssl_ctx)
-                smtp.login(SMTP_USER, SMTP_PASS)
-                for email in subscribers:
-                    try:
-                        send_reminder_email(smtp, email)
+            transport.ensure_ready()
+            for email in subscribers:
+                try:
+                    delivered = send_reminder_email(transport, email)
+                    if delivered:
                         mark_sent(conn, email)
                         sent += 1
                         print(f"  ✅ Enviado a {mask_email(email)}")
-                    except Exception as e:
+                    else:
                         errors += 1
-                        print(f"  ❌ Error enviando a {mask_email(email)}: {e}")
+                except Exception as e:
+                    errors += 1
+                    print(f"  ❌ Error enviando a {mask_email(email)}: {e}")
         except Exception as e:
-            print(f"❌ Error de conexión SMTP: {e}")
+            print(f"❌ Error de transporte de correo: {e}")
+        finally:
+            transport.close()
+            cur.close()
 
         print(f"\n✅ Recordatorios enviados: {sent} | Errores: {errors}")
     finally:

@@ -7,6 +7,7 @@ import SubscribeForm from '@/components/SubscribeForm';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import pool from '@/lib/db';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { extractAnnualSalaryEur } from '@/lib/salary';
 
 export const revalidate = 86400; // Cache de 24 horas (ISR)
 
@@ -19,7 +20,7 @@ async function getProfessionStats(techKey: string) {
   try {
     let whereClause = '';
     const params: string[] = [];
-    
+
     if (techKey === 'frontend') {
       whereClause = "category = 'Frontend' OR title ILIKE '%frontend%' OR title ILIKE '%react%' OR title ILIKE '%angular%'";
     } else if (techKey === 'backend') {
@@ -38,36 +39,26 @@ async function getProfessionStats(techKey: string) {
     }
 
     // 1. Total jobs count
-    const countSql = `SELECT COUNT(*) as count FROM jobs WHERE is_active = TRUE AND (${whereClause})`;
+    const countSql = `SELECT COUNT(*) as count FROM jobs WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected')) AND (${whereClause})`;
     const countRes = await client.query(countSql, params);
     const totalCount = parseInt(countRes.rows[0]?.count || '0', 10);
 
     // 2. Average Salary
     const salarySql = `
-      SELECT salary FROM jobs 
-      WHERE is_active = TRUE 
+      SELECT salary, salary_min, salary_max, salary_currency FROM jobs 
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
         AND (${whereClause}) 
-        AND salary IS NOT NULL AND salary != 'Consultar' AND salary != ''
+        AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
       LIMIT 100
     `;
     const salaryRes = await client.query(salarySql, params);
     const salaries: number[] = [];
 
     for (const row of salaryRes.rows) {
-      const salaryStr = (row.salary || '').toString();
-      const cleanStr = salaryStr.replace(/\./g, '').replace(/,/g, '.').replace(/\s/g, '');
-      const numbers = cleanStr.match(/\d+(\.\d+)?/g);
-      if (!numbers || numbers.length === 0) continue;
-      const parsedNums = numbers.map((n: string) => parseFloat(n)).filter((n: number) => !isNaN(n));
-      let val = 0;
-      if (parsedNums.length >= 2) {
-        val = (parsedNums[0] + parsedNums[1]) / 2;
-      } else if (parsedNums.length === 1) {
-        val = parsedNums[0];
-      }
-      if (val > 0 && val < 5000) val = val * 12;
-      if (val >= 15000 && val <= 150000) {
-        salaries.push(val);
+      const eur = extractAnnualSalaryEur(row, { minEur: 15000, maxEur: 180000 });
+      if (eur !== null) {
+        salaries.push(eur);
       }
     }
 
@@ -97,7 +88,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const data = PROFESSIONS[profesion.toLowerCase()];
 
   if (!data) {
-    return { title: 'Página no encontrada | Portal Trabajo IT' };
+    return { title: 'Página no encontrada' };
   }
 
   return {
@@ -136,17 +127,6 @@ export default async function ConvertirseEnPage({ params }: Props) {
     { label: data.title }
   ];
 
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href ? `${BASE_URL}${item.href}` : undefined
-    }))
-  };
-
   const howToJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'HowTo',
@@ -181,7 +161,6 @@ export default async function ConvertirseEnPage({ params }: Props) {
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(howToJsonLd) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} />
 
@@ -212,7 +191,7 @@ export default async function ConvertirseEnPage({ params }: Props) {
       <div className="wrap grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Main Column */}
         <div className="lg:col-span-8 space-y-8">
-          
+
           {/* Métricas del mercado reales */}
           <div className="ledger-card p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center bg-[var(--bg-surface)]">
             <div className="p-5 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)] text-center">
@@ -242,12 +221,12 @@ export default async function ConvertirseEnPage({ params }: Props) {
                   <span className="absolute -left-[37px] top-1 w-6 h-6 rounded-[var(--r-sm)] bg-[var(--accent-primary)] text-white font-mono font-medium flex items-center justify-center text-[13px] tabular-nums">
                     {idx + 1}
                   </span>
-                  
+
                   {/* Content */}
                   <div className="ledger-card p-5 bg-[var(--bg-surface)]">
                     <h3 className="text-lg font-medium text-[var(--text-primary)] mb-2">{step.title}</h3>
                     <p className="measure text-[var(--text-secondary)] text-[15px] leading-[1.65] mb-4">{step.description}</p>
-                    
+
                     {/* Skills badges */}
                     <div className="flex flex-wrap gap-2">
                       {step.skills.map((skill) => (
@@ -294,10 +273,10 @@ export default async function ConvertirseEnPage({ params }: Props) {
             <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed mb-4">
               Acelera tu aprendizaje con cursos de formación certificados por instructores expertos de Udemy.
             </p>
-            <a 
+            <a
               href={`https://trk.udemy.com/9VMAEj?ulp=https%3A%2F%2Fwww.udemy.com%2Fcourses%2Fsearch%2F%3Fq%3D${encodeURIComponent(data.techKey)}`}
-              target="_blank" 
-              rel="noopener noreferrer sponsored" 
+              target="_blank"
+              rel="noopener noreferrer sponsored"
               className="btn-secondary min-h-[44px] inline-flex items-center px-5 text-[14px] font-medium"
             >
               Explorar Cursos en Udemy &rarr;
@@ -326,7 +305,7 @@ export default async function ConvertirseEnPage({ params }: Props) {
                   </div>
                 ))}
               </div>
-              <Link 
+              <Link
                 href={`/trabajos/${data.techKey}`}
                 className="link-arrow text-[13px] font-medium block text-center mt-2"
               >

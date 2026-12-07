@@ -3,8 +3,9 @@ import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import AdBanner from '@/components/AdBanner';
 import { Metadata } from 'next';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { slugify } from '@/lib/slug';
+import { extractAnnualSalaryEur } from '@/lib/salary';
 
 export const revalidate = 3600; // Cache 1 hora
 
@@ -15,7 +16,7 @@ export const metadata: Metadata = {
     canonical: `${BASE_URL}/salarios/por-empresa`,
   },
   openGraph: {
-    title: 'Salarios IT por Empresa en España [2026] | Portal Trabajo',
+    title: 'Salarios IT por Empresa en España [2026]',
     description: 'Ranking y sueldos medios pagados por las empresas tech en España.',
     url: `${BASE_URL}/salarios/por-empresa`,
     images: [
@@ -39,59 +40,49 @@ async function getCompanySalaries() {
   const client = await pool.connect();
   try {
     const sql = `
-      SELECT company, COUNT(*) as job_count, GROUP_CONCAT(salary SEPARATOR '||') as salaries
+      SELECT company, salary, salary_min, salary_max, salary_currency
       FROM jobs 
-      WHERE is_active = TRUE AND company IS NOT NULL AND company != '' AND company != 'Desconocida'
-      GROUP BY company
-      HAVING job_count >= 2
-      ORDER BY job_count DESC
-      LIMIT 25
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND company IS NOT NULL
+        AND LOWER(TRIM(company)) NOT IN ('desconocida', 'startup', 'confidencial', 'confidential', 'n/a', 'unknown', 'empresa', '')
     `;
     const res = await client.query(sql);
 
-    const companies = [];
+    const byCompany = new Map<string, { name: string; slug: string; jobCount: number; sumSalary: number; countWithSalary: number }>();
 
     for (const row of res.rows) {
-      const companyName = row.company;
-      const slug = slugify(companyName);
-      const salariesArr = Array.isArray(row.salaries)
-        ? row.salaries
-        : (typeof row.salaries === 'string' ? row.salaries.split('||') : []);
-
-      let sumSalary = 0;
-      let countWithSalary = 0;
-
-      for (const salary of salariesArr) {
-        if (!salary) continue;
-        const cleanStr = salary.replace(/\./g, '').replace(/,/g, '.').replace(/\s/g, '');
-        const numbers = cleanStr.match(/\d+(\.\d+)?/g);
-        if (!numbers || numbers.length === 0) continue;
-
-        const parsedNums = numbers.map((n: string) => parseFloat(n)).filter((n: number) => !isNaN(n));
-        let val = 0;
-        if (parsedNums.length >= 2) {
-          val = (parsedNums[0] + parsedNums[1]) / 2;
-        } else if (parsedNums.length === 1) {
-          val = parsedNums[0];
-        }
-
-        if (val > 0 && val < 5000) val = val * 12;
-
-        if (val >= 12000 && val <= 150000) {
-          sumSalary += val;
-          countWithSalary++;
-        }
+      const companyName = String(row.company || '').trim();
+      if (!companyName) continue;
+      let entry = byCompany.get(companyName);
+      if (!entry) {
+        entry = {
+          name: companyName,
+          slug: slugify(companyName),
+          jobCount: 0,
+          sumSalary: 0,
+          countWithSalary: 0,
+        };
+        byCompany.set(companyName, entry);
       }
-
-      const avgSalary = countWithSalary > 0 ? Math.round(sumSalary / countWithSalary) : null;
-
-      companies.push({
-        name: companyName,
-        slug,
-        jobCount: Number(row.job_count),
-        avgSalary
-      });
+      entry.jobCount++;
+      const eur = extractAnnualSalaryEur(row, { minEur: 12000, maxEur: 180000 });
+      if (eur !== null) {
+        entry.sumSalary += eur;
+        entry.countWithSalary++;
+      }
     }
+
+    const companies = Array.from(byCompany.values())
+      .filter((c) => c.jobCount >= 2)
+      .sort((a, b) => b.jobCount - a.jobCount)
+      .slice(0, 25)
+      .map((c) => ({
+        name: c.name,
+        slug: c.slug,
+        jobCount: c.jobCount,
+        avgSalary: c.countWithSalary > 0 ? Math.round(c.sumSalary / c.countWithSalary) : null,
+      }));
 
     return companies.sort((a, b) => (b.avgSalary || 0) - (a.avgSalary || 0));
 
@@ -136,7 +127,7 @@ export default async function SalariosPorEmpresaPage() {
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
               RANKING RETRIBUTIVO · EMPRESAS IT 2026
             </span>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               Salarios IT por empresa
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">

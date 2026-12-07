@@ -9,12 +9,18 @@ import {
 } from '../lib/affiliates';
 
 test('getCourseraUrl usa fallback oficial válido cuando no hay ID o es placeholder', () => {
-  const prev = process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID;
+  const prevId = process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID;
+  const prevCamp = process.env.NEXT_PUBLIC_COURSERA_IMPACT_CAMPAIGN;
+  const prevProg = process.env.NEXT_PUBLIC_COURSERA_IMPACT_PROGRAM;
   try {
     delete process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID;
+    delete process.env.NEXT_PUBLIC_COURSERA_IMPACT_CAMPAIGN;
+    delete process.env.NEXT_PUBLIC_COURSERA_IMPACT_PROGRAM;
     assert.equal(getCourseraUrl('react-advanced'), 'https://www.coursera.org/professional-certificates');
 
     process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID = 'TU_AFFILIATE_ID_COURSERA';
+    process.env.NEXT_PUBLIC_COURSERA_IMPACT_CAMPAIGN = '1164968';
+    process.env.NEXT_PUBLIC_COURSERA_IMPACT_PROGRAM = '14726';
     assert.equal(getCourseraUrl('aws-cert'), 'https://www.coursera.org/professional-certificates');
 
     process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID = '123456';
@@ -23,16 +29,24 @@ test('getCourseraUrl usa fallback oficial válido cuando no hay ID o es placehol
       'https://coursera.pxf.io/c/123456/1164968/14726?subid=react-advanced'
     );
   } finally {
-    if (prev === undefined) delete process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID;
-    else process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID = prev;
+    if (prevId === undefined) delete process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID;
+    else process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID = prevId;
+    if (prevCamp === undefined) delete process.env.NEXT_PUBLIC_COURSERA_IMPACT_CAMPAIGN;
+    else process.env.NEXT_PUBLIC_COURSERA_IMPACT_CAMPAIGN = prevCamp;
+    if (prevProg === undefined) delete process.env.NEXT_PUBLIC_COURSERA_IMPACT_PROGRAM;
+    else process.env.NEXT_PUBLIC_COURSERA_IMPACT_PROGRAM = prevProg;
   }
 });
 
 test('getLinkedinLearningUrl y getDomestikaUrl usan fallbacks válidos sin 404', () => {
   const prevLi = process.env.NEXT_PUBLIC_LINKEDIN_AFFILIATE_ID;
+  const prevLiCamp = process.env.NEXT_PUBLIC_LINKEDIN_IMPACT_CAMPAIGN;
+  const prevLiProg = process.env.NEXT_PUBLIC_LINKEDIN_IMPACT_PROGRAM;
   const prevDom = process.env.NEXT_PUBLIC_DOMESTIKA_AFFILIATE_URL;
   try {
     delete process.env.NEXT_PUBLIC_LINKEDIN_AFFILIATE_ID;
+    delete process.env.NEXT_PUBLIC_LINKEDIN_IMPACT_CAMPAIGN;
+    delete process.env.NEXT_PUBLIC_LINKEDIN_IMPACT_PROGRAM;
     delete process.env.NEXT_PUBLIC_DOMESTIKA_AFFILIATE_URL;
 
     assert.equal(getLinkedinLearningUrl(), 'https://www.linkedin.com/learning/');
@@ -42,6 +56,8 @@ test('getLinkedinLearningUrl y getDomestikaUrl usan fallbacks válidos sin 404',
     );
 
     process.env.NEXT_PUBLIC_LINKEDIN_AFFILIATE_ID = '98765';
+    process.env.NEXT_PUBLIC_LINKEDIN_IMPACT_CAMPAIGN = '1164968';
+    process.env.NEXT_PUBLIC_LINKEDIN_IMPACT_PROGRAM = '14726';
     assert.equal(
       getLinkedinLearningUrl('li-banner'),
       'https://linkedin-learning.pxf.io/c/98765/1164968/14726?subid=li-banner'
@@ -55,6 +71,10 @@ test('getLinkedinLearningUrl y getDomestikaUrl usan fallbacks válidos sin 404',
   } finally {
     if (prevLi === undefined) delete process.env.NEXT_PUBLIC_LINKEDIN_AFFILIATE_ID;
     else process.env.NEXT_PUBLIC_LINKEDIN_AFFILIATE_ID = prevLi;
+    if (prevLiCamp === undefined) delete process.env.NEXT_PUBLIC_LINKEDIN_IMPACT_CAMPAIGN;
+    else process.env.NEXT_PUBLIC_LINKEDIN_IMPACT_CAMPAIGN = prevLiCamp;
+    if (prevLiProg === undefined) delete process.env.NEXT_PUBLIC_LINKEDIN_IMPACT_PROGRAM;
+    else process.env.NEXT_PUBLIC_LINKEDIN_IMPACT_PROGRAM = prevLiProg;
     if (prevDom === undefined) delete process.env.NEXT_PUBLIC_DOMESTIKA_AFFILIATE_URL;
     else process.env.NEXT_PUBLIC_DOMESTIKA_AFFILIATE_URL = prevDom;
   }

@@ -10,7 +10,6 @@ _CB_LOCK = threading.Lock()
 _MAX_FAILURES = 3
 _COOLDOWN_SECONDS = 300
 _TRANSLATE_TIMEOUT_SECONDS = 8.0
-_TRANSLATE_EXECUTOR = concurrent.futures.ThreadPoolExecutor(max_workers=2)
 _HTML_OR_BLOCK_MARKERS = ("<html", "<!doctype", "<script", "captcha", "too many requests", "429 error")
 
 
@@ -26,56 +25,75 @@ def _is_valid_translation(original: str, translated: str) -> bool:
     return True
 
 
-def translate_text(text: str, target_lang: str = 'es') -> str:
+def _run_translate_once(text: str, target_lang: str) -> str:
+    # Pool dedicado efímero evita agotamiento permanente del executor compartido si una petición se cuelga (BACK-009)
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        future = executor.submit(
+            GoogleTranslator(source="auto", target=target_lang).translate,
+            text,
+        )
+        return future.result(timeout=_TRANSLATE_TIMEOUT_SECONDS)
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+
+
+def translate_text_strict(text: str, target_lang: str = "es") -> str | None:
     """
-    Traduce un texto al idioma destino con timeout estricto, circuit breaker y validación anti-HTML (SEC-048).
-    Si hay algún error o el circuito está abierto, devuelve el texto original como salvaguarda.
+    Traduce un texto al idioma destino con timeout estricto, circuit breaker y validación anti-HTML.
+    Devuelve None si la traducción falla o el circuito está abierto (sin devolver falsamente texto inglés).
     """
     global _CONSECUTIVE_FAILURES, _CIRCUIT_OPEN_UNTIL
 
     if not text or not text.strip():
-        return text
+        return None
 
     with _CB_LOCK:
         if time.monotonic() < _CIRCUIT_OPEN_UNTIL:
-            return text
+            return None
 
-    # Proteger marcas y términos técnicos IT para evitar traducciones literales incorrectas (SEO-040)
     protected_words = [
-        'React', 'Spring', 'Rust', 'Go', 'Golang', 'Docker', 'Kubernetes', 'Node.js', 'NodeJS',
-        'Next.js', 'NextJS', 'Svelte', 'Vue', 'Angular', 'Python', 'TypeScript', 'JavaScript',
-        'Java', 'DevOps', 'Full Stack', 'Fullstack', 'Backend', 'Frontend', 'Cloud', 'AWS',
-        'GCP', 'Azure', 'Flutter', 'Django', 'FastAPI', 'Laravel', 'GraphQL', 'PostgreSQL',
-        'MySQL', 'Redis', 'Terraform', 'SRE', 'MLOps', 'LLM',
+        "React", "Spring", "Rust", "Go", "Golang", "Docker", "Kubernetes", "Node.js", "NodeJS",
+        "Next.js", "NextJS", "Svelte", "Vue", "Angular", "Python", "TypeScript", "JavaScript",
+        "Java", "DevOps", "Full Stack", "Fullstack", "Backend", "Frontend", "Cloud", "AWS",
+        "GCP", "Azure", "Flutter", "Django", "FastAPI", "Laravel", "GraphQL", "PostgreSQL",
+        "MySQL", "Redis", "Terraform", "SRE", "MLOps", "LLM",
     ]
-    replacements = {}
+    replacements: dict[str, list[str]] = {}
     temp_text = text
 
     try:
         for i, word in enumerate(protected_words):
-            pattern = r'\b' + re.escape(word) + r'\b'
+            pattern = r"\b" + re.escape(word) + r"\b"
             if re.search(pattern, temp_text, re.IGNORECASE):
-                placeholder = f"PROTTECH{i}ZZ"
-                matches = re.findall(pattern, temp_text, re.IGNORECASE)
-                if matches:
-                    replacements[placeholder] = matches[0]
-                    temp_text = re.sub(pattern, placeholder, temp_text)
+                matched_originals: list[str] = []
+
+                def _replace_with_token(m: re.Match, idx=i, bucket=matched_originals) -> str:
+                    token = f"PROTTECH{idx}X{len(bucket)}ZZ"
+                    bucket.append(m.group(0))
+                    return token
+
+                temp_text = re.sub(pattern, _replace_with_token, temp_text, flags=re.IGNORECASE)
+                for occ_idx, orig_word in enumerate(matched_originals):
+                    replacements[f"PROTTECH{i}X{occ_idx}ZZ"] = orig_word
     except Exception as e:
         print(f"⚠️ Error protegiendo palabras clave: {e}")
         temp_text = text
+        replacements = {}
 
     try:
-        future = _TRANSLATE_EXECUTOR.submit(
-            GoogleTranslator(source='auto', target=target_lang).translate,
-            temp_text,
-        )
-        translated = future.result(timeout=_TRANSLATE_TIMEOUT_SECONDS)
+        translated = _run_translate_once(temp_text, target_lang)
 
         if _is_valid_translation(temp_text, translated):
             with _CB_LOCK:
                 _CONSECUTIVE_FAILURES = 0
             for placeholder, original_word in replacements.items():
-                translated = re.sub(re.escape(placeholder), original_word, translated, flags=re.IGNORECASE)
+                translated = re.sub(
+                    re.escape(placeholder),
+                    lambda _m, w=original_word: w,
+                    translated,
+                    flags=re.IGNORECASE,
+                )
             return translated
 
         raise ValueError("Respuesta de traducción inválida o sospechosa")
@@ -90,7 +108,15 @@ def translate_text(text: str, target_lang: str = 'es') -> str:
         else:
             print(f"⚠️ Error en traducción automática con deep-translator: {e}")
 
-    return text
+    return None
+
+
+def translate_text(text: str, target_lang: str = "es") -> str:
+    """Wrapper compatible hacia atrás: devuelve el texto original si falla la traducción."""
+    if not text or not text.strip():
+        return text
+    translated = translate_text_strict(text, target_lang=target_lang)
+    return translated if translated is not None else text
 
 
 if __name__ == "__main__":

@@ -10,13 +10,13 @@ import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 export const revalidate = 7200; // Cache de 2 horas (ISR)
 
 export const metadata: Metadata = {
-  title: 'Prácticas y Becas de Informática y Programación | Portal Trabajo IT',
+  title: 'Prácticas y Becas de Informática y Programación',
   description: 'Encuentra tu primer empleo en tecnología. Ofertas de prácticas, becas y posiciones Junior/Trainee en España sin experiencia requerida.',
   alternates: {
     canonical: `${BASE_URL}/practicas-informatica`,
   },
   openGraph: {
-    title: 'Prácticas y Becas de Informática y Programación | Portal Trabajo',
+    title: 'Prácticas y Becas de Informática y Programación',
     description: 'Encuentra tu primer empleo en tecnología. Ofertas de prácticas, becas y posiciones Junior/Trainee en España sin experiencia requerida.',
     url: `${BASE_URL}/practicas-informatica`,
     images: [

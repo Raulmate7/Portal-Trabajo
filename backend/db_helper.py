@@ -16,7 +16,7 @@ def get_db_connection():
         host = url.hostname or 'localhost'
         user = urlparse.unquote(url.username) if url.username else None
         password = urlparse.unquote(url.password) if url.password else None
-        database = url.path.lstrip('/') if url.path else None
+        database = url.path.lstrip('/').split('?')[0] if url.path else None
         port = url.port or 3306
     else:
         # Fallback a variables individuales (típico en cPanel)

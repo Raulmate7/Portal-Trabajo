@@ -1,15 +1,21 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { generateRecruiterLoginLink, getRecruiterJobs, logoutRecruiterSession } from '@/app/actions';
 import TurnstileWidget from '@/components/TurnstileWidget';
+import { getJobSlug } from '@/lib/slug';
 
 interface JobMetric {
   id: string;
   title: string;
+  title_es?: string | null;
   company: string;
+  location?: string | null;
+  plan?: string | null;
+  is_featured?: boolean | number | null;
+  featured_expires_at?: string | null;
   created_at: string;
   is_active: boolean | number;
   impressions_count: number | null;
@@ -44,21 +50,22 @@ function EmpresaDashboardContent() {
   const [jobs, setJobs] = useState<JobMetric[]>([]);
   const [sponsoredJobs, setSponsoredJobs] = useState<SponsoredRequest[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   // Paginación
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
+  const magicHandledRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (emailParam && tokenParam) {
-      loadDashboard(emailParam, tokenParam);
-      if (typeof window !== 'undefined') {
-        const url = new URL(window.location.href);
-        url.searchParams.delete('token');
-        url.searchParams.delete('email');
-        window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
-      }
-    } else {
+    const key = emailParam && tokenParam ? `${emailParam}:${tokenParam}` : '';
+    if (key) {
+      if (magicHandledRef.current === key) return;
+      magicHandledRef.current = key;
+      loadDashboard(emailParam!, tokenParam!);
+    } else if (magicHandledRef.current === null) {
+      magicHandledRef.current = '';
       loadDashboard();
     }
   }, [emailParam, tokenParam]);
@@ -73,9 +80,21 @@ function EmpresaDashboardContent() {
         setJobs(res.jobs || []);
         setSponsoredJobs(res.sponsoredJobs || []);
         setAuthenticated(true);
+        if (email && token && typeof window !== 'undefined') {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('token');
+          url.searchParams.delete('email');
+          window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+        }
       } else {
         if (email && token) {
           setErrorMsg(res.error || 'Acceso denegado.');
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('token');
+            url.searchParams.delete('email');
+            window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+          }
         }
         setAuthenticated(false);
       }
@@ -103,9 +122,11 @@ function EmpresaDashboardContent() {
         setStatusMsg(res.message);
       } else {
         setErrorMsg(res.message || 'Error al procesar.');
+        setTurnstileResetKey((k) => k + 1);
       }
     } catch (e) {
       setErrorMsg('Error de conexión.');
+      setTurnstileResetKey((k) => k + 1);
     } finally {
       setLoading(false);
     }
@@ -162,7 +183,7 @@ function EmpresaDashboardContent() {
 
         {/* Auth Error Box */}
         {errorMsg && !authenticated && (
-          <div className="bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 p-4 rounded-xl mb-8 text-sm font-medium">
+          <div role="alert" className="bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 p-4 rounded-xl mb-8 text-sm font-medium">
             {errorMsg}
           </div>
         )}
@@ -177,10 +198,11 @@ function EmpresaDashboardContent() {
 
             <form onSubmit={handleLoginRequest} className="space-y-4">
               <div>
-                <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                <label htmlFor="recruiter-email" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
                   Email de Contacto
                 </label>
                 <input
+                  id="recruiter-email"
                   type="email"
                   required
                   placeholder="empresa@correo.com"
@@ -190,7 +212,7 @@ function EmpresaDashboardContent() {
                 />
               </div>
 
-              <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
+              <TurnstileWidget onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} className="flex justify-center" />
 
               <button
                 type="submit"
@@ -264,7 +286,7 @@ function EmpresaDashboardContent() {
                       <tr className="border-b border-[var(--border-subtle)] font-mono text-[13px] font-semibold uppercase text-[var(--text-muted)] tracking-wider">
                         <th className="pb-3 pr-4">Título del puesto</th>
                         <th className="pb-3 px-4">Fecha Publicación</th>
-                        <th className="pb-3 px-4 text-center">Estado</th>
+                        <th className="pb-3 px-4 text-center">Estado / Destaque</th>
                         <th className="pb-3 px-4 text-right">Impresiones</th>
                         <th className="pb-3 px-4 text-right">Clics</th>
                         <th className="pb-3 pl-4 text-right">CTR</th>
@@ -275,24 +297,47 @@ function EmpresaDashboardContent() {
                         const imp = job.impressions_count || 0;
                         const cli = job.clicks_count || 0;
                         const ctr = imp > 0 ? ((cli / imp) * 100).toFixed(2) : '0.00';
+                        const jobSlug = getJobSlug({
+                          id: job.id,
+                          title: job.title,
+                          title_es: job.title_es,
+                          location: job.location || '',
+                          company: job.company,
+                        });
+                        const expiresLabel = job.featured_expires_at
+                          ? new Date(job.featured_expires_at).toLocaleDateString('es-ES', { day: '2-digit', month: 'short' })
+                          : null;
                         return (
                           <tr key={job.id} className="hover:bg-[var(--bg-subtle)] transition-colors">
-                            <td className="py-3.5 pr-4 font-medium text-[var(--text-primary)] max-w-xs truncate">
-                              <Link href={`/job/${job.id}`} className="hover:text-[var(--accent-primary)] hover:underline">
-                                {job.title}
+                            <td className="py-3.5 pr-4 font-medium text-[var(--text-primary)] max-w-xs">
+                              <Link href={`/job/${jobSlug}`} className="hover:text-[var(--accent-primary)] hover:underline block truncate">
+                                {job.title_es || job.title}
+                              </Link>
+                              <Link
+                                href="/publicar-oferta?plan=destacado_pro"
+                                className="inline-block mt-1 font-mono text-[11px] text-[var(--accent-primary)] hover:underline"
+                              >
+                                Renovar / Destacar →
                               </Link>
                             </td>
                             <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-[var(--text-muted)]">
                               {new Date(job.created_at).toLocaleDateString('es-ES', { year: 'numeric', month: 'short', day: 'numeric' })}
                             </td>
                             <td className="py-3.5 px-4 text-center">
-                              <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[13px] font-medium border ${
-                                job.is_active
-                                  ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25'
-                                  : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)]'
-                              }`}>
-                                {job.is_active ? 'Activo' : 'Expirado'}
-                              </span>
+                              <div className="flex flex-col items-center gap-1">
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[13px] font-medium border ${
+                                  job.is_active
+                                    ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25'
+                                    : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)]'
+                                }`}>
+                                  {job.is_active ? 'Activo' : 'Expirado'}
+                                </span>
+                                {Boolean(job.is_featured) && expiresLabel && (
+                                  <span className="font-mono text-[11px] text-[var(--status-amber)]">
+                                    Destacada hasta {expiresLabel}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="py-3.5 px-4 text-right font-mono tabular-nums text-xs text-[var(--text-primary)]">{imp.toLocaleString('es-ES')}</td>
                             <td className="py-3.5 px-4 text-right font-mono tabular-nums text-xs text-[var(--accent-primary)]">{cli.toLocaleString('es-ES')}</td>

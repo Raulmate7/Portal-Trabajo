@@ -1,7 +1,9 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { actionsRateLimiter, getClientIp } from '@/lib/rate-limit';
+import pool from '@/lib/db';
+import { getClientIp, streakLimiter } from '@/lib/rate-limit';
 import { resolveDomainSecret } from '@/lib/secrets';
+import { getCurrentUser } from '@/lib/userAuth';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,6 +12,16 @@ const STREAK_COOKIE = 'portal_streak_sig';
 interface ServerStreakState {
   lastVisitDate: string;
   count: number;
+}
+
+function getMadridTodayDate(): string {
+  // CAND-035: Cálculo diario en zona horaria Europe/Madrid (YYYY-MM-DD)
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Madrid',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 }
 
 function getStreakSecret(): string {
@@ -48,20 +60,14 @@ function verifyState(raw: string | undefined): ServerStreakState | null {
   return null;
 }
 
-export async function POST(request: NextRequest) {
-  const ip = getClientIp(request);
-  const rl = await actionsRateLimiter.limitAsync(`streak_${ip}`);
-  if (!rl.success) {
-    return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
-  }
-
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const existing = verifyState(request.cookies.get(STREAK_COOKIE)?.value);
-
+function computeNextStreak(existing: ServerStreakState | null, todayStr: string): {
+  nextState: ServerStreakState;
+  milestoneReached: boolean;
+} {
   let nextState: ServerStreakState = { lastVisitDate: todayStr, count: 1 };
   let milestoneReached = false;
 
-  if (existing) {
+  if (existing && existing.lastVisitDate) {
     const lastMs = Date.parse(`${existing.lastVisitDate}T00:00:00Z`);
     const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
     const diffDays = Math.floor((todayMs - lastMs) / 86400000);
@@ -75,6 +81,57 @@ export async function POST(request: NextRequest) {
       nextState = { lastVisitDate: todayStr, count: 1 };
     }
   }
+  return { nextState, milestoneReached };
+}
+
+export async function POST(request: NextRequest) {
+  const ip = getClientIp(request);
+  const rl = await streakLimiter.limitAsync(`streak_${ip}`);
+  if (!rl.success) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+  }
+
+  const todayStr = getMadridTodayDate();
+  const cookieState = verifyState(request.cookies.get(STREAK_COOKIE)?.value);
+  const user = await getCurrentUser().catch(() => null);
+
+  let baseState: ServerStreakState | null = cookieState;
+
+  if (user) {
+    try {
+      const res = await pool.query(
+        'SELECT streak_count, streak_last_date FROM users WHERE id = $1 LIMIT 1',
+        [user.id]
+      );
+      const row = res.rows?.[0];
+      if (row && Number(row.streak_count || 0) > 0 && row.streak_last_date) {
+        const dbDate =
+          typeof row.streak_last_date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(row.streak_last_date)
+            ? row.streak_last_date.slice(0, 10)
+            : new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Europe/Madrid',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+              }).format(new Date(row.streak_last_date));
+        if (!baseState || Number(row.streak_count) > baseState.count || dbDate > baseState.lastVisitDate) {
+          baseState = { count: Number(row.streak_count), lastVisitDate: dbDate };
+        }
+      }
+    } catch {}
+  }
+
+  const { nextState, milestoneReached } = computeNextStreak(baseState, todayStr);
+
+  if (user) {
+    pool
+      .query('UPDATE users SET streak_count = $1, streak_last_date = $2 WHERE id = $3', [
+        nextState.count,
+        nextState.lastVisitDate,
+        user.id,
+      ])
+      .catch(() => {});
+  }
 
   const response = NextResponse.json({
     count: nextState.count,
@@ -82,13 +139,17 @@ export async function POST(request: NextRequest) {
     milestoneReached,
   });
 
-  response.cookies.set(STREAK_COOKIE, signState(nextState), {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
-    maxAge: 90 * 24 * 60 * 60,
-  });
+  // CAND-035: Emitir cookie funcional solo si el usuario tiene sesión o ha aceptado preferencias funcionales
+  const hasConsentHeader = request.headers.get('x-streak-consent') === '1';
+  if (user || hasConsentHeader || request.cookies.get(STREAK_COOKIE)) {
+    response.cookies.set(STREAK_COOKIE, signState(nextState), {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 90 * 24 * 60 * 60,
+    });
+  }
 
   return response;
 }

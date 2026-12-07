@@ -18,7 +18,27 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from agents.db import get_agents_db_connection, load_agent_environment
+from agents.db import get_agents_db_connection, load_agent_environment, record_agent_event
+
+VALID_CLI_AGENTS: frozenset[str] = frozenset({
+    "scout",
+    "enricher",
+    "freshness",
+    "seo_writer",
+    "quality_gate",
+    "blog_pruner",
+    "watchdog_maintainer",
+    "maint_inspector",
+    "messenger",
+    "sec_perimeter",
+    "sec_codeguard",
+    "sec_threatwatch",
+    "legal_sources",
+    "legal_privacy",
+    "legal_content",
+})
+
+CIRCUIT_BREAKER_THRESHOLD = 3
 
 
 MADRID_TZ = ZoneInfo("Europe/Madrid")
@@ -106,8 +126,30 @@ class AgentOrchestrator:
             stdout=sys.stdout,
             stderr=sys.stderr,
             text=True,
+            start_new_session=True,
         )
         self.active_procs[proc_key] = (proc, time.monotonic(), timeout_sec)
+
+    @staticmethod
+    def _signal_proc_group(proc: subprocess.Popen[str], sig: int) -> None:
+        pid = getattr(proc, "pid", None)
+        if isinstance(pid, int) and pid > 0:
+            try:
+                os.killpg(pid, sig)
+                return
+            except ProcessLookupError:
+                return
+            except Exception:
+                pass
+        try:
+            if sig == signal.SIGKILL:
+                proc.kill()
+            elif sig == signal.SIGTERM:
+                proc.terminate()
+            else:
+                proc.send_signal(sig)
+        except Exception:
+            pass
 
     def _spawn(self, agent_key: str, trigger: str, timeout_sec: int) -> None:
         self._spawn_cmd(
@@ -120,15 +162,26 @@ class AgentOrchestrator:
         self._spawn_cmd(proc_key, ["-m", module, *args], timeout_sec)
 
     def _finalize_aborted_run(self, agent_key: str, reason: str, status: str = "timeout") -> None:
-        """Cierra ejecuciones huérfanas en agent_runs y libera el lock cuando un subproceso muere por timeout o señal."""
-        if agent_key == "metrics_rollup":
-            return
+        """Cierra ejecuciones huérfanas en agent_runs, actualiza circuit breaker o alerta si metrics_rollup falla."""
         safe_status = status if status in ("timeout", "error") else "error"
         try:
             conn = get_agents_db_connection(autocommit=True)
         except Exception:
             return
         try:
+            if agent_key == "metrics_rollup":
+                record_agent_event(
+                    conn,
+                    "watchdog_maintainer",
+                    "error",
+                    "metrics_rollup_failed",
+                    f"metrics_rollup falló: {reason[:160]}",
+                    details={"component": "metrics_rollup", "reason": reason[:500]},
+                    requires_human_review=True,
+                    telegram_delivery="queued_window",
+                )
+                return
+
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -143,17 +196,44 @@ class AgentOrchestrator:
                 )
                 cur.execute(
                     """
+                    SELECT COALESCE(consecutive_failures, 0)
+                    FROM agent_registry
+                    WHERE agent_key = %s
+                    LIMIT 1
+                    """,
+                    (agent_key,),
+                )
+                row = cur.fetchone()
+                new_failures = int(row[0] or 0) + 1 if row else 1
+                tripped = new_failures >= CIRCUIT_BREAKER_THRESHOLD
+                next_reg_status = "paused" if tripped else "error"
+
+                cur.execute(
+                    """
                     UPDATE agent_registry
-                    SET status = 'error',
+                    SET status = %s,
                         current_task = NULL,
                         lock_token = NULL,
                         lock_expires_at = NULL,
                         last_run_at = NOW(),
-                        last_error_message = %s
+                        last_error_message = %s,
+                        consecutive_failures = %s,
+                        total_runs = total_runs + 1
                     WHERE agent_key = %s
-                      AND status = 'running'
                     """,
-                    (reason[:500], agent_key),
+                    (next_reg_status, reason[:500], new_failures, agent_key),
+                )
+
+            if tripped:
+                record_agent_event(
+                    conn,
+                    agent_key,
+                    "critical_p0",
+                    "circuit_breaker_tripped",
+                    f"Circuit breaker activado en {agent_key} tras {new_failures} fallos/timeouts seguidos",
+                    details={"component": agent_key, "consecutive_failures": new_failures, "reason": reason[:500]},
+                    requires_human_review=True,
+                    telegram_delivery="immediate",
                 )
         except Exception:
             pass
@@ -169,16 +249,17 @@ class AgentOrchestrator:
             ret = proc.poll()
             if ret is not None:
                 done_keys.append(key)
-                if key == "scout" and ret == 0:
-                    # Disparar messenger tras scout para publicar nuevas ofertas si las hubiera
-                    if "messenger" not in self.active_procs:
-                        self._spawn("messenger", "event", 300)
-                elif ret < 0:
+                if ret < 0:
                     self._finalize_aborted_run(key, f"Subprocess killed by signal {-ret}", status="error")
+                elif ret != 0 and key == "metrics_rollup":
+                    self._finalize_aborted_run(key, f"Subprocess exited with code {ret}", status="error")
             elif (time.monotonic() - started) > timeout_sec:
-                print(f"⏱️ Timeout duro ({timeout_sec}s) en subproceso '{key}'. Terminando...")
-                proc.kill()
-                proc.wait(timeout=5)
+                print(f"⏱️ Timeout duro ({timeout_sec}s) en subproceso '{key}'. Terminando grupo...")
+                self._signal_proc_group(proc, signal.SIGKILL)
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
                 done_keys.append(key)
                 self._finalize_aborted_run(key, f"Hard timeout exceeded ({timeout_sec}s)", status="timeout")
         for k in done_keys:
@@ -204,13 +285,22 @@ class AgentOrchestrator:
                 )
                 rows = cur.fetchall()
                 for ev_id, ag_key in rows:
+                    key_str = str(ag_key or "").strip()
+                    if key_str not in VALID_CLI_AGENTS:
+                        cur.execute(
+                            "UPDATE agent_events SET review_status = 'rejected' WHERE id = %s AND review_status = 'pending'",
+                            (ev_id,),
+                        )
+                        continue
+                    if key_str in self.active_procs:
+                        continue
                     cur.execute(
                         "UPDATE agent_events SET review_status = 'approved' WHERE id = %s AND review_status = 'pending'",
                         (ev_id,),
                     )
                     if cur.rowcount:
-                        rule_to = next((r.timeout_sec for r in SCHEDULE_RULES if r.agent_key == ag_key), 600)
-                        self._spawn(str(ag_key), "manual_admin", rule_to)
+                        rule_to = next((r.timeout_sec for r in SCHEDULE_RULES if r.agent_key == key_str), 600)
+                        self._spawn(key_str, "manual_admin", rule_to)
         except Exception:
             pass
         finally:
@@ -228,7 +318,10 @@ class AgentOrchestrator:
             rule_key = f"{idx}:{rule.agent_key}"
             if slot and self.last_slot_dispatched.get(rule_key) != slot:
                 self.last_slot_dispatched[rule_key] = slot
-                self._spawn(rule.agent_key, "schedule", rule.timeout_sec)
+                to_sec = rule.timeout_sec
+                if rule.agent_key == "messenger" and current.hour == 8 and current.minute <= 10:
+                    to_sec = 1200
+                self._spawn(rule.agent_key, "schedule", to_sec)
 
         # Rollup diario determinista de métricas sin PII (03:30 Europe/Madrid)
         if current.hour == 3 and current.minute >= 30:
@@ -253,12 +346,12 @@ class AgentOrchestrator:
 
         for key, (proc, _st, _to) in list(self.active_procs.items()):
             print(f"🛑 Deteniendo subproceso '{key}'...")
-            proc.terminate()
+            self._signal_proc_group(proc, signal.SIGTERM)
         for key, (proc, _st, _to) in list(self.active_procs.items()):
             try:
                 ret = proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
-                proc.kill()
+                self._signal_proc_group(proc, signal.SIGKILL)
                 proc.wait(timeout=2)
                 ret = -9
             if ret != 0:

@@ -194,26 +194,7 @@ def insert_editorial_articles():
         print(f"❌ Error de BD: {e}")
         return
 
-    # Asegurar tabla
-    try:
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS blog_posts (
-                slug VARCHAR(255) PRIMARY KEY,
-                title VARCHAR(255) NOT NULL,
-                excerpt TEXT,
-                content LONGTEXT,
-                date VARCHAR(50),
-                author VARCHAR(100),
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                is_evergreen INT DEFAULT 1
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-        """)
-        conn.commit()
-    except Exception as e:
-        print(f"❌ Error asegurando la tabla blog_posts: {e}")
-        conn.close()
-        return
-
+    # La tabla blog_posts y columna post_type las garantiza backend/consolidate_production_schema.py (BACK-042)
     import datetime
     today_str = datetime.datetime.now().strftime('%Y-%m-%d')
 
@@ -221,15 +202,16 @@ def insert_editorial_articles():
     for art in ARTICULOS:
         try:
             cur.execute("""
-                INSERT INTO blog_posts (slug, title, excerpt, content, date, author, is_evergreen)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO blog_posts (slug, title, excerpt, content, date, author, is_evergreen, post_type)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, 'evergreen')
                 ON DUPLICATE KEY UPDATE
                     title = VALUES(title),
                     excerpt = VALUES(excerpt),
                     content = VALUES(content),
                     date = VALUES(date),
                     author = VALUES(author),
-                    is_evergreen = VALUES(is_evergreen)
+                    is_evergreen = VALUES(is_evergreen),
+                    post_type = VALUES(post_type)
             """, (art['slug'], art['title'], art['excerpt'], art['content'].strip(), today_str, art['author'], art['is_evergreen']))
             conn.commit()
             inserted += 1

@@ -1,12 +1,18 @@
-from bs4 import BeautifulSoup
+from logic.classifier import is_eligible_eu_location, is_it_job
 from logic.ssrf import safe_http_get
-from logic.tdm import is_scraping_allowed
+from logic.tdm import DEFAULT_USER_AGENT, is_scraping_allowed, truncate_snippet
+
+_IT_HIMALAYAS_KEYWORDS = {
+    "engineering", "software", "development", "developer", "data", "devops",
+    "cloud", "security", "cybersecurity", "product", "qa", "testing", "mobile",
+    "frontend", "backend", "fullstack", "ai", "machine learning", "design", "ui", "ux",
+}
 
 def get_himalayas_jobs():
     print("🏔️  Conectando con Himalayas Remote Jobs API...")
     url = "https://himalayas.app/jobs/api?limit=50"
 
-    headers = {'User-Agent': 'PortalTrabajoITBot/1.0 (+https://portalempleoit.com/bot-info; contacto@portalempleoit.com)'}
+    headers = {'User-Agent': DEFAULT_USER_AGENT}
 
     try:
         if not is_scraping_allowed(url):
@@ -49,14 +55,16 @@ def get_himalayas_jobs():
                 else:
                     salary = "Ver en oferta"
 
-                # Descripción y snippet
-                description_html = item.get('description', '')
+                description_html = item.get('description', '') or item.get('excerpt', '')
+                categories_raw = " ".join(str(c).lower() for c in (item.get('categories') or []) if c)
+                has_it_cat = any(kw in categories_raw for kw in _IT_HIMALAYAS_KEYWORDS) if categories_raw else False
+                if not has_it_cat and not is_it_job(title, description_html):
+                    continue
+                if not is_eligible_eu_location(location, title, description_html):
+                    continue
+
                 if description_html:
-                    clean_text = BeautifulSoup(description_html, 'html.parser').get_text()
-                    clean_text = clean_text.replace('\n', ' ').strip()
-                    snippet = clean_text[:200]
-                    if len(clean_text) > 200:
-                        snippet += "..."
+                    snippet = truncate_snippet(description_html, 200)
                 else:
                     snippet = "Oferta de empleo remota tecnológica."
 

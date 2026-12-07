@@ -4,6 +4,8 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { subscribeUser } from '@/app/actions';
 import { sendSafeGAEvent, trackPortalMetric } from '@/lib/analytics';
+import TurnstileWidget from '@/components/TurnstileWidget';
+import AccessibleModal from '@/components/AccessibleModal';
 
 
 interface ApplyButtonProps {
@@ -20,6 +22,8 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [message, setMessage] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const isEnglish = lang === 'en';
 
@@ -88,6 +92,7 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
     if (isRemote) {
       formData.append('location_pref', 'remoto');
     }
+    formData.append('turnstileToken', turnstileToken);
 
     const result = await subscribeUser(formData);
 
@@ -111,6 +116,7 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
     } else {
       setStatus('error');
       setMessage(result.message);
+      setTurnstileResetKey((k) => k + 1);
     }
   };
 
@@ -124,10 +130,14 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
       </button>
 
       {/* Modal Overlay */}
-      {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
-          {/* Modal Container */}
-          <div className="relative w-full max-w-md ledger-card border-[var(--border-strong)] shadow-[var(--shadow-overlay)] p-6 overflow-hidden text-[var(--text-primary)]">
+      <AccessibleModal
+        isOpen={isOpen}
+        onClose={handleCloseModal}
+        labelledBy="apply-modal-title"
+        overlayClassName="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+      >
+        {/* Modal Container */}
+        <div className="relative w-full max-w-md ledger-card border-[var(--border-strong)] shadow-[var(--shadow-overlay)] p-6 overflow-hidden text-[var(--text-primary)]">
             {/* Botón cerrar (44x44px) */}
             <button
               onClick={handleCloseModal}
@@ -150,7 +160,7 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
             </div>
 
             {/* Título */}
-            <h3 className="text-[20px] font-medium tracking-[-0.02em] text-center mb-2 leading-tight">
+            <h3 id="apply-modal-title" className="text-[20px] font-medium tracking-[-0.02em] text-center mb-2 leading-tight">
               {isEnglish
                 ? 'Don\'t miss similar opportunities'
                 : 'No dejes pasar ofertas similares'}
@@ -210,6 +220,12 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
                   <p className="m-0"><strong className="font-medium text-[var(--text-secondary)]">Derechos:</strong> {isEnglish ? 'Access, rectification, erasure and 1-click unsubscribe (' : 'Acceso, rectificación, supresión y baja en 1 clic ('}<Link href="/privacy" className="text-[var(--accent-primary)] underline">{isEnglish ? 'Privacy Policy' : 'Política de Privacidad'}</Link>).</p>
                 </div>
 
+                <TurnstileWidget
+                  onTokenChange={setTurnstileToken}
+                  resetKey={turnstileResetKey}
+                  className="flex justify-center"
+                />
+
                 <div className="flex flex-col gap-2.5">
                   <button
                     type="submit"
@@ -235,9 +251,8 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
                 )}
               </form>
             )}
-          </div>
         </div>
-      )}
+      </AccessibleModal>
     </>
   );
 }

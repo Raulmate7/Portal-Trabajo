@@ -1,5 +1,12 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
+import { extractAnnualSalaryEur } from '@/lib/salary';
+import {
+  CONTRACT_TYPES,
+  EXPERIENCE_SUFFIXES,
+  parseSectorSlug,
+  SECTOR_DISPLAY_NAME_MAP as displayNameMap,
+} from '@/lib/sectorParser';
 
 export const alt = 'Ofertas de Empleo IT';
 export const size = {
@@ -14,134 +21,15 @@ type Props = {
   params: Promise<{ sector: string }>;
 };
 
-const categoryMap: Record<string, string> = {
-  'backend': 'Backend',
-  'frontend': 'Frontend',
-  'data': 'Data & AI',
-  'cloud': 'Cloud & DevOps',
-  'mobile': 'Mobile',
-  'sistemas': 'Cloud & DevOps',
-  'inteligencia-artificial': 'Data & AI'
-};
-
-const displayNameMap: Record<string, string> = {
-  'react': 'React',
-  'angular': 'Angular',
-  'vue': 'Vue',
-  'node': 'Node.js',
-  'python': 'Python',
-  'java': 'Java',
-  'php': 'PHP',
-  'csharp': 'C#',
-  'ruby': 'Ruby',
-  'go': 'Go',
-  'javascript': 'JavaScript',
-  'typescript': 'TypeScript',
-  'aws': 'AWS',
-  'docker': 'Docker',
-  'kubernetes': 'Kubernetes',
-  'nextjs': 'Next.js',
-  'flutter': 'Flutter',
-  'kotlin': 'Kotlin',
-  'swift': 'Swift',
-  'sql': 'SQL',
-  'salesforce': 'Salesforce',
-  'cybersecurity': 'Ciberseguridad',
-  'ciberseguridad': 'Ciberseguridad',
-  'backend': 'Backend',
-  'frontend': 'Frontend',
-  'data': 'Data',
-  'cloud': 'Cloud',
-  'mobile': 'Mobile'
-};
-
-const EXPERIENCE_SUFFIXES: Record<string, { keywords: string[]; label: string }> = {
-  'junior': {
-    keywords: ['junior', 'jr', 'junior developer', 'trainee', 'becario', 'prácticas', 'entry level', 'sin experiencia'],
-    label: 'Junior'
-  },
-  'senior': {
-    keywords: ['senior', 'sr', 'lead', 'principal', 'tech lead', 'staff'],
-    label: 'Senior'
-  },
-  'sin-experiencia': {
-    keywords: ['sin experiencia', 'entry level', 'trainee', 'becario', 'prácticas', 'junior'],
-    label: 'Sin Experiencia'
-  },
-};
-
-const CONTRACT_TYPES: Record<string, { keywords: string[]; label: string }> = {
-  'contrato-indefinido': {
-    keywords: ['indefinido', 'contrato indefinido', 'puesto estable', 'permanente', 'permanent'],
-    label: 'Contrato Indefinido'
-  },
-  'contrato-temporal': {
-    keywords: ['temporal', 'contrato temporal', 'obra y servicio', 'temporary'],
-    label: 'Contrato Temporal'
-  },
-  'contrato-practicas': {
-    keywords: ['practicas', 'beca', 'becario', 'trainee', 'internship', 'en prácticas'],
-    label: 'Contrato de Prácticas'
-  },
-  'freelance': {
-    keywords: ['freelance', 'autonomo', 'autónomo', 'contractor'],
-    label: 'Freelance / Autónomo'
-  }
-};
-
-function parseSector(sectorSlug: string) {
-  let tec = sectorSlug;
-  let ciudad = '';
-  let experiencia = '';
-  let contrato = '';
-
-  if (tec.includes('-hibrido')) {
-    tec = tec.replace('-hibrido', '');
-  }
-
-  for (const suffix of Object.keys(EXPERIENCE_SUFFIXES)) {
-    if (tec.endsWith(`-${suffix}`)) {
-      experiencia = suffix;
-      tec = tec.slice(0, -(suffix.length + 1));
-      break;
-    }
-  }
-
-  for (const cKey of Object.keys(CONTRACT_TYPES)) {
-    if (tec.endsWith(`-${cKey}`)) {
-      contrato = cKey;
-      tec = tec.slice(0, -(cKey.length + 1));
-      break;
-    } else if (tec.includes(`-${cKey}-`)) {
-      contrato = cKey;
-      tec = tec.replace(`-${cKey}-`, '-');
-      break;
-    } else if (tec.startsWith(`${cKey}-`)) {
-      contrato = cKey;
-      tec = tec.slice(cKey.length + 1);
-      break;
-    } else if (tec === cKey) {
-      contrato = cKey;
-      tec = '';
-      break;
-    }
-  }
-
-  const enIndex = tec.indexOf('-en-');
-  if (enIndex !== -1) {
-    const afterEn = tec.substring(enIndex + 4);
-    tec = tec.substring(0, enIndex);
-    ciudad = afterEn.replace(/-/g, ' ');
-  } else if (tec.endsWith('-remoto')) {
-    tec = tec.replace('-remoto', '');
-    ciudad = 'remoto';
-  }
-
-  const dbCategory = categoryMap[tec];
-  return { tec, ciudad, experiencia, contrato, dbCategory };
-}
-
-async function getJobsData(tec: string, ciudad: string, dbCategory: string | undefined, experiencia: string, contrato: string) {
+async function getJobsData(
+  tec: string,
+  ciudad: string,
+  dbCategory: string | undefined,
+  experiencia: string,
+  contrato: string,
+  salaryMin: number | null,
+  salaryMax: number | null
+) {
   let client;
   try {
     client = await pool.connect();
@@ -207,6 +95,17 @@ async function getJobsData(tec: string, ciudad: string, dbCategory: string | und
       paramsQuery.push(...contractKeywords.map(k => `%${k}%`));
     }
 
+    if (salaryMin !== null) {
+      sql += ` AND COALESCE(salary_max, salary_min) >= $${paramIndex}`;
+      paramsQuery.push(salaryMin);
+      paramIndex++;
+    }
+    if (salaryMax !== null) {
+      sql += ` AND COALESCE(salary_min, salary_max) <= $${paramIndex}`;
+      paramsQuery.push(salaryMax);
+      paramIndex++;
+    }
+
     sql += ' ORDER BY created_at DESC LIMIT 250';
     const result = await client.query(sql, paramsQuery);
     return result.rows;
@@ -222,8 +121,8 @@ export default async function Image({ params }: Props) {
   const { sector } = await params;
   const sectorSlug = sector.toLowerCase();
   
-  const { tec, ciudad, experiencia, contrato, dbCategory } = parseSector(sectorSlug);
-  const jobs = await getJobsData(tec, ciudad, dbCategory, experiencia, contrato);
+  const { tec, ciudad, experiencia, contrato, dbCategory, salaryMin, salaryMax } = parseSectorSlug(sectorSlug);
+  const jobs = await getJobsData(tec, ciudad, dbCategory, experiencia, contrato, salaryMin, salaryMax);
 
   const totalJobs = jobs.length;
 
@@ -232,27 +131,10 @@ export default async function Image({ params }: Props) {
   let sumSalary = 0;
 
   for (const job of jobs) {
-    if (job.salary) {
-      const cleanStr = job.salary.replace(/\./g, '').replace(/\s/g, '');
-      const numbers = cleanStr.match(/\d+/g);
-      if (numbers && numbers.length > 0) {
-        const parsedNums = numbers.map((n: string) => parseInt(n));
-        let val = 0;
-        if (parsedNums.length >= 2) {
-          val = (parsedNums[0] + parsedNums[1]) / 2;
-        } else {
-          val = parsedNums[0];
-        }
-
-        if (val > 0 && val < 5000) {
-          val = val * 12;
-        }
-
-        if (val >= 12000 && val <= 150000) {
-          sumSalary += val;
-          countWithSalary++;
-        }
-      }
+    const eur = extractAnnualSalaryEur(job, { minEur: 12000, maxEur: 180000 });
+    if (eur !== null) {
+      sumSalary += eur;
+      countWithSalary++;
     }
   }
 

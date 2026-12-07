@@ -31,11 +31,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description,
     alternates: {
       canonical: `${BASE_URL}/entrevistas/${tech}`,
-      languages: {
-        'es-ES': `${BASE_URL}/entrevistas/${tech}`,
-        'en': `${BASE_URL}/en/entrevistas/${tech}`,
-        'x-default': `${BASE_URL}/entrevistas/${tech}`,
-      }
     },
     openGraph: {
       title,
@@ -62,6 +57,19 @@ const LEVEL_COLOR: Record<string, string> = {
   mid: 'bg-[var(--accent-tint)] text-[var(--accent-primary)] border-[var(--border-subtle)]',
   senior: 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border-[var(--border-subtle)]',
 };
+
+function formatAnswerLineHtml(line: string): string {
+  const escaped = line
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+  return escaped
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code class="bg-[var(--bg-subtle)] px-1.5 py-0.5 rounded text-[var(--accent-primary)] text-[14px] font-mono">$1</code>')
+    .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^)\s]+)\)/g, '<a href="$2" class="text-[var(--accent-primary)] hover:underline">$1</a>');
+}
 
 export default async function InterviewTechPage({ params }: Props) {
   const { tech } = await params;
@@ -110,52 +118,37 @@ export default async function InterviewTechPage({ params }: Props) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(articleSchema) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(howtoSchema) }} />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: safeJsonLdString({
-            '@context': 'https://schema.org',
-            '@type': 'BreadcrumbList',
-            itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'Inicio', item: BASE_URL },
-              { '@type': 'ListItem', position: 2, name: 'Entrevistas Técnicas', item: `${BASE_URL}/entrevistas` },
-              { '@type': 'ListItem', position: 3, name: item.name, item: `${BASE_URL}/entrevistas/${tech}` },
-            ],
-          }),
-        }}
-      />
 
       {/* Header */}
-      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
-        <div className="wrap">
-          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
-            {item.category} · {item.questions.length} preguntas con respuesta
-          </span>
-          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
-            Preguntas de Entrevista: {item.name} [2026]
-          </h1>
-          <p className="text-[var(--text-secondary)] text-[16px] max-w-2xl leading-relaxed">
-            {item.description}
-          </p>
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Preguntas de Entrevista', href: '/entrevistas' },
+            { label: item.name }
+          ]} />
+          <div>
+            <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+              {item.category} · {item.questions.length} preguntas con respuesta
+            </span>
+            <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
+              Preguntas de Entrevista: {item.name} [2026]
+            </h1>
+            <p className="text-[var(--text-secondary)] text-[16px] max-w-2xl leading-relaxed">
+              {item.description}
+            </p>
 
-          {/* Quick stats */}
-          <div className="flex flex-wrap items-center gap-4 mt-5 font-mono text-[13px] text-[var(--text-muted)]">
-            {juniorQs.length > 0 && <span><strong className="text-[var(--status-emerald)] font-medium">{juniorQs.length}</strong> Junior</span>}
-            {midQs.length > 0 && <span>·</span>}
-            {midQs.length > 0 && <span><strong className="text-[var(--accent-primary)] font-medium">{midQs.length}</strong> Mid</span>}
-            {seniorQs.length > 0 && <span>·</span>}
-            {seniorQs.length > 0 && <span><strong className="text-[var(--status-amber)] font-medium">{seniorQs.length}</strong> Senior</span>}
+            {/* Quick stats */}
+            <div className="flex flex-wrap items-center gap-4 mt-5 font-mono text-[13px] text-[var(--text-muted)]">
+              {juniorQs.length > 0 && <span><strong className="text-[var(--status-emerald)] font-medium">{juniorQs.length}</strong> Junior</span>}
+              {midQs.length > 0 && <span>·</span>}
+              {midQs.length > 0 && <span><strong className="text-[var(--accent-primary)] font-medium">{midQs.length}</strong> Mid</span>}
+              {seniorQs.length > 0 && <span>·</span>}
+              {seniorQs.length > 0 && <span><strong className="text-[var(--status-amber)] font-medium">{seniorQs.length}</strong> Senior</span>}
+            </div>
           </div>
         </div>
       </header>
-
-      <div className="wrap pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Preguntas de Entrevista', href: '/entrevistas' },
-          { label: item.name }
-        ]} />
-      </div>
 
       <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
 
@@ -195,12 +188,7 @@ export default async function InterviewTechPage({ params }: Props) {
                 <div className="px-5 pb-6 pt-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                   <div className="measure text-[var(--text-primary)] text-[15px] leading-[1.7] space-y-2.5 max-w-none">
                     {q.answer.split('\n').map((line, i) => (
-                      <p key={i} dangerouslySetInnerHTML={{
-                        __html: line
-                          .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-                          .replace(/`([^`]+)`/g, '<code class="bg-[var(--bg-subtle)] px-1.5 py-0.5 rounded text-[var(--accent-primary)] text-[14px] font-mono">$1</code>')
-                          .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" class="text-[var(--accent-primary)] hover:underline">$1</a>')
-                      }} />
+                      <p key={i} dangerouslySetInnerHTML={{ __html: formatAnswerLineHtml(line) }} />
                     ))}
                   </div>
                 </div>
@@ -225,17 +213,17 @@ export default async function InterviewTechPage({ params }: Props) {
             <h3 className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-3">Navegar por nivel</h3>
             <div className="space-y-2 text-[14px] font-medium">
               {juniorQs.length > 0 && (
-                <a href={`#q-${juniorQs[0].id}`} className="flex items-center gap-2 text-[var(--status-emerald)] hover:underline min-h-[36px]">
+                <a href={`#q-${juniorQs[0].id}`} className="flex items-center gap-2 text-[var(--status-emerald)] hover:underline min-h-[44px]">
                   Junior ({juniorQs.length})
                 </a>
               )}
               {midQs.length > 0 && (
-                <a href={`#q-${midQs[0].id}`} className="flex items-center gap-2 text-[var(--accent-primary)] hover:underline min-h-[36px]">
+                <a href={`#q-${midQs[0].id}`} className="flex items-center gap-2 text-[var(--accent-primary)] hover:underline min-h-[44px]">
                   Mid ({midQs.length})
                 </a>
               )}
               {seniorQs.length > 0 && (
-                <a href={`#q-${seniorQs[0].id}`} className="flex items-center gap-2 text-[var(--status-amber)] hover:underline min-h-[36px]">
+                <a href={`#q-${seniorQs[0].id}`} className="flex items-center gap-2 text-[var(--status-amber)] hover:underline min-h-[44px]">
                   Senior ({seniorQs.length})
                 </a>
               )}
@@ -264,7 +252,7 @@ export default async function InterviewTechPage({ params }: Props) {
                 <Link
                   key={t.slug}
                   href={`/entrevistas/${t.slug}`}
-                  className="flex items-center justify-between text-[14px] text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline font-medium py-1.5 min-h-[36px]"
+                  className="flex items-center justify-between text-[14px] text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline font-medium py-1.5 min-h-[44px]"
                 >
                   <span>{t.name}</span>
                   <span className="text-[var(--text-muted)]">→</span>

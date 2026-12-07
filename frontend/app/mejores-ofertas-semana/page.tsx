@@ -37,7 +37,7 @@ async function getBestJobsOfTheWeek() {
 }
 
 export async function generateMetadata(): Promise<Metadata> {
-  const title = "Las Mejores Ofertas de Empleo IT de la Semana | Portal Trabajo IT";
+  const title = "Las Mejores Ofertas de Empleo IT de la Semana";
   const description = "Recopilación exclusiva de las mejores ofertas de trabajo para desarrolladores, DevOps, Data y Cloud en España. Puestos destacados y salarios premium.";
   return {
     title,
@@ -74,7 +74,7 @@ export default async function BestJobsWeekPage({ searchParams }: Props) {
             <span className="font-mono text-[13px] font-medium text-[var(--status-amber)] block">
               {isEnglish ? 'FEATURED SELECTION · LAST 7 DAYS' : 'SELECCIÓN DESTACADA · ÚLTIMOS 7 DÍAS'}
             </span>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               {isEnglish ? 'Best tech jobs of the week' : 'Mejores ofertas de empleo IT de la semana'}
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">

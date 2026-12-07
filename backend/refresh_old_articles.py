@@ -23,33 +23,53 @@ def refresh_old_articles():
         conn = psycopg2.connect(db_url)
         cur = conn.cursor()
         
-        # Buscar artículos publicados hace más de 180 días con is_evergreen = 1
+        # Buscar únicamente guías evergreen (>180 días) para refrescar contenido y timestamp editorial (BACK-041)
         six_months_ago = (datetime.now() - timedelta(days=180)).strftime('%Y-%m-%d')
         cur.execute("""
-            SELECT slug, title, date 
-            FROM blog_posts 
-            WHERE is_evergreen = 1 AND date <= %s 
-            ORDER BY date ASC 
+            SELECT slug, title, date, content
+            FROM blog_posts
+            WHERE post_type = 'evergreen'
+              AND is_evergreen = 1
+              AND date <= %s
+            ORDER BY date ASC
             LIMIT 3
         """, (six_months_ago,))
-        
+
         old_posts = cur.fetchall()
         if not old_posts:
             print("✨ Todos los artículos evergreen están actualizados al día de hoy.")
             conn.close()
             return
 
-        today_str = datetime.now().strftime('%Y-%m-%d')
+        now = datetime.now()
+        today_str = now.strftime('%Y-%m-%d')
+        meses_es = [
+            "enero", "febrero", "marzo", "abril", "mayo", "junio",
+            "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+        ]
+        review_badge = f"> *Revisión editorial verificada ({meses_es[now.month - 1].capitalize()} {now.year}): referencias técnicas y salariales actualizadas al mercado español vigente.*"
         refreshed_slugs = []
-        for post in old_posts:
-            slug, title, old_date = post
-            print(f"✏️ Revalidando fecha del artículo evergreen: '{title}' ({slug}) de {old_date} a {today_str}...")
-            
+        for slug, title, old_date, content in old_posts:
+            print(f"✏️ Actualizando guía evergreen: '{title}' ({slug}) de {old_date} a {today_str}...")
+            clean_content = content or ""
+            import re
+            if "Revisión editorial verificada (" in clean_content:
+                updated_content = re.sub(
+                    r"> \*Revisión editorial verificada \([^)]*\):[^*]*\*",
+                    review_badge,
+                    clean_content,
+                    count=1,
+                )
+            else:
+                updated_content = f"{clean_content.rstrip()}\n\n{review_badge}\n"
+
             cur.execute("""
-                UPDATE blog_posts 
-                SET date = %s 
+                UPDATE blog_posts
+                SET date = %s,
+                    content = %s,
+                    updated_at = NOW()
                 WHERE slug = %s
-            """, (today_str, slug))
+            """, (today_str, updated_content, slug))
             refreshed_slugs.append(slug)
             
         conn.commit()

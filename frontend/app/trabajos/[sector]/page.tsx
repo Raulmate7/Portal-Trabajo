@@ -7,11 +7,52 @@ import { ReferralWidget } from "@/components/Widgets";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import Link from "next/link";
 import { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { cache } from "react";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { getJobSlug, slugify } from "@/lib/slug";
 import StickyDesktopAd from "@/components/StickyDesktopAd";
 import { getIndexableSectorSlugsSet } from "@/lib/seoInsights";
+import { extractAnnualSalaryEur } from "@/lib/salary";
+import { KNOWN_SECTOR_SLUGS, parseSectorSlug } from "@/lib/sectorParser";
+
+const CITY_DISPLAY_NAMES: Record<string, string> = {
+  madrid: 'Madrid',
+  barcelona: 'Barcelona',
+  valencia: 'Valencia',
+  sevilla: 'Sevilla',
+  bilbao: 'Bilbao',
+  malaga: 'Málaga',
+  zaragoza: 'Zaragoza',
+  alicante: 'Alicante',
+  murcia: 'Murcia',
+  'a coruna': 'A Coruña',
+  coruna: 'A Coruña',
+  'san sebastian': 'San Sebastián',
+  donostia: 'San Sebastián',
+  cordoba: 'Córdoba',
+  cadiz: 'Cádiz',
+  almeria: 'Almería',
+  jaen: 'Jaén',
+  leon: 'León',
+  gijon: 'Gijón',
+  castellon: 'Castellón',
+  palma: 'Palma',
+  'las palmas': 'Las Palmas',
+  granada: 'Granada',
+  valladolid: 'Valladolid',
+  vigo: 'Vigo',
+  santander: 'Santander',
+  oviedo: 'Oviedo',
+  pamplona: 'Pamplona',
+  remoto: 'Remoto',
+};
+
+function formatCityDisplay(rawCiudad: string): string {
+  const key = rawCiudad.trim().toLowerCase();
+  if (!key) return '';
+  return CITY_DISPLAY_NAMES[key] || (key.charAt(0).toUpperCase() + key.slice(1));
+}
 
 export const revalidate = 900; // Cache de 15 minutos (ISR)
 
@@ -435,6 +476,10 @@ const getJobsCount = cache(async (
         sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
         paramsQuery.push('%ux%', '%diseñador%ux%', '%diseño%ux%');
         paramIndex += 3;
+      } else if (tec === 'cpp') {
+        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
+        paramsQuery.push('%cpp%', '%c++%');
+        paramIndex += 2;
       } else {
         sql += ` AND title ILIKE $${paramIndex}`;
         paramsQuery.push(`%${tec}%`);
@@ -513,7 +558,18 @@ export async function generateMetadata({ params, searchParams }: { params: Param
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
   
-  const { tec, ciudad, experiencia, modalidad, contrato, dbCategory, salaryMin, salaryMax } = parseSector(sectorSlug);
+  const { tec, ciudad, experiencia, modalidad, contrato, dbCategory, salaryMin, salaryMax } = parseSectorSlug(sectorSlug);
+  const cleanCityKey = ciudad ? ciudad.trim().toLowerCase() : '';
+  const isKnownCity =
+    !cleanCityKey ||
+    Boolean(CITY_DISPLAY_NAMES[cleanCityKey]) ||
+    ['espana', 'españa', 'remote', 'europe', 'europa'].includes(cleanCityKey);
+  if ((!dbCategory && tec !== 'informatica-tecnologia' && !KNOWN_SECTOR_SLUGS.has(tec)) || !isKnownCity) {
+    return {
+      title: isEnglish ? 'Category not found' : 'Sector no encontrado',
+      robots: { index: false, follow: false },
+    };
+  }
   
   const [jobs, totalCount] = await Promise.all([
     getJobs(tec, ciudad, dbCategory, experiencia, modalidad, contrato, validPage, salaryMin, salaryMax),
@@ -606,7 +662,7 @@ export async function generateMetadata({ params, searchParams }: { params: Param
   const effectiveCanonical = isPaged ? `${canonicalUrl}?page=${validPage}` : canonicalUrl;
 
   return {
-    title: isEnglish ? `${tituloSeo} | IT Job Portal` : `${tituloSeo} | Portal Trabajo`,
+    title: isEnglish ? { absolute: `${tituloSeo} | IT Job Portal` } : tituloSeo,
     description: isEnglish
       ? `${descBase} ${isPaged ? ` (Page ${validPage})` : ''}`
       : `${descBase} ${isPaged ? ` (Página ${validPage})` : ''}`,
@@ -662,7 +718,7 @@ const getJobs = cache(async (
   let client;
   try {
     client = await pool.connect();
-    let sql = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, created_at, url_source, description_snippet, category, is_featured FROM jobs WHERE is_active = TRUE";
+    let sql = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, category, is_featured FROM jobs WHERE is_active = TRUE";
     const paramsQuery: any[] = [];
     let paramIndex = 1;
 
@@ -711,6 +767,10 @@ const getJobs = cache(async (
         sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
         paramsQuery.push('%ux%', '%diseñador%ux%', '%diseño%ux%');
         paramIndex += 3;
+      } else if (tec === 'cpp') {
+        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
+        paramsQuery.push('%cpp%', '%c++%');
+        paramIndex += 2;
       } else {
         sql += ` AND title ILIKE $${paramIndex}`;
         paramsQuery.push(`%${tec}%`);
@@ -808,36 +868,30 @@ async function getFallbackJobs(tec: string, ciudad: string, dbCategory: string |
 }
 
 function calculateStats(jobs: any[]) {
-  let countWithSalary = 0;
+  const salaries: number[] = [];
   let sumSalary = 0;
-  
+
   for (const job of jobs) {
-    if (!job.salary) continue;
-    const cleanStr = job.salary.replace(/\./g, '').replace(/\s/g, '');
-    const numbers = cleanStr.match(/\d+/g);
-    if (!numbers || numbers.length === 0) continue;
-    
-    const parsedNums = numbers.map((n: string) => parseInt(n));
-    let val = 0;
-    if (parsedNums.length >= 2) {
-      val = (parsedNums[0] + parsedNums[1]) / 2;
-    } else {
-      val = parsedNums[0];
-    }
-    
-    if (val > 0 && val < 5000) {
-      val = val * 12;
-    }
-    
-    if (val >= 12000 && val <= 150000) {
-      sumSalary += val;
-      countWithSalary++;
+    const eur = extractAnnualSalaryEur(job, { minEur: 12000, maxEur: 180000 });
+    if (eur !== null) {
+      salaries.push(eur);
+      sumSalary += eur;
     }
   }
-  
-  const averageSalary = countWithSalary > 0 ? Math.round(sumSalary / countWithSalary) : null;
+
+  salaries.sort((a, b) => a - b);
+  const count = salaries.length;
+  const averageSalary = count > 0 ? Math.round(sumSalary / count) : null;
+  const medianSalary =
+    count > 0
+      ? count % 2 === 1
+        ? salaries[Math.floor(count / 2)]
+        : Math.round((salaries[count / 2 - 1] + salaries[count / 2]) / 2)
+      : null;
+
   return {
     averageSalary,
+    medianSalary,
     totalCount: jobs.length,
   };
 }
@@ -978,8 +1032,18 @@ export default async function SectorPage({
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
-  const { tec, ciudad, experiencia, modalidad, contrato, dbCategory, salaryMin, salaryMax } = parseSector(sectorSlug);
-  
+  const { tec, ciudad, experiencia, modalidad, contrato, dbCategory, salaryMin, salaryMax } = parseSectorSlug(sectorSlug);
+
+  const cleanCityKey = ciudad ? ciudad.trim().toLowerCase() : '';
+  const isKnownCity =
+    !cleanCityKey ||
+    Boolean(CITY_DISPLAY_NAMES[cleanCityKey]) ||
+    ['espana', 'españa', 'remote', 'europe', 'europa'].includes(cleanCityKey);
+
+  if ((!dbCategory && tec !== 'informatica-tecnologia' && !KNOWN_SECTOR_SLUGS.has(tec)) || !isKnownCity) {
+    notFound();
+  }
+
   const [jobsInitial, totalCount] = await Promise.all([
     getJobs(tec, ciudad, dbCategory, experiencia, modalidad, contrato, validPage, salaryMin, salaryMax),
     getJobsCount(tec, ciudad, dbCategory, experiencia, modalidad, contrato, salaryMin, salaryMax)
@@ -1131,17 +1195,6 @@ export default async function SectorPage({
         return !s.includes('-junior') && !s.includes('-senior') && !s.includes('-hibrido');
       });
 
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href ? `${BASE_URL}${item.href}` : undefined
-    }))
-  };
-
   const itemListJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'ItemList',
@@ -1161,18 +1214,18 @@ export default async function SectorPage({
     '@type': 'Occupation',
     'name': tituloMostrado,
     'description': TECH_DESCRIPTIONS[tec]?.es || `Información sobre el puesto de trabajo y mercado laboral de ${tituloMostrado} en España.`,
-    'estimatedSalary': stats.averageSalary ? [
+    'estimatedSalary': stats.medianSalary || stats.averageSalary ? [
       {
         '@type': 'MonetaryAmountDistribution',
         'currency': 'EUR',
         'unitText': 'YEAR',
-        'median': stats.averageSalary
+        'median': stats.medianSalary || stats.averageSalary
       }
     ] : undefined,
     'occupationLocation': [
       {
-        '@type': ciudad ? 'City' : 'Country',
-        'name': ciudad ? ciudad.charAt(0).toUpperCase() + ciudad.slice(1) : 'España'
+        '@type': ciudad && ciudad.toLowerCase() !== 'remoto' ? 'City' : 'Country',
+        'name': ciudad && ciudad.toLowerCase() !== 'remoto' ? formatCityDisplay(ciudad) : 'España'
       }
     ]
   };
@@ -1224,17 +1277,13 @@ export default async function SectorPage({
 
   const isPaged = validPage > 1;
   const hasNextPage = jobs.length === 20;
-  const prevUrl = isPaged ? `${BASE_URL}/trabajos/${sectorSlug}${validPage > 2 ? `?page=${validPage - 1}` : ''}${isEnglish ? (validPage > 2 ? '&lang=en' : '?lang=en') : ''}` : null;
-  const nextUrl = hasNextPage ? `${BASE_URL}/trabajos/${sectorSlug}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}` : null;
+  const prevUrl = isPaged ? `${BASE_URL}${sectorPrefix}/${sectorSlug}${validPage > 2 ? `?page=${validPage - 1}` : ''}` : null;
+  const nextUrl = hasNextPage ? `${BASE_URL}${sectorPrefix}/${sectorSlug}?page=${validPage + 1}` : null;
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
       {prevUrl && <link rel="prev" href={prevUrl} />}
       {nextUrl && <link rel="next" href={nextUrl} />}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }}
-      />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }}
@@ -1254,7 +1303,7 @@ export default async function SectorPage({
           <Breadcrumbs items={breadcrumbItems} />
 
           <div className="space-y-2">
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] capitalize text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] capitalize text-[var(--text-primary)] m-0">
               {isEnglish ? `${tituloMostrado} job openings` : `Ofertas de ${tituloMostrado}`}
             </h1>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[13px] text-[var(--text-muted)]">

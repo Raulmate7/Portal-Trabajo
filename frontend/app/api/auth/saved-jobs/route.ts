@@ -10,19 +10,26 @@ const syncSchema = z.object({
   jobIds: z.array(z.string().trim().min(1).max(255)).max(100),
 });
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ success: false, error: 'No autorizado.' }, { status: 401 });
+  }
+
+  const rateLimit = await actionsRateLimiter.limitKeyAsync(`saved_jobs_get:${user.id}:${getClientIp(request)}`);
+  if (!rateLimit.success) {
+    return rateLimitResponse(rateLimit);
   }
 
   await ensureUserAuthTables();
   const client = await pool.connect();
   try {
     const res = await client.query(
-      `SELECT u.job_id, u.saved_at, j.title, j.title_es, j.company, j.location, j.salary, j.is_active, j.created_at
+      `SELECT u.job_id, u.saved_at, j.title, j.title_es, j.company, j.location, j.salary,
+              j.salary_min, j.salary_max, j.is_active, j.created_at, j.expired_at,
+              COALESCE(j.expired_at, DATE_ADD(j.created_at, INTERVAL 45 DAY)) AS effective_expiry
        FROM user_saved_jobs u
-       LEFT JOIN jobs j ON CAST(j.id AS CHAR) = u.job_id
+       INNER JOIN jobs j ON j.id = u.job_id
        WHERE u.user_id = $1
        ORDER BY u.saved_at DESC
        LIMIT 100`,
@@ -30,17 +37,22 @@ export async function GET() {
     );
     const nowMs = Date.now();
     const savedJobs = (res.rows || []).map((row: any) => {
-      const createdAtMs = row.created_at ? new Date(row.created_at).getTime() : nowMs;
-      const ageDays = Math.max(0, (nowMs - createdAtMs) / (1000 * 60 * 60 * 24));
-      const isExpired = !row.is_active || ageDays >= 100;
-      const daysRemaining = isExpired ? Math.max(0, Math.ceil(110 - ageDays)) : null;
+      const expiryMs = row.effective_expiry ? new Date(row.effective_expiry).getTime() : nowMs;
+      const isExpired = !row.is_active || (Number.isFinite(expiryMs) && nowMs >= expiryMs);
+      const graceEndMs = Number.isFinite(expiryMs) ? expiryMs + 40 * 24 * 60 * 60 * 1000 : nowMs;
+      const daysRemaining = isExpired
+        ? Math.max(0, Math.ceil((graceEndMs - nowMs) / (1000 * 60 * 60 * 24)))
+        : null;
       return {
         ...row,
         isExpired,
         daysRemaining,
       };
     });
-    return NextResponse.json({ success: true, savedJobs });
+    return NextResponse.json(
+      { success: true, savedJobs },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } finally {
     client.release();
   }

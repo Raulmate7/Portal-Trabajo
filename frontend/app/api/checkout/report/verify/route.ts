@@ -3,6 +3,8 @@ import stripe from '@/lib/stripe';
 import pool from '@/lib/db';
 import { generateReportToken } from '@/lib/reportToken';
 import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
+import { getExpectedMarketReportAmountCents } from '@/lib/pricingPlans';
+import { recordPaymentLedgerEntry } from '@/lib/paymentsLedger';
 
 export const dynamic = 'force-dynamic';
 
@@ -146,6 +148,18 @@ export async function GET(request: NextRequest) {
         );
       }
 
+      // B2B-008: Exigir ventana máxima de 48h desde la fecha de pago PayPal cuando viene informada
+      const rawPaymentDate = pdtFields.get('payment_date');
+      if (rawPaymentDate) {
+        const parsedMs = Date.parse(rawPaymentDate.replace(/\s+(PST|PDT)$/i, ' UTC'));
+        if (Number.isFinite(parsedMs) && Date.now() - parsedMs > 48 * 60 * 60 * 1000) {
+          return NextResponse.json(
+            { valid: false, error: 'El enlace de verificación de PayPal ha caducado (máximo 48 horas).' },
+            { status: 410 }
+          );
+        }
+      }
+
       if (pdtPayerEmail && EMAIL_REGEX.test(pdtPayerEmail)) {
         verifiedEmail = pdtPayerEmail;
       }
@@ -178,6 +192,18 @@ export async function GET(request: NextRequest) {
       } finally {
         dbClient.release();
       }
+
+      await recordPaymentLedgerEntry({
+        provider: 'paypal',
+        providerEventId: sessionKey,
+        productLine: 'market_report',
+        amountGrossCents: getExpectedMarketReportAmountCents(safePlan === 'enterprise' ? 'enterprise' : 'full'),
+        feeCents: 0,
+        currency: 'eur',
+        status: 'succeeded',
+        customerRef: verifiedEmail,
+        metadata: { plan: safePlan, paypalTx },
+      });
     } catch (pdtErr) {
       console.error('Error contactando con API PDT de PayPal:', pdtErr);
       return NextResponse.json(
@@ -234,6 +260,27 @@ export async function GET(request: NextRequest) {
 
     const email = session.customer_details?.email || session.metadata?.email || '';
     const plan = session.metadata?.plan || 'full';
+
+    // B2B-009: Verificar que el informe no haya sido revocado por reembolso/disputa o cuota agotada antes de emitir token
+    const checkClient = await pool.connect();
+    try {
+      const dlRes = await checkClient.query(
+        'SELECT download_count, COALESCE(max_downloads, 5) AS max_downloads FROM report_downloads WHERE session_id = $1 LIMIT 1',
+        [session.id]
+      );
+      if (dlRes.rows && dlRes.rows.length > 0) {
+        const count = Number(dlRes.rows[0].download_count || 0);
+        const maxDl = Number(dlRes.rows[0].max_downloads || 5);
+        if (count >= maxDl) {
+          return NextResponse.json(
+            { valid: false, error: 'Descarga revocada por reembolso, disputa o límite de descargas alcanzado.' },
+            { status: 403 }
+          );
+        }
+      }
+    } finally {
+      checkClient.release();
+    }
 
     // 3. Generar un token criptográfico acotado al límite temporal estricto
     const tokenExpiresAt = Math.min(Date.now() + 24 * 60 * 60 * 1000, maxAllowedTimestamp);

@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { generateCandidateLoginLink } from '@/app/actions';
 import TurnstileWidget from '@/components/TurnstileWidget';
+import { syncLocalCandidateActionsToCloud } from '@/lib/savedJobsStorage';
+import { buildAuthHref, sanitizeNextUrl } from '@/lib/urlSafety';
 
 function LoginContent() {
   const router = useRouter();
@@ -14,8 +16,10 @@ function LoginContent() {
   const queryParam = isEnglish ? '?lang=en' : '';
 
   const nextParam = searchParams.get('next') || '';
-  const safeNext =
-    nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : `/mi-perfil${queryParam}`;
+  const safeNext = sanitizeNextUrl(nextParam, `/mi-perfil${queryParam}`);
+  const registerHref = buildAuthHref('/registro', { lang, next: nextParam });
+  const forgotHref = buildAuthHref('/recuperar-password', { lang, next: nextParam });
+  const verifiedParam = searchParams.get('verified');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -28,6 +32,7 @@ function LoginContent() {
   const [showMagicLink, setShowMagicLink] = useState(false);
   const [magicEmail, setMagicEmail] = useState('');
   const [magicTurnstileToken, setMagicTurnstileToken] = useState('');
+  const [magicTurnstileReset, setMagicTurnstileReset] = useState(0);
   const [magicLoading, setMagicLoading] = useState(false);
   const [magicStatus, setMagicStatus] = useState('');
 
@@ -55,6 +60,9 @@ function LoginContent() {
         );
         return;
       }
+
+      // Sincronizar ofertas guardadas en localStorage + pendingAction nada más iniciar sesión (CAND-001)
+      await syncLocalCandidateActionsToCloud().catch(() => {});
 
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('auth_state_changed'));
@@ -84,9 +92,11 @@ function LoginContent() {
         setMagicStatus(res.message);
       } else {
         setErrorMsg(res.message || 'No se pudo enviar el enlace.');
+        setMagicTurnstileReset((k) => k + 1);
       }
     } catch {
       setErrorMsg('Error de red.');
+      setMagicTurnstileReset((k) => k + 1);
     } finally {
       setMagicLoading(false);
     }
@@ -109,14 +119,27 @@ function LoginContent() {
           </p>
         </div>
 
+        {verifiedParam === 'true' && (
+          <div role="status" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[13px] font-medium text-[var(--status-emerald)]">
+            {isEnglish ? 'Your email has been verified. You can now sign in.' : '¡Tu correo electrónico ha sido verificado! Ya puedes iniciar sesión.'}
+          </div>
+        )}
+        {verifiedParam === 'error' && (
+          <div role="alert" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)]">
+            {isEnglish ? 'Verification link expired or invalid.' : 'El enlace de verificación ha caducado o ya fue utilizado.'}
+          </div>
+        )}
+
         <form onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+            <label htmlFor="login-email" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
               {isEnglish ? 'Email address' : 'Correo electrónico'}
             </label>
             <input
+              id="login-email"
               type="email"
               required
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="tu@email.com"
@@ -126,11 +149,11 @@ function LoginContent() {
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              <label htmlFor="login-password" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
                 {isEnglish ? 'Password' : 'Contraseña'}
               </label>
               <Link
-                href={`/recuperar-password${queryParam}`}
+                href={forgotHref}
                 className="text-[13px] font-medium text-[var(--accent-primary)] hover:underline"
               >
                 {isEnglish ? 'Forgot password?' : '¿Olvidaste tu contraseña?'}
@@ -138,8 +161,11 @@ function LoginContent() {
             </div>
             <div className="relative">
               <input
+                id="login-password"
                 type={showPassword ? 'text' : 'password'}
                 required
+                maxLength={128}
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
@@ -148,7 +174,7 @@ function LoginContent() {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[40px] px-2 text-[13px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[44px] px-2.5 text-[13px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
               >
                 {showPassword ? (isEnglish ? 'Hide' : 'Ocultar') : isEnglish ? 'Show' : 'Mostrar'}
               </button>
@@ -190,7 +216,7 @@ function LoginContent() {
           <p className="text-[14px] text-[var(--text-secondary)]">
             {isEnglish ? "Don't have an account yet? " : '¿Todavía no tienes cuenta? '}
             <Link
-              href={`/registro${queryParam}`}
+              href={registerHref}
               className="font-medium text-[var(--accent-primary)] hover:underline"
             >
               {isEnglish ? 'Create one free' : 'Regístrate gratis'}
@@ -210,7 +236,14 @@ function LoginContent() {
 
             {showMagicLink && (
               <form onSubmit={handleMagicRequest} className="mt-3 space-y-2.5 text-left bg-[var(--bg-canvas)] p-4 rounded-[var(--r-md)] border border-[var(--border-subtle)]">
+                <label
+                  htmlFor="magic-login-email"
+                  className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                >
+                  {isEnglish ? 'Subscription email' : 'Email de tu suscripción'}
+                </label>
                 <input
+                  id="magic-login-email"
                   type="email"
                   required
                   value={magicEmail}
@@ -218,7 +251,11 @@ function LoginContent() {
                   placeholder="tu@email.com"
                   className="w-full min-h-[44px] px-3.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[14px] text-[var(--text-primary)]"
                 />
-                <TurnstileWidget onTokenChange={setMagicTurnstileToken} className="flex justify-center" />
+                <TurnstileWidget
+                  onTokenChange={setMagicTurnstileToken}
+                  resetKey={magicTurnstileReset}
+                  className="flex justify-center"
+                />
                 <button
                   type="submit"
                   disabled={magicLoading}

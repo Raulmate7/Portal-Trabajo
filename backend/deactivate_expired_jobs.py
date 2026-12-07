@@ -45,7 +45,7 @@ def deactivate_expired_jobs():
         print(f"❌ Error al expirar estado destacado en base de datos: {e}")
         conn.rollback()
 
-    # 3. Buscar ofertas que llevan activas más de 45 días (ventana óptima para Google for Jobs + 30d de recirculación)
+    # 3. Buscar ofertas que llevan activas más de 45 días y desactivarlas por lotes hasta agotar pendientes (BACK-006)
     expiration_limit = datetime.now() - timedelta(days=45)
 
     try:
@@ -54,7 +54,7 @@ def deactivate_expired_jobs():
             FROM jobs
             WHERE is_active = 1 AND created_at < %s
             ORDER BY created_at ASC
-            LIMIT 40
+            LIMIT 500
         """, (expiration_limit,))
         expired_jobs = cur.fetchall()
     except Exception as e:
@@ -70,12 +70,14 @@ def deactivate_expired_jobs():
         # 4. Marcar como inactivas en la base de datos primero (rápido e idempotente)
         expired_ids = [job[0] for job in expired_jobs]
         try:
-            placeholders = ', '.join(['%s'] * len(expired_ids))
-            cur.execute(f"""
-                UPDATE jobs
-                SET is_active = 0, expired_at = COALESCE(expired_at, NOW())
-                WHERE id IN ({placeholders})
-            """, tuple(expired_ids))
+            for i in range(0, len(expired_ids), 200):
+                chunk_ids = expired_ids[i : i + 200]
+                placeholders = ', '.join(['%s'] * len(chunk_ids))
+                cur.execute(f"""
+                    UPDATE jobs
+                    SET is_active = 0, expired_at = COALESCE(expired_at, NOW())
+                    WHERE id IN ({placeholders})
+                """, tuple(chunk_ids))
             conn.commit()
             print(f"💾 Base de Datos: {len(expired_ids)} ofertas marcadas como is_active = 0 (inactivas).")
         except Exception as e:
@@ -192,13 +194,16 @@ def deactivate_expired_jobs():
                     pass
             if dead_ids:
                 placeholders = ",".join(["%s"] * len(dead_ids))
-                cur.execute(f"UPDATE jobs SET is_active = 0 WHERE id IN ({placeholders})", tuple(dead_ids))
+                cur.execute(
+                    f"UPDATE jobs SET is_active = 0, expired_at = COALESCE(expired_at, NOW()) WHERE id IN ({placeholders})",
+                    tuple(dead_ids),
+                )
                 conn.commit()
                 print(f"🔗 Dead-link checker: desactivadas {len(dead_ids)} ofertas con 404/410 en origen.")
         except Exception as dl_err:
             print(f"⚠️ Dead-link checker omitido: {dl_err}")
 
-        # B. Purga por ciclo de vida (solo tras 30 días de recirculación inactiva después de expirar)
+        # B. Purga por ciclo de vida (30d inactivas sin guardar / 40d gracia guardadas = 85d totales)
         recirculation_cutoff = datetime.now() - timedelta(days=30)
         grace_recirculation_cutoff = datetime.now() - timedelta(days=40)
 
@@ -208,7 +213,7 @@ def deactivate_expired_jobs():
                 SELECT id, category, normalized_city, company, impressions_count, clicks_count
                 FROM jobs
                 WHERE is_active = 0
-                  AND COALESCE(expired_at, updated_at) < %s
+                  AND COALESCE(expired_at, created_at) < %s
                   AND (is_featured = 0 OR is_featured IS NULL)
                 LIMIT 500
             """, (recirculation_cutoff,))
@@ -245,7 +250,7 @@ def deactivate_expired_jobs():
             cur.execute("""
                 DELETE FROM jobs
                 WHERE is_active = 0
-                  AND updated_at < %s
+                  AND COALESCE(expired_at, created_at) < %s
                   AND (is_featured = 0 OR is_featured IS NULL)
                   AND NOT EXISTS (
                       SELECT 1 FROM user_saved_jobs usj
@@ -258,7 +263,7 @@ def deactivate_expired_jobs():
             cur.execute("""
                 DELETE FROM jobs
                 WHERE is_active = 0
-                  AND updated_at < %s
+                  AND COALESCE(expired_at, created_at) < %s
                   AND (is_featured = 0 OR is_featured IS NULL)
             """, (grace_recirculation_cutoff,))
             deleted_grace = cur.rowcount
@@ -276,7 +281,7 @@ def deactivate_expired_jobs():
             cur.execute("""
                 DELETE FROM jobs
                 WHERE is_active = 0
-                  AND updated_at < %s
+                  AND COALESCE(expired_at, created_at) < %s
                   AND (is_featured = 0 OR is_featured IS NULL)
             """, (recirculation_cutoff,))
             conn.commit()

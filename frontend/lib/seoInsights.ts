@@ -23,7 +23,7 @@ export async function getProgrammaticMarketInsights(slug: string): Promise<Progr
   const client = await pool.connect();
   try {
     const res = await client.query(
-      'SELECT * FROM seo_category_metrics WHERE slug = $1 LIMIT 1',
+      "SELECT * FROM seo_category_metrics WHERE route_type = 'jobs_sector' AND slug = $1 LIMIT 1",
       [slug.toLowerCase()]
     );
     const row = res.rows?.[0];

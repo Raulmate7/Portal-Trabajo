@@ -5,31 +5,11 @@ Purga registros caducados/revocados y consolida analítica diaria de campañas e
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
 
 RETENTION_TASKS: list[tuple[str, str]] = [
-    (
-        "Agregación diaria de email_tracking > 180 días en email_tracking_daily",
-        """
-        INSERT INTO email_tracking_daily (campaign, summary_date, opens_count, clicks_count)
-        SELECT
-            campaign,
-            DATE(opened_at) AS summary_date,
-            SUM(CASE WHEN clicked_url IS NULL THEN 1 ELSE 0 END) AS opens_count,
-            SUM(CASE WHEN clicked_url IS NOT NULL THEN 1 ELSE 0 END) AS clicks_count
-        FROM email_tracking
-        WHERE opened_at < NOW() - INTERVAL 180 DAY
-        GROUP BY campaign, DATE(opened_at)
-        ON DUPLICATE KEY UPDATE
-            opens_count = opens_count + VALUES(opens_count),
-            clicks_count = clicks_count + VALUES(clicks_count)
-        """,
-    ),
-    (
-        "Purga de eventos granulares de email_tracking > 180 días (FUNC-058)",
-        "DELETE FROM email_tracking WHERE opened_at < NOW() - INTERVAL 180 DAY",
-    ),
     (
         "Purga de suscripciones no confirmadas > 30 días",
         "DELETE FROM subscribers WHERE confirmed_at IS NULL AND (is_active = FALSE OR status = 'pending_confirmation') AND created_at < NOW() - INTERVAL 30 DAY",
@@ -55,12 +35,20 @@ RETENTION_TASKS: list[tuple[str, str]] = [
         "DELETE FROM revoked_admin_sessions WHERE expires_at < UNIX_TIMESTAMP() * 1000",
     ),
     (
-        "Purga de magic tokens revocados expirados (SEC-2026-069)",
-        "DELETE FROM revoked_magic_tokens WHERE expires_at < UNIX_TIMESTAMP()",
+        "Purga de magic tokens revocados expirados (SEC-2026-069 / BACK-026)",
+        "DELETE FROM revoked_magic_tokens WHERE expires_at < UNIX_TIMESTAMP() * 1000",
     ),
     (
         "Purga de dispositivos 2FA admin revocados/caducados > 30 días",
         "DELETE FROM admin_trusted_devices WHERE expires_at < UNIX_TIMESTAMP() * 1000 OR (revoked = TRUE AND created_at < NOW() - INTERVAL 30 DAY)",
+    ),
+    (
+        "Purga de supresiones antiguas por baja/rebote > 3 años (ADM-023)",
+        "DELETE FROM email_suppression_list WHERE reason IN ('unsubscribe', 'bounced') AND created_at < NOW() - INTERVAL 1095 DAY",
+    ),
+    (
+        "Purga de registros históricos de consentimiento > 5 años (ADM-023)",
+        "DELETE FROM consent_audit_log WHERE created_at < NOW() - INTERVAL 1825 DAY",
     ),
 ]
 
@@ -79,6 +67,39 @@ def run_retention_cleanup(conn: Optional[Any] = None) -> dict[str, int]:
     errors: list[str] = []
 
     try:
+        # BACK-038: Agregación + purga atómica de email_tracking > 180d con cutoff fijo en una sola transacción
+        cutoff_dt = (datetime.utcnow() - timedelta(days=180)).strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            cur.execute(
+                """
+                INSERT INTO email_tracking_daily (campaign, summary_date, opens_count, clicks_count)
+                SELECT
+                    campaign,
+                    DATE(opened_at) AS summary_date,
+                    SUM(CASE WHEN clicked_url IS NULL THEN 1 ELSE 0 END) AS opens_count,
+                    SUM(CASE WHEN clicked_url IS NOT NULL THEN 1 ELSE 0 END) AS clicks_count
+                FROM email_tracking
+                WHERE opened_at < %s
+                GROUP BY campaign, DATE(opened_at)
+                ON DUPLICATE KEY UPDATE
+                    opens_count = opens_count + VALUES(opens_count),
+                    clicks_count = clicks_count + VALUES(clicks_count)
+                """,
+                (cutoff_dt,),
+            )
+            agg_rows = int(cur.rowcount or 0)
+            cur.execute("DELETE FROM email_tracking WHERE opened_at < %s", (cutoff_dt,))
+            del_rows = int(cur.rowcount or 0)
+            conn.commit()
+            summary["Agregación diaria de email_tracking > 180 días en email_tracking_daily"] = agg_rows
+            summary["Purga de eventos granulares de email_tracking > 180 días (FUNC-058)"] = del_rows
+            print(f"✅ email_tracking > 180 días: {agg_rows} días agregados, {del_rows} eventos purgados (atómico).")
+        except Exception as exc:
+            conn.rollback()
+            msg = f"email_tracking > 180 días (atómico): {str(exc)[:140]}"
+            errors.append(msg)
+            print(f"⚠️ {msg}")
+
         for label, sql in RETENTION_TASKS:
             try:
                 cur.execute(sql)
@@ -91,7 +112,7 @@ def run_retention_cleanup(conn: Optional[Any] = None) -> dict[str, int]:
                 msg = f"{label}: {str(exc)[:140]}"
                 errors.append(msg)
                 print(f"⚠️ {msg}")
-        if errors and len(errors) == len(RETENTION_TASKS):
+        if errors and len(errors) == len(RETENTION_TASKS) + 1:
             raise RuntimeError("Todas las tareas RGPD fallaron: " + " | ".join(errors[:2]))
         return summary
     finally:

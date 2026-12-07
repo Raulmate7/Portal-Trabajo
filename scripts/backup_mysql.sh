@@ -127,8 +127,9 @@ if [ -n "${BACKUP_REMOTE_DEST:-}" ]; then
         echo "❌ Error: BACKUP_REMOTE_DEST configurado (${BACKUP_REMOTE_DEST}) pero 'rclone' no está instalado."
         exit 1
     fi
-    rclone copy "$FINAL_BACKUP" "$BACKUP_REMOTE_DEST"
-    rclone copy "${FINAL_BACKUP}.sha256" "$BACKUP_REMOTE_DEST"
+    RCLONE_CONF="${RCLONE_CONFIG:-/etc/proyecto_empleo/rclone.conf}"
+    rclone copy --config "$RCLONE_CONF" "$FINAL_BACKUP" "$BACKUP_REMOTE_DEST"
+    rclone copy --config "$RCLONE_CONF" "${FINAL_BACKUP}.sha256" "$BACKUP_REMOTE_DEST"
     R2_SYNCED="true"
     echo "☁️ Copia replicada en destino externo: $BACKUP_REMOTE_DEST"
 fi

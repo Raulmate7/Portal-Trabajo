@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
   const client = await pool.connect();
   try {
     const res = await client.query(
-      "SELECT id, title, company, location, description_snippet, created_at, salary FROM jobs WHERE is_active = TRUE ORDER BY created_at DESC LIMIT 500"
+      "SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, created_at, salary, salary_min, salary_max, salary_currency FROM jobs WHERE is_active = TRUE ORDER BY created_at DESC LIMIT 500"
     );
     const jobs = res.rows;
 
@@ -48,22 +48,33 @@ export async function GET(request: NextRequest) {
         formattedDate = new Date().toISOString().split('T')[0];
       }
 
-      // Detectar país básico
+      // Priorizar ubicación española antes de inferir US/Global (SEO-027)
       const locLower = (job.location || '').toLowerCase();
       let country = 'ES';
-      if (locLower.includes('usa') || locLower.includes('united states') || locLower.includes('remote') || locLower.includes('worldwide')) {
-        country = 'US'; // USA / Global
+      const hasSpainSignal = /\b(españa|spain|madrid|barcelona|valencia|sevilla|málaga|malaga|bilbao|zaragoza|alicante|murcia)\b/i.test(locLower);
+      if (!hasSpainSignal && /\b(usa|united states|u\.s\.|north america|us only)\b/i.test(locLower)) {
+        country = 'US';
       }
 
-      const cleanDesc = job.description_snippet
-        ? job.description_snippet.replace(/\[Fuente:.*?\]/, '').trim()
+      const displayTitle = job.title_es || job.title;
+      const rawDesc = job.description_snippet_es || job.description_snippet || '';
+      const cleanDesc = rawDesc
+        ? rawDesc.replace(/\[Fuente:.*?\]/, '').trim()
         : 'Oferta de empleo tecnológica en Portal Trabajo IT.';
 
-      const salaryText = job.salary && job.salary !== 'Consultar' ? job.salary : '';
+      let salaryText = '';
+      if (job.salary_min || job.salary_max) {
+        const cur = job.salary_currency || 'EUR';
+        salaryText = job.salary_min && job.salary_max && job.salary_min !== job.salary_max
+          ? `${Math.round(Number(job.salary_min))} - ${Math.round(Number(job.salary_max))} ${cur}`
+          : `${Math.round(Number(job.salary_min || job.salary_max))} ${cur}`;
+      } else if (job.salary && job.salary !== 'Consultar') {
+        salaryText = job.salary;
+      }
 
       return `
   <job>
-    <title><![CDATA[${cleanCdata(job.title)}]]></title>
+    <title><![CDATA[${cleanCdata(displayTitle)}]]></title>
     <date><![CDATA[${formattedDate}]]></date>
     <referencenumber><![CDATA[${cleanCdata(job.id)}]]></referencenumber>
     <url><![CDATA[${cleanCdata(`${BASE_URL}/job/${getJobSlug(job)}`)}]]></url>

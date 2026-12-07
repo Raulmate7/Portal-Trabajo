@@ -18,15 +18,15 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const isEnglish = lang === 'en';
 
   const title = isEnglish 
-    ? 'How to Create a Developer Portfolio | IT Job Portal' 
-    : 'Cómo crear un Portafolio de Programador Profesional | Portal Trabajo IT';
+    ? 'How to Create a Developer Portfolio' 
+    : 'Cómo crear un Portafolio de Programador Profesional';
 
   const description = isEnglish
     ? 'Learn how to build a technical portfolio and optimize your GitHub profile to attract tech companies.'
     : 'Guía práctica para construir un portafolio web de desarrollo y optimizar tu cuenta de GitHub para destacar ante recruiters.';
 
   return {
-    title,
+    title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     alternates: {
       canonical: `${BASE_URL}/recursos/portfolio`,

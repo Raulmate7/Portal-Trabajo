@@ -76,6 +76,15 @@ export async function POST(request: Request) {
     const planName = 'Patrocinio de Newsletter - Portal Trabajo IT';
     const planDesc = `Inclusión destacada de tu empresa/producto/oferta en la próxima edición semanal del boletín para profesionales IT (+21% IVA aplicable).`;
 
+    const b2bTaxRateId = (process.env.STRIPE_B2B_TAX_RATE_ID || '').trim();
+    if (process.env.NODE_ENV === 'production' && process.env.STRIPE_AUTOMATIC_TAX !== 'true' && !b2bTaxRateId) {
+      console.error('[TAX] Configuración fiscal B2B incompleta para patrocinio newsletter.');
+      return NextResponse.json(
+        { error: 'Pasarela B2B temporalmente indisponible por configuración fiscal pendiente.' },
+        { status: 503 }
+      );
+    }
+
     // 3. Crear sesión de Stripe Checkout usando BASE_URL seguro y vinculación garantizada
     let session;
     try {
@@ -98,6 +107,7 @@ export async function POST(request: Request) {
               unit_amount: unitAmount,
             },
             quantity: 1,
+            ...(process.env.STRIPE_AUTOMATIC_TAX !== 'true' && b2bTaxRateId ? { tax_rates: [b2bTaxRateId] } : {}),
           },
         ],
         mode: 'payment',

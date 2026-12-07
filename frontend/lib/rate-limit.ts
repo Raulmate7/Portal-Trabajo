@@ -501,6 +501,7 @@ export const userLoginLimiter = new RateLimiter(15 * 60 * 1000, 5, 'user_login',
 export const userRegisterLimiter = new RateLimiter(15 * 60 * 1000, 5, 'user_register', true); // 5 registros / 15 min
 export const passwordResetLimiter = new RateLimiter(15 * 60 * 1000, 3, 'password_reset', true); // 3 solicitudes / 15 min
 export const metricsCollectLimiter = new RateLimiter(60000, 120, 'metrics_collect'); // 120 eventos / min por IP
+export const streakLimiter = new RateLimiter(60000, 30, 'streak'); // 30 req / min por IP (dedicado)
 
 /**
  * SEC-057: Respuesta 429 estándar con cabeceras Retry-After y X-RateLimit-*.

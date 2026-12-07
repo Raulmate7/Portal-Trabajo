@@ -6,7 +6,7 @@ import { getClientIp, userLoginLimiter } from '@/lib/rate-limit';
 import {
   createAndPersistUserSession,
   ensureUserAuthTables,
-  getUserSessionCookieName,
+  getUserSessionCookieOptions,
   verifyPassword,
 } from '@/lib/userAuth';
 
@@ -43,7 +43,9 @@ export async function POST(request: NextRequest) {
     }
 
     const cleanEmail = parsed.data.email.toLowerCase();
-    const emailKey = `email_${crypto.createHash('sha256').update(cleanEmail).digest('hex')}`;
+    // CAND-028: Limitar por combinación IP+email para evitar DoS global por bloqueo de cuenta ajena
+    const emailHash = crypto.createHash('sha256').update(cleanEmail).digest('hex');
+    const emailKey = `ip_email_${clientIp}_${emailHash}`;
     const emailLimit = await userLoginLimiter.limitKeyAsync(emailKey);
     if (!emailLimit.success) {
       return NextResponse.json(
@@ -107,12 +109,13 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      response.cookies.set(getUserSessionCookieName(), session.token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        path: '/',
-        maxAge: session.maxAgeSeconds,
+      const cookieOpts = getUserSessionCookieOptions(session.maxAgeSeconds);
+      response.cookies.set(cookieOpts.name, session.token, {
+        httpOnly: cookieOpts.httpOnly,
+        secure: cookieOpts.secure,
+        sameSite: cookieOpts.sameSite,
+        path: cookieOpts.path,
+        maxAge: cookieOpts.maxAge,
       });
 
       return response;

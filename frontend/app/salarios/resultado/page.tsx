@@ -1,9 +1,9 @@
-import pool from '@/lib/db';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import SalaryPercentileBar from '@/components/SalaryPercentileBar';
 import { BASE_URL } from '@/lib/constants';
+import { calculateSalaryStats, TECH_DETAILS } from '@/lib/salarios';
 
 export const revalidate = 600; // Cache de 10 min
 
@@ -11,106 +11,10 @@ interface Props {
   searchParams: Promise<{ tech?: string; location?: string; experience?: string }>;
 }
 
-const TECH_LABELS: Record<string, string> = {
-  'react': 'React',
-  'node': 'Node.js',
-  'python': 'Python',
-  'java': 'Java',
-  'typescript': 'TypeScript',
-  'aws': 'AWS',
-  'docker': 'Docker',
-  'flutter': 'Flutter',
-  'csharp': 'C# / .NET',
-  'php': 'PHP',
-  'sql': 'SQL',
-};
-
 const EXP_LABELS: Record<string, string> = {
   'junior': 'Junior (0-2 años)',
   'senior': 'Senior (5+ años)',
 };
-
-async function getSalaryData(tech: string, location: string, experience: string) {
-  const client = await pool.connect();
-  try {
-    let sql = `
-      SELECT salary, title
-      FROM jobs
-      WHERE salary IS NOT NULL 
-        AND salary != 'Consultar'
-        AND salary != ''
-    `;
-    const params: any[] = [];
-    let paramIndex = 1;
-
-    if (tech) {
-      sql += ` AND title ILIKE $${paramIndex}`;
-      params.push(`%${tech}%`);
-      paramIndex++;
-    }
-
-    if (location) {
-      sql += ` AND location ILIKE $${paramIndex}`;
-      params.push(`%${location}%`);
-      paramIndex++;
-    }
-
-    if (experience === 'junior') {
-      sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
-      params.push('%junior%', '%jr%');
-      paramIndex += 2;
-    } else if (experience === 'senior') {
-      sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
-      params.push('%senior%', '%sr%');
-      paramIndex += 2;
-    }
-
-    sql += ` LIMIT 500`;
-
-    const result = await client.query(sql, params);
-    const rows = result.rows;
-    const salaries: number[] = [];
-
-    for (const row of rows) {
-      const salaryStr = (row.salary || '').toString();
-      const cleanStr = salaryStr.replace(/\./g, '').replace(/,/g, '.').replace(/\s/g, '');
-      const numbers = cleanStr.match(/\d+(\.\d+)?/g);
-      if (!numbers || numbers.length === 0) continue;
-
-      const parsedNums = numbers.map((n: string) => parseFloat(n)).filter((n: number) => !isNaN(n));
-
-      let val = 0;
-      if (parsedNums.length >= 2) {
-        val = (parsedNums[0] + parsedNums[1]) / 2;
-      } else if (parsedNums.length === 1) {
-        val = parsedNums[0];
-      }
-
-      if (val > 0 && val < 5000) val = val * 12;
-
-      if (val >= 15000 && val <= 150000) {
-        salaries.push(Math.round(val));
-      }
-    }
-
-    if (salaries.length === 0) return null;
-
-    salaries.sort((a, b) => a - b);
-    const average = Math.round(salaries.reduce((a, b) => a + b, 0) / salaries.length);
-    const median = salaries[Math.floor(salaries.length / 2)];
-    const min = salaries[0];
-    const max = salaries[salaries.length - 1];
-    const p25 = salaries[Math.floor(salaries.length * 0.25)];
-    const p75 = salaries[Math.floor(salaries.length * 0.75)];
-
-    return { count: salaries.length, average, median, min, max, p25, p75 };
-  } catch (error) {
-    console.error("Error fetching salary data:", error);
-    return null;
-  } finally {
-    client.release();
-  }
-}
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
   const resolvedParams = await searchParams;
@@ -118,28 +22,31 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const location = resolvedParams.location || '';
   const experience = resolvedParams.experience || '';
 
-  const techNice = TECH_LABELS[tech.toLowerCase()] || tech || 'IT';
+  const techKey = tech.toLowerCase();
+  const techNice = TECH_DETAILS[techKey]?.label || tech || 'IT';
   const locNice = location ? (location.charAt(0).toUpperCase() + location.slice(1)) : 'España';
   const expNice = EXP_LABELS[experience.toLowerCase()] || '';
 
-  const stats = await getSalaryData(tech, location, experience);
-  const salaryText = stats ? `${stats.average.toLocaleString('es-ES')}€` : 'Estimado';
+  const stats = await calculateSalaryStats(tech, location, experience);
+  const salaryText = stats && stats.average ? `${stats.average.toLocaleString('es-ES')}€` : 'Estimado';
 
   const title = `Sueldo de ${techNice} ${expNice} en ${locNice} [${salaryText}]`;
   const description = `Consulta los detalles salariales para perfiles de ${techNice} ${expNice} en ${locNice}. Sueldos medios brutos anuales actualizados en 2026.`;
 
-  const qs = new URLSearchParams(resolvedParams as any).toString();
-
   return {
     title,
     description,
+    robots: {
+      index: false,
+      follow: true,
+    },
     alternates: {
-      canonical: `${BASE_URL}/salarios/resultado?${qs}`,
+      canonical: `${BASE_URL}/salarios`,
     },
     openGraph: {
       title,
       description,
-      url: `${BASE_URL}/salarios/resultado?${qs}`,
+      url: `${BASE_URL}/salarios`,
     },
     twitter: {
       card: 'summary_large_image',
@@ -160,20 +67,21 @@ export default async function SalaryResultPage({ searchParams }: Props) {
   const location = resolvedParams.location || '';
   const experience = resolvedParams.experience || '';
 
-  const techNice = TECH_LABELS[tech.toLowerCase()] || tech || 'IT';
+  const techKey = tech.toLowerCase();
+  const techNice = TECH_DETAILS[techKey]?.label || tech || 'IT';
   const locNice = location ? (location.charAt(0).toUpperCase() + location.slice(1)) : 'España';
   const expNice = EXP_LABELS[experience.toLowerCase()] || 'Cualquier experiencia';
 
-  const stats = await getSalaryData(tech, location, experience);
+  const stats = await calculateSalaryStats(tech, location, experience);
 
-  // Valores por defecto/fallback
-  const avg = stats ? stats.average : 42000;
-  const med = stats ? stats.median : 40000;
-  const minVal = stats ? stats.min : 24000;
-  const maxVal = stats ? stats.max : 78000;
-  const p25Val = stats ? stats.p25 : 32000;
-  const p75Val = stats ? stats.p75 : 55000;
-  const totalCount = stats ? stats.count : 35;
+  // Valores por defecto/fallback cuando la muestra es insuficiente
+  const avg = stats && stats.average ? stats.average : 42000;
+  const med = stats && stats.median ? stats.median : 40000;
+  const minVal = stats && stats.min ? stats.min : 24000;
+  const maxVal = stats && stats.max ? stats.max : 78000;
+  const p25Val = stats && stats.p25 ? stats.p25 : 32000;
+  const p75Val = stats && stats.p75 ? stats.p75 : 55000;
+  const totalCount = stats ? stats.count : 0;
 
   const rangePercent = minVal && maxVal && avg
     ? Math.round(((avg - minVal) / (maxVal - minVal)) * 100)
@@ -214,12 +122,12 @@ export default async function SalaryResultPage({ searchParams }: Props) {
                 <h2 className="font-mono text-[13px] font-medium text-[var(--text-muted)] mb-1 m-0">
                   Promedio anual estimado
                 </h2>
-                <p className="font-mono tabular-nums text-[var(--t-stat)] font-medium text-[var(--text-primary)] leading-none m-0">
+                <p className="font-mono tabular-nums text-[length:var(--t-stat)] font-medium text-[var(--text-primary)] leading-none m-0">
                   {formatEur(avg)}
                 </p>
               </div>
               <span className="font-mono text-[13px] text-[var(--text-secondary)]">
-                Muestra: {totalCount} ofertas
+                {totalCount > 0 ? `Muestra: ${totalCount} ofertas` : 'Estimación orientativa de mercado'}
               </span>
             </div>
 

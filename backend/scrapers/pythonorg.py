@@ -1,15 +1,23 @@
 import defusedxml.ElementTree as ET
-from bs4 import BeautifulSoup
+from logic.classifier import is_eligible_eu_location
 from logic.ssrf import safe_http_get
+from logic.tdm import DEFAULT_USER_AGENT, is_scraping_allowed, truncate_snippet
 
 def get_pythonorg_jobs():
     print("🐍 Conectando con Python.org Jobs RSS...")
     url = "https://www.python.org/jobs/feed/rss/"
 
-    headers = {'User-Agent': 'PortalTrabajoITBot/1.0 (+https://portalempleoit.com/bot; bot@portalempleoit.com)'}
+    headers = {'User-Agent': DEFAULT_USER_AGENT}
+
+    if not is_scraping_allowed(url):
+        print("⛔ Python.org Jobs bloqueado por política TDM/robots.txt.")
+        return []
 
     try:
         response = safe_http_get(url, headers=headers, timeout=(5, 15))
+        if not is_scraping_allowed(url, response.headers):
+            print("⛔ Python.org Jobs reserva derechos TDM/X-Robots-Tag en cabeceras.")
+            return []
         response.raise_for_status()
 
         root = ET.fromstring(response.content)
@@ -51,13 +59,12 @@ def get_pythonorg_jobs():
                         location = first_line
                         description_html = '\n'.join(lines[1:])
 
-                # Limpieza de HTML para el Snippet
+                if not is_eligible_eu_location(location, job_title, description_html):
+                    continue
+
+                # Limpieza de HTML para el Snippet (BACK-008)
                 if description_html:
-                    clean_text = BeautifulSoup(description_html, 'html.parser').get_text()
-                    clean_text = clean_text.replace('\n', ' ').strip()
-                    snippet = clean_text[:200]
-                    if len(clean_text) > 200:
-                        snippet += "..."
+                    snippet = truncate_snippet(description_html, 200)
                 else:
                     snippet = "Oferta de empleo para desarrolladores Python."
 

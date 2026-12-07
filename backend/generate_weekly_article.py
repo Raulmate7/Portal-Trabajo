@@ -1,14 +1,20 @@
 import os
 import sys
-import re
-import json
-import requests
+import bleach
 from datetime import datetime
 from dotenv import load_dotenv
+from pydantic import BaseModel, Field
 
 # Asegurar path de imports locales para reutilizar psycopg2 shim
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import psycopg2
+from agents.llm_router import FreeLLMRouter, PROFILE_EDITORIAL_AND_FORENSICS
+
+
+class WeeklyArticleOutput(BaseModel):
+    title: str = Field(..., min_length=15, max_length=300)
+    excerpt: str = Field(..., min_length=30, max_length=450)
+    content: str = Field(..., min_length=600)
 
 # Lista rotativa de 30 temas de alto tráfico de SEO informativo para el sector IT
 TOPICS = [
@@ -55,11 +61,11 @@ TOPICS = [
         "prompt_outline": "Compara FastAPI (Python) y NestJS (TypeScript/Node.js). Analiza la velocidad de desarrollo, el rendimiento en crudo (asincronía, event loop vs hilos), la arquitectura (NestJS basada en Angular/modular vs la simplicidad y pydantic de FastAPI), y cuándo elegir cada uno para un proyecto de producción."
     },
     {
-        "slug": "seo-nextjs-vercel-optimizacion-web",
-        "title": "Cómo optimizar el SEO de una aplicación Next.js alojada en Vercel",
-        "excerpt": "Aprende a exprimir el SEO técnico con Next.js. Domina la diferencia entre SSR, SSG e ISR, la optimización de metadatos dinámicos y la mejora de los Core Web Vitals.",
-        "keywords": ["seo nextjs", "vercel seo", "core web vitals nextjs", "isr nextjs", "optimizar rendimiento seo"],
-        "prompt_outline": "Describe las bondades de Next.js para SEO en comparación con SPAs clásicas de React. Explica en detalle los modos de renderizado (SSG, SSR, ISR) y cómo afectan al rastreo de bots. Habla de la optimización de fuentes y de imágenes con next/image, metadatos y sitemaps dinámicos."
+        "slug": "seo-nextjs-produccion-optimizacion-web",
+        "title": "Cómo optimizar el SEO de una aplicación Next.js en producción (SSR/ISR)",
+        "excerpt": "Aprende a exprimir el SEO técnico con Next.js en entorno Linux/Nginx. Domina SSR, SSG e ISR, metadatos dinámicos y mejora los Core Web Vitals.",
+        "keywords": ["seo nextjs", "nextjs produccion", "core web vitals nextjs", "isr nextjs", "optimizar rendimiento seo"],
+        "prompt_outline": "Describe las bondades de Next.js para SEO en comparación con SPAs clásicas de React. Explica los modos de renderizado (SSG, SSR, ISR) y cómo afectan al rastreo en despliegue standalone tras Nginx. Habla de optimización de fuentes, imágenes con next/image, metadatos y sitemaps dinámicos."
     },
     {
         "slug": "negociar-aumento-sueldo-programador",
@@ -206,7 +212,7 @@ TOPICS = [
         "title": "Cómo crear un portfolio de programador que te consiga entrevistas en 2026",
         "excerpt": "Tu portfolio es tu carta de presentación técnica. Aprende qué proyectos incluir, cómo presentar tu código en GitHub y qué buscan realmente los reclutadores.",
         "keywords": ["portfolio programador", "proyectos github", "conseguir trabajo IT", "curriculum desarrollador", "entrevista reclutador"],
-        "prompt_outline": "Explica las características de un portfolio técnico de alto impacto. Describe qué proyectos incluir (proyectos reales con APIs vs clones de tutoriales). Da consejos sobre READMEs profesionales en GitHub y desplegar en Vercel/Netlify."
+        "prompt_outline": "Explica las características de un portfolio técnico de alto impacto. Describe qué proyectos incluir (proyectos reales con APIs vs clones de tutoriales). Da consejos sobre READMEs profesionales en GitHub y despliegue en VPS propio Linux/Nginx o contenedores Docker."
     },
     {
         "slug": "devops-roadmap-de-junior-a-senior",
@@ -235,14 +241,10 @@ def select_next_topic(conn):
             
     return None
 
-def generate_article_with_gemini(api_key, topic):
+def generate_article_with_gemini(conn, topic):
     """
-    Realiza una petición HTTP a la API de Gemini para generar un artículo estructurado
-    de más de 2000 palabras en formato JSON mediante Structured Outputs.
+    Genera un artículo estructurado mediante FreeLLMRouter + validación Pydantic + bleach.clean (BACK-030).
     """
-    model_name = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
-    
     prompt = f"""
 Escribe un artículo de blog técnico completo, exhaustivo y de nivel profesional en español de más de 2000 palabras basándote en la siguiente información temática delimitada:
 
@@ -262,78 +264,41 @@ Instrucciones de formato e interlinking para maximizar el SEO y AdSense (E-E-A-T
 2. Debe ser extremadamente largo, detallado y exhaustivo, explicando los conceptos técnicos y de carrera a fondo, proporcionando ejemplos de código funcionales y detallados de producción.
 3. El tono debe ser profesional, con autoridad técnica, preciso y didáctico (marca personal: Raúl M., experto en ingeniería de software).
 4. Incluye comparaciones claras (una tabla en formato Markdown) o un diagrama Mermaid para ilustrar conceptos de infraestructura o arquitectura.
-5. Integra de forma natural y orgánica AL MENOS 3 enlaces internos (interlinking html) específicos y contextualmente relevantes a rutas del portal. Usa markdown [texto](url):
-   - Para menciones a vacantes de una tecnología específica usa: [/trabajos/[tecnologia]](/trabajos/[tecnologia]) (ej: `/trabajos/python`, `/trabajos/react`).
-   - Para calcular o estimar salarios generales usa: [/salarios](/salarios).
-   - Para calcular salarios específicos usa: [/salarios?tech=[tecnologia]&nivel=[jr/sr]](/salarios?tech=[tecnologia]&nivel=[jr/sr]).
-   - Para buscar ofertas de empleo IT en general usa: [/trabajos/informatica-tecnologia](/trabajos/informatica-tecnologia).
-   Es OBLIGATORIO incluir al menos 3 enlaces clickables hacia el portal distribuidos en el texto de forma lógica y útil para el lector.
-6. No utilices rodeos vacíos ni introducciones del estilo 'En este artículo vamos a hablar...'. Ve al grano con contenido de altísimo valor que responda a las intenciones de búsqueda de los programadores.
+5. Integra de forma natural y orgánica AL MENOS 3 enlaces internos específicos y contextualmente relevantes a rutas del portal:
+   - [/trabajos/[tecnologia]](/trabajos/[tecnologia]) (ej: `/trabajos/python`, `/trabajos/react`)
+   - [/salarios](/salarios)
+   - [/salarios?tech=[tecnologia]&nivel=[jr/sr]](/salarios?tech=[tecnologia]&nivel=[jr/sr])
+   - [/trabajos/informatica-tecnologia](/trabajos/informatica-tecnologia)
+6. No utilices rodeos vacíos ni introducciones del estilo 'En este artículo vamos a hablar...'. Ve al grano.
 """
-
-    payload = {
-        "contents": [{
-            "parts": [{
-                "text": prompt
-            }]
-        }],
-        "generationConfig": {
-            "responseMimeType": "application/json",
-            "responseSchema": {
-                "type": "OBJECT",
-                "properties": {
-                    "title": {
-                        "type": "STRING",
-                        "description": "El título final optimizado para SEO del post de blog."
-                    },
-                    "excerpt": {
-                        "type": "STRING",
-                        "description": "Un resumen/entradilla de unas 2-3 frases del post (meta description)."
-                    },
-                    "content": {
-                        "type": "STRING",
-                        "description": "El contenido íntegro del post de blog en Markdown, de extensión superior a 2000 palabras."
-                    }
-                },
-                "required": ["title", "excerpt", "content"]
-            }
-        }
-    }
-
-    print(f"🧠 Llamando a la API de Gemini ({model_name}) para generar '{topic['title']}'...")
-    response = requests.post(
-        url,
-        json=payload,
-        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-        timeout=120,
+    router = FreeLLMRouter(conn=conn, agent_key="seo_writer")
+    generated, meta = router.generate_structured(
+        profile=PROFILE_EDITORIAL_AND_FORENSICS,
+        prompt=prompt,
+        schema_model=WeeklyArticleOutput,
     )
-    
-    if response.status_code != 200:
-        raise ValueError(f"Gemini API returned status {response.status_code}: {response.text}")
-        
-    res_json = response.json()
-    
-    try:
-        text_response = res_json['candidates'][0]['content']['parts'][0]['text']
-        parsed_article = json.loads(text_response)
+    if not generated:
+        raise ValueError("FreeLLMRouter no pudo generar un artículo estructurado válido.")
 
-        # Vector 30: Sanitización defensiva del contenido autogenerado
-        content = parsed_article.get("content", "")
-        if "<script" in content.lower() or "javascript:" in content.lower() or "data:text/html" in content.lower():
-            raise ValueError("El artículo generado contiene elementos o protocolos de script no permitidos.")
+    print(f"🧠 Artículo generado vía {meta.provider}:{meta.model} para '{topic['title']}'.")
+    raw_content = generated.content or ""
+    if "<script" in raw_content.lower() or "javascript:" in raw_content.lower() or "data:text/html" in raw_content.lower():
+        raise ValueError("El artículo generado contiene elementos o protocolos de script no permitidos.")
 
-        return parsed_article
-    except (KeyError, IndexError, json.JSONDecodeError) as e:
-        raise ValueError(f"Error parseando la respuesta estructurada de Gemini: {e}. Respuesta completa: {res_json}")
+    safe_title = bleach.clean(generated.title.strip()[:280], tags=[], strip=True)
+    safe_excerpt = bleach.clean(generated.excerpt.strip()[:420], tags=[], strip=True)
+    safe_content = bleach.clean(
+        raw_content,
+        tags=['p', 'br', 'strong', 'b', 'em', 'i', 'ul', 'ol', 'li', 'h2', 'h3', 'h4', 'blockquote', 'code', 'pre', 'a', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
+        attributes={'a': ['href', 'title', 'rel']},
+        protocols=['http', 'https', 'mailto'],
+        strip=True,
+    )
+    return {"title": safe_title, "excerpt": safe_excerpt, "content": safe_content}
 
 def run_weekly_generator():
     load_dotenv()
-    print("🤖 Iniciando Generador Inteligente de Artículos (Gemini + SEO)...")
-    
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        print("❌ Error: No se encontró GEMINI_API_KEY en las variables de entorno.")
-        return
+    print("🤖 Iniciando Generador Inteligente de Artículos (FreeLLMRouter + SEO)...")
         
     db_url = os.getenv("DATABASE_URL")
     if not db_url:
@@ -362,7 +327,6 @@ def run_weekly_generator():
                 print("⏭️ Aún no han pasado 12 horas desde la última publicación. Omitiendo generación.")
                 conn.close()
                 return
-        # --------------------------------------------------------------
         
         # 1. Seleccionar el próximo tema a redactar
         topic = select_next_topic(conn)
@@ -374,22 +338,27 @@ def run_weekly_generator():
             
         print(f"📌 Próximo tema seleccionado: '{topic['title']}' (Slug: {topic['slug']})")
         
-        # 2. Generar el artículo llamando a Gemini
-        article = generate_article_with_gemini(api_key, topic)
+        # 2. Generar el artículo llamando a FreeLLMRouter
+        article = generate_article_with_gemini(conn, topic)
         
         # Validar la extensión del artículo
         word_count = len(article['content'].split())
         print(f"📊 Artículo generado con éxito. Extensión: {word_count} palabras.")
         
-        # 3. Guardar el post en la base de datos
+        # 3. Guardar el post en la base de datos con post_type explícito ('evergreen', BACK-030)
         cur = conn.cursor()
         date_str = datetime.now().strftime("%Y-%m-%d")
         
-        # Insertar artículo
         print(f"✍️ Insertando artículo en la tabla 'blog_posts'...")
         cur.execute("""
-            INSERT INTO blog_posts (slug, title, excerpt, content, date, author, is_evergreen)
-            VALUES (%s, %s, %s, %s, %s, 'Equipo Portal Empleo', TRUE)
+            INSERT INTO blog_posts (slug, title, excerpt, content, date, author, is_evergreen, post_type)
+            VALUES (%s, %s, %s, %s, %s, 'Equipo Portal Empleo', TRUE, 'evergreen')
+            ON DUPLICATE KEY UPDATE
+                title = VALUES(title),
+                excerpt = VALUES(excerpt),
+                content = VALUES(content),
+                date = VALUES(date),
+                post_type = VALUES(post_type)
         """, (topic['slug'], article['title'], article['excerpt'], article['content'], date_str))
         
         conn.commit()

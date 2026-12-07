@@ -6,6 +6,8 @@ import Breadcrumbs from "@/components/Breadcrumbs";
 import Link from "next/link";
 import { Metadata } from "next";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
+import { extractAnnualSalaryEur } from "@/lib/salary";
+import { slugify } from "@/lib/slug";
 
 export const revalidate = 3600; // Cache de 1 hora
 
@@ -19,7 +21,11 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const isEnglish = lang === 'en';
 
   const title = isEnglish 
-    ? 'Top IT Companies Hiring in Spain [2026] | IT Job Portal' 
+    ? { absolute: 'Top IT Companies Hiring in Spain [2026] | IT Job Portal' }
+    : 'Radar de Empresas IT: Las Mejores Empresas Tecnológicas en España [2026]';
+
+  const ogTitle = isEnglish
+    ? 'Top IT Companies Hiring in Spain [2026] | IT Job Portal'
     : 'Radar de Empresas IT: Las Mejores Empresas Tecnológicas en España [2026]';
 
   const description = isEnglish
@@ -38,7 +44,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       }
     },
     openGraph: {
-      title,
+      title: ogTitle,
       description,
       url: `${BASE_URL}/ranking-empresas-it`,
       images: [
@@ -52,7 +58,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     },
     twitter: {
       card: 'summary_large_image',
-      title,
+      title: ogTitle,
       description,
       images: [`${BASE_URL}/og-image.png`],
     }
@@ -61,11 +67,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 
 // Helper para calcular slug del empleador de forma idéntica
 function getCompanySlug(companyName: string): string {
-  return companyName
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+  return slugify(companyName);
 }
 
 async function getTopHiringCompanies() {
@@ -74,7 +76,10 @@ async function getTopHiringCompanies() {
     const res = await pool.query(`
       SELECT company, COUNT(*) as count
       FROM jobs
-      WHERE is_active = TRUE AND company IS NOT NULL AND company != ''
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND company IS NOT NULL
+        AND LOWER(TRIM(company)) NOT IN ('desconocida', 'startup', 'confidencial', 'confidential', 'n/a', 'unknown', 'empresa', '')
       GROUP BY company
       ORDER BY count DESC
       LIMIT 15
@@ -89,9 +94,11 @@ async function getTopHiringCompanies() {
       
       // Obtener el detalle de ofertas de esta empresa para calcular estadísticas de salario y teletrabajo
       const detailsRes = await pool.query(`
-        SELECT location, salary
+        SELECT location, salary, salary_min, salary_max, salary_currency
         FROM jobs
-        WHERE is_active = TRUE AND company = $1
+        WHERE is_active = TRUE
+          AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+          AND company = $1
       `, [companyName]);
 
       const jobsList = detailsRes.rows || [];
@@ -105,33 +112,22 @@ async function getTopHiringCompanies() {
           remoteCount++;
         }
 
-        if (j.salary) {
-          const cleanStr = j.salary.replace(/\./g, '').replace(/\s/g, '');
-          const numbers = cleanStr.match(/\d+/g);
-          if (numbers && numbers.length > 0) {
-            const parsedNums = numbers.map((n: string) => parseInt(n));
-            let val = 0;
-            if (parsedNums.length >= 2) {
-              val = (parsedNums[0] + parsedNums[1]) / 2;
-            } else {
-              val = parsedNums[0];
-            }
-            if (val > 0 && val < 5000) val = val * 12;
-            if (val >= 12000 && val <= 150000) {
-              sumSalary += val;
-              salaryCount++;
-            }
-          }
+        const eur = extractAnnualSalaryEur(j, { minEur: 12000, maxEur: 180000 });
+        if (eur !== null) {
+          sumSalary += eur;
+          salaryCount++;
         }
       }
 
       const avgSalary = salaryCount > 0 ? Math.round(sumSalary / salaryCount) : null;
       const remoteRatio = jobsList.length > 0 ? Math.round((remoteCount / jobsList.length) * 100) : 0;
 
-      // Obtener puntuación real de reseñas de la BD (sin valores sintéticos)
+      // Obtener puntuación real de reseñas no ocultadas de la BD (sin valores sintéticos)
       const reviewsRes = await pool.query(`
+        SELECT rating FROM company_reviews WHERE company_slug = $1 AND (is_hidden IS NULL OR is_hidden = FALSE)
+      `, [slug]).catch(() => pool.query(`
         SELECT rating FROM company_reviews WHERE company_slug = $1
-      `, [slug]);
+      `, [slug]));
       
       const realReviews = reviewsRes.rows || [];
       const realReviewsCount = realReviews.length;
@@ -217,7 +213,7 @@ export default async function RadarEmpresasPage({ searchParams }: Props) {
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
               DATOS DE EMPLEO IT EN TIEMPO REAL
             </span>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               {isEnglish ? 'Top hiring tech companies' : 'Radar de empresas IT en España'}
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">

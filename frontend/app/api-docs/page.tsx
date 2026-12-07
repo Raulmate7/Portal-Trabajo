@@ -8,13 +8,13 @@ import { BASE_URL } from '@/lib/constants';
 export const revalidate = 86400; // 24h
 
 export const metadata: Metadata = {
-  title: 'Documentación de API Pública REST v1 | Portal Trabajo IT',
+  title: 'Documentación de API Pública REST v1',
   description: 'Documentación oficial de la API pública REST de Portal Trabajo IT para desarrolladores. Consulta endpoints de vacantes, salarios y agregados.',
   alternates: {
     canonical: `${BASE_URL}/api-docs`,
   },
   openGraph: {
-    title: 'API Pública REST IT | Portal Trabajo IT',
+    title: 'API Pública REST IT',
     description: 'Endpoints REST documentados para desarrolladores e integraciones de empleo.',
     url: `${BASE_URL}/api-docs`,
   }
@@ -23,45 +23,51 @@ export const metadata: Metadata = {
 const ENDPOINTS = [
   {
     method: 'GET',
-    path: '/api/v1/jobs',
-    description: 'Obtiene una lista paginada de ofertas activas con filtros opcionales por tecnología y ubicación.',
+    path: '/api/jobs',
+    description: 'Obtiene una lista paginada de ofertas IT activas con filtros opcionales por tecnología, categoría, ubicación y modalidad.',
     params: [
-      { name: 'tech', type: 'string', desc: 'Filtro por tecnología (ej: python, react, aws)' },
-      { name: 'city', type: 'string', desc: 'Filtro por ciudad o remoto (ej: madrid, barcelona, remoto)' },
-      { name: 'limit', type: 'integer', desc: 'Número máximo de resultados (1-100, default: 20)' },
-      { name: 'page', type: 'integer', desc: 'Número de página (default: 1)' }
+      { name: 'q', type: 'string', desc: 'Filtro por palabra clave o stack (ej: python, react, aws)' },
+      { name: 'category', type: 'string', desc: 'Categoría (Backend, Frontend, Data & AI, Cloud & DevOps, Mobile)' },
+      { name: 'location', type: 'string', desc: 'Ciudad o teletrabajo (ej: madrid, barcelona, remoto)' },
+      { name: 'limit', type: 'integer', desc: 'Resultados por página (1-50, default: 20)' },
+      { name: 'offset', type: 'integer', desc: 'Desplazamiento para paginación (default: 0)' }
     ],
     responseExample: `{
-  "total": 142,
-  "page": 1,
-  "limit": 20,
-  "data": [
+  "jobs": [
     {
       "id": "job-1024",
       "title": "Desarrollador Senior Python (FastAPI)",
       "company": "TechCorp",
       "location": "Madrid",
-      "salary": "45.000€ - 55.000€",
-      "url": "https://portalempleoit.com/job/desarrollador-senior-python-madrid-1024"
+      "salary": "45.000€ - 55.000€"
     }
   ]
 }`
   },
   {
     method: 'GET',
-    path: '/api/v1/salaries',
-    description: 'Devuelve datos salariales agregados y estadísticas por tecnología y nivel de experiencia.',
+    path: '/api/salarios',
+    description: 'Devuelve datos salariales agregados y estadísticas reales por tecnología y ciudad en España.',
     params: [
-      { name: 'tech', type: 'string', desc: 'Clave de tecnología' },
-      { name: 'level', type: 'string', desc: 'Nivel: junior, mid, senior' }
+      { name: 'tech', type: 'string', desc: 'Clave de tecnología (ej: react, python, devops)' },
+      { name: 'city', type: 'string', desc: 'Ciudad o remoto (ej: madrid, barcelona, remoto)' }
     ],
     responseExample: `{
-  "technology": "Python",
-  "level": "Senior",
-  "averageSalary": 52000,
-  "medianSalary": 50000,
-  "currency": "EUR",
-  "sampleSize": 85
+  "avg": 52000,
+  "min": 38000,
+  "max": 68000,
+  "count": 85
+}`
+  },
+  {
+    method: 'GET',
+    path: '/api/widget/vacantes-count',
+    description: 'Devuelve el número actualizado de vacantes IT activas para widgets e integraciones.',
+    params: [
+      { name: 'tech', type: 'string', desc: 'Filtro opcional de tecnología' }
+    ],
+    responseExample: `{
+  "count": 412
 }`
   }
 ];

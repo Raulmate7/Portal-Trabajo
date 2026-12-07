@@ -1,7 +1,20 @@
-"use client";
+'use client';
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
+import { getJobSlug } from '@/lib/slug';
+import {
+  getSharedAuthState,
+  mutateCachedSavedJobId,
+  resetSharedAuthState,
+} from '@/lib/clientAuthState';
+import {
+  readLocalSavedJobs,
+  removeLocalSavedJob,
+  setPendingAuthAction,
+  toggleLocalSavedJob,
+} from '@/lib/savedJobsStorage';
+import { buildAuthHref } from '@/lib/urlSafety';
 
 interface Job {
   id?: string | number;
@@ -13,6 +26,7 @@ interface Job {
   category?: string | null;
   created_at?: string;
   title_es?: string | null;
+  salary?: string | null;
 }
 
 interface SaveJobButtonProps {
@@ -20,98 +34,75 @@ interface SaveJobButtonProps {
   variant?: 'card' | 'detail';
 }
 
-// Caché compartida en memoria para evitar N peticiones duplicadas cuando hay múltiples JobCards
-let cachedAuthStatePromise: Promise<{ authenticated: boolean; savedIds: Set<string> }> | null = null;
-let cachedSavedIds: Set<string> | null = null;
-let cachedAuthenticated: boolean | null = null;
-
-function resetAuthSavedCache() {
-  cachedAuthStatePromise = null;
-  cachedSavedIds = null;
-  cachedAuthenticated = null;
-}
-
-async function fetchAuthSavedState(): Promise<{ authenticated: boolean; savedIds: Set<string> }> {
-  if (cachedAuthenticated !== null && cachedSavedIds !== null) {
-    return { authenticated: cachedAuthenticated, savedIds: cachedSavedIds };
-  }
-  if (!cachedAuthStatePromise) {
-    cachedAuthStatePromise = (async () => {
-      try {
-        const res = await fetch('/api/auth/saved-jobs', { cache: 'no-store' });
-        if (res.status === 401) {
-          cachedAuthenticated = false;
-          cachedSavedIds = new Set();
-          return { authenticated: false, savedIds: cachedSavedIds };
-        }
-        const data = await res.json();
-        if (data?.success && Array.isArray(data.savedJobs)) {
-          cachedAuthenticated = true;
-          cachedSavedIds = new Set(data.savedJobs.map((j: any) => String(j.job_id)));
-          return { authenticated: true, savedIds: cachedSavedIds };
-        }
-      } catch {}
-      cachedAuthenticated = false;
-      cachedSavedIds = new Set();
-      return { authenticated: false, savedIds: cachedSavedIds };
-    })();
-  }
-  return cachedAuthStatePromise;
-}
-
 export default function SaveJobButton({ job, variant = 'card' }: SaveJobButtonProps) {
   const router = useRouter();
   const [isSaved, setIsSaved] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [showSavedToast, setShowSavedToast] = useState(false);
-  const [showAuthBanner, setShowAuthBanner] = useState(false);
+  const [toastMode, setToastMode] = useState<'cloud' | 'local' | 'error'>('local');
+  const [cookieBannerOpen, setCookieBannerOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setMounted(true);
+    setCookieBannerOpen(document.documentElement.dataset.cookieBannerOpen === '1');
     let active = true;
+    const jobIdStr = job.id ? String(job.id) : '';
 
-    const sync = async () => {
-      const state = await fetchAuthSavedState();
+    const computeSaved = async () => {
+      if (!jobIdStr) return;
+      const localHas = readLocalSavedJobs().some((j) => j.id === jobIdStr);
+      if (active) setIsSaved(localHas);
+
+      const state = await getSharedAuthState();
       if (!active) return;
       setIsAuthenticated(state.authenticated);
-      if (state.authenticated && job.id) {
-        setIsSaved(state.savedIds.has(String(job.id)));
+      if (state.authenticated) {
+        setIsSaved(state.savedJobIds.has(jobIdStr) || localHas);
       } else {
-        setIsSaved(false);
+        setIsSaved(localHas);
       }
     };
-    sync();
+    computeSaved();
 
     const handleAuthChange = () => {
-      resetAuthSavedCache();
-      sync();
+      resetSharedAuthState();
+      computeSaved();
     };
     const handleSavedChange = () => {
-      if (!job.id) return;
-      if (cachedAuthenticated && cachedSavedIds) {
-        setIsSaved(cachedSavedIds.has(String(job.id)));
-      } else {
-        setIsSaved(false);
-      }
+      if (!jobIdStr) return;
+      const localHas = readLocalSavedJobs().some((j) => j.id === jobIdStr);
+      getSharedAuthState().then((state) => {
+        if (!active) return;
+        setIsAuthenticated(state.authenticated);
+        setIsSaved(state.authenticated ? state.savedJobIds.has(jobIdStr) || localHas : localHas);
+      });
+    };
+    const handleBannerVis = (e: Event) => {
+      const detail = (e as CustomEvent<{ visible?: boolean; open?: boolean }>).detail;
+      setCookieBannerOpen(Boolean(detail?.visible ?? detail?.open));
     };
 
     window.addEventListener('auth_state_changed', handleAuthChange);
     window.addEventListener('saved_jobs_changed', handleSavedChange);
+    window.addEventListener('storage', handleSavedChange);
+    window.addEventListener('cookie_banner_visibility', handleBannerVis);
     return () => {
       active = false;
       if (timerRef.current) clearTimeout(timerRef.current);
       window.removeEventListener('auth_state_changed', handleAuthChange);
       window.removeEventListener('saved_jobs_changed', handleSavedChange);
+      window.removeEventListener('storage', handleSavedChange);
+      window.removeEventListener('cookie_banner_visibility', handleBannerVis);
     };
   }, [job.id]);
 
-  const showTimedAuthBanner = () => {
-    setShowSavedToast(false);
-    setShowAuthBanner(true);
+  const showToast = (mode: 'cloud' | 'local' | 'error', durationMs: number) => {
+    setToastMode(mode);
+    setShowSavedToast(true);
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setShowAuthBanner(false), 5000);
+    timerRef.current = setTimeout(() => setShowSavedToast(false), durationMs);
   };
 
   const toggleSave = async (e: React.MouseEvent) => {
@@ -119,25 +110,55 @@ export default function SaveJobButton({ job, variant = 'card' }: SaveJobButtonPr
     e.stopPropagation();
 
     if (!job.id) return;
+    const idStr = String(job.id);
 
-    let authed = isAuthenticated;
-    if (cachedAuthenticated === null) {
-      const state = await fetchAuthSavedState();
-      authed = state.authenticated;
-      setIsAuthenticated(authed);
-    }
+    const state = await getSharedAuthState();
+    const authed = state.authenticated;
+    setIsAuthenticated(authed);
+
+    const title = job.title_es || job.title;
+    const slug = getJobSlug({ id: idStr, title, company: job.company });
 
     if (!authed) {
-      showTimedAuthBanner();
+      // CAND-001: Fricción cero — guardar/quitar al instante en localStorage sin exigir login
+      const { saved } = toggleLocalSavedJob({
+        id: idStr,
+        title,
+        company: job.company,
+        location: job.location,
+        salary: job.salary || null,
+        category: job.category || null,
+        slug,
+      });
+      setIsSaved(saved);
+      if (saved) {
+        setPendingAuthAction({ type: 'save_job', jobId: idStr, createdAt: Date.now() });
+        showToast('local', 8500);
+      } else {
+        setShowSavedToast(false);
+      }
       return;
     }
 
-    const idStr = String(job.id);
     const nextSaved = !isSaved;
     setIsSaved(nextSaved);
-    if (cachedSavedIds) {
-      if (nextSaved) cachedSavedIds.add(idStr);
-      else cachedSavedIds.delete(idStr);
+    mutateCachedSavedJobId(idStr, nextSaved);
+
+    if (nextSaved) {
+      const localList = readLocalSavedJobs();
+      if (!localList.some((j) => j.id === idStr)) {
+        toggleLocalSavedJob({
+          id: idStr,
+          title,
+          company: job.company,
+          location: job.location,
+          salary: job.salary || null,
+          category: job.category || null,
+          slug,
+        });
+      }
+    } else {
+      removeLocalSavedJob(idStr);
     }
 
     try {
@@ -152,73 +173,80 @@ export default function SaveJobButton({ job, variant = 'card' }: SaveJobButtonPr
           });
 
       if (res.status === 401) {
-        resetAuthSavedCache();
+        resetSharedAuthState();
         setIsAuthenticated(false);
-        setIsSaved(false);
-        showTimedAuthBanner();
+        if (nextSaved) {
+          setPendingAuthAction({ type: 'save_job', jobId: idStr, createdAt: Date.now() });
+          showToast('local', 8500);
+        }
         return;
       }
 
+      if (!res.ok) {
+        throw new Error('save_failed');
+      }
+
       if (nextSaved) {
-        setShowAuthBanner(false);
-        setShowSavedToast(true);
-        if (timerRef.current) clearTimeout(timerRef.current);
-        timerRef.current = setTimeout(() => setShowSavedToast(false), 3000);
+        showToast('cloud', 3500);
+      } else {
+        setShowSavedToast(false);
       }
       window.dispatchEvent(new Event('saved_jobs_changed'));
     } catch {
       // Revert optimistic update on network error
       setIsSaved(!nextSaved);
-      if (cachedSavedIds) {
-        if (!nextSaved) cachedSavedIds.add(idStr);
-        else cachedSavedIds.delete(idStr);
-      }
+      mutateCachedSavedJobId(idStr, !nextSaved);
+      showToast('error', 5000);
     }
   };
 
   const renderToast = () => {
-    if (showAuthBanner) {
-      const nextUrl =
-        typeof window !== 'undefined'
-          ? `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`
-          : '/login';
+    if (!showSavedToast || cookieBannerOpen) return null;
+
+    if (toastMode === 'local') {
+      const currentTarget =
+        typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/';
+      const nextUrl = buildAuthHref('/login', { next: currentTarget });
       return (
         <div
-          role="alert"
-          aria-live="assertive"
+          role="status"
+          aria-live="polite"
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
           }}
-          className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-[90] bg-[var(--bg-inverse)] text-[var(--p-inv-ink)] border border-[var(--border-strong)] px-4 py-3.5 rounded-[var(--r-lg)] shadow-[var(--shadow-overlay)] flex items-center justify-between gap-3"
+          style={{
+            bottom: 'calc(1rem + var(--safe-bottom, 0px) + var(--bottom-sticky-offset, 0px))',
+          }}
+          className="fixed right-4 left-4 sm:left-auto sm:max-w-md z-[88] bg-[var(--bg-inverse)] text-[var(--p-inv-ink)] border border-[var(--border-strong)] px-4 py-3 rounded-[var(--r-lg)] shadow-[var(--shadow-overlay)] flex items-center justify-between gap-3"
         >
-          <div className="flex items-start gap-3 min-w-0">
-            <svg className="w-5 h-5 text-[var(--status-amber)] shrink-0 mt-0.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          <div className="flex items-start gap-2.5 min-w-0">
+            <svg className="w-5 h-5 text-[var(--status-emerald)] shrink-0 mt-0.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
             </svg>
             <div className="flex flex-col min-w-0">
-              <span className="font-medium text-[14px]">Necesario iniciar sesión</span>
+              <span className="font-medium text-[14px]">Guardada en este navegador</span>
               <span className="text-[var(--p-inv-muted)] text-[13px]">
-                Inicia sesión para guardar ofertas en favoritos.
+                Inicia sesión opcionalmente para sincronizarla en la nube.
               </span>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => {
-                setShowAuthBanner(false);
+                setShowSavedToast(false);
                 router.push(nextUrl);
               }}
-              className="px-3 py-1.5 rounded-[var(--r-md)] bg-[var(--accent-primary)] text-white text-[13px] font-medium hover:opacity-90 transition-opacity cursor-pointer"
+              className="min-h-[44px] px-3 rounded-[var(--r-md)] bg-[var(--accent-primary)] text-white text-[13px] font-medium hover:opacity-90 transition-opacity cursor-pointer"
             >
-              Iniciar sesión
+              Sincronizar
             </button>
             <button
               type="button"
-              onClick={() => setShowAuthBanner(false)}
+              onClick={() => setShowSavedToast(false)}
               aria-label="Cerrar aviso"
-              className="p-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] cursor-pointer rounded-[var(--r-md)]"
             >
               ✕
             </button>
@@ -227,12 +255,28 @@ export default function SaveJobButton({ job, variant = 'card' }: SaveJobButtonPr
       );
     }
 
-    if (!showSavedToast) return null;
+    if (toastMode === 'error') {
+      return (
+        <div
+          role="alert"
+          style={{
+            bottom: 'calc(1rem + var(--safe-bottom, 0px) + var(--bottom-sticky-offset, 0px))',
+          }}
+          className="fixed right-4 z-[88] bg-[var(--bg-inverse)] text-[var(--p-inv-ink)] border border-[var(--status-danger)] px-4 py-3 rounded-[var(--r-lg)] shadow-[var(--shadow-overlay)] flex items-center gap-3"
+        >
+          <span className="text-[13px] font-medium">No se pudo sincronizar con tu cuenta. Inténtalo de nuevo.</span>
+        </div>
+      );
+    }
+
     return (
       <div
         role="status"
         aria-live="polite"
-        className="fixed bottom-4 right-4 z-[90] bg-[var(--bg-inverse)] text-[var(--p-inv-ink)] border border-[var(--border-strong)] px-4 py-3 rounded-[var(--r-lg)] shadow-[var(--shadow-overlay)] flex items-center gap-3"
+        style={{
+          bottom: 'calc(1rem + var(--safe-bottom, 0px) + var(--bottom-sticky-offset, 0px))',
+        }}
+        className="fixed right-4 z-[88] bg-[var(--bg-inverse)] text-[var(--p-inv-ink)] border border-[var(--border-strong)] px-4 py-3 rounded-[var(--r-lg)] shadow-[var(--shadow-overlay)] flex items-center gap-3"
       >
         <svg className="w-5 h-5 text-[var(--status-emerald)] shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />

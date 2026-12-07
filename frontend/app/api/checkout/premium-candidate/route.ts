@@ -74,7 +74,7 @@ export async function POST(request: Request) {
             currency: 'eur',
             product_data: {
               name: 'Acceso Candidato Premium - Portal Trabajo IT',
-              description: 'Alertas de empleo instantáneas, visualización prioritaria de ofertas 24h antes, y acceso completo a salarios históricos (4,99 €/mes IVA incluido).',
+              description: 'Alertas diarias prioritarias, resumen semanal, radar salarial y portal de autocancelación en 1 clic desde tu perfil (4,99 €/mes IVA incluido).',
             },
             unit_amount: PREMIUM_CANDIDATE_AMOUNT_CENTS, // 4.99€ al mes
             recurring: {
@@ -85,8 +85,14 @@ export async function POST(request: Request) {
         },
       ],
       mode: 'subscription',
-      success_url: `${BASE_URL}/talento-premium?checkout_success=true`,
-      cancel_url: `${BASE_URL}/talento-premium?checkout_canceled=true`,
+      subscription_data: {
+        metadata: {
+          email: cleanEmail,
+          type: 'premium_candidate',
+        },
+      },
+      success_url: `${BASE_URL}/mi-perfil?checkout_success=true`,
+      cancel_url: `${BASE_URL}/precios?checkout_canceled=true`,
       metadata: {
         email: cleanEmail,
         type: 'premium_candidate',

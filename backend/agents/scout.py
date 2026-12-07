@@ -110,8 +110,10 @@ class ScoutAgent(BaseAgentRunner):
         import scraper_infoempleo
 
         with context.conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE")
-            active_before = int(cur.fetchone()[0] or 0)
+            cur.execute("SELECT NOW(), (SELECT COUNT(*) FROM jobs WHERE is_active = TRUE)")
+            start_row = cur.fetchone()
+            run_started_at = start_row[0]
+            active_before = int(start_row[1] or 0)
 
         source_map: dict[str, Callable[[], list]] = {
             "JobFluent": get_jobfluent_jobs,
@@ -152,8 +154,20 @@ class ScoutAgent(BaseAgentRunner):
 
         if not context.source_filter or context.source_filter.lower() == "stratos":
             try:
-                scraper_infoempleo.scrape_stratos()
-                sources_ok.append("Stratos")
+                rep_stratos = scraper_infoempleo.scrape_stratos()
+                if isinstance(rep_stratos, dict):
+                    s_count = int(rep_stratos.get("count") or 0)
+                    s_status = str(rep_stratos.get("status") or "")
+                    source_counts["Stratos"] = s_count
+                    if s_status == "error":
+                        sources_failed["Stratos"] = str(rep_stratos.get("error") or "stratos_error")[:200]
+                    else:
+                        if s_status:
+                            source_statuses["Stratos"] = s_status
+                        sources_ok.append("Stratos")
+                        fetched_total += s_count
+                else:
+                    sources_ok.append("Stratos")
             except Exception as exc:
                 sources_failed["Stratos"] = str(exc)[:200]
 
@@ -161,6 +175,21 @@ class ScoutAgent(BaseAgentRunner):
             max_pages = int(context.config.get("tecnoempleo_max_pages", 5))
             ok_tec, err_tec = self._run_tecnoempleo_bounded(dict(os.environ), max_pages=max_pages, timeout_sec=180)
             if ok_tec:
+                try:
+                    with context.conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            SELECT COUNT(*) FROM jobs
+                            WHERE created_at >= %s
+                              AND description_snippet LIKE '[Fuente: Tecnoempleo]%%'
+                            """,
+                            (run_started_at,),
+                        )
+                        tec_count = int(cur.fetchone()[0] or 0)
+                except Exception:
+                    tec_count = 0
+                source_counts["Tecnoempleo"] = tec_count
+                fetched_total += tec_count
                 sources_ok.append("Tecnoempleo")
             else:
                 sources_failed["Tecnoempleo"] = err_tec
@@ -172,8 +201,9 @@ class ScoutAgent(BaseAgentRunner):
                 """
                 SELECT COUNT(*) FROM jobs
                 WHERE is_active = TRUE AND moderation_status = 'auto_scraper'
-                  AND created_at >= NOW() - INTERVAL 10 MINUTE
-                """
+                  AND created_at >= %s
+                """,
+                (run_started_at,),
             )
             inserted_recent = int(cur.fetchone()[0] or 0)
 

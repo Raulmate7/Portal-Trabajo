@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
+import { getSensitiveCookieName, readCookieWithLegacyFallback } from '@/lib/cookieNames';
+import { sanitizeNextUrl } from '@/lib/urlSafety';
 
 // SEC-037: Políticas CSP dinámicas con nonce criptográfico por petición (sin 'unsafe-inline' ni 'unsafe-eval' en script-src)
 function generateNonce(): string {
@@ -35,7 +36,7 @@ function getAllowedHosts(): Set<string> {
     if (envUrl) {
       try {
         allowedHosts.add(new URL(envUrl).hostname);
-      } catch {}
+      } catch { }
     }
   }
   return allowedHosts;
@@ -131,12 +132,12 @@ async function verifyAdminSessionEdge(token: string | undefined): Promise<boolea
  */
 async function verifyUserSessionEdge(token: string | undefined): Promise<boolean> {
   if (!token || !token.includes('.')) return false;
+  const isProd = process.env.NODE_ENV === 'production';
   const secret =
     process.env.USER_SESSION_SECRET ||
-    process.env.APP_SECRET ||
-    process.env.UNSUBSCRIBE_SECRET ||
-    process.env.CRON_SECRET;
-  if (!secret || secret.trim().length < 16) return false;
+    (isProd ? undefined : process.env.APP_SECRET);
+  const minLen = isProd ? 32 : 16;
+  if (!secret || secret.trim().length < minLen) return false;
 
   const parts = token.split('.');
   if (parts.length !== 6) return false;
@@ -230,6 +231,10 @@ export async function middleware(request: NextRequest) {
     const hasAuthBearer = Boolean(
       request.headers.get('authorization') || (isInternalRevalidate && request.headers.get('x-cron-secret'))
     );
+    const isRfc8058Unsubscribe =
+      pathname === '/api/unsubscribe' &&
+      request.method === 'POST' &&
+      Boolean(request.nextUrl.searchParams.get('token'));
 
     if (origin) {
       try {
@@ -261,7 +266,7 @@ export async function middleware(request: NextRequest) {
           { status: 400 }
         );
       }
-    } else if (secFetchSite !== 'same-origin' && !hasAuthBearer) {
+    } else if (secFetchSite !== 'same-origin' && !hasAuthBearer && !isRfc8058Unsubscribe) {
       return NextResponse.json(
         { error: 'Violación de directiva de seguridad: origen mutante ausente (CSRF)' },
         { status: 403 }
@@ -295,37 +300,78 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL(`/en${pathname.toLowerCase()}${qs ? `?${qs}` : ''}`, base), 301);
   }
 
-  // 3. Control centralizado y criptográfico de acceso para rutas administrativas (SEC-018)
+  // 3. Control centralizado y criptográfico de acceso para rutas administrativas (SEC-018 / ADM-013)
   if (pathname.startsWith('/admin')) {
     const sessionCookie = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_session');
 
-    if (pathname !== '/admin' && !(await verifyAdminSessionEdge(sessionCookie))) {
-      const loginUrl = new URL('/admin', request.url);
-      return NextResponse.redirect(loginUrl);
+    if (pathname !== '/admin') {
+      const sigOk = await verifyAdminSessionEdge(sessionCookie);
+      if (!sigOk) {
+        return NextResponse.redirect(new URL('/admin', request.url));
+      }
+
+      // Verificar revocación inmediata (jti / global_revoke_before / session_version) vía endpoint Node interno
+      try {
+        const port = process.env.PORT || '3000';
+        const cookieHeader = request.headers.get('cookie') || '';
+        const checkRes = await fetch(`http://127.0.0.1:${port}/api/admin/session-check`, {
+          method: 'GET',
+          headers: cookieHeader ? { cookie: cookieHeader } : {},
+          cache: 'no-store',
+          signal: AbortSignal.timeout(400),
+        });
+        if (checkRes.status === 401) {
+          return NextResponse.redirect(new URL('/admin', request.url));
+        }
+      } catch {
+        // Si loopback no responde (build/sandbox), los Server Components Node validarán verifyAdminSessionTokenAsync
+      }
     }
 
     const response = NextResponse.next({
       request: { headers: requestHeaders },
     });
 
-    // Cabeceras estrictas específicas para la sección de administración (anti-clickjacking) (Vector 31)
+    // Cabeceras estrictas específicas para la sección de administración (anti-clickjacking y no-cache)
     response.headers.set('X-Frame-Options', 'DENY');
     response.headers.set('Content-Security-Policy', buildAdminCsp(nonce));
     response.headers.set('X-Content-Type-Options', 'nosniff');
     response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-    response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), browsing-topics=(), usb=()');
+    response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=()');
     response.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     response.headers.set('Cross-Origin-Resource-Policy', 'same-site');
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    response.headers.set('Cache-Control', 'private, no-store, max-age=0');
+    response.headers.set('Pragma', 'no-cache');
 
     return response;
   }
 
-  // 3.5 Redirigir usuarios ya autenticados fuera de /login y /registro
+  // 3.5 Redirigir usuarios ya autenticados fuera de /login y /registro (CAND-003)
+  let clearStaleUserCookie = false;
   if (pathname === '/login' || pathname === '/registro') {
+    const forceReauth = request.nextUrl.searchParams.get('reauth') === '1';
     const userCookie = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'user_session');
-    if (await verifyUserSessionEdge(userCookie)) {
-      return NextResponse.redirect(new URL('/mi-perfil', request.url));
+    if (!forceReauth && (await verifyUserSessionEdge(userCookie))) {
+      try {
+        const port = process.env.PORT || '3000';
+        const cookieHeader = request.headers.get('cookie') || '';
+        const checkRes = await fetch(`http://127.0.0.1:${port}/api/auth/session-check`, {
+          method: 'GET',
+          headers: cookieHeader ? { cookie: cookieHeader } : {},
+          cache: 'no-store',
+          signal: AbortSignal.timeout(400),
+        });
+        if (checkRes.ok) {
+          const safeNext = sanitizeNextUrl(request.nextUrl.searchParams.get('next'), '/mi-perfil');
+          return NextResponse.redirect(new URL(safeNext, request.url));
+        }
+        if (checkRes.status === 401) {
+          clearStaleUserCookie = true;
+        }
+      } catch {
+        // Sin loopback disponible no redirigimos ciegamente para prevenir bucles /login <-> /mi-perfil
+      }
     }
   }
 
@@ -337,9 +383,21 @@ export async function middleware(request: NextRequest) {
   response.headers.set('X-Frame-Options', 'DENY');
   response.headers.set('Content-Security-Policy', buildDefaultCsp(nonce));
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), browsing-topics=(), usb=()');
+  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=()');
   response.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   response.headers.set('Cross-Origin-Resource-Policy', 'same-site');
+
+  if (clearStaleUserCookie) {
+    const clearOpts = {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax' as const,
+      path: '/',
+      maxAge: 0,
+    };
+    response.cookies.set(getSensitiveCookieName('user_session'), '', clearOpts);
+    response.cookies.set('user_session', '', clearOpts);
+  }
 
   if (
     pathname === '/login' ||
@@ -351,7 +409,7 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/mi-perfil') ||
     pathname.startsWith('/ofertas-guardadas') ||
     pathname.startsWith('/empresa-dashboard') ||
-    pathname.startsWith('/afiliados-empresa')
+    pathname === '/offline'
   ) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   }

@@ -151,7 +151,8 @@ def validate_job_schema_from_db(conn) -> dict:
     return result
 
 
-def monitor_gsc_and_indexation():
+def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int]:
+    """Auditoría diaria de indexación, schemas JSON-LD y paridad BD vs sitemaps XML."""
     print("🔍 [GSC Monitor] Iniciando auditoría de indexación y salud de sitemaps...")
 
     db_url = os.getenv("DATABASE_URL")
@@ -250,17 +251,27 @@ def monitor_gsc_and_indexation():
     print(f"   ❌ Con errores:      {error_count}")
     print(f"   Total verificadas:  {len(SCHEMA_CHECKS)}")
 
-    # ─── Auditoría de paridad BD vs Sitemaps XML (BUG-060) ───────────────────
+    # ─── Auditoría de paridad BD vs Sitemaps XML (AGT-017) ────────
+    sitemap_urls_count = 0
     if total_active > 0:
-        sitemap_urls_count = 0
-        for shard in (1, 2):
-            sm_xml = fetch_page_html(f"{BASE_URL}/sitemap/{shard}.xml", timeout=15)
+        sitemap_shards: list[str] = []
+        index_xml = fetch_page_html(f"{BASE_URL}/sitemap.xml", timeout=15)
+        if index_xml:
+            sitemap_shards = [
+                loc for loc in re.findall(r"<loc>([^<]+)</loc>", index_xml)
+                if "/sitemaps/jobs-active" in loc
+            ]
+        if not sitemap_shards:
+            sitemap_shards = [f"{BASE_URL}/sitemaps/jobs-active/1"]
+
+        for shard_url in sitemap_shards[:10]:
+            sm_xml = fetch_page_html(shard_url, timeout=15)
             if sm_xml:
                 sitemap_urls_count += len(re.findall(r"<loc>[^<]+</loc>", sm_xml))
         ratio = (sitemap_urls_count / total_active) if total_active else 1.0
         print(f"\n🗺️  Paridad BD vs Sitemaps de ofertas: {sitemap_urls_count} URLs / {total_active} activas ({ratio * 100:.1f}%)")
         if sitemap_urls_count == 0 or ratio < 0.75:
-            print("   ⚠️  ALERTA: Desfase significativo entre ofertas activas en BD y sitemap/1-2.xml.")
+            print("   ⚠️  ALERTA: Desfase significativo entre ofertas activas en BD y /sitemaps/jobs-active/*.")
             warn_count += 1
 
     if warn_count == 0 and error_count == 0:
@@ -268,16 +279,25 @@ def monitor_gsc_and_indexation():
     else:
         print(f"\n⚠️  Diagnóstico: Se detectaron {warn_count + error_count} páginas con schemas incompletos o inaccesibles.")
         print("   → Revisar las páginas marcadas con ⚠️ o ❌ y regenerar datos estructurados.")
-        from logic.telegram_admin import notify_telegram_topic
+        if notify_telegram:
+            from logic.telegram_admin import notify_telegram_topic
 
-        ok_tg = notify_telegram_topic(
-            "seo",
-            f"⚠️ Alerta SEO Monitor ({BASE_URL}): {warn_count} advertencias, {error_count} errores en schemas/sitemaps.",
-            parse_mode=None,
-            timeout=10,
-        )
-        if not ok_tg:
-            print("   ⚠️ No se pudo enviar alerta Telegram SEO (revisar TELEGRAM_TOKEN / destino).")
+            ok_tg = notify_telegram_topic(
+                "seo",
+                f"⚠️ Alerta SEO Monitor ({BASE_URL}): {warn_count} advertencias, {error_count} errores en schemas/sitemaps.",
+                parse_mode=None,
+                timeout=10,
+            )
+            if not ok_tg:
+                print("   ⚠️ No se pudo enviar alerta Telegram SEO (revisar TELEGRAM_TOKEN / destino).")
+
+    return {
+        "ok_count": ok_count,
+        "warn_count": warn_count,
+        "error_count": error_count,
+        "sitemap_urls_count": sitemap_urls_count,
+        "total_active": total_active,
+    }
 
 
 if __name__ == "__main__":

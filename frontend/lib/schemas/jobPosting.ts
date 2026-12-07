@@ -184,17 +184,28 @@ export function buildJobPostingJsonLd(params: {
 
   const datePosted = new Date(job.created_at);
 
+  const hasItIndustrySignal = Boolean(tecLabel || (job.category && job.category !== 'Otros'));
+  const summaryParts = [
+    hiringOrgName ? `Empresa: ${hiringOrgName}.` : '',
+    job.location ? `Ubicación: ${job.location}.` : '',
+    job.salary && job.salary !== 'Consultar' ? `Salario: ${job.salary}.` : '',
+    employmentTypes.length > 0 ? `Tipo de contrato: ${employmentTypes.join(', ')}.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const enrichedDescHtml = `${formatJobDescriptionHtml(rawDesc, cleanTitle, hiringOrgName)}${summaryParts ? `<p>${summaryParts}</p>` : ''}`;
+
   const schema: Record<string, any> = {
     '@context': 'https://schema.org',
     '@type': 'JobPosting',
     title: cleanTitle,
-    description: formatJobDescriptionHtml(rawDesc, cleanTitle, hiringOrgName),
+    description: enrichedDescHtml,
     datePosted: datePosted.toISOString(),
     validThrough: validThroughDate.toISOString(),
     url: jobUrl,
     directApply: isDirectNativeJob,
     employmentType: employmentTypes,
-    industry: 'Information Technology',
+    ...(hasItIndustrySignal ? { industry: 'Information Technology' } : {}),
     identifier: {
       '@type': 'PropertyValue',
       name: hiringOrgName,
@@ -229,7 +240,7 @@ export function buildJobPostingJsonLd(params: {
         '@type': 'PostalAddress',
         addressLocality: geoMatch?.locality || cleanedLocality || 'España',
         addressRegion: geoMatch?.region || 'España',
-        ...(geoMatch?.postalCode ? { postalCode: geoMatch.postalCode } : countryCode === 'ES' ? { postalCode: '28001' } : {}),
+        ...(geoMatch?.postalCode ? { postalCode: geoMatch.postalCode } : {}),
         addressCountry: countryCode || 'ES',
       },
     };
@@ -243,30 +254,27 @@ export function buildJobPostingJsonLd(params: {
     };
   }
 
-  if (isRemoteOnly || isHybrid) {
+  if (isRemoteOnly) {
     schema.jobLocationType = 'TELECOMMUTE';
     schema.jobBenefits = isEnglish
       ? 'Remote work (telecommute), flexible schedule'
       : 'Teletrabajo (trabajo remoto), horario flexible';
 
-    if (isHybrid && geoMatch) {
-      schema.applicantLocationRequirements = {
-        '@type': 'AdministrativeArea',
-        name: geoMatch.region,
-      };
-    } else if (isWorldwide) {
-      schema.applicantLocationRequirements = [
-        { '@type': 'Country', name: 'ES' },
-        { '@type': 'Country', name: 'US' },
-        { '@type': 'Country', name: 'GB' },
-        { '@type': 'Country', name: 'DE' },
-      ];
+    if (isWorldwide) {
+      schema.applicantLocationRequirements = ['ES', 'PT', 'FR', 'DE', 'NL', 'GB', 'US'].map((code) => ({
+        '@type': 'Country',
+        name: code,
+      }));
     } else {
       schema.applicantLocationRequirements = {
         '@type': 'Country',
         name: countryCode || 'ES',
       };
     }
+  } else if (isHybrid) {
+    schema.jobBenefits = isEnglish
+      ? 'Hybrid work model, flexible schedule'
+      : 'Modelo híbrido flexible';
   }
 
   if (baseSalaryObj?.value) {

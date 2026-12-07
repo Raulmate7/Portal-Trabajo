@@ -5,7 +5,7 @@ import AdBanner from '@/components/AdBanner';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'Newsletter de Empleo IT — Alertas de Ofertas Tech en España | Portal Trabajo IT',
+  title: 'Newsletter de Empleo IT — Alertas de Ofertas Tech en España',
   description: 'Suscríbete gratis a la newsletter semanal de empleos IT más valorada en España. Recibe las mejores ofertas de React, Python, Java y DevOps directamente en tu bandeja de entrada.',
   alternates: {
     canonical: `${BASE_URL}/newsletter`,

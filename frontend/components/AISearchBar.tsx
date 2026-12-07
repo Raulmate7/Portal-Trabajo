@@ -43,8 +43,10 @@ export default function AISearchBar() {
     startTransition(() => {
       const qLower = q.toLowerCase();
 
-      // BUG-039: Tabla declarativa ampliada ordenada por especificidad con límites de palabra (\b)
+      // BUG-039 & CAT-026: Tabla declarativa ordenada por especificidad con soporte para C#, .NET, C++, Go y QA
       const TECH_PATTERNS: Array<{ slug: string; regex: RegExp }> = [
+        { slug: 'csharp', regex: /(?:^|\s)c#(?=\s|$)|\.net\b/i },
+        { slug: 'cpp', regex: /(?:^|\s)c\+\+(?=\s|$)/i },
         { slug: 'typescript', regex: /\btypescript\b/i },
         { slug: 'javascript', regex: /\bjavascript\b|\bjs\b/i },
         { slug: 'kubernetes', regex: /\bkubernetes\b|\bk8s\b/i },
@@ -60,14 +62,14 @@ export default function AISearchBar() {
         { slug: 'gcp', regex: /\bgcp\b|\bgoogle cloud\b/i },
         { slug: 'docker', regex: /\bdocker\b/i },
         { slug: 'vue', regex: /\bvue(?:\.?js)?\b/i },
-        { slug: 'golang', regex: /\bgolang\b|\bgo\b/i },
+        { slug: 'go', regex: /\bgolang\b|\bgo\b/i },
         { slug: 'rust', regex: /\brust\b/i },
         { slug: 'php', regex: /\bphp\b/i },
         { slug: 'ruby', regex: /\bruby\b/i },
         { slug: 'kotlin', regex: /\bkotlin\b/i },
         { slug: 'swift', regex: /\bswift\b/i },
         { slug: 'graphql', regex: /\bgraphql\b/i },
-        { slug: 'qa', regex: /\bqa\b|\btesting\b/i },
+        { slug: 'qa-engineer', regex: /\bqa\b|\btesting\b/i },
         { slug: 'sql', regex: /\bsql\b/i },
       ];
 
@@ -101,6 +103,7 @@ export default function AISearchBar() {
       if (techMatch) residual = residual.replace(techMatch.regex, ' ');
       if (cityMatch) residual = residual.replace(cityMatch.regex, ' ');
       residual = residual
+        .replace(/c#|c\+\+|\.net/gi, ' ')
         .replace(/\b(50k|50\.000|40k|40\.000|30k|30\.000)\b/gi, ' ')
         .replace(/\b(en|de|con|mas|más|salario|trabajo|empleo|ofertas|desarrollador|developer|programador)\b/gi, ' ')
         .replace(/[^a-z0-9áéíóúüñ]+/gi, ' ')
@@ -169,7 +172,7 @@ export default function AISearchBar() {
             <button
               type="button"
               onClick={clearHistory}
-              className="text-[13px] text-[var(--accent-primary)] hover:underline font-medium min-h-[36px] px-2 cursor-pointer"
+              className="text-[13px] text-[var(--accent-primary)] hover:underline font-medium min-h-[44px] px-2.5 cursor-pointer"
             >
               Borrar
             </button>

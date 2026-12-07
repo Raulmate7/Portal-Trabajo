@@ -1,5 +1,7 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
+import { extractAnnualSalaryEur } from '@/lib/salary';
+import { slugify } from '@/lib/slug';
 
 export const alt = 'Empleo IT y Salarios';
 export const size = {
@@ -17,13 +19,30 @@ type Props = {
 async function getCompanyData(slug: string) {
   const client = await pool.connect();
   try {
-    const sql = `
-      SELECT company, salary, location FROM jobs 
-      WHERE REGEXP_REPLACE(LOWER(company), '[^a-z0-9]+', '-') = $1 
-         OR LOWER(company) = REPLACE($1, '-', ' ')
+    const distinctRes = await client.query(`
+      SELECT DISTINCT company
+      FROM jobs
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND company IS NOT NULL AND company != ''
+    `);
+    const targetName = (distinctRes.rows || []).find(
+      (r: any) => slugify(String(r.company || '')) === slug.toLowerCase()
+    )?.company;
+
+    if (!targetName) return [];
+
+    const res = await client.query(
+      `
+      SELECT id, title, title_es, company, salary, salary_min, salary_max, salary_currency, location
+      FROM jobs
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND company = $1
       ORDER BY created_at DESC
-    `;
-    const res = await client.query(sql, [slug]);
+    `,
+      [targetName]
+    );
     return res.rows;
   } catch (error) {
     console.error("Error loading company jobs for OG Image:", error);
@@ -51,27 +70,10 @@ export default async function Image({ params }: Props) {
       remoteCount++;
     }
 
-    if (job.salary) {
-      const cleanStr = job.salary.replace(/\./g, '').replace(/\s/g, '');
-      const numbers = cleanStr.match(/\d+/g);
-      if (numbers && numbers.length > 0) {
-        const parsedNums = numbers.map((n: string) => parseInt(n));
-        let val = 0;
-        if (parsedNums.length >= 2) {
-          val = (parsedNums[0] + parsedNums[1]) / 2;
-        } else {
-          val = parsedNums[0];
-        }
-
-        if (val > 0 && val < 5000) {
-          val = val * 12;
-        }
-
-        if (val >= 12000 && val <= 150000) {
-          sumSalary += val;
-          countWithSalary++;
-        }
-      }
+    const eur = extractAnnualSalaryEur(job, { minEur: 12000, maxEur: 180000 });
+    if (eur !== null) {
+      sumSalary += eur;
+      countWithSalary++;
     }
   }
 

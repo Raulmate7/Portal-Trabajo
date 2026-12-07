@@ -186,7 +186,7 @@ class FindingSink:
             if curr_rank > prev_notified_rank and finding.severity in ("critical", "high"):
                 ev_sev = "critical_p0" if finding.severity == "critical" else "error"
                 req_review = finding.severity == "critical"
-                record_agent_event(
+                created_event_id = record_agent_event(
                     self.conn,
                     self.agent_key,
                     ev_sev,
@@ -205,11 +205,12 @@ class FindingSink:
                     requires_human_review=req_review,
                     telegram_delivery="queued_window",
                 )
-                with self.conn.cursor() as cur:
-                    cur.execute(
-                        "UPDATE security_legal_findings SET notified_severity = %s WHERE fingerprint = %s",
-                        (finding.severity, fp),
-                    )
+                if created_event_id:
+                    with self.conn.cursor() as cur:
+                        cur.execute(
+                            "UPDATE security_legal_findings SET notified_severity = %s WHERE fingerprint = %s",
+                            (finding.severity, fp),
+                        )
 
         return finding_id
 

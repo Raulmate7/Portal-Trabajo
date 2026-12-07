@@ -1,4 +1,4 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import pool from '@/lib/db';
@@ -7,6 +7,7 @@ import { verifyAdminSessionTokenAsync, verifyAdminTrustedDeviceTokenAsync } from
 import { isLikelyBotUserAgent, isPrefetchRequest } from '@/lib/metricsCollect';
 import { isSafePublicUrlWithDns } from '@/lib/urlSafetyServer';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
+import { getJobSlug, getNumericId } from '@/lib/slug';
 import RedirectClient from './RedirectClient';
 
 type Props = {
@@ -18,7 +19,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
 
   return {
-    title: 'Redirigiendo a la oferta... | Portal Trabajo IT',
+    title: 'Redirigiendo a la oferta...',
     description: 'Accede directamente a la oferta de empleo seleccionada.',
     robots: { index: false, follow: false },
     alternates: {
@@ -39,7 +40,7 @@ async function shouldCountRedirectClick(): Promise<boolean> {
     const trustedDevice = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_trusted_device');
     if (
       (adminSession && (await verifyAdminSessionTokenAsync(adminSession))) ||
-      (trustedDevice && (await verifyAdminTrustedDeviceTokenAsync(trustedDevice)))
+      (trustedDevice && (await verifyAdminTrustedDeviceTokenAsync(trustedDevice, ua)))
     ) {
       return false;
     }
@@ -49,26 +50,42 @@ async function shouldCountRedirectClick(): Promise<boolean> {
   }
 }
 
-async function getJobRedirectData(id: string) {
+async function getJobRedirectData(rawId: string) {
+  const numericId = getNumericId(rawId);
   const client = await pool.connect();
   try {
     const res = await client.query(
-      `SELECT id, title, company, url_source FROM jobs WHERE id = $1 AND is_active = TRUE LIMIT 1`,
-      [id]
+      `SELECT id, title, title_es, company, location, url_source, is_active
+       FROM jobs
+       WHERE id = $1
+       LIMIT 1`,
+      [numericId]
     );
     const job = res.rows[0] || null;
-    if (job && (await shouldCountRedirectClick())) {
+    if (job && job.is_active && (await shouldCountRedirectClick())) {
       // FUNC-034: Esperar actualización de clics antes de liberar conexión en finally
       try {
-        await client.query("UPDATE jobs SET clicks_count = COALESCE(clicks_count, 0) + 1 WHERE id = $1", [id]);
+        await client.query("UPDATE jobs SET clicks_count = COALESCE(clicks_count, 0) + 1 WHERE id = $1", [numericId]);
       } catch (e) {
         console.error('Error incrementing clicks:', e);
       }
     }
-    return job;
+    if (!job) {
+      try {
+        const tombRes = await client.query(
+          'SELECT redirect_path FROM expired_jobs_tombstones WHERE job_id = $1 LIMIT 1',
+          [numericId]
+        );
+        const redirectPath = tombRes.rows?.[0]?.redirect_path;
+        if (redirectPath) {
+          return { tombstoneRedirect: String(redirectPath) };
+        }
+      } catch {}
+    }
+    return { job };
   } catch (error) {
     console.error('Error fetching job redirect data:', error);
-    return null;
+    return { job: null };
   } finally {
     client.release();
   }
@@ -78,18 +95,31 @@ export default async function RedirectPage({ params, searchParams }: Props) {
   const { id } = await params;
   const resolvedSearch = await searchParams;
   const lang = resolvedSearch.lang === 'en' ? 'en' : 'es';
+  const queryParam = lang === 'en' ? '?lang=en' : '';
 
-  const job = await getJobRedirectData(id);
-
-  if (!job || !job.url_source || !(await isSafePublicUrlWithDns(job.url_source))) {
+  const lookup = await getJobRedirectData(id);
+  if ('tombstoneRedirect' in lookup && lookup.tombstoneRedirect) {
+    redirect(lookup.tombstoneRedirect);
+  }
+  const job = lookup.job;
+  if (!job) {
     notFound();
+  }
+
+  // CAT-021: Si la oferta caducó, redirigir a la ficha del portal (donde verá vacantes activas similares)
+  if (!job.is_active) {
+    redirect(`/job/${getJobSlug(job)}${queryParam}`);
+  }
+
+  if (!job.url_source || !(await isSafePublicUrlWithDns(job.url_source))) {
+    redirect(`/job/${getJobSlug(job)}${queryParam}`);
   }
 
   return (
     <RedirectClient
       url={job.url_source}
       company={job.company}
-      title={job.title}
+      title={lang === 'en' ? job.title : (job.title_es || job.title)}
       lang={lang}
     />
   );

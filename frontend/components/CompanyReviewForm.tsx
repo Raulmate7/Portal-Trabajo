@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { submitCompanyReview } from '@/app/actions';
+import TurnstileWidget from '@/components/TurnstileWidget';
 
 type Props = {
   companySlug: string;
@@ -16,6 +17,8 @@ export default function CompanyReviewForm({ companySlug }: Props) {
   const [guidelinesAccepted, setGuidelinesAccepted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ text: string; success: boolean } | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,6 +45,7 @@ export default function CompanyReviewForm({ companySlug }: Props) {
     formData.append('role', role);
     formData.append('guidelines_accepted', 'true');
     formData.append('privacy_accepted', 'true');
+    formData.append('turnstileToken', turnstileToken);
 
     try {
       const res = await submitCompanyReview(formData);
@@ -51,9 +55,13 @@ export default function CompanyReviewForm({ companySlug }: Props) {
         setReviewText('');
         setRole('');
         setGuidelinesAccepted(false);
+        setTurnstileResetKey((k) => k + 1);
+      } else {
+        setTurnstileResetKey((k) => k + 1);
       }
-    } catch (err) {
+    } catch {
       setMessage({ text: 'Error de red. Inténtalo de nuevo más tarde.', success: false });
+      setTurnstileResetKey((k) => k + 1);
     } finally {
       setLoading(false);
     }
@@ -64,13 +72,13 @@ export default function CompanyReviewForm({ companySlug }: Props) {
       <h3 className="text-lg font-bold text-gray-900 mb-1 flex items-center gap-2">
         <span>⭐</span> Deja tu Opinión / Experiencia
       </h3>
-      <p className="text-xs text-gray-500 mb-4">
+      <p className="text-[13px] text-gray-500 mb-4">
         Comparte de forma anónima tu experiencia trabajando en esta empresa o tu proceso de selección para ayudar a otros programadores.
       </p>
 
       {/* Selector de estrellas */}
       <div>
-        <label className="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">
+        <label className="block text-[13px] font-bold uppercase tracking-wider text-gray-400 mb-2">
           Puntuación *
         </label>
         <div className="flex items-center gap-1.5">
@@ -174,6 +182,12 @@ export default function CompanyReviewForm({ companySlug }: Props) {
           {message.text}
         </div>
       )}
+
+      <TurnstileWidget
+        onTokenChange={setTurnstileToken}
+        resetKey={turnstileResetKey}
+        className="flex justify-start"
+      />
 
       <button
         type="submit"

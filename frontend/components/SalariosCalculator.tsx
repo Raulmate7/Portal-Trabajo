@@ -188,8 +188,8 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
           <input
             id="sal-current"
             type="number"
-            min="0"
-            max="200000"
+            min="10000"
+            max="300000"
             step="1000"
             placeholder="Ej: 38000"
             value={currentSalary}
@@ -198,6 +198,17 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
           />
           <span className="font-mono text-[14px] text-[var(--text-secondary)] shrink-0">€ brutos/año</span>
         </div>
+        {currentSalary.trim() !== '' && (() => {
+          const val = Number(currentSalary);
+          if (Number.isNaN(val) || val < 10000 || val > 300000) {
+            return (
+              <p role="alert" className="text-[13px] text-[var(--status-danger)] font-medium mt-1.5 mb-0">
+                Introduce un salario bruto anual realista entre 10.000 € y 300.000 € para comparar con el mercado.
+              </p>
+            );
+          }
+          return null;
+        })()}
         <p className="text-[13px] text-[var(--text-muted)] mt-1.5 mb-0">
           Comparamos tu retribución actual con la media de mercado para tu perfil.
         </p>
@@ -238,7 +249,7 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
                     <span className="block font-mono text-[13px] text-[var(--text-muted)] mb-1">
                       Salario medio · {techLabel}{expLabel ? ` (${expLabel})` : ''} · {locLabel}
                     </span>
-                    <p className="font-mono tabular-nums text-[var(--t-stat)] font-medium text-[var(--text-primary)] leading-none m-0">
+                    <p className="font-mono tabular-nums text-[length:var(--t-stat)] font-medium text-[var(--text-primary)] leading-none m-0">
                       {formatEur(data.average)}
                     </p>
                     <span className="block font-mono tabular-nums text-[13px] text-[var(--text-secondary)] mt-2">
@@ -255,16 +266,20 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
                   </div>
                 </div>
 
-                {data.p25 && data.median && data.p75 && (
-                  <SalaryPercentileBar
-                    p25={data.p25}
-                    p50={data.median}
-                    p75={data.p75}
-                    min={data.min ?? undefined}
-                    max={data.max ?? undefined}
-                    jobSalary={currentSalary ? parseInt(currentSalary, 10) || null : null}
-                  />
-                )}
+                {data.p25 && data.median && data.p75 && (() => {
+                  const parsedCurrent = currentSalary.trim() ? Number(currentSalary) : NaN;
+                  const validCurrent = !Number.isNaN(parsedCurrent) && parsedCurrent >= 10000 && parsedCurrent <= 300000 ? Math.round(parsedCurrent) : null;
+                  return (
+                    <SalaryPercentileBar
+                      p25={data.p25}
+                      p50={data.median}
+                      p75={data.p75}
+                      min={data.min ?? undefined}
+                      max={data.max ?? undefined}
+                      jobSalary={validCurrent}
+                    />
+                  );
+                })()}
 
                 {/* Botones de Compartir */}
                 <div className="pt-4 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2.5">
@@ -334,8 +349,8 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
 
               {/* Comparativa cuánto cobro vs cuánto debería */}
               {currentSalary && data?.average && (() => {
-                const current = parseInt(currentSalary, 10);
-                if (isNaN(current) || current <= 0) return null;
+                const current = Number(currentSalary);
+                if (Number.isNaN(current) || current < 10000 || current > 300000) return null;
                 const market = data.average;
                 const diff = market - current;
                 const pct = Math.round((diff / market) * 100);

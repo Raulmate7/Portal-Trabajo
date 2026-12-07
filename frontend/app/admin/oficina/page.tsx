@@ -1,11 +1,11 @@
 import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
 import { verifyAdminSessionTokenAsync } from '@/lib/adminAuth';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
-import AdminLoginForm from '../AdminLoginForm';
 import OficinaClient from './OficinaClient';
 
 export const metadata = {
-  title: 'La Oficina 24/7 | Administración Portal Trabajo IT',
+  title: 'La Oficina 24/7 · Administración',
   robots: { index: false, follow: false },
 };
 
@@ -17,7 +17,7 @@ export default async function AdminOficinaPage() {
   const isAuthorized = await verifyAdminSessionTokenAsync(sessionToken);
 
   if (!isAuthorized) {
-    return <AdminLoginForm />;
+    redirect('/admin');
   }
 
   return <OficinaClient initialData={null} />;

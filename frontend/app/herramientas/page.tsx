@@ -18,15 +18,16 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const isEnglish = lang === 'en';
 
   const title = isEnglish 
-    ? 'Developer Tools & Resources | IT Job Portal' 
-    : 'Herramientas para Programadores y Recursos Tech | Portal Trabajo IT';
+    ? 'Developer Tools & Resources' 
+    : 'Herramientas para Programadores y Recursos Tech';
+  const ogTitle = isEnglish ? `${title} | IT Job Portal` : title;
   
   const description = isEnglish
     ? 'Discover the best developer utilities, IDEs, cloud hosting providers, and technical training platform recommendations.'
     : 'Descubre las mejores utilidades de desarrollo, IDEs de programación, servidores cloud, bases de datos y plataformas formativas.';
 
   return {
-    title,
+    title: isEnglish ? { absolute: ogTitle } : title,
     description,
     alternates: {
       canonical: `${BASE_URL}/herramientas`,
@@ -37,7 +38,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       }
     },
     openGraph: {
-      title,
+      title: ogTitle,
       description,
       url: `${BASE_URL}/herramientas`,
       images: [

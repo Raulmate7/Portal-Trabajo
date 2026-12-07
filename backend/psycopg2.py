@@ -127,6 +127,15 @@ class ConnectionWrapper:
     def __init__(self, conn):
         self.conn = conn
 
+    @property
+    def autocommit(self):
+        return bool(getattr(self.conn, "get_autocommit", lambda: False)())
+
+    @autocommit.setter
+    def autocommit(self, value):
+        if hasattr(self.conn, "autocommit"):
+            self.conn.autocommit(bool(value))
+
     def cursor(self, name=None, cursor_factory=None):
         return CursorWrapper(self.conn.cursor(), self)
 
@@ -175,16 +184,24 @@ class CursorWrapper:
             parts[i] = re.sub(r'\bILIKE\b', 'LIKE', parts[i], flags=re.IGNORECASE)
         mysql_query = "".join(parts)
 
-        # 2. Traducir ON CONFLICT (col) DO NOTHING a INSERT IGNORE
+        # 2. Traducir ON CONFLICT (col) DO NOTHING / DO UPDATE SET a MySQL (BACK-027)
         if "ON CONFLICT" in mysql_query.upper():
             if "DO NOTHING" in mysql_query.upper():
                 mysql_query = re.sub(r'^\s*INSERT\s+INTO\b', 'INSERT IGNORE INTO', mysql_query, flags=re.IGNORECASE)
                 mysql_query = re.sub(r'ON CONFLICT\s*\([^\)]+\)\s*DO\s*NOTHING\b;?', '', mysql_query, flags=re.IGNORECASE)
+            elif "DO UPDATE SET" in mysql_query.upper():
+                mysql_query = re.sub(
+                    r'ON CONFLICT\s*\([^\)]+\)\s*DO\s+UPDATE\s+SET\b',
+                    'ON DUPLICATE KEY UPDATE',
+                    mysql_query,
+                    flags=re.IGNORECASE,
+                )
+                mysql_query = re.sub(r'\bEXCLUDED\.(\w+)', r'VALUES(\1)', mysql_query, flags=re.IGNORECASE)
 
-        # 3. SEC-054: Traducir TODAS las apariciones de = ANY(%s) a IN (%s, %s...) sin break prematuro
+        # 3. SEC-054 / BACK-027: Traducir TODAS las apariciones de col / table.col = ANY(%s)
         if vars and ("ANY(%s)" in mysql_query or "ANY (%s)" in mysql_query):
             new_vars = list(vars)
-            any_pattern = re.compile(r'(\w+)\s*=\s*ANY\s*\(\s*%s\s*\)', flags=re.IGNORECASE)
+            any_pattern = re.compile(r'([\w.]+)\s*=\s*ANY\s*\(\s*%s\s*\)', flags=re.IGNORECASE)
             while True:
                 match = any_pattern.search(mysql_query)
                 if not match:
@@ -205,9 +222,12 @@ class CursorWrapper:
                     new_vars = new_vars[:var_idx] + seq + new_vars[var_idx + 1:]
             vars = tuple(new_vars) if new_vars else None
 
-        # 4. Traducir INTERVAL 'N hours' / 'N days' a formato de MySQL
+        # 4. Traducir INTERVAL 'N minutes/hours/days/weeks/months' a formato de MySQL (BACK-027)
+        mysql_query = re.sub(r"INTERVAL\s+'(\d+)\s+minutes?'", r"INTERVAL \1 MINUTE", mysql_query, flags=re.IGNORECASE)
         mysql_query = re.sub(r"INTERVAL\s+'(\d+)\s+hours?'", r"INTERVAL \1 HOUR", mysql_query, flags=re.IGNORECASE)
         mysql_query = re.sub(r"INTERVAL\s+'(\d+)\s+days?'", r"INTERVAL \1 DAY", mysql_query, flags=re.IGNORECASE)
+        mysql_query = re.sub(r"INTERVAL\s+'(\d+)\s+weeks?'", r"INTERVAL \1 WEEK", mysql_query, flags=re.IGNORECASE)
+        mysql_query = re.sub(r"INTERVAL\s+'(\d+)\s+months?'", r"INTERVAL \1 MONTH", mysql_query, flags=re.IGNORECASE)
 
         # 5. BUG-014: Eliminar RETURNING <cols> no soportado en MySQL
         if re.search(r'\bRETURNING\b', mysql_query, flags=re.IGNORECASE):

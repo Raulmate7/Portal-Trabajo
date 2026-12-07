@@ -1,11 +1,11 @@
 import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
 import { verifyAdminSessionTokenAsync } from '@/lib/adminAuth';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
-import AdminLoginForm from '../AdminLoginForm';
 import SeguridadLegalClient from './SeguridadLegalClient';
 
 export const metadata = {
-  title: 'Seguridad y Cumplimiento Legal | Administración Portal Trabajo IT',
+  title: 'Seguridad y Cumplimiento Legal · Administración',
   robots: { index: false, follow: false },
 };
 
@@ -17,7 +17,7 @@ export default async function AdminSeguridadLegalPage() {
   const isAuthorized = await verifyAdminSessionTokenAsync(sessionToken);
 
   if (!isAuthorized) {
-    return <AdminLoginForm />;
+    redirect('/admin');
   }
 
   return <SeguridadLegalClient />;

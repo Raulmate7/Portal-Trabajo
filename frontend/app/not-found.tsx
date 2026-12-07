@@ -28,8 +28,8 @@ export default function NotFound() {
             Página no encontrada (404)
           </h1>
           <p className="text-[var(--text-secondary)] text-[16px] max-w-lg mx-auto leading-[1.6]">
-            Parece que la oferta de empleo ha caducado o el enlace que has seguido ya no existe.
-            ¡No te preocupes! Tenemos ofertas actualizadas esperándote.
+            La página o el enlace que buscas ya no está disponible o ha cambiado de dirección.
+            Puedes usar el buscador o explorar las ofertas y herramientas activas del portal.
           </p>
 
           {/* Formulario de Búsqueda Integrado */}
@@ -51,9 +51,9 @@ export default function NotFound() {
 
         {/* Categorías populares recomendadas */}
         <div className="space-y-4 text-left">
-          <h3 className="text-base font-medium text-[var(--text-primary)] px-1">
+          <h2 className="text-base font-medium text-[var(--text-primary)] px-1">
             Explora ofertas por categoría popular:
-          </h3>
+          </h2>
           
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
             {[

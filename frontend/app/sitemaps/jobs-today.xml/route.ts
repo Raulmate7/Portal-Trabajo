@@ -4,7 +4,13 @@ import { BASE_URL, buildUrlSetXml, xmlResponse } from '@/lib/sitemaps';
 
 export const revalidate = 900; // 15 min
 
-export async function GET() {
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const shardRaw = Number.parseInt(searchParams.get('shard') || '1', 10);
+  const shard = Number.isFinite(shardRaw) && shardRaw >= 1 ? shardRaw : 1;
+  const pageSize = 5000;
+  const offset = (shard - 1) * pageSize;
+
   const client = await pool.connect();
   try {
     const res = await client.query(`
@@ -13,8 +19,8 @@ export async function GET() {
       WHERE is_active = TRUE
         AND COALESCE(updated_at, created_at) >= NOW() - INTERVAL 48 HOUR
       ORDER BY created_at DESC
-      LIMIT 5000
-    `);
+      LIMIT $1 OFFSET $2
+    `, [pageSize, offset]);
 
     const entries = (res.rows || []).map((job: any) => {
       const slug = getJobSlug(job);

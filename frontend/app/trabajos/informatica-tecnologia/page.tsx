@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { Metadata } from 'next';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import { getJobSlug } from '@/lib/slug';
+import { escapeLikePattern } from '@/lib/sqlUtils';
 import Breadcrumbs from '@/components/Breadcrumbs';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const isPaged = !isNaN(page) && page > 1;
 
   const metadata: Metadata = {
-    title: `Ofertas de Empleo Informática y Tecnología en España${isPaged ? ` - Página ${page}` : ''} [2026] | Portal Trabajo IT`,
+    title: `Ofertas de Empleo Informática y Tecnología en España${isPaged ? ` - Página ${page}` : ''} [2026]`,
     description: `Encuentra las mejores ofertas de trabajo en informática y tecnología en España. Vacantes de programación, desarrollo de software, DevOps, Data Science, Cloud y más.${isPaged ? ` (Página ${page})` : ''}`,
     alternates: {
       canonical: `${BASE_URL}/trabajos/informatica-tecnologia`,
@@ -48,34 +49,32 @@ async function getJobs(scopeFilter: string, locationFilter?: string, queryFilter
   const offset = (page - 1) * limit;
   const client = await pool.connect();
   try {
-    let sql = "SELECT * FROM jobs WHERE is_active = TRUE";
+    let sql = "SELECT * FROM jobs WHERE is_active = TRUE AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')";
     const params: any[] = [];
     let paramIndex = 1;
 
-    // 1. LÓGICA DE PAÍS (ESPAÑA vs GLOBAL)
+    // 1. LÓGICA DE PAÍS (ESPAÑA vs GLOBAL / REMOTO)
     if (scopeFilter === 'espana') {
-      sql += ` AND (location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3} OR location ILIKE $${paramIndex + 4} OR location ILIKE $${paramIndex + 5} OR location ILIKE $${paramIndex + 6} OR location ILIKE $${paramIndex + 7} OR location = $${paramIndex + 8})`;
-      params.push('%Madrid%', '%Barcelona%', '%Valencia%', '%Sevilla%', '%Bilbao%', '%Spain%', '%España%', '%Málaga%', 'Remoto');
-      paramIndex += 9;
+      sql += ` AND (work_mode = 'remote' OR LOWER(location) LIKE '%madrid%' OR LOWER(location) LIKE '%barcelona%' OR LOWER(location) LIKE '%valencia%' OR LOWER(location) LIKE '%sevilla%' OR LOWER(location) LIKE '%bilbao%' OR LOWER(location) LIKE '%spain%' OR LOWER(location) LIKE '%españa%' OR LOWER(location) LIKE '%málaga%' OR LOWER(location) LIKE '%malaga%' OR LOWER(location) LIKE '%remoto%' OR LOWER(location) LIKE '%remote%' OR LOWER(location) LIKE '%teletrabajo%')`;
     }
 
-    // 2. Filtro de Ubicación (Sidebar manual)
+    // 2. Filtro de Ubicación (soporta ?ubicacion y ?location con escapeLikePattern)
     if (locationFilter) {
-      if (locationFilter === 'Remoto') {
-        sql += ` AND (location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1})`;
-        params.push('%Remoto%', '%Remote%');
-        paramIndex += 2;
+      const cleanLoc = locationFilter.trim().toLowerCase();
+      if (cleanLoc === 'remoto' || cleanLoc === 'remote') {
+        sql += ` AND (work_mode = 'remote' OR LOWER(location) LIKE '%remoto%' OR LOWER(location) LIKE '%remote%' OR LOWER(location) LIKE '%teletrabajo%')`;
       } else {
-        sql += ` AND location ILIKE $${paramIndex}`;
-        params.push(`%${locationFilter}%`);
+        sql += ` AND LOWER(location) LIKE $${paramIndex} ESCAPE '\\'`;
+        params.push(`%${escapeLikePattern(cleanLoc)}%`);
         paramIndex++;
       }
     }
 
-    // 3. Filtro de Texto (Buscador Superior)
+    // 3. Filtro de Texto (Buscador Superior con escapeLikePattern)
     if (queryFilter) {
-      sql += ` AND (title ILIKE $${paramIndex} OR description_snippet ILIKE $${paramIndex})`;
-      params.push(`%${queryFilter}%`);
+      const qEscaped = `%${escapeLikePattern(queryFilter.trim().toLowerCase())}%`;
+      sql += ` AND (LOWER(title) LIKE $${paramIndex} ESCAPE '\\' OR LOWER(COALESCE(title_es, '')) LIKE $${paramIndex} ESCAPE '\\' OR LOWER(COALESCE(description_snippet, '')) LIKE $${paramIndex} ESCAPE '\\')`;
+      params.push(qEscaped);
       paramIndex++;
     }
 
@@ -95,7 +94,7 @@ async function getJobs(scopeFilter: string, locationFilter?: string, queryFilter
 export default async function JobsPage(props: Props) {
   const searchParams = await props.searchParams;
 
-  const locationFilter = searchParams.ubicacion as string | undefined;
+  const locationFilter = ((searchParams.ubicacion || searchParams.location) as string | undefined);
   const queryFilter = searchParams.q as string | undefined;
   const scopeFilter = (searchParams.scope as string) || 'espana';
   const page = typeof searchParams.page === 'string' ? parseInt(searchParams.page, 10) : 1;
@@ -107,17 +106,6 @@ export default async function JobsPage(props: Props) {
     { label: 'Inicio', href: '/' },
     { label: 'Trabajos de Informática y Tecnología' }
   ];
-
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href ? `${BASE_URL}${item.href}` : undefined
-    }))
-  };
 
   const itemListJsonLd = {
     '@context': 'https://schema.org',
@@ -163,10 +151,6 @@ export default async function JobsPage(props: Props) {
 
   return (
     <div className="min-h-screen bg-gray-50 font-sans">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} 
-      />
       <script 
         type="application/ld+json" 
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 

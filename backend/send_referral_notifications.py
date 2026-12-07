@@ -10,6 +10,8 @@ from email.mime.multipart import MIMEMultipart
 from datetime import datetime
 from dotenv import load_dotenv
 from logic.privacy import mask_email
+from logic.legal import get_legal_footer_identity
+from logic.email_transport import EmailTransportClient
 
 load_dotenv()
 
@@ -59,7 +61,7 @@ def build_referral_progress_email(email, count):
             </div>
             <div style="background: #f9fafb; padding: 18px 16px; text-align: center; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; line-height: 1.5;">
                 <p style="margin: 0 0 4px 0;">
-                    <strong>Portal Trabajo IT</strong> · Programa de Referidos IT.<br>
+                    {get_legal_footer_identity()}<br>
                     Recibes este aviso porque generaste un enlace de referidos en portalempleoit.com.
                 </p>
                 <p style="margin: 0;">
@@ -110,7 +112,7 @@ def build_referral_success_email(email):
             </div>
             <div style="background: #f9fafb; padding: 18px 16px; text-align: center; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; line-height: 1.5;">
                 <p style="margin: 0 0 4px 0;">
-                    <strong>Portal Trabajo IT</strong> · Programa de Referidos IT.<br>
+                    {get_legal_footer_identity()}<br>
                     Recibes este aviso porque generaste un enlace de referidos en portalempleoit.com.
                 </p>
                 <p style="margin: 0;">
@@ -131,8 +133,8 @@ def run_referral_notifications():
     print("===============================================")
     print("📧 INICIANDO PROCESADO DE NOTIFICACIONES DE REFERIDOS")
 
-    if not EMAIL_USER or not EMAIL_PASSWORD:
-        print("❌ Error: EMAIL_USER o EMAIL_PASSWORD no configurados en el archivo .env")
+    if not os.getenv("RESEND_API_KEY") and (not EMAIL_USER or not EMAIL_PASSWORD):
+        print("❌ Error: Ni RESEND_API_KEY ni credenciales SMTP están configurados en .env")
         return
 
     # 1. Conectar a Base de Datos
@@ -166,34 +168,25 @@ def run_referral_notifications():
         conn.close()
         return
 
-    # 3. Iniciar servidor SMTP
-    smtp_active = False
+    # 3. Inicializar transporte unificado (Resend + fallback SMTP por micro-lotes)
+    transport = EmailTransportClient(batch_size=50, conn=conn, cur=cur)
+    transport_active = False
     try:
-        import ssl
-        ssl_ctx = ssl.create_default_context()
-        smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com")
-        smtp_port = int(os.getenv("SMTP_PORT", "587"))
-        if smtp_port == 465:
-            server = smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=30, context=ssl_ctx)
-        else:
-            server = smtplib.SMTP(smtp_host, smtp_port, timeout=30)
-            server.starttls(context=ssl_ctx)
-        server.login(EMAIL_USER, EMAIL_PASSWORD)
-        smtp_active = True
-        print(f"✅ Login en servidor SMTP ({smtp_host}:{smtp_port}) correcto.")
+        transport.ensure_ready()
+        transport_active = True
+        print("✅ Transporte de correo inicializado correctamente.")
     except Exception as e:
-        print(f"❌ Error al iniciar sesión en SMTP (se procesará el script pero se omitirán envíos): {e}")
+        print(f"❌ Error de configuración de correo (se sincronizarán contadores pero se omitirán envíos): {e}")
 
     emails_sent = 0
 
     for (referrer_email, actual_count) in referrals:
-        # Obtener los datos del referrer de forma resiliente
         notified_count = 0
         try:
             cur.execute("""
                 SELECT referrals_notified_count 
                 FROM subscribers 
-                WHERE email = %s
+                WHERE LOWER(email) = LOWER(%s)
                   AND email NOT LIKE '%@deleted.local'
                   AND is_active = TRUE
                   AND confirmed_at IS NOT NULL
@@ -203,82 +196,82 @@ def run_referral_notifications():
                   )
                   AND NOT EXISTS (
                     SELECT 1 FROM users u
-                    WHERE u.email = subscribers.email
+                    WHERE u.id = subscribers.user_id
                       AND u.email_notifications_enabled = FALSE
                   )
             """, (referrer_email,))
             row = cur.fetchone()
             if not row:
-                # Si el referrer no está en la tabla (por ejemplo, email inválido o dado de baja), lo omitimos
+                # Fail-closed RGPD: nunca saltar filtros si no coincide o falta fila
                 continue
-            notified_count = row[0] if row[0] is not None else 0
-        except Exception:
-            # Si la columna no existe en la BD remota, verificar si el usuario existe manteniendo los filtros de seguridad
+            notified_count = int(row[0] or 0)
+        except Exception as err:
+            print(f"  ⚠️ Error verificando elegibilidad RGPD de {mask_email(referrer_email)}: {err}")
+            conn.rollback()
+            continue
+
+        # Mantener referrals_count sincronizado aunque ya alcanzara el hito 3 (BACK-023)
+        capped_count = min(int(actual_count), 3)
+        if notified_count >= 3:
             try:
-                cur.execute("""
-                    SELECT id FROM subscribers
-                    WHERE email = %s
-                      AND email NOT LIKE '%@deleted.local'
-                      AND is_active = TRUE
-                      AND confirmed_at IS NOT NULL
-                      AND confirmed_at IS NOT NULL
-                """, (referrer_email,))
-                if not cur.fetchone():
-                    continue
+                cur.execute(
+                    "UPDATE subscribers SET referrals_count = %s WHERE LOWER(email) = LOWER(%s)",
+                    (int(actual_count), referrer_email),
+                )
+                conn.commit()
             except Exception:
-                continue
-        
-        if actual_count > notified_count:
+                conn.rollback()
+            continue
+
+        if capped_count > notified_count:
             print(f"⚡ Referente: {mask_email(referrer_email)} tiene {actual_count} referidos (antes notificado: {notified_count})")
             
-            # BUG-020: Solo actualizar referrals_notified_count e is_premium tras envío SMTP exitoso
-            if smtp_active:
+            if transport_active:
                 sent_ok = False
                 try:
                     unsubscribe_link = generate_unsubscribe_link(referrer_email)
-                    msg = MIMEMultipart()
-                    msg['From'] = f"Portal Trabajo IT <{EMAIL_USER}>"
-                    msg['To'] = referrer_email
-                    msg['List-Unsubscribe'] = f"<mailto:contacto@portalempleoit.com?subject=unsubscribe>, <{unsubscribe_link}>"
-                    msg['List-Unsubscribe-Post'] = "List-Unsubscribe=One-Click"
-                    
-                    if actual_count >= 3 and notified_count < 3:
-                        msg['Subject'] = "🎉 ¡Objetivo de referidos conseguido! Acceso Premium Activado"
+                    if capped_count >= 3 and notified_count < 3:
+                        subject = "🎉 ¡Objetivo de referidos conseguido! Acceso Premium Activado"
                         html_body = build_referral_success_email(referrer_email)
                     else:
-                        msg['Subject'] = f"⚡ ¡Nuevo referido conseguido! ({actual_count}/3)"
-                        html_body = build_referral_progress_email(referrer_email, actual_count)
-                        
-                    msg.attach(MIMEText(html_body, 'html'))
-                    server.send_message(msg)
-                    emails_sent += 1
-                    sent_ok = True
-                    print(f"  ✉️ Email de referido enviado a {mask_email(referrer_email)}")
+                        subject = f"⚡ ¡Nuevo referido conseguido! ({capped_count}/3)"
+                        html_body = build_referral_progress_email(referrer_email, capped_count)
+
+                    sent_ok = transport.send(
+                        to_email=referrer_email,
+                        subject=subject,
+                        html_body=html_body,
+                        unsubscribe_url=unsubscribe_link,
+                    )
+                    if sent_ok:
+                        emails_sent += 1
+                        print(f"  ✉️ Email de referido enviado a {mask_email(referrer_email)}")
                 except Exception as send_err:
                     print(f"  ❌ Error al enviar email: {send_err}")
 
                 if sent_ok:
                     try:
-                        if actual_count >= 3:
+                        if capped_count >= 3:
                             cur.execute("""
                                 UPDATE subscribers
-                                SET referrals_notified_count = %s,
+                                SET referrals_count = %s,
+                                    referrals_notified_count = 3,
                                     is_premium = TRUE
-                                WHERE email = %s
-                            """, (actual_count, referrer_email))
+                                WHERE LOWER(email) = LOWER(%s)
+                            """, (int(actual_count), referrer_email))
                         else:
                             cur.execute("""
                                 UPDATE subscribers
-                                SET referrals_notified_count = %s
-                                WHERE email = %s
-                            """, (actual_count, referrer_email))
+                                SET referrals_count = %s,
+                                    referrals_notified_count = %s
+                                WHERE LOWER(email) = LOWER(%s)
+                            """, (int(actual_count), capped_count, referrer_email))
                         conn.commit()
                     except Exception as upd_err:
                         conn.rollback()
-                        print(f"  ⚠️ Error actualizando referrals_notified_count/is_premium en BD: {upd_err}")
+                        print(f"  ⚠️ Error actualizando referrals_count/notified en BD: {upd_err}")
 
-    if smtp_active:
-        server.quit()
+    transport.close()
         
     cur.close()
     conn.close()

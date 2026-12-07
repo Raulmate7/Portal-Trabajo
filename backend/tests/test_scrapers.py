@@ -12,9 +12,12 @@ from scrapers.pythonorg import get_pythonorg_jobs
 
 class TestScrapers(unittest.TestCase):
 
-    @patch('requests.get')
-    def test_get_wwr_jobs(self, mock_get):
+    @patch('scrapers.wwr.safe_http_get')
+    @patch('scrapers.wwr.is_scraping_allowed', return_value=True)
+    def test_get_wwr_jobs(self, _mock_tdm, mock_get):
         mock_response = MagicMock()
+        mock_response.headers = {}
+        mock_response.status_code = 200
         mock_response.content = b"""
         <rss>
             <channel>
@@ -34,9 +37,12 @@ class TestScrapers(unittest.TestCase):
         self.assertEqual(jobs[0]['company'], 'Google')
         self.assertEqual(jobs[0]['url_source'], 'https://weworkremotely.com/jobs/1')
 
-    @patch('requests.get')
-    def test_get_remotive_jobs(self, mock_get):
+    @patch('scrapers.remotive.safe_http_get')
+    @patch('scrapers.remotive.is_scraping_allowed', return_value=True)
+    def test_get_remotive_jobs(self, _mock_tdm, mock_get):
         mock_response = MagicMock()
+        mock_response.headers = {}
+        mock_response.status_code = 200
         mock_response.json.return_value = {
             "jobs": [
                 {
@@ -58,9 +64,13 @@ class TestScrapers(unittest.TestCase):
         self.assertEqual(jobs[0]['location'], 'Spain')
         self.assertEqual(jobs[0]['url_source'], 'https://remotive.com/jobs/2')
 
-    @patch('requests.get')
-    def test_get_jobfluent_jobs(self, mock_get):
+    @patch('scrapers.jobfluent.safe_http_get')
+    @patch('scrapers.jobfluent.is_safe_public_url', return_value=True)
+    @patch('scrapers.jobfluent.is_scraping_allowed', return_value=True)
+    def test_get_jobfluent_jobs(self, _mock_tdm, _mock_ssrf, mock_get):
         mock_response = MagicMock()
+        mock_response.headers = {}
+        mock_response.status_code = 200
         mock_response.text = """
         <div class="offer-body">
             <h3><a href="/es/empleo/1">Frontend Developer</a></h3>
@@ -146,9 +156,12 @@ class TestScrapers(unittest.TestCase):
         self.assertEqual(report_tdm['status'], 'blocked_tdm')
         self.assertIsNone(report_tdm['error'])
 
-    @patch('requests.get')
-    def test_get_himalayas_jobs(self, mock_get):
+    @patch('scrapers.himalayas.safe_http_get')
+    @patch('scrapers.himalayas.is_scraping_allowed', return_value=True)
+    def test_get_himalayas_jobs(self, _mock_tdm, mock_get):
         mock_response = MagicMock()
+        mock_response.headers = {}
+        mock_response.status_code = 200
         mock_response.json.return_value = {
             "jobs": [
                 {
@@ -172,9 +185,12 @@ class TestScrapers(unittest.TestCase):
         self.assertEqual(jobs[0]['location'], 'Remoto (US, Europe)')
         self.assertEqual(jobs[0]['url_source'], 'https://himalayas.app/jobs/4')
 
-    @patch('requests.get')
-    def test_get_pythonorg_jobs(self, mock_get):
+    @patch('scrapers.pythonorg.safe_http_get')
+    @patch('scrapers.pythonorg.is_scraping_allowed', return_value=True)
+    def test_get_pythonorg_jobs(self, _mock_tdm, mock_get):
         mock_response = MagicMock()
+        mock_response.headers = {}
+        mock_response.status_code = 200
         mock_response.content = b"""
         <rss>
             <channel>
@@ -195,9 +211,12 @@ class TestScrapers(unittest.TestCase):
         self.assertEqual(jobs[0]['location'], 'Madrid, Spain')
         self.assertEqual(jobs[0]['url_source'], 'https://python.org/jobs/5')
 
-    @patch('requests.get')
-    def test_get_workingnomads_jobs(self, mock_get):
+    @patch('scrapers.workingnomads.safe_http_get')
+    @patch('scrapers.workingnomads.is_scraping_allowed', return_value=True)
+    def test_get_workingnomads_jobs(self, _mock_tdm, mock_get):
         mock_response = MagicMock()
+        mock_response.headers = {}
+        mock_response.status_code = 200
         mock_response.json.return_value = [
             {
                 "category_name": "Development",

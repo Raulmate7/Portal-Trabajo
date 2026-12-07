@@ -240,8 +240,10 @@ export default function AdBanner({
   const [isLoading, setIsLoading] = useState(shouldTryAdsense);
   const [bookIndex, setBookIndex] = useState(0);
 
+  const [hourAdIndex, setHourAdIndex] = useState(0);
+
   useEffect(() => {
-    setBookIndex(Math.floor(Math.random() * BOOKS.length));
+    setHourAdIndex(new Date().getHours() % ADS.length);
   }, []);
   
   const insRef = useRef<HTMLModElement>(null);
@@ -462,7 +464,7 @@ export default function AdBanner({
   ) {
     adIndex = 2; // data
   } else {
-    adIndex = new Date().getHours() % ADS.length;
+    adIndex = hourAdIndex;
   }
 
   let ad = ADS[adIndex];
@@ -585,7 +587,7 @@ export default function AdBanner({
             href={getUtmUrl(ad.href, ad.id, variant)}
             target="_blank"
             rel="noopener noreferrer sponsored"
-            className="ui-card ui-card-interactive flex items-center justify-between w-full h-[60px] px-4 rounded-xl text-xs font-medium overflow-hidden relative"
+            className="ui-card ui-card-interactive flex items-center justify-between w-full h-[60px] px-4 rounded-xl text-[13px] font-medium overflow-hidden relative"
             onClick={() => sendGAEvent({ event: 'click_affiliate', value: ad.id })}
           >
             <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />
@@ -609,16 +611,16 @@ export default function AdBanner({
               </span>
             </div>
             <h4 className="font-semibold text-[var(--text-primary)] text-sm sm:text-[15px] leading-snug">{ad.title}</h4>
-            <p className="text-[var(--text-secondary)] text-xs mt-0.5 line-clamp-1">{ad.desc}</p>
+            <p className="text-[var(--text-secondary)] text-[13px] mt-0.5 line-clamp-1">{ad.desc}</p>
           </div>
           <a
             href={getUtmUrl(ad.href, ad.id, variant)}
             target="_blank"
             rel="noopener noreferrer sponsored"
-            className="ui-btn-press shrink-0 px-4 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors text-center"
+            className="ui-btn-press shrink-0 px-4 min-h-[44px] inline-flex items-center justify-center text-[13px] font-medium rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors text-center"
             onClick={() => sendGAEvent({ event: 'click_affiliate', value: ad.id })}
           >
-            {ad.cta} →
+            {ad.cta}
           </a>
         </div>
       );
@@ -631,23 +633,23 @@ export default function AdBanner({
             Recursos Recomendados · Patrocinado
           </span>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {ADS.map((adItem) => (
+            {ADS.slice(0, 3).map((adItem) => (
               <div key={adItem.id} className="ui-card ui-card-interactive p-4 rounded-xl flex flex-col justify-between h-full bg-[var(--bg-subtle)]">
                 <div>
                   <span className="inline-block font-mono text-[13px] text-[var(--status-amber)] uppercase tracking-wider mb-2">
                     Patrocinado
                   </span>
                   <h4 className="font-semibold text-[var(--text-primary)] text-sm mb-1 leading-snug">{adItem.title}</h4>
-                  <p className="text-[var(--text-secondary)] text-xs mb-4 leading-relaxed line-clamp-2">{adItem.desc}</p>
+                  <p className="text-[var(--text-secondary)] text-[13px] mb-4 leading-relaxed line-clamp-2">{adItem.desc}</p>
                 </div>
                 <a
                   href={getUtmUrl(adItem.href, adItem.id, variant)}
                   target="_blank"
                   rel="noopener noreferrer sponsored"
-                  className="ui-btn-press block w-full text-center px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--bg-surface)] hover:border-[var(--border-accent)] border border-[var(--border-subtle)] text-[var(--text-primary)] transition-colors"
+                  className="ui-btn-press flex items-center justify-center w-full text-center px-3.5 min-h-[44px] text-[13px] font-medium rounded-lg bg-[var(--bg-surface)] hover:border-[var(--border-accent)] border border-[var(--border-subtle)] text-[var(--text-primary)] transition-colors"
                   onClick={() => sendGAEvent({ event: 'click_affiliate', value: adItem.id })}
                 >
-                  {adItem.cta} →
+                  {adItem.cta}
                 </a>
               </div>
             ))}
@@ -663,14 +665,14 @@ export default function AdBanner({
           <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />
           <div className="flex justify-between items-start gap-3">
             <div className="flex gap-3.5 items-start min-w-0 flex-1">
-              <div className="w-10 h-10 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-center font-mono text-xs font-semibold text-[var(--accent-primary)] shrink-0">
+              <div className="w-10 h-10 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-center font-mono text-[13px] font-semibold text-[var(--accent-primary)] shrink-0">
                 PRO
               </div>
               <div className="min-w-0 flex-1 flex flex-col gap-1">
                 <h3 className="text-[15px] sm:text-base font-semibold tracking-tight text-[var(--text-primary)] leading-snug line-clamp-2">
                   {ad.title}
                 </h3>
-                <div className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--text-secondary)]">
+                <div className="flex flex-wrap items-center gap-x-2 text-[13px] text-[var(--text-secondary)]">
                   <span className="font-medium text-[var(--text-primary)]">{providerName}</span>
                   <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
                   <span>Online / Flexible</span>
@@ -694,7 +696,7 @@ export default function AdBanner({
             )}
           </div>
 
-          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] line-clamp-2 mt-2.5 leading-relaxed">
+          <p className="text-[13px] text-[var(--text-secondary)] line-clamp-2 mt-2.5 leading-relaxed">
             {ad.desc}
           </p>
 
@@ -703,10 +705,10 @@ export default function AdBanner({
               href={getUtmUrl(ad.href, ad.id, variant)}
               target="_blank"
               rel="noopener noreferrer sponsored"
-              className="ui-btn-press inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium transition-colors"
+              className="ui-btn-press inline-flex items-center gap-1.5 px-4 min-h-[44px] rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-medium transition-colors"
               onClick={() => sendGAEvent({ event: 'click_affiliate', value: ad.id })}
             >
-              {ad.cta} →
+              {ad.cta}
             </a>
           </div>
         </article>
@@ -720,7 +722,7 @@ export default function AdBanner({
           href={getUtmUrl(ad.href, ad.id, variant)}
           target="_blank"
           rel="noopener noreferrer sponsored"
-          className="ui-card ui-card-interactive block p-3.5 rounded-xl text-xs text-center"
+          className="ui-card ui-card-interactive block p-3.5 rounded-xl text-[13px] text-center"
           onClick={() => sendGAEvent({ event: 'click_affiliate', value: ad.id })}
         >
           <span className="block font-semibold text-[var(--text-primary)] mb-2">{ad.title}</span>
@@ -739,15 +741,15 @@ export default function AdBanner({
           </span>
         </div>
         <h4 className="font-semibold text-[var(--text-primary)] text-sm mb-1.5 leading-snug">{ad.title}</h4>
-        <p className="text-[var(--text-secondary)] text-xs mb-4 leading-relaxed">{ad.desc}</p>
+        <p className="text-[var(--text-secondary)] text-[13px] mb-4 leading-relaxed">{ad.desc}</p>
         <a
           href={getUtmUrl(ad.href, ad.id, variant)}
           target="_blank"
           rel="noopener noreferrer sponsored"
-          className="ui-btn-press block w-full text-center px-4 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors"
+          className="ui-btn-press flex items-center justify-center w-full text-center px-4 min-h-[44px] text-[13px] font-medium rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors"
           onClick={() => sendGAEvent({ event: 'click_affiliate', value: ad.id })}
         >
-          {ad.cta} →
+          {ad.cta}
         </a>
       </div>
     );

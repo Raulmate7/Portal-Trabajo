@@ -3,6 +3,49 @@
  * SSRF (Server-Side Request Forgery) y Phishing Ciego.
  */
 
+const AUTH_FLOW_PATHS = [
+  '/login',
+  '/registro',
+  '/recuperar-password',
+  '/restablecer-password',
+  '/verificar-email',
+];
+
+export function sanitizeNextUrl(rawNext: string | null | undefined, fallback = '/mi-perfil'): string {
+  if (!rawNext || typeof rawNext !== 'string') return fallback;
+  const trimmed = rawNext.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+export function isAuthFlowPath(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  return AUTH_FLOW_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
+
+export function buildAuthHref(
+  targetPath: string,
+  options: { lang?: string; next?: string | null; fallbackNext?: string } = {}
+): string {
+  const params = new URLSearchParams();
+  if (options.lang === 'en') {
+    params.set('lang', 'en');
+  }
+  const safeNext = sanitizeNextUrl(options.next, '');
+  if (safeNext && !isAuthFlowPath(safeNext.split('?')[0])) {
+    params.set('next', safeNext);
+  } else if (options.fallbackNext) {
+    const fb = sanitizeNextUrl(options.fallbackNext, '');
+    if (fb && !isAuthFlowPath(fb.split('?')[0])) {
+      params.set('next', fb);
+    }
+  }
+  const qs = params.toString();
+  return qs ? `${targetPath}?${qs}` : targetPath;
+}
+
 /**
  * Determina si una URL es segura para redirección pública y peticiones externas.
  * Rechaza esquemas no seguros (javascript:, data:), direcciones de loopback (127.0.0.1, localhost),
@@ -88,7 +131,7 @@ export function isSafePublicUrl(rawUrl: string | null | undefined): boolean {
         return false;
       }
 
-      const [p1, p2, p3, p4] = parts;
+      const [p1, p2] = parts;
       if (
         p1 === 127 || // Loopback 127.0.0.0/8
         p1 === 10 ||  // Red privada RFC 1918 10.0.0.0/8
@@ -108,9 +151,9 @@ export function isSafePublicUrl(rawUrl: string | null | undefined): boolean {
     if (host.startsWith('[') && host.endsWith(']')) {
       const inner = host.slice(1, -1).toLowerCase();
       // Detectar loopback en todas sus formas (comprimida ::1, expandida 0:0:..:1)
-      const isLoopbackIPv6 = 
-        inner === '::1' || 
-        inner === '::' || 
+      const isLoopbackIPv6 =
+        inner === '::1' ||
+        inner === '::' ||
         /^0*(:0*){1,7}:0*1$/.test(inner) ||
         inner.endsWith(':7f00:1') || // 127.0.0.1 en hex
         inner.includes('127.0.0.1');
@@ -197,14 +240,17 @@ export function getSafeRedirectUrl(rawUrl: string | null | undefined, fallback: 
 
 /**
  * VULN-20: Valida que una URL devuelta por la pasarela de pagos pertenezca
- * exclusivamente al dominio oficial https://checkout.stripe.com/
+ * exclusivamente a https://checkout.stripe.com/ o https://billing.stripe.com/
  * para mitigar ataques de Open Redirect en componentes del cliente.
  */
 export function isSafeStripeRedirectUrl(rawUrl: unknown): boolean {
   if (!rawUrl || typeof rawUrl !== 'string') return false;
   try {
     const parsed = new URL(rawUrl.trim());
-    return parsed.protocol === 'https:' && parsed.hostname === 'checkout.stripe.com';
+    return (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'checkout.stripe.com' || parsed.hostname === 'billing.stripe.com')
+    );
   } catch {
     return false;
   }
@@ -264,4 +310,3 @@ export function isValidApiOrigin(request: Request, allowedBaseUrl: string): bool
     return false;
   }
 }
-

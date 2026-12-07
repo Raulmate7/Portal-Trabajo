@@ -80,8 +80,8 @@ async function getCityStats(city: string) {
 }
 
 // 3. Editorial dinámico por ciudad
-function getCityEditorial(cityName: string, totalCount: number, averageSalary: number | null, isEnglish: boolean) {
-  if (isEnglish) {
+function getCityEditorial(cityName: string, totalCount: number, averageSalary: number | null, lang: string) {
+  if (lang === 'en') {
     const salaryText = averageSalary 
       ? `The estimated average tech salary in ${cityName} is ${averageSalary.toLocaleString('es-ES')}€ gross per year, showing a highly competitive job market.`
       : `Tech salaries in ${cityName} vary widely depending on experience, seniority, and specific roles.`;
@@ -96,6 +96,38 @@ function getCityEditorial(cityName: string, totalCount: number, averageSalary: n
         </p>
         <p>
           Whether you are looking for an on-site position in a modern tech office, a hybrid schedule with flexible hours, or a local team, we update our job board every 6 hours to bring you the latest hiring options. Explore the listings below and apply today to boost your career.
+        </p>
+      </div>
+    );
+  }
+
+  if (lang === 'ca') {
+    const salaryText = averageSalary
+      ? `El salari mitjà tecnològic estimat a ${cityName} se situa en ${averageSalary.toLocaleString('es-ES')}€ bruts anuals.`
+      : `Les bandes salarials a ${cityName} varien segons l'experiència i les tecnologies sol·licitades.`;
+    return (
+      <div className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] space-y-4">
+        <p>
+          Cerques feina al sector tecnològic a <strong className="text-[var(--text-primary)] font-medium">{cityName}</strong>? {cityName} concentra un dels ecosistemes digitals i d&apos;startups més actius del sud d&apos;Europa.
+        </p>
+        <p>
+          Actualment recopilem <strong className="text-[var(--text-primary)] font-medium">{totalCount} ofertes de feina actives</strong> a la regió. {salaryText} Hi ha una demanda constant d&apos;enginyers de programari (React, Node, Java, Python), perfils DevOps/Cloud i analistes de dades.
+        </p>
+      </div>
+    );
+  }
+
+  if (lang === 'eu') {
+    const salaryText = averageSalary
+      ? `${cityName}ko batez besteko soldata teknologiko estimatua ${averageSalary.toLocaleString('es-ES')}€ gordinekoa da urtean.`
+      : `${cityName}ko soldata-tarteak eskarmentuaren eta eskatutako teknologien arabera aldatzen dira.`;
+    return (
+      <div className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] space-y-4">
+        <p>
+          Teknologia sektorean lan bila zabiltza <strong className="text-[var(--text-primary)] font-medium">{cityName}n</strong>? Gure atarian tokiko enpresa eta startup nagusien lan-eskaintzak biltzen ditugu.
+        </p>
+        <p>
+          Une honetan <strong className="text-[var(--text-primary)] font-medium">{totalCount} lan-eskaintza aktibo</strong> daude eskualdean. {salaryText} Software garatzaileak (React, Node, Java, Python), DevOps/Cloud eta datu analistak dira profil eskatuenak.
         </p>
       </div>
     );
@@ -133,53 +165,67 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
     getCityStats(cityName),
   ]);
 
+  const routeBase = isCatalan ? `/ca/trabajo-${citySlug}` : isBasque ? `/eu/trabajo-${citySlug}` : `/trabajo-${citySlug}`;
   const queryParam = isEnglish ? '?lang=en' : '';
   const isPaged = validPage > 1;
   const hasNextPage = jobs.length === 20; // 20 por página
-  const prevUrl = isPaged ? `${BASE_URL}/trabajo-${citySlug}${validPage > 2 ? `?page=${validPage - 1}` : ''}${isEnglish ? (validPage > 2 ? '&lang=en' : '?lang=en') : ''}` : null;
-  const nextUrl = hasNextPage ? `${BASE_URL}/trabajo-${citySlug}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}` : null;
+  const prevUrl = isPaged ? `${BASE_URL}${routeBase}${validPage > 2 ? `?page=${validPage - 1}` : ''}${isEnglish ? (validPage > 2 ? '&lang=en' : '?lang=en') : ''}` : null;
+  const nextUrl = hasNextPage ? `${BASE_URL}${routeBase}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}` : null;
 
   const breadcrumbItems = [
-    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
-    { label: isEnglish ? 'Jobs' : 'Trabajos', href: `/trabajos/informatica-tecnologia${queryParam}` },
-    { label: isEnglish ? `Jobs in ${cityName}` : `Empleo en ${cityName}` }
+    { label: isEnglish ? 'Home' : isCatalan ? 'Inici' : isBasque ? 'Hasiera' : 'Inicio', href: isEnglish ? '/en' : '/' },
+    { label: isEnglish ? 'Jobs' : isCatalan ? 'Feina' : isBasque ? 'Lanak' : 'Trabajos', href: isEnglish ? '/en/trabajos/informatica-tecnologia' : '/trabajos/informatica-tecnologia' },
+    { label: isEnglish ? `Jobs in ${cityName}` : isCatalan ? `Feina a ${cityName}` : isBasque ? `Lanak ${cityName}n` : `Empleo en ${cityName}` }
   ];
-
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href ? `${BASE_URL}${item.href}` : undefined
-    }))
-  };
 
   const faqItems = [
     {
       question: isEnglish 
         ? `Are there active job offers in ${cityName} currently?` 
-        : `¿Hay ofertas de empleo en ${cityName} actualmente?`,
+        : isCatalan
+          ? `Hi ha ofertes de feina a ${cityName} actualment?`
+          : isBasque
+            ? `Ba al dago lan-eskaintzarik ${cityName}n une honetan?`
+            : `¿Hay ofertas de empleo en ${cityName} actualmente?`,
       answer: isEnglish 
         ? `Yes, currently we have ${stats.total} active job offers in ${cityName} on our portal. You can find opportunities in frontend, backend, data, and cloud.` 
-        : `Sí, actualmente contamos con ${stats.total} ofertas de trabajo activas en ${cityName} y alrededores en nuestro portal. Puedes filtrar y encontrar vacantes de frontend, backend, sistemas y datos.`
+        : isCatalan
+          ? `Sí, actualment tenim ${stats.total} ofertes de feina actives a ${cityName} i rodalies en el nostre portal tech.`
+          : isBasque
+            ? `Bai, une honetan ${stats.total} lan-eskaintza aktibo ditugu ${cityName}n eta inguruetan gure atarian.`
+            : `Sí, actualmente contamos con ${stats.total} ofertas de trabajo activas en ${cityName} y alrededores en nuestro portal. Puedes filtrar y encontrar vacantes de frontend, backend, sistemas y datos.`
     },
     stats.avgSalary ? {
       question: isEnglish 
         ? `What is the average tech salary in ${cityName}?` 
-        : `¿Cuál es el salario medio tecnológico en ${cityName}?`,
+        : isCatalan
+          ? `Quin és el salari mitjà tecnològic a ${cityName}?`
+          : isBasque
+            ? `Zein da ${cityName}ko batez besteko soldata teknologikoa?`
+            : `¿Cuál es el salario medio tecnológico en ${cityName}?`,
       answer: isEnglish 
         ? `The estimated average salary for a tech professional in ${cityName} is approximately ${stats.avgSalary.toLocaleString('es-ES')}€ gross per year, calculated based on active offers that specify a salary range.` 
-        : `El salario medio estimado para un profesional tecnológico en la zona de ${cityName} es de aproximadamente ${stats.avgSalary.toLocaleString('es-ES')}€ brutos anuales, obtenido de las ofertas que publican sueldo.`
+        : isCatalan
+          ? `El salari mitjà estimat a ${cityName} és d'uns ${stats.avgSalary.toLocaleString('es-ES')}€ bruts anuals.`
+          : isBasque
+            ? `${cityName}ko batez besteko soldata estimatua ${stats.avgSalary.toLocaleString('es-ES')}€ gordinekoa da urtean.`
+            : `El salario medio estimado para un profesional tecnológico en la zona de ${cityName} es de aproximadamente ${stats.avgSalary.toLocaleString('es-ES')}€ brutos anuales, obtenido de las ofertas que publican sueldo.`
     } : null,
     {
       question: isEnglish 
         ? `Which tech profiles are most demanded in ${cityName}?` 
-        : `¿Qué perfiles tecnológicos son los más buscados en ${cityName}?`,
+        : isCatalan
+          ? `Quins perfils tecnològics són els més buscats a ${cityName}?`
+          : isBasque
+            ? `Zein profil teknologiko dira eskatuenak ${cityName}n?`
+            : `¿Qué perfiles tecnológicos son los más buscados en ${cityName}?`,
       answer: isEnglish 
         ? `The most sought-after profiles include software developers (React, TypeScript, Java), DevOps engineers, system administrators, and QA specialists.` 
-        : `Entre los perfiles más demandados en ${cityName} se encuentran desarrolladores de software (React, TypeScript, Java), ingenieros cloud, DevOps, y perfiles de análisis de datos.`
+        : isCatalan
+          ? `Entre els perfils més demandats a ${cityName} hi ha desenvolupadors de programari (React, TypeScript, Java), enginyers cloud, DevOps i perfils d'anàlisi de dades.`
+          : isBasque
+            ? `${cityName}n gehien eskatzen diren profilen artean software garatzaileak (React, TypeScript, Java), cloud ingeniariak, DevOps eta datu-analistak daude.`
+            : `Entre los perfiles más demandados en ${cityName} se encuentran desarrolladores de software (React, TypeScript, Java), ingenieros cloud, DevOps, y perfiles de análisis de datos.`
     }
   ].filter(Boolean) as { question: string; answer: string }[];
 
@@ -225,10 +271,6 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
       
       <script 
         type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} 
-      />
-      <script 
-        type="application/ld+json" 
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} 
       />
       <script 
@@ -245,7 +287,7 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
               {isEnglish ? `TECH HUB · ${cityName.toUpperCase()}` : isCatalan ? `FEINA TECH · ${cityName.toUpperCase()}` : isBasque ? `LANAK · ${cityName.toUpperCase()}` : `EMPLEO TECH · ${cityName.toUpperCase()}`}
             </span>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               {isEnglish
                 ? `Tech and programming jobs in ${cityName}`
                 : isCatalan
@@ -350,15 +392,15 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
             {/* Editorial por Ciudad */}
             <div className="ledger-card p-6 md:p-7">
               <h2 className="text-[18px] font-medium tracking-[-0.015em] text-[var(--text-primary)] mb-2.5 mt-0">
-                {isEnglish ? `The tech job market in ${cityName}` : `El mercado laboral tecnológico en ${cityName}`}
+                {isEnglish ? `The tech job market in ${cityName}` : isCatalan ? `El mercat tecnològic a ${cityName}` : isBasque ? `Teknologia lan-merkatua ${cityName}n` : `El mercado laboral tecnológico en ${cityName}`}
               </h2>
               <div className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
-                {getCityEditorial(cityName, stats.total, stats.avgSalary, isEnglish)}
+                {getCityEditorial(cityName, stats.total, stats.avgSalary, lang)}
               </div>
             </div>
 
             <h3 className="text-[18px] font-medium tracking-[-0.015em] text-[var(--text-primary)] pt-1 m-0">
-              {isEnglish ? `Recent tech offers in ${cityName}` : `Ofertas de empleo IT recientes en ${cityName}`}
+              {isEnglish ? `Recent tech offers in ${cityName}` : isCatalan ? `Ofertes IT recents a ${cityName}` : isBasque ? `Azken IT eskaintzak ${cityName}n` : `Ofertas de empleo IT recientes en ${cityName}`}
             </h3>
             
             {jobs && jobs.length > 0 ? (
@@ -382,23 +424,23 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
                 <div className="flex justify-between items-center pt-6 border-t border-[var(--border-subtle)]">
                   {validPage > 1 ? (
                     <Link
-                      href={`/trabajo-${citySlug}?page=${validPage - 1}${isEnglish ? '&lang=en' : ''}`}
+                      href={`${routeBase}?page=${validPage - 1}${isEnglish ? '&lang=en' : ''}`}
                       className="ui-card ui-card-interactive ui-btn-press px-4 py-2 rounded-lg text-xs font-medium text-[var(--text-primary)]"
                     >
-                      {isEnglish ? '← Previous' : '← Anterior'}
+                      {isEnglish ? '← Previous' : isCatalan ? '← Anterior' : isBasque ? '← Aurrekoa' : '← Anterior'}
                     </Link>
                   ) : (
                     <div />
                   )}
                   <span className="font-mono tabular-nums text-xs text-[var(--text-muted)]">
-                    {isEnglish ? `Page ${validPage}` : `Página ${validPage}`}
+                    {isEnglish ? `Page ${validPage}` : isCatalan ? `Pàgina ${validPage}` : isBasque ? `${validPage}. orria` : `Página ${validPage}`}
                   </span>
                   {jobs.length === 20 ? (
                     <Link
-                      href={`/trabajo-${citySlug}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}`}
+                      href={`${routeBase}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}`}
                       className="ui-card ui-card-interactive ui-btn-press px-4 py-2 rounded-lg text-xs font-medium text-[var(--text-primary)]"
                     >
-                      {isEnglish ? 'Next →' : 'Siguiente →'}
+                      {isEnglish ? 'Next →' : isCatalan ? 'Següent →' : isBasque ? 'Hurrengoa →' : 'Siguiente →'}
                     </Link>
                   ) : (
                     <div />
@@ -413,13 +455,31 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
                   </svg>
                 </div>
                 <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                  {isEnglish ? 'No job offers available right now' : `No hay ofertas de empleo en ${cityName} ahora mismo`}
+                  {isEnglish
+                    ? 'No job offers available right now'
+                    : isCatalan
+                      ? `No hi ha ofertes de feina a ${cityName} ara mateix`
+                      : isBasque
+                        ? `Ez dago lan-eskaintzarik ${cityName}n une honetan`
+                        : `No hay ofertas de empleo en ${cityName} ahora mismo`}
                 </h3>
-                <p className="text-xs text-[var(--text-secondary)] mt-1">
-                  {isEnglish ? 'Check back soon for new openings.' : 'Vuelve más tarde para ver nuevas ofertas publicadas.'}
+                <p className="text-[13px] text-[var(--text-secondary)] mt-1">
+                  {isEnglish
+                    ? 'Check back soon for new openings.'
+                    : isCatalan
+                      ? 'Torna més tard per veure noves ofertes publicades.'
+                      : isBasque
+                        ? 'Itzuli geroago eskaintza berriak ikusteko.'
+                        : 'Vuelve más tarde para ver nuevas ofertas publicadas.'}
                 </p>
-                <Link href={isEnglish ? '/?lang=en' : '/'} className="inline-block mt-5 text-xs font-medium text-[var(--accent-primary)] hover:underline">
-                  {isEnglish ? 'Go back to main search →' : 'Volver al buscador principal →'}
+                <Link href={isEnglish ? '/?lang=en' : '/'} className="inline-flex items-center min-h-[44px] mt-4 text-[13px] font-medium text-[var(--accent-primary)] hover:underline">
+                  {isEnglish
+                    ? 'Go back to main search →'
+                    : isCatalan
+                      ? 'Tornar al cercador principal →'
+                      : isBasque
+                        ? 'Itzuli bilatzaile nagusira →'
+                        : 'Volver al buscador principal →'}
                 </Link>
               </div>
             )}
@@ -428,13 +488,19 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
             {faqItems.length > 0 && (
               <div className="ui-card p-6 md:p-7 rounded-xl mt-8">
                 <h2 className="text-lg font-semibold tracking-tight text-[var(--text-primary)] mb-5">
-                  {isEnglish ? `Frequently Asked Questions about ${cityName} IT Jobs` : `Preguntas Frecuentes sobre el Empleo IT en ${cityName}`}
+                  {isEnglish
+                    ? `Frequently Asked Questions about ${cityName} IT Jobs`
+                    : isCatalan
+                      ? `Preguntes freqüents sobre l'ocupació IT a ${cityName}`
+                      : isBasque
+                        ? `${cityName}ko IT enpleguari buruzko ohiko galderak`
+                        : `Preguntas Frecuentes sobre el Empleo IT en ${cityName}`}
                 </h2>
                 <div className="space-y-5 divide-y divide-[var(--border-subtle)]">
                   {faqItems.map((item, idx) => (
                     <div key={idx} className={idx > 0 ? "pt-4" : ""}>
                       <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-1.5">{item.question}</h3>
-                      <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed m-0">{item.answer}</p>
+                      <p className="text-[13px] sm:text-sm text-[var(--text-secondary)] leading-relaxed m-0">{item.answer}</p>
                     </div>
                   ))}
                 </div>

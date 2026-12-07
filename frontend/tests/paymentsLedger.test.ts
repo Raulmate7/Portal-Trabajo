@@ -11,7 +11,7 @@ test('Mapea productos Stripe y calcula comisiones estándar EEA correctamente', 
   assert.equal(mapStripeMetadataToProductLine('newsletter_sponsor'), 'newsletter_sponsor');
   assert.equal(mapStripeMetadataToProductLine('market_report'), 'market_report');
   assert.equal(mapStripeMetadataToProductLine('premium_candidate'), 'premium_candidate');
-  assert.equal(mapStripeMetadataToProductLine(undefined), 'sponsored_job');
+  assert.equal(mapStripeMetadataToProductLine(undefined), 'other');
   assert.equal(mapStripeMetadataToProductLine('custom_addon'), 'other');
 
   // 19.00 € = 1900 céntimos -> round(28.5) + 25 = 54 céntimos

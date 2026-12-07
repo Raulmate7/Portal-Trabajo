@@ -116,8 +116,10 @@ def _gather_live_mysql_facts(conn) -> dict:
     return facts
 
 
-def _choose_content_kind(now_madrid: datetime) -> str:
-    # Lunes(0), Miércoles(2), Viernes(4) -> news_post; Jueves(3) -> evergreen_guide; Día 1 -> trends_report
+def _choose_content_kind(now_madrid: datetime, has_monthly_trends: Optional[bool] = None) -> str:
+    # Día 1 / primera ejecución del mes sin trends_report mensual -> trends_report; Jueves -> evergreen_guide; resto -> news_post
+    if has_monthly_trends is False:
+        return "trends_report"
     if now_madrid.day == 1 and now_madrid.hour == 11:
         return "trends_report"
     if now_madrid.weekday() == 3:
@@ -183,7 +185,31 @@ class SeoWriterAgent(BaseAgentRunner):
             draft_id = None
             attempts = 0
             mode_label = "new"
-            content_kind = str(context.config.get("force_kind") or _choose_content_kind(now_madrid))
+            month_prefix = now_madrid.strftime("%Y-%m")
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT 1 FROM agent_content_drafts
+                    WHERE content_kind = 'trends_report'
+                      AND DATE_FORMAT(created_at, '%%Y-%%m') = %s
+                      AND status NOT IN ('rejected_quality')
+                    LIMIT 1
+                    """,
+                    (month_prefix,),
+                )
+                has_draft_trends = cur.fetchone() is not None
+                cur.execute(
+                    """
+                    SELECT 1 FROM blog_posts
+                    WHERE (post_type = 'trends' OR slug LIKE 'tendencias-empleo-tech-%%' OR slug LIKE 'tendencias-it-%%')
+                      AND DATE_FORMAT(created_at, '%%Y-%%m') = %s
+                    LIMIT 1
+                    """,
+                    (month_prefix,),
+                )
+                has_pub_trends = cur.fetchone() is not None
+            has_monthly_trends = has_draft_trends or has_pub_trends
+            content_kind = str(context.config.get("force_kind") or _choose_content_kind(now_madrid, has_monthly_trends=has_monthly_trends))
             if content_kind not in ("news_post", "evergreen_guide", "trends_report", "refresh_rewrite"):
                 content_kind = "news_post"
             min_words = 1200 if content_kind in ("evergreen_guide", "trends_report") else 650

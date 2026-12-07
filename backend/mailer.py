@@ -14,6 +14,8 @@ from dotenv import load_dotenv
 from logic.slug import get_job_slug
 from logic.privacy import mask_email
 from logic.legal import get_legal_footer_identity
+from logic.salary_parser import parse_salary_eur
+from logic.email_transport import EmailTransportClient
 from logic.tracking import build_track_click_url, build_track_open_url, replace_placeholder_tracking_links
 
 load_dotenv()
@@ -78,7 +80,7 @@ def send_newsletter():
     search_window = datetime.now() - timedelta(days=7)
     
     cur.execute("""
-        SELECT id, title, company, location, url_source, category 
+        SELECT id, title, company, location, url_source, category, title_es 
         FROM jobs 
         WHERE created_at > %s AND is_active = TRUE
         ORDER BY created_at DESC
@@ -122,9 +124,9 @@ def send_newsletter():
     top_company_name = top_company_row[0][0] if top_company_row else None
     top_company_count = top_company_row[0][1] if top_company_row else 0
 
-    # C. Oferta con mejor salario de la semana
+    # C. Oferta con mejor salario de la semana (normalizado a EUR vía parse_salary_eur, BACK-037)
     cur.execute("""
-        SELECT title, company, salary
+        SELECT COALESCE(NULLIF(title_es, ''), title), company, salary
         FROM jobs
         WHERE created_at > %s AND is_active = TRUE AND salary IS NOT NULL AND salary != '' AND salary != 'Consultar'
     """, (search_window,))
@@ -134,16 +136,11 @@ def send_newsletter():
     max_salary_val = 0
     for s_title, s_company, salary_str in salary_rows:
         try:
-            import re
-            clean_str = salary_str.replace('.', '').replace(' ', '')
-            numbers = re.findall(r'\d+', clean_str)
-            if numbers:
-                val = max(int(n) for n in numbers)
-                if val > 0 and val < 5000:
-                    val = val * 12 # Mensual a anual
-                if val > max_salary_val and val <= 180000:
-                    max_salary_val = val
-                    top_salary_job = (s_title, s_company, salary_str)
+            min_eur, max_eur, _currency = parse_salary_eur(salary_str)
+            val = max_eur or min_eur or 0
+            if 0 < val <= 300000 and val > max_salary_val:
+                max_salary_val = val
+                top_salary_job = (s_title, s_company, salary_str)
         except Exception:
             continue
 
@@ -188,16 +185,70 @@ def send_newsletter():
 
     # Buscar ofertas destacadas pro o enterprise activas (sponsors de la semana)
     cur.execute("""
-        SELECT id, title, company, location, url_source, category, plan 
+        SELECT id, title, company, location, url_source, category, plan, title_es 
         FROM jobs 
         WHERE is_active = TRUE AND is_featured = TRUE 
           AND (featured_expires_at IS NULL OR featured_expires_at > NOW())
-          AND plan IN ('destacado_pro', 'destacado_enterprise', 'destacado_premium')
+          AND plan IN ('destacado_pro', 'destacado_enterprise')
         ORDER BY created_at DESC 
         LIMIT 3
     """)
     featured_jobs = cur.fetchall()
     print(f"⭐ Encontradas {len(featured_jobs)} ofertas patrocinadas/destacadas para el boletín.")
+
+    # Buscar artículo editorial real más reciente en BD (fallback seguro a guía salarial fija, BACK-037)
+    weekly_blog_title = "Guía de salarios para programadores en España (2026)"
+    weekly_blog_desc = "¿Cuánto deberías cobrar? Analizamos las tendencias salariales para perfiles Junior, Mid y Senior en las principales ciudades."
+    weekly_blog_path = "/recursos/guia-salarios-it"
+    try:
+        cur.execute("""
+            SELECT title, slug
+            FROM blog_posts
+            WHERE COALESCE(status, 'published') = 'published'
+              AND slug IS NOT NULL AND slug != ''
+            ORDER BY date DESC, created_at DESC
+            LIMIT 1
+        """)
+        latest_post = cur.fetchone()
+        if latest_post and latest_post[1]:
+            weekly_blog_title = str(latest_post[0] or weekly_blog_title)
+            weekly_blog_path = f"/blog/{latest_post[1]}"
+    except Exception:
+        pass
+
+    newsletter_sponsors = []
+    newsletter_sponsor_html = ""
+    try:
+        cur.execute("""
+            SELECT id, company_name, plan
+            FROM newsletter_sponsors
+            WHERE status = 'aprobado' AND sent_at IS NULL
+            ORDER BY created_at ASC
+            LIMIT 2
+        """)
+        newsletter_sponsors = cur.fetchall() or []
+    except Exception as sp_err:
+        print(f"ℹ️ Nota consultando newsletter_sponsors: {sp_err}")
+        newsletter_sponsors = []
+
+    if newsletter_sponsors:
+        sponsor_items_html = ""
+        for sp_row in newsletter_sponsors:
+            sp_name = html.escape(str(sp_row[1] or "Empresa Patrocinadora"))
+            sponsor_items_html += f"""
+                <div style="padding: 10px 14px; margin-top: 8px; background: #ffffff; border: 1px solid #fde68a; border-radius: 8px;">
+                    <strong style="color: #78350f; font-size: 14px;">🏢 {sp_name}</strong>
+                    <p style="margin: 4px 0 0; color: #92400e; font-size: 12px;">Patrocinador oficial de esta edición del boletín semanal.</p>
+                </div>
+            """
+        newsletter_sponsor_html = f"""
+            <div style="margin: 0 0 24px 0; padding: 16px; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px;">
+                <p style="margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #b45309; font-weight: bold;">
+                    💎 Ediciones patrocinadas
+                </p>
+                {sponsor_items_html}
+            </div>
+        """
 
     # Clasificar ofertas por categorías para el bloque estándar (máximo 6 por categoría)
     jobs_by_cat = {
@@ -260,12 +311,13 @@ def send_newsletter():
         """
         
         for job in jobs:
-            job_id, title, company, location, url_source, _ = job
+            job_id, title, company, location, url_source, _, title_es = job
             base_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
-            title_esc = html.escape(str(title or ''))
+            display_title = title_es or title
+            title_esc = html.escape(str(display_title or ''))
             company_esc = html.escape(str(company or ''))
             location_esc = html.escape(str(location or ''))
-            original_job_link = f"{base_url}/job/{get_job_slug(job_id, title, location, company)}?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal&utm_term={urllib.parse.quote(cat)}&utm_content={job_id}"
+            original_job_link = f"{base_url}/job/{get_job_slug(job_id, title, location, company, title_es=title_es)}?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal&utm_term={urllib.parse.quote(cat)}&utm_content={job_id}"
             job_link = f"{base_url}/api/track-click?email=##EMAIL##&campaign=##CAMPAIGN##&redirect={urllib.parse.quote(original_job_link)}"
 
             standard_jobs_html += f"""
@@ -282,7 +334,7 @@ def send_newsletter():
     base_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
     CV_LINK = f"{base_url}/recursos?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal"
 
-    # 4. OBTENER SUSCRIPTORES CON SUS PREFERENCIAS (LEG-010: exigir frequency='weekly', is_active=TRUE, confirmed_at y marketing_accepted=TRUE)
+    # 4. OBTENER SUSCRIPTORES CON SUS PREFERENCIAS (LEG-010 + newsletter_last_sent_at independiente, BACK-018)
     cur.execute("""
         SELECT email, tech_keywords 
         FROM subscribers 
@@ -292,45 +344,34 @@ def send_newsletter():
           AND is_active = TRUE
           AND confirmed_at IS NOT NULL
           AND COALESCE(marketing_accepted, FALSE) = TRUE
+          AND (newsletter_last_sent_at IS NULL OR newsletter_last_sent_at < DATE_SUB(NOW(), INTERVAL 6 DAY))
           AND NOT EXISTS (
             SELECT 1 FROM email_suppression_list esl
             WHERE esl.email_hash = SHA2(LOWER(TRIM(subscribers.email)), 256)
           )
           AND NOT EXISTS (
             SELECT 1 FROM users u
-            WHERE u.email = subscribers.email
+            WHERE u.id = subscribers.user_id
               AND u.email_notifications_enabled = FALSE
           )
     """)
     subscribers = cur.fetchall()
 
     if not subscribers:
-        print("⚠️ No hay suscriptores en la base de datos.")
+        print("⚠️ No hay suscriptores pendientes para el boletín semanal.")
         print("===============================================")
         conn.close()
         return
 
     print(f"👥 Se encontraron {len(subscribers)} suscriptores. Iniciando envíos personalizados...")
 
-    # 5. SEC-062: INICIAR SESIÓN SMTP CON HELPER DE RECONEXIÓN POR MICRO-LOTES Y BACKOFF
-    def open_smtp_session():
-        import ssl
-        ssl_ctx = ssl.create_default_context()
-        smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com")
-        smtp_port = int(os.getenv("SMTP_PORT", "587"))
-        if smtp_port == 465:
-            srv = smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=30, context=ssl_ctx)
-        else:
-            srv = smtplib.SMTP(smtp_host, smtp_port, timeout=30)
-            srv.starttls(context=ssl_ctx)
-        srv.login(os.getenv("EMAIL_USER"), os.getenv("EMAIL_PASSWORD"))
-        return srv, smtp_host, smtp_port
-
+    # 5. Transporte unificado Resend + fallback SMTP por micro-lotes (BACK-020 / BACK-035)
+    transport = EmailTransportClient(batch_size=50, conn=conn, cur=cur)
     try:
-        server, smtp_host, smtp_port = open_smtp_session()
-        print(f"✅ Login correcto en servidor SMTP ({smtp_host}:{smtp_port}).")
+        transport.ensure_ready()
+        print("✅ Transporte de correo inicializado correctamente.")
     except Exception as e:
-        print(f"❌ ERROR DE LOGIN SMTP (Revisa tu .env): {e}")
+        print(f"❌ ERROR DE CONFIGURACIÓN DE CORREO (Revisa .env): {e}")
         conn.close()
         return
 
@@ -340,7 +381,20 @@ def send_newsletter():
     sent_in_batch = 0
     campaign_name = f"weekly_newsletter_{datetime.now().strftime('%Y-%m-%d')}"
 
+    already_delivered: set[str] = set()
+    try:
+        cur.execute(
+            "SELECT LOWER(subscriber_email) FROM email_deliveries WHERE campaign_key = %s",
+            (campaign_name,),
+        )
+        already_delivered = {r[0] for r in (cur.fetchall() or []) if r and r[0]}
+    except Exception:
+        conn.rollback()
+
     for (email, tech_keywords) in subscribers:
+        if (email or "").strip().lower() in already_delivered:
+            print(f"  ⏭️ Ya entregado en campaña {campaign_name}: {mask_email(email)}")
+            continue
         try:
             encrypted_ref = encrypt_referral_code(email)
             referral_url = f"{base_url}/ref/{encrypted_ref}" if encrypted_ref else f"{base_url}/referidos"
@@ -350,13 +404,18 @@ def send_newsletter():
             recommended_html = ""
             
             if tech_keywords and tech_keywords.strip():
-                keywords = [k.strip().lower() for k in tech_keywords.split(',') if k.strip()]
-                for job in all_jobs:
-                    job_title = (job[1] or "").lower()
-                    if any(kw in job_title for kw in keywords):
-                        recommended_jobs.append(job)
-                        if len(recommended_jobs) >= 3: # Limitamos a 3 recomendaciones destacadas
-                            break
+                keywords = [
+                    k.strip().lower()
+                    for k in tech_keywords.split(',')
+                    if k.strip() and k.strip().lower() not in ('todas', 'all', 'cualquiera')
+                ]
+                if keywords:
+                    for job in all_jobs:
+                        job_title = f"{job[1] or ''} {job[6] or ''}".lower()
+                        if any(kw in job_title for kw in keywords):
+                            recommended_jobs.append(job)
+                            if len(recommended_jobs) >= 3: # Limitamos a 3 recomendaciones destacadas
+                                break
             
             if recommended_jobs:
                 tech_label = html.escape(tech_keywords.replace(',', ', ').upper())
@@ -366,12 +425,13 @@ def send_newsletter():
                     </h2>
                 """
                 for job in recommended_jobs:
-                    job_id, title, company, location, url_source, job_cat = job
+                    job_id, title, company, location, url_source, job_cat, title_es = job
                     job_cat = job_cat or 'Otros'
-                    title_esc = html.escape(str(title or ''))
+                    display_title = title_es or title
+                    title_esc = html.escape(str(display_title or ''))
                     company_esc = html.escape(str(company or ''))
                     location_esc = html.escape(str(location or ''))
-                    original_job_link = f"{base_url}/job/{get_job_slug(job_id, title, location, company)}?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal&utm_term={urllib.parse.quote(job_cat)}&utm_content={job_id}"
+                    original_job_link = f"{base_url}/job/{get_job_slug(job_id, title, location, company, title_es=title_es)}?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal&utm_term={urllib.parse.quote(job_cat)}&utm_content={job_id}"
                     job_link = f"{base_url}/api/track-click?email=##EMAIL##&campaign=##CAMPAIGN##&redirect={urllib.parse.quote(original_job_link)}"
                     
                     recommended_html += f"""
@@ -392,12 +452,13 @@ def send_newsletter():
                     </h2>
                 """
                 for f_job in featured_jobs:
-                    fj_id, fj_title, fj_company, fj_location, fj_url, fj_cat, fj_plan = f_job
+                    fj_id, fj_title, fj_company, fj_location, fj_url, fj_cat, fj_plan, fj_title_es = f_job
                     fj_cat = fj_cat or 'Otros'
-                    title_esc = html.escape(str(fj_title or ''))
+                    display_fj_title = fj_title_es or fj_title
+                    title_esc = html.escape(str(display_fj_title or ''))
                     company_esc = html.escape(str(fj_company or ''))
                     location_esc = html.escape(str(fj_location or ''))
-                    original_fj_link = f"{base_url}/job/{get_job_slug(fj_id, fj_title, fj_location, fj_company)}?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal&utm_term={urllib.parse.quote(fj_cat)}&utm_content={fj_id}"
+                    original_fj_link = f"{base_url}/job/{get_job_slug(fj_id, fj_title, fj_location, fj_company, title_es=fj_title_es)}?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal&utm_term={urllib.parse.quote(fj_cat)}&utm_content={fj_id}"
                     fj_link = f"{base_url}/api/track-click?email=##EMAIL##&campaign=##CAMPAIGN##&redirect={urllib.parse.quote(original_fj_link)}"
                     
                     featured_html += f"""
@@ -424,10 +485,10 @@ def send_newsletter():
             bootcamp_track = build_track_click_url(base_url, email, campaign_name, user_udemy_link)
             cv_track = build_track_click_url(base_url, email, campaign_name, CV_LINK)
 
-            talento_premium_orig = f"{base_url}/talento-premium?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal"
-            talento_premium_track = build_track_click_url(base_url, email, campaign_name, talento_premium_orig)
+            alertas_mercado_orig = f"{base_url}/alertas-mercado?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal"
+            alertas_mercado_track = build_track_click_url(base_url, email, campaign_name, alertas_mercado_orig)
 
-            blog_orig = f"{base_url}/blog/guia-salarios-programadores-espana-2026?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal"
+            blog_orig = f"{base_url}{weekly_blog_path}?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal"
             blog_track = build_track_click_url(base_url, email, campaign_name, blog_orig)
 
             salarios_orig = f"{base_url}/salarios?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal"
@@ -450,6 +511,7 @@ def send_newsletter():
                         </div>
 
                         <div style="padding: 24px;">
+                            {newsletter_sponsor_html}
                             {rundown_html}
                             {final_jobs_html}
 
@@ -472,20 +534,20 @@ def send_newsletter():
                                 </div>
                             </div>
 
-                            <!-- CTA Talento Premium -->
+                            <!-- CTA Radar de Mercado IT -->
                             <div style="margin: 24px 0; padding: 20px; background: #fffbeb; border: 2px solid #fbbf24; border-radius: 12px; text-align: center;">
-                                <h3 style="margin: 0 0 8px; color: #92400e;">⭐ ¿Eres Senior (+3 años)?</h3>
-                                <p style="color: #78350f; font-size: 13px; margin: 0 0 12px;">Accede a ofertas exclusivas con salarios +45K de forma confidencial.</p>
-                                <a href="{talento_premium_track}" style="display: inline-block; background: linear-gradient(90deg, #fbbf24, #f59e0b); color: #1f2937; padding: 10px 24px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 14px;">
-                                    Registrarme en Talento Premium
+                                <h3 style="margin: 0 0 8px; color: #92400e;">📈 Radar del Mercado Tech en España</h3>
+                                <p style="color: #78350f; font-size: 13px; margin: 0 0 12px;">Consulta variaciones de demanda, stacks al alza y evolución salarial en tiempo real.</p>
+                                <a href="{alertas_mercado_track}" style="display: inline-block; background: linear-gradient(90deg, #fbbf24, #f59e0b); color: #1f2937; padding: 10px 24px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 14px;">
+                                    Ver Alertas de Mercado →
                                 </a>
                             </div>
 
                             <!-- Artículo del Blog de la Semana -->
                             <div style="margin: 24px 0; padding: 20px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 12px;">
                                 <p style="color: #6366f1; font-size: 10px; text-transform: uppercase; letter-spacing: 2px; margin: 0 0 8px; font-weight: bold;">📖 Artículo de la semana</p>
-                                <h3 style="margin: 0 0 8px; color: #312e81; font-size: 16px;">Guía de salarios para programadores en España (2026)</h3>
-                                <p style="color: #4338ca; font-size: 13px; margin: 0 0 12px;">¿Cuánto deberías cobrar? Analizamos las tendencias salariales para perfiles Junior, Mid y Senior en las principales ciudades.</p>
+                                <h3 style="margin: 0 0 8px; color: #312e81; font-size: 16px;">{html.escape(weekly_blog_title)}</h3>
+                                <p style="color: #4338ca; font-size: 13px; margin: 0 0 12px;">{html.escape(weekly_blog_desc)}</p>
                                 <a href="{blog_track}" style="color: #4f46e5; font-size: 13px; font-weight: bold; text-decoration: none;">Leer artículo completo →</a>
                             </div>
 
@@ -529,80 +591,59 @@ def send_newsletter():
             """
             
             # 6.4. Generar asunto dinámico personalizado por tecnología de interés
-            if tech_keywords and tech_keywords.strip():
-                primary_tech = tech_keywords.split(',')[0].strip().upper()
+            specific_techs = [
+                k.strip()
+                for k in (tech_keywords or '').split(',')
+                if k.strip() and k.strip().lower() not in ('todas', 'all', 'cualquiera')
+            ]
+            if specific_techs:
+                primary_tech = specific_techs[0].upper()
                 subject_line = f"🔥 [{primary_tech} JOBS] {total_included} nuevas vacantes IT esta semana"
             else:
                 subject_line = f"📅 Resumen Semanal: {total_included} Ofertas de Programación e IT"
 
-            msg = MIMEMultipart()
-            msg['From'] = f"Portal Trabajo IT <{os.getenv('EMAIL_USER')}>"
-            msg['To'] = email
-            from logic.legal import sanitize_header
-            msg['Subject'] = sanitize_header(subject_line)
-            # Cabeceras obligatorias RFC 8058 / Google & Yahoo One-Click Unsubscribe (HTTPS + mailto)
-            msg['List-Unsubscribe'] = f"<{unsubscribe_link}>, <mailto:contacto@portalempleoit.com?subject=unsubscribe>"
-            msg['List-Unsubscribe-Post'] = "List-Unsubscribe=One-Click"
-            msg.attach(MIMEText(email_body, 'html'))
-            
-            if sent_in_batch >= 50:
-                try:
-                    server.quit()
-                except Exception:
-                    pass
-                server, _, _ = open_smtp_session()
-                sent_in_batch = 0
-
-            delivered = False
-            for attempt in range(3):
-                try:
-                    server.send_message(msg)
-                    delivered = True
-                    break
-                except smtplib.SMTPRecipientsRefused as bounce_err:
-                    print(f"  🚫 Rebote duro (hard bounce) para {mask_email(email)}: {bounce_err}")
-                    try:
-                        import hashlib as _hl
-                        b_hash = _hl.sha256(email.strip().lower().encode("utf-8")).hexdigest()
-                        cur.execute(
-                            "INSERT IGNORE INTO email_suppression_list (email_hash, reason, created_at) VALUES (%s, 'hard_bounce', NOW())",
-                            (b_hash,),
-                        )
-                        conn.commit()
-                    except Exception:
-                        pass
-                    error_count += 1
-                    break
-                except (smtplib.SMTPServerDisconnected, smtplib.SMTPException, OSError) as smtp_err:
-                    if attempt == 2:
-                        raise smtp_err
-                    wait_s = 2 ** attempt
-                    time.sleep(wait_s)
-                    try:
-                        server.quit()
-                    except Exception:
-                        pass
-                    server, _, _ = open_smtp_session()
-                    sent_in_batch = 0
+            delivered = transport.send(
+                to_email=email,
+                subject=subject_line,
+                html_body=email_body,
+                unsubscribe_url=unsubscribe_link,
+            )
 
             if delivered:
                 try:
-                    cur.execute("UPDATE subscribers SET last_sent_at = NOW() WHERE email = %s", (email,))
+                    cur.execute(
+                        "INSERT IGNORE INTO email_deliveries (campaign_key, subscriber_email, status) VALUES (%s, %s, 'sent')",
+                        (campaign_name, email.strip().lower()),
+                    )
+                    cur.execute(
+                        "UPDATE subscribers SET newsletter_last_sent_at = NOW(), last_sent_at = NOW() WHERE email = %s",
+                        (email,),
+                    )
                     conn.commit()
                 except Exception as db_upd_err:
-                    print(f"  ⚠️ No se pudo actualizar last_sent_at para {mask_email(email)}: {db_upd_err}")
+                    conn.rollback()
+                    print(f"  ⚠️ No se pudo actualizar newsletter_last_sent_at para {mask_email(email)}: {db_upd_err}")
                 print(f"  ✅ Enviado resumen semanal a: {mask_email(email)}")
                 success_count += 1
-                sent_in_batch += 1
+            else:
+                error_count += 1
             
         except Exception as e:
             print(f"  ⚠️ Error enviando resumen semanal a {mask_email(email)}: {e}")
             error_count += 1
 
-    try:
-        server.quit()
-    except Exception:
-        pass
+    if success_count > 0 and newsletter_sponsors:
+        try:
+            sponsor_ids = [sp[0] for sp in newsletter_sponsors if sp and sp[0] is not None]
+            if sponsor_ids:
+                placeholders = ", ".join(["%s"] * len(sponsor_ids))
+                cur.execute(f"UPDATE newsletter_sponsors SET sent_at = NOW() WHERE id IN ({placeholders})", tuple(sponsor_ids))
+                conn.commit()
+                print(f"💎 Marcados {len(sponsor_ids)} patrocinios de newsletter como enviados.")
+        except Exception as sp_upd_err:
+            print(f"⚠️ No se pudo marcar sent_at en newsletter_sponsors: {sp_upd_err}")
+
+    transport.close()
     cur.close()
     conn.close()
     print(f"🎉 Envío completado: {success_count} enviados, {error_count} fallidos.")

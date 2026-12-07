@@ -1,16 +1,23 @@
 from logic.ssrf import safe_http_get
-from logic.tdm import is_scraping_allowed, truncate_snippet
+from logic.tdm import DEFAULT_USER_AGENT, is_scraping_allowed, truncate_snippet
 
 def get_workingnomads_jobs():
     print("🐫 Cruzando el desierto con WorkingNomads (Europa/España)...")
 
     url = "https://www.workingnomads.com/api/exposed_jobs"
     headers = {
-        'User-Agent': 'PortalTrabajoITBot/1.0 (+https://portalempleoit.com/bot; bot@portalempleoit.com)'
+        'User-Agent': DEFAULT_USER_AGENT
     }
+
+    if not is_scraping_allowed(url):
+        print("⛔ WorkingNomads bloqueado por política TDM/robots.txt.")
+        return []
 
     try:
         response = safe_http_get(url, headers=headers, timeout=(5, 20))
+        if not is_scraping_allowed(url, response.headers):
+            print("⛔ WorkingNomads reserva derechos TDM/X-Robots-Tag en cabeceras.")
+            return []
         response.raise_for_status()
 
         data = response.json()

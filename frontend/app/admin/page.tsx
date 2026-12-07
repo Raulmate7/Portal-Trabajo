@@ -8,7 +8,7 @@ import AdminLogoutButton from './AdminLogoutButton';
 import PendingJobsModeration, { PendingJobItem } from './PendingJobsModeration';
 
 export const metadata = {
-  title: 'Panel de Administración | Portal Trabajo IT',
+  title: 'Panel de Administración',
   robots: { index: false, follow: false },
 };
 
@@ -28,6 +28,7 @@ export default async function AdminPage() {
   let activeJobsCount = 0;
   let totalSponsoredJobs = 0;
   let sponsoredJobs: any[] = [];
+  let newsletterSponsors: any[] = [];
   let totalEmailOpens = 0;
   let opensByCampaign: any[] = [];
   let pendingJobs: PendingJobItem[] = [];
@@ -58,6 +59,13 @@ export default async function AdminPage() {
       "SELECT company_name, job_title, plan, status, created_at FROM sponsored_jobs ORDER BY created_at DESC LIMIT 6"
     );
     sponsoredJobs = spRes.rows || [];
+
+    try {
+      const nlRes = await client.query(
+        "SELECT id, company_name, plan, status, sent_at, created_at FROM newsletter_sponsors ORDER BY created_at DESC LIMIT 6"
+      );
+      newsletterSponsors = nlRes.rows || [];
+    } catch {}
 
     // 5. Email Opens
     const openRes = await client.query("SELECT COUNT(*) as count FROM email_tracking");
@@ -150,7 +158,7 @@ export default async function AdminPage() {
             <div>
               <p className="text-3xl font-medium font-mono tabular-nums text-[var(--text-primary)]">{activeJobsCount.toLocaleString('es-ES')}</p>
               <span className="font-mono text-[13px] bg-[var(--status-amber-tint)] text-[var(--status-amber)] px-2.5 py-0.5 rounded-[var(--r-sm)] font-medium inline-block mt-2">
-                {pendingJobs.length} pendientes de revisión
+                {totalPendingCount.toLocaleString('es-ES')} pendientes de revisión
               </span>
             </div>
           </div>
@@ -277,6 +285,54 @@ export default async function AdminPage() {
                   ) : (
                     <tr>
                       <td colSpan={2} className="p-8 text-center text-[var(--text-muted)] italic">No hay datos de tracking de aperturas de email.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Patrocinios de Newsletter */}
+          <div className="ledger-card overflow-hidden lg:col-span-2">
+            <div className="p-5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+              <h2 className="text-lg font-medium text-[var(--text-primary)]">
+                Patrocinios de Newsletter Recientes
+              </h2>
+              <span className="font-mono text-[13px] text-[var(--text-muted)]">newsletter_sponsors</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[14px] border-collapse">
+                <thead>
+                  <tr className="bg-[var(--bg-canvas)] text-[var(--text-muted)] font-medium border-b border-[var(--border-subtle)]">
+                    <th className="p-4 text-[13px] font-medium">Empresa</th>
+                    <th className="p-4 text-[13px] font-medium">Plan</th>
+                    <th className="p-4 text-[13px] font-medium">Estado</th>
+                    <th className="p-4 text-[13px] font-medium text-right">Envío en Boletín</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {newsletterSponsors.length > 0 ? (
+                    newsletterSponsors.map((s: any) => (
+                      <tr key={String(s.id)} className="h-[52px] hover:bg-[var(--bg-canvas)] transition-colors">
+                        <td className="p-4 font-medium text-[var(--text-primary)]">{s.company_name}</td>
+                        <td className="p-4 font-mono text-[13px] text-[var(--accent-primary)]">{s.plan || 'newsletter_sponsor'}</td>
+                        <td className="p-4">
+                          <span className={`inline-block px-2.5 py-0.5 rounded-[var(--r-sm)] font-mono text-[13px] font-medium ${
+                            s.status === 'aprobado'
+                              ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border border-[var(--border-featured)]'
+                              : 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-subtle)]'
+                          }`}>
+                            {s.status}
+                          </span>
+                        </td>
+                        <td className="p-4 text-right font-mono text-[13px] text-[var(--text-secondary)]">
+                          {s.sent_at ? `Enviado (${new Date(s.sent_at).toLocaleDateString('es-ES')})` : 'Pendiente de próximo envío'}
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={4} className="p-6 text-center text-[var(--text-muted)] italic">No hay patrocinios de newsletter registrados aún.</td>
                     </tr>
                   )}
                 </tbody>

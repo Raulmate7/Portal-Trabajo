@@ -7,7 +7,7 @@ import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 export const revalidate = 3600; // Cache 1 hora (ISR)
 
 export const metadata: Metadata = {
-  title: 'Noticias y Tendencias de Tecnología | Portal Trabajo IT',
+  title: 'Noticias y Tendencias de Tecnología',
   description: 'Mantente al día con las últimas noticias del sector tech, novedades de lenguajes de programación e informes de empleo IT en España.',
   alternates: {
     canonical: '/noticias',
@@ -111,23 +111,15 @@ export default async function NoticiasPage() {
   const newsJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'ItemList',
-    'name': 'Noticias Tech y Tendencias IT | Portal Trabajo',
-    'description': 'Informes de mercado tecnológico y feeds de actualidad en español.',
-    'numberOfItems': localNews.length + allExternalNews.length,
-    'itemListElement': [
-      ...localNews.map((news, idx) => ({
-        '@type': 'ListItem',
-        'position': idx + 1,
-        'url': `${BASE_URL}/noticias/${news.slug}`,
-        'name': news.title
-      })),
-      ...allExternalNews.map((news, idx) => ({
-        '@type': 'ListItem',
-        'position': localNews.length + idx + 1,
-        'url': news.link,
-        'name': news.title
-      }))
-    ]
+    'name': 'Noticias Tech y Tendencias IT',
+    'description': 'Informes de mercado tecnológico y análisis propios de actualidad laboral IT en España.',
+    'numberOfItems': localNews.length,
+    'itemListElement': localNews.map((news, idx) => ({
+      '@type': 'ListItem',
+      'position': idx + 1,
+      'url': `${BASE_URL}/noticias/${news.slug}`,
+      'name': news.title
+    })),
   };
 
   return (

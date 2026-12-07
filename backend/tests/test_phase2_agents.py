@@ -410,15 +410,17 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         agent = MessengerAgent()
 
         with patch("agents.messenger.requests.get", return_value=SimpleNamespace(json=lambda: updates_payload)), \
-             patch("agents.messenger.send_telegram_admin", return_value=True) as mock_send, \
-             patch("agents.messenger.subprocess.Popen") as mock_popen:
+             patch("agents.messenger.send_telegram_admin", return_value=True) as mock_send:
             handled = agent._process_admin_commands(ctx, "tok", "999")
 
         self.assertEqual(handled, 3)
         self.assertEqual(mock_send.call_count, 3)
-        mock_popen.assert_called_once()
-        offset_updates = [p for sql, p in cursor.executed if "SET config_json = %s" in sql]
-        self.assertEqual(json.loads(offset_updates[0][0])["telegram_update_offset"], 14)
+        queued_runs = [p for sql, p in cursor.executed if "INSERT INTO agent_events" in sql and p and p[3] == "manual_run_requested"]
+        self.assertEqual(len(queued_runs), 1)
+        self.assertEqual(queued_runs[0][1], "watchdog_maintainer")
+        offset_updates = [p for sql, p in cursor.executed if "JSON_SET" in sql and "telegram_update_offset" in sql]
+        self.assertEqual(len(offset_updates), 1)
+        self.assertEqual(offset_updates[0][0], 14)
 
     def test_watchdog_emits_critical_p0_on_outage(self):
         cursor = FakeCursor()
@@ -581,13 +583,13 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         self.assertTrue(any(p and p[2] == "error" and p[3] == "scraper_failing_2x" and p[8] == "queued_window" for p in events))
 
     def test_scout_runs_bounded_sources_and_revalidates(self):
-        cursor = FakeCursor(fetchone_queue=[(100,), (103,), (3,)])
+        cursor = FakeCursor(fetchone_queue=[(datetime.now(), 100), (2,), (103,), (3,)])
         conn = FakeConnection(cursor)
         ctx = AgentContext(agent_key="scout", trigger_type="schedule", run_id=9, conn=conn, config={"tecnoempleo_max_pages": 5})
         agent = ScoutAgent()
 
         with patch.object(agent, "_run_python_source", return_value=(2, None)), \
-             patch("scraper_infoempleo.scrape_stratos", return_value=None), \
+             patch("scraper_infoempleo.scrape_stratos", return_value={"count": 2, "saved": 2, "status": "ok", "error": None}), \
              patch.object(agent, "_run_tecnoempleo_bounded", return_value=(True, "ok")) as mock_tec, \
              patch("index_new_jobs.index_new_jobs", return_value=None), \
              patch("agents.scout.trigger_internal_revalidate", return_value=True) as mock_rev, \
@@ -601,7 +603,7 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         mock_popen.assert_called_once()
 
     def test_scout_records_remoteok_healthy_filtered_empty_without_failing(self):
-        cursor = FakeCursor(fetchone_queue=[(100,), (100,), (0,)])
+        cursor = FakeCursor(fetchone_queue=[(datetime.now(), 100), (100,), (0,)])
         conn = FakeConnection(cursor)
         ctx = AgentContext(agent_key="scout", trigger_type="schedule", run_id=10, conn=conn, source_filter="RemoteOK")
         agent = ScoutAgent()

@@ -3,11 +3,12 @@ import Link from 'next/link';
 import { Metadata } from 'next';
 import { getBlogPosts } from '@/lib/blog';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { slugify } from '@/lib/slug';
 
 export const revalidate = 3600; // Cache cache for 1 hour
 
 export const metadata: Metadata = {
-  title: 'Mapa del Sitio HTML - Directorio de Empleo IT | Portal Trabajo',
+  title: 'Mapa del Sitio HTML - Directorio de Empleo IT',
   description: 'Mapa del sitio web para navegar jerárquicamente por todas las ofertas de empleo, tecnologías, artículos de blog y empresas de tecnología en España.',
   alternates: {
     canonical: `${BASE_URL}/mapa-del-sitio`,
@@ -54,7 +55,7 @@ const PAGES_LEGAL = [
   // { name: 'Talento Premium', href: '/talento-premium' },
   { name: 'Publicar Oferta de Empleo', href: '/publicar-oferta' },
   { name: 'Aviso Legal', href: '/aviso-legal' },
-  { name: 'Política de Privacidad', href: '/politica-de-privacidad' }
+  { name: 'Política de Privacidad', href: '/privacy' }
 ];
 
 async function getTopCompanies() {
@@ -63,14 +64,17 @@ async function getTopCompanies() {
     const res = await client.query(`
       SELECT company, COUNT(*) as count 
       FROM jobs 
-      WHERE is_active = TRUE AND company != 'Desconocida' AND company IS NOT NULL
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND company IS NOT NULL
+        AND LOWER(TRIM(company)) NOT IN ('desconocida', 'startup', 'confidencial', 'confidential', 'n/a', 'unknown', 'empresa', '')
       GROUP BY company 
       ORDER BY count DESC 
       LIMIT 20
     `);
     return res.rows.map((row: any) => ({
       name: row.company,
-      slug: row.company.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+      slug: slugify(row.company)
     }));
   } catch (error) {
     console.error("Error loading top companies for sitemap:", error);
@@ -86,29 +90,8 @@ export default async function SitemapPage() {
     getTopCompanies()
   ]);
 
-  const breadcrumbItems = [
-    { label: 'Inicio', href: '/' },
-    { label: 'Mapa del Sitio' }
-  ];
-
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href ? `${BASE_URL}${item.href}` : undefined
-    }))
-  };
-
   return (
     <main className="min-h-screen bg-gray-50 py-12 px-4 md:px-8">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} 
-      />
-
       <div className="max-w-6xl mx-auto">
         
         {/* Encabezado */}

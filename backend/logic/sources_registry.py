@@ -67,6 +67,13 @@ SOURCES_REGISTRY: dict[str, dict[str, object]] = {
         "max_snippet_chars": 240,
         "require_rel_nofollow": True,
     },
+    "stratos": {
+        "name": "Stratos",
+        "legal_basis": "attributed_metadata_only",
+        "allow_full_description": False,
+        "max_snippet_chars": 240,
+        "require_rel_nofollow": True,
+    },
 }
 
 

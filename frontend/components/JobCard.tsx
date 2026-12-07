@@ -30,46 +30,91 @@ interface JobCardProps {
   variant?: 'default' | 'feed';
 }
 
+const MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+let cachedSubKeywords: string[] | null = null;
+
+function readSubscriberKeywordsCached(): string[] {
+  if (typeof window === 'undefined') return [];
+  if (cachedSubKeywords !== null) return cachedSubKeywords;
+  try {
+    const rawKws = localStorage.getItem('subscriber_tech_keywords') || '';
+    cachedSubKeywords = rawKws.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean);
+  } catch {
+    cachedSubKeywords = [];
+  }
+  return cachedSubKeywords;
+}
+
+function formatDeterministicShortDate(date: Date, isEnglish: boolean): string {
+  const day = date.getUTCDate();
+  const month = (isEnglish ? MONTHS_EN : MONTHS_ES)[date.getUTCMonth()];
+  return `${day} ${month}`;
+}
+
 export default function JobCard({ job, lang, prefetch, variant = 'default' }: JobCardProps) {
   const isEnglish = lang === 'en';
   const [compatScore, setCompatScore] = React.useState<number | null>(null);
+  const [nowMs, setNowMs] = React.useState<number | null>(null);
 
   React.useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const rawKws = localStorage.getItem('subscriber_tech_keywords');
-      if (rawKws) {
-        const kws = rawKws.split(',').map(k => k.trim().toLowerCase()).filter(Boolean);
-        if (kws.length > 0) {
-          const title = job.title.toLowerCase();
-          const desc = (job.description_snippet || '').toLowerCase();
-          let matched = 0;
-          for (const kw of kws) {
-            if (title.includes(kw) || desc.includes(kw)) {
-              matched++;
-            }
-          }
-          if (matched > 0) {
-            const score = kws.length === 1 ? 100 : Math.round((matched / kws.length) * 100);
-            setCompatScore(score > 0 ? Math.max(50, score) : null);
-          }
+    setNowMs(Date.now());
+  }, []);
+
+  React.useEffect(() => {
+    const computeScore = () => {
+      const kws = readSubscriberKeywordsCached();
+      if (kws.length === 0) {
+        setCompatScore(null);
+        return;
+      }
+      const combined = `${job.title} ${job.title_es || ''} ${job.description_snippet || ''}`.toLowerCase();
+      let matched = 0;
+      for (const kw of kws) {
+        if (combined.includes(kw)) {
+          matched++;
         }
       }
-    }
-  }, [job.title, job.description_snippet]);
+      if (matched > 0) {
+        const score = kws.length === 1 ? 100 : Math.round((matched / kws.length) * 100);
+        setCompatScore(score > 0 ? Math.max(50, score) : null);
+      } else {
+        setCompatScore(null);
+      }
+    };
+
+    computeScore();
+
+    const refresh = () => {
+      cachedSubKeywords = null;
+      computeScore();
+    };
+    window.addEventListener('storage', refresh);
+    window.addEventListener('subscriber_prefs_updated', refresh);
+    return () => {
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener('subscriber_prefs_updated', refresh);
+    };
+  }, [job.title, job.title_es, job.description_snippet]);
 
   const createdDate = job.created_at ? new Date(job.created_at) : null;
-  const diffMs = createdDate ? Math.max(0, Date.now() - createdDate.getTime()) : 0;
-  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-  const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-  const isRecent = createdDate ? diffDays <= 1 : false;
-  const isExpiringSoon = createdDate ? diffDays >= 90 : false;
+  const hasValidDate = Boolean(createdDate && !Number.isNaN(createdDate.getTime()));
+  const diffMs = hasValidDate && createdDate && nowMs !== null ? Math.max(0, nowMs - createdDate.getTime()) : null;
+  const diffHours = diffMs !== null ? Math.floor(diffMs / (1000 * 60 * 60)) : null;
+  const diffDays = diffMs !== null ? Math.ceil(diffMs / (1000 * 60 * 60 * 24)) : null;
+  const isRecent = diffDays !== null ? diffDays <= 1 : false;
+  const isExpiringSoon = diffDays !== null ? diffDays >= 90 : false;
+  const isFeatured = Boolean(job.is_featured);
 
-  const relativeTime = createdDate
-    ? diffHours < 1
-      ? isEnglish ? 'just now' : 'ahora'
-      : diffHours < 24
-        ? isEnglish ? `${diffHours}h ago` : `hace ${diffHours}h`
-        : isEnglish ? `${diffDays}d ago` : `hace ${diffDays}d`
+  const relativeTime = hasValidDate && createdDate
+    ? diffHours !== null && diffDays !== null
+      ? diffHours < 1
+        ? isEnglish ? 'just now' : 'ahora'
+        : diffHours < 24
+          ? isEnglish ? `${diffHours}h ago` : `hace ${diffHours}h`
+          : isEnglish ? `${diffDays}d ago` : `hace ${diffDays}d`
+      : formatDeterministicShortDate(createdDate, isEnglish)
     : null;
 
   const textToLower = `${job.title} ${job.description_snippet || ''}`.toLowerCase();
@@ -146,10 +191,10 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
   return (
     <article
       data-variant={variant}
-      data-sponsored={job.is_featured ? 'true' : undefined}
+      data-sponsored={isFeatured ? 'true' : undefined}
       className="relative group ledger-card ledger-card-interactive p-5 sm:p-6 flex flex-col h-full"
     >
-      {job.is_featured && (
+      {isFeatured && (
         <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] rounded-l-[var(--r-lg)] bg-[var(--status-amber)]" />
       )}
 
@@ -162,7 +207,7 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
               <Link
                 href={detailUrl}
                 prefetch={prefetch}
-                rel={job.is_featured ? 'sponsored' : undefined}
+                rel={isFeatured ? 'sponsored' : undefined}
                 className="after:absolute after:inset-0 after:z-0 focus:outline-none group-hover:text-[var(--accent-primary)] transition-colors duration-150"
               >
                 {displayTitle}
@@ -204,7 +249,7 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
           {hasKnownSalary ? displaySalary : (isEnglish ? 'Salary not disclosed' : 'Salario no publicado')}
         </span>
 
-        {job.is_featured && (
+        {isFeatured && (
           <span className="font-mono text-[13px] font-medium px-2.5 py-1 rounded-[var(--r-sm)] border bg-[var(--status-amber-tint)] text-[var(--status-amber)] border-[var(--border-featured)] shrink-0">
             {isEnglish ? 'Featured' : 'Destacada'}
           </span>
@@ -234,7 +279,7 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
             <Link
               key={t.query}
               href={`/?q=${encodeURIComponent(t.label)}${isEnglish ? '&lang=en' : ''}`}
-              className="text-[13px] font-mono font-medium min-h-[28px] inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-accent)] transition-colors"
+              className="text-[13px] font-mono font-medium min-h-[44px] inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-accent)] transition-colors"
             >
               {t.label}
             </Link>

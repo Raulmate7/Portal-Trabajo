@@ -219,6 +219,8 @@ async function isChallengeUsed(challengeId: string): Promise<boolean> {
   const local = localChallenges.get(challengeId);
   if (local?.used) return true;
 
+  const isProdFailClosed =
+    process.env.NODE_ENV === 'production' && process.env.RATE_LIMIT_FAIL_CLOSED !== 'false';
   const redisUrl = process.env.REDIS_URL;
   if (redisUrl) {
     try {
@@ -226,9 +228,14 @@ async function isChallengeUsed(challengeId: string): Promise<boolean> {
         ['EXISTS', `admin:2fa:used:${challengeId}`],
       ]);
       if (Number(exists) === 1) return true;
+      return false;
     } catch {
-      // Fallback a estado en memoria
+      if (isProdFailClosed) {
+        return true;
+      }
     }
+  } else if (isProdFailClosed) {
+    return true;
   }
   return false;
 }
@@ -238,6 +245,8 @@ async function incrementChallengeAttempts(challengeId: string, expiresAt: number
   state.attempts += 1;
   localChallenges.set(challengeId, state);
 
+  const isProdFailClosed =
+    process.env.NODE_ENV === 'production' && process.env.RATE_LIMIT_FAIL_CLOSED !== 'false';
   const redisUrl = process.env.REDIS_URL;
   if (redisUrl) {
     try {
@@ -249,8 +258,12 @@ async function incrementChallengeAttempts(challengeId: string, expiresAt: number
       const redisAttempts = Number(count || state.attempts);
       return Math.max(state.attempts, redisAttempts);
     } catch {
-      // Fallback a contador local
+      if (isProdFailClosed) {
+        return MAX_CHALLENGE_ATTEMPTS + 1;
+      }
     }
+  } else if (isProdFailClosed) {
+    return MAX_CHALLENGE_ATTEMPTS + 1;
   }
   return state.attempts;
 }
@@ -259,16 +272,25 @@ async function claimChallengeUsed(challengeId: string, expiresAt: number): Promi
   const state = localChallenges.get(challengeId) || { attempts: 0, used: false, expiresAt };
   if (state.used) return false;
 
+  const isProdFailClosed =
+    process.env.NODE_ENV === 'production' && process.env.RATE_LIMIT_FAIL_CLOSED !== 'false';
   const redisUrl = process.env.REDIS_URL;
+
   if (redisUrl) {
     try {
       const [res] = await execLocalRedisCommands(redisUrl, [
         ['SET', `admin:2fa:used:${challengeId}`, '1', 'EX', String(CHALLENGE_TTL_SECONDS), 'NX'],
       ]);
       if (res !== 'OK') return false;
-    } catch {
-      // Fallback a validación en memoria
+    } catch (err) {
+      if (isProdFailClosed) {
+        console.error('[admin2fa] Redis inaccesible en claimChallengeUsed (fail-closed):', err);
+        return false;
+      }
     }
+  } else if (isProdFailClosed) {
+    console.error('[admin2fa] REDIS_URL ausente en producción para claimChallengeUsed (fail-closed).');
+    return false;
   }
 
   state.used = true;
@@ -280,16 +302,25 @@ async function claimTotpStep(step: number, nowMs: number): Promise<boolean> {
   const exp = localUsedTotpSteps.get(step);
   if (exp && exp >= nowMs) return false;
 
+  const isProdFailClosed =
+    process.env.NODE_ENV === 'production' && process.env.RATE_LIMIT_FAIL_CLOSED !== 'false';
   const redisUrl = process.env.REDIS_URL;
+
   if (redisUrl) {
     try {
       const [res] = await execLocalRedisCommands(redisUrl, [
         ['SET', `admin:totp:used:${step}`, '1', 'EX', '90', 'NX'],
       ]);
       if (res !== 'OK') return false;
-    } catch {
-      // Fallback a mapa en memoria
+    } catch (err) {
+      if (isProdFailClosed) {
+        console.error('[admin2fa] Redis inaccesible en claimTotpStep (fail-closed):', err);
+        return false;
+      }
     }
+  } else if (isProdFailClosed) {
+    console.error('[admin2fa] REDIS_URL ausente en producción para claimTotpStep (fail-closed).');
+    return false;
   }
 
   localUsedTotpSteps.set(step, nowMs + 90_000);

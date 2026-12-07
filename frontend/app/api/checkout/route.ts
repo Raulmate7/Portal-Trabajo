@@ -30,22 +30,49 @@ export async function POST(request: Request) {
     if (!turnstileOk) {
       return NextResponse.json({ error: 'Verificación anti-bot fallida. Recarga e inténtalo de nuevo.' }, { status: 400 });
     }
-    const { title, company, company_email, company_phone, location, salary, description_snippet, url_source, category, plan = 'destacado_pro', affiliate_code } = body;
+    const { title, company, company_email, company_phone, company_nif, company_fiscal_address, privacy_accepted, waiver_accepted, location, salary, description_snippet, url_source, category, plan = 'destacado_pro', affiliate_code } = body;
 
     if (!title || !company || !url_source) {
       return NextResponse.json({ error: 'Faltan campos obligatorios' }, { status: 400 });
     }
+    if (privacy_accepted !== true) {
+      return NextResponse.json({ error: 'Debes aceptar la Política de Privacidad y Condiciones Generales.' }, { status: 400 });
+    }
+    if (waiver_accepted !== true) {
+      return NextResponse.json({ error: 'Debes aceptar la renuncia expresa al derecho de desistimiento (Art. 103.m TRLGDCU).' }, { status: 400 });
+    }
+    const cleanNif = typeof company_nif === 'string' ? company_nif.trim() : '';
+    const cleanFiscalAddress = typeof company_fiscal_address === 'string' ? company_fiscal_address.trim() : '';
+    if (cleanNif.length < 5 || cleanNif.length > 64 || cleanFiscalAddress.length < 5 || cleanFiscalAddress.length > 255) {
+      return NextResponse.json({ error: 'Debes indicar un NIF/CIF y domicilio fiscal válidos (RD 1619/2012).' }, { status: 400 });
+    }
 
-    // 1. Validación de longitudes y tipos (Vector 24: Prevenir buffer flooding / DOS)
-    if (typeof title !== 'string' || title.trim().length === 0 || title.length > 150) {
-      return NextResponse.json({ error: 'El título es inválido o supera los 150 caracteres' }, { status: 400 });
+    // 1. Validación estricta unificada de longitudes y tipos
+    if (typeof title !== 'string' || title.trim().length < 5 || title.trim().length > 150) {
+      return NextResponse.json({ error: 'El título debe tener entre 5 y 150 caracteres' }, { status: 400 });
     }
-    if (typeof company !== 'string' || company.trim().length === 0 || company.length > 100) {
-      return NextResponse.json({ error: 'La empresa es inválida o supera los 100 caracteres' }, { status: 400 });
+    if (typeof company !== 'string' || company.trim().length < 2 || company.trim().length > 120) {
+      return NextResponse.json({ error: 'La empresa debe tener entre 2 y 120 caracteres' }, { status: 400 });
     }
-    if (typeof url_source !== 'string' || url_source.trim().length === 0 || url_source.length > 500) {
+    if (typeof url_source !== 'string' || url_source.trim().length === 0 || url_source.trim().length > 500) {
       return NextResponse.json({ error: 'La URL es inválida o supera los 500 caracteres' }, { status: 400 });
     }
+    const cleanEmailRaw = typeof company_email === 'string' ? company_email.trim().toLowerCase() : '';
+    if (!cleanEmailRaw || !EMAIL_REGEX.test(cleanEmailRaw) || cleanEmailRaw.length > 150) {
+      return NextResponse.json({ error: 'Debes proporcionar un correo corporativo válido (máximo 150 caracteres).' }, { status: 400 });
+    }
+    const cleanSalary = typeof salary === 'string' ? salary.trim() : '';
+    if (cleanSalary.length < 3 || cleanSalary.length > 80) {
+      return NextResponse.json({ error: 'La banda salarial es obligatoria (3-80 caracteres, Directiva UE 2023/970).' }, { status: 400 });
+    }
+    const cleanDesc = typeof description_snippet === 'string' ? description_snippet.trim() : '';
+    if (cleanDesc.length < 50 || cleanDesc.length > 15000) {
+      return NextResponse.json({ error: 'La descripción debe tener entre 50 y 15.000 caracteres.' }, { status: 400 });
+    }
+    const cleanLocation = typeof location === 'string' && location.trim().length >= 2 ? location.trim().slice(0, 120) : 'Remoto';
+    const ALLOWED_CATEGORIES = new Set(['Backend', 'Frontend', 'Fullstack', 'Cloud & DevOps', 'Data & AI', 'Mobile', 'Ciberseguridad', 'QA', 'Otros']);
+    const cleanCategory = typeof category === 'string' && ALLOWED_CATEGORIES.has(category.trim()) ? category.trim() : 'Otros';
+    const cleanPhone = typeof company_phone === 'string' && company_phone.trim() ? company_phone.trim().slice(0, 30) : null;
 
     // VULN-14: Normalización canónica del plan seleccionado con matriz centralizada
     const rawPlan = (plan || 'destacado_pro').toString().trim().toLowerCase();
@@ -84,19 +111,27 @@ export async function POST(request: Request) {
       }
     }
 
-    // Validación rigurosa de formato de correo
-    const validCustomerEmail = (company_email && typeof company_email === 'string' && EMAIL_REGEX.test(company_email.trim())) 
-      ? company_email.trim().toLowerCase() 
-      : undefined;
+    // Validación rigurosa de formato de correo (obligatorio y <= 150 chars para metadata Stripe)
+    const validCustomerEmail = cleanEmailRaw;
 
     // 2. Insertar la oferta en la base de datos con is_active = FALSE y is_featured = FALSE (pendiente de pago)
     const jobId = crypto.randomUUID();
     const client = await pool.connect();
     try {
-      // VULN-12 & VULN-13: Purga preventiva de registros huérfanos inactivos con más de 24h sin confirmar
+      // B2B-028: Purgar únicamente borradores abandonados sin pago ni archivo previo
       try {
         await client.query(
-          "DELETE FROM jobs WHERE is_active = FALSE AND created_at < DATE_SUB(NOW(), INTERVAL $1 HOUR) AND (plan LIKE 'destacado_%' OR plan = 'abandoned')",
+          `DELETE FROM jobs
+           WHERE is_active = FALSE
+             AND created_at < DATE_SUB(NOW(), INTERVAL $1 HOUR)
+             AND (plan LIKE 'destacado_%' OR plan = 'abandoned')
+             AND (moderation_status IS NULL OR moderation_status != 'auto_paid')
+             AND expired_at IS NULL
+             AND archived_reason IS NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM sponsored_jobs s
+               WHERE s.job_id = jobs.id AND s.status != 'pendiente'
+             )`,
           [24]
         );
       } catch (purgeErr) {
@@ -104,20 +139,62 @@ export async function POST(request: Request) {
       }
 
       const query = `
-        INSERT INTO jobs (id, title, company, location, salary, description_snippet, url_source, category, is_active, is_featured, created_at, plan)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, FALSE, NOW(), $9)
+        INSERT INTO jobs (id, title, company, company_email, location, salary, description_snippet, url_source, category, is_active, is_featured, created_at, plan)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, FALSE, NOW(), $10)
       `;
       await client.query(query, [
         jobId,
         title.trim(),
         company.trim(),
-        (location || 'Remoto').toString().slice(0, 100),
-        (salary || 'Consultar').toString().slice(0, 60),
-        (description_snippet || '').toString().slice(0, 2000),
+        validCustomerEmail,
+        cleanLocation,
+        cleanSalary,
+        cleanDesc.slice(0, 2000),
         cleanUrlSource,
-        (category || 'Otros').toString().slice(0, 50),
+        cleanCategory,
         selectedPlan
       ]);
+
+      try {
+        await client.query(
+          `INSERT INTO sponsored_jobs (company_name, company_email, company_phone, company_nif, company_fiscal_address, job_title, job_location, job_salary, job_description, job_url, plan, status, job_id, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pendiente', $12, NOW())`,
+          [
+            company.trim(),
+            validCustomerEmail,
+            cleanPhone,
+            cleanNif,
+            cleanFiscalAddress,
+            title.trim(),
+            cleanLocation,
+            cleanSalary,
+            cleanDesc,
+            cleanUrlSource,
+            selectedPlan,
+            jobId,
+          ]
+        );
+      } catch (sponErr: any) {
+        const msg = (sponErr?.message || '').toLowerCase();
+        if (msg.includes('unknown column') || msg.includes('er_bad_field_error')) {
+          await client.query(
+            `INSERT INTO sponsored_jobs (company_name, company_email, company_phone, job_title, job_location, job_salary, job_description, job_url, plan, status, job_id, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pendiente', $10, NOW())`,
+            [
+              company.trim(),
+              validCustomerEmail,
+              cleanPhone,
+              title.trim(),
+              cleanLocation,
+              cleanSalary,
+              cleanDesc,
+              cleanUrlSource,
+              selectedPlan,
+              jobId,
+            ]
+          ).catch(() => {});
+        }
+      }
     } finally {
       client.release();
     }
@@ -126,6 +203,14 @@ export async function POST(request: Request) {
     const unitAmount = planConfig.unitAmountCents;
     const planName = `${planConfig.name} - Portal Trabajo IT`;
     const planDesc = `${planConfig.description} (Oferta: "${title.trim()}" · +21% IVA aplicable).`;
+    const b2bTaxRateId = (process.env.STRIPE_B2B_TAX_RATE_ID || '').trim();
+    if (process.env.NODE_ENV === 'production' && process.env.STRIPE_AUTOMATIC_TAX !== 'true' && !b2bTaxRateId) {
+      console.error('[TAX] Configuración fiscal B2B incompleta: falta STRIPE_AUTOMATIC_TAX=true o STRIPE_B2B_TAX_RATE_ID.');
+      return NextResponse.json(
+        { error: 'Pasarela B2B temporalmente indisponible por configuración fiscal pendiente.' },
+        { status: 503 }
+      );
+    }
 
     // 4. Crear la sesión de checkout en Stripe usando BASE_URL seguro
     let session;
@@ -148,11 +233,12 @@ export async function POST(request: Request) {
               unit_amount: unitAmount,
             },
             quantity: 1,
+            ...(process.env.STRIPE_AUTOMATIC_TAX !== 'true' && b2bTaxRateId ? { tax_rates: [b2bTaxRateId] } : {}),
           },
         ],
         mode: 'payment',
         customer_email: validCustomerEmail,
-        success_url: `${BASE_URL}/publicar-oferta?success=true&job_id=${jobId}`,
+        success_url: `${BASE_URL}/publicar-oferta?success=true&job_id=${jobId}&session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${BASE_URL}/publicar-oferta?canceled=true`,
         metadata: {
           type: 'sponsored_job',
@@ -160,6 +246,8 @@ export async function POST(request: Request) {
           plan: String(selectedPlan),
           affiliate_code: cleanAffiliateCode,
           company_email: validCustomerEmail || '',
+          company_nif: cleanNif.slice(0, 64),
+          company_fiscal_address: cleanFiscalAddress.slice(0, 200),
         },
       });
     } catch (stripeErr) {

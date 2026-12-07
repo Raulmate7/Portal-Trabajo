@@ -9,14 +9,23 @@ try:
 except ImportError:
     pass
 
+# Garantizar cwd en backend/ e importación de módulos locales aunque lo lance cron desde /root
+_BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+os.chdir(_BACKEND_DIR)
+if _BACKEND_DIR not in sys.path:
+    sys.path.insert(0, _BACKEND_DIR)
+
+from logic.runtime_paths import get_runtime_dir
+
 print("🚀 INICIANDO SISTEMA DE AGREGACIÓN DE EMPLEO...")
 print("===============================================")
 
-# SEC-064: Lock exclusivo no bloqueante para evitar ejecuciones cron solapadas
+# SEC-064: Lock exclusivo no bloqueante en runtime dir (BACK-014)
 _run_lock_fh = None
 try:
     import fcntl
-    _run_lock_fh = open("/tmp/portal_run_all.lock", "w")
+    _run_lock_path = os.path.join(get_runtime_dir(), "portal_run_all.lock")
+    _run_lock_fh = open(_run_lock_path, "w")
     fcntl.flock(_run_lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 except ImportError:
     pass
@@ -85,47 +94,50 @@ exit_code = run_cmd([python_bin, "telegram_digest.py"])
 if exit_code != 0:
     print("⚠️ Advertencia: Telegram digest terminó con errores.")
 
-# 4.5. Publicar en LinkedIn
-print("\n[4.5/7] 💼 Publicando ofertas en LinkedIn (linkedin_bot.py)...")
-exit_code = run_cmd([python_bin, "linkedin_bot.py"])
-if exit_code != 0:
-    print("⚠️ Advertencia: LinkedIn bot terminó con errores.")
+if os.getenv("ENABLE_SOCIAL_BOTS", "false").strip().lower() == "true":
+    # 4.5. Publicar en LinkedIn
+    print("\n[4.5/7] 💼 Publicando ofertas en LinkedIn (linkedin_bot.py)...")
+    exit_code = run_cmd([python_bin, "linkedin_bot.py"])
+    if exit_code != 0:
+        print("⚠️ Advertencia: LinkedIn bot terminó con errores.")
 
-# 4.7. Publicar en Mastodon
-print("\n[4.7/7] 🐘 Publicando ofertas en Mastodon (mastodon_bot.py)...")
-exit_code = run_cmd([python_bin, "mastodon_bot.py"])
-if exit_code != 0:
-    print("⚠️ Advertencia: Mastodon bot terminó con errores.")
+    # 4.7. Publicar en Mastodon
+    print("\n[4.7/7] 🐘 Publicando ofertas en Mastodon (mastodon_bot.py)...")
+    exit_code = run_cmd([python_bin, "mastodon_bot.py"])
+    if exit_code != 0:
+        print("⚠️ Advertencia: Mastodon bot terminó con errores.")
 
-# 4.8. Publicar en Pinterest
-print("\n[4.8/7] 📌 Publicando ofertas en Pinterest (pinterest_bot.py)...")
-exit_code = run_cmd([python_bin, "pinterest_bot.py"])
-if exit_code != 0:
-    print("⚠️ Advertencia: Pinterest bot terminó con errores.")
+    # 4.8. Publicar en Pinterest
+    print("\n[4.8/7] 📌 Publicando ofertas en Pinterest (pinterest_bot.py)...")
+    exit_code = run_cmd([python_bin, "pinterest_bot.py"])
+    if exit_code != 0:
+        print("⚠️ Advertencia: Pinterest bot terminó con errores.")
 
-# 4.9. Publicar en Threads (Meta)
-print("\n[4.9/7] 🧵 Publicando ofertas en Threads (threads_bot.py)...")
-exit_code = run_cmd([python_bin, "threads_bot.py"])
-if exit_code != 0:
-    print("⚠️ Advertencia: Threads bot terminó con errores.")
+    # 4.9. Publicar en Threads (Meta)
+    print("\n[4.9/7] 🧵 Publicando ofertas en Threads (threads_bot.py)...")
+    exit_code = run_cmd([python_bin, "threads_bot.py"])
+    if exit_code != 0:
+        print("⚠️ Advertencia: Threads bot terminó con errores.")
 
-# 4.10. Publicar en YouTube Shorts
-print("\n[4.10/7] 🎬 Publicando ofertas en YouTube Shorts (youtube_shorts_bot.py)...")
-exit_code = run_cmd([python_bin, "youtube_shorts_bot.py"])
-if exit_code != 0:
-    print("⚠️ Advertencia: YouTube Shorts bot terminó con errores.")
+    # 4.10. Publicar en YouTube Shorts
+    print("\n[4.10/7] 🎬 Publicando ofertas en YouTube Shorts (youtube_shorts_bot.py)...")
+    exit_code = run_cmd([python_bin, "youtube_shorts_bot.py"])
+    if exit_code != 0:
+        print("⚠️ Advertencia: YouTube Shorts bot terminó con errores.")
 
-# 4.11. Publicar en TikTok (video short)
-print("\n[4.11/7] 📱 Publicando ofertas en TikTok (tiktok_bot.py)...")
-exit_code = run_cmd([python_bin, "tiktok_bot.py"])
-if exit_code != 0:
-    print("⚠️ Advertencia: TikTok bot terminó con errores.")
+    # 4.11. Publicar en TikTok (video short)
+    print("\n[4.11/7] 📱 Publicando ofertas en TikTok (tiktok_bot.py)...")
+    exit_code = run_cmd([python_bin, "tiktok_bot.py"])
+    if exit_code != 0:
+        print("⚠️ Advertencia: TikTok bot terminó con errores.")
 
-# 4.12. Publicar en Bluesky (AT Protocol)
-print("\n[4.12/7] 🦋 Publicando ofertas en Bluesky (bluesky_bot.py)...")
-exit_code = run_cmd([python_bin, "bluesky_bot.py"])
-if exit_code != 0:
-    print("⚠️ Advertencia: Bluesky bot terminó con errores.")
+    # 4.12. Publicar en Bluesky (AT Protocol)
+    print("\n[4.12/7] 🦋 Publicando ofertas en Bluesky (bluesky_bot.py)...")
+    exit_code = run_cmd([python_bin, "bluesky_bot.py"])
+    if exit_code != 0:
+        print("⚠️ Advertencia: Bluesky bot terminó con errores.")
+else:
+    print("\n[4.5-4.12] ⏸️ Bots sociales secundarios omitidos (ENABLE_SOCIAL_BOTS != 'true').")
 
 # 5. Indexar en Google y Bing/Seznam (IndexNow)
 print("\n[5/7] 🔍 Enviando nuevas ofertas a Google Indexing API e IndexNow (index_new_jobs.py)...")
@@ -197,11 +209,14 @@ exit_code = run_cmd([python_bin, "generate_trends_post.py"])
 if exit_code != 0:
     print("⚠️ Advertencia: El script de tendencias semanales terminó con errores.")
 
-# 7.5.1. Generar Press Release (datos exclusivos)
-print("\n[7.5.1/9] 📰 Generando press release (generate_press_release.py)...")
-exit_code = run_cmd([python_bin, "generate_press_release.py"])
-if exit_code != 0:
-    print("⚠️ Advertencia: El script de press release terminó con errores.")
+# 7.5.1. Generar Press Release (datos exclusivos, desactivado salvo ENABLE_PRESS_RELEASE=true)
+if os.getenv("ENABLE_PRESS_RELEASE", "false").lower() == "true":
+    print("\n[7.5.1/9] 📰 Generando press release (generate_press_release.py)...")
+    exit_code = run_cmd([python_bin, "generate_press_release.py"])
+    if exit_code != 0:
+        print("⚠️ Advertencia: El script de press release terminó con errores.")
+else:
+    print("\n[7.5.1/9] ⏭️ generate_press_release omitido (ENABLE_PRESS_RELEASE != true).")
 
 # 7.5.2. Generar Noticia de Actualidad IT (Google News feed)
 print("\n[7.5.2/9] 📰 Generando noticia IT diaria para Google News (generate_news_post.py)...")
@@ -209,11 +224,14 @@ exit_code = run_cmd([python_bin, "generate_news_post.py"])
 if exit_code != 0:
     print("⚠️ Advertencia: El script de noticias IT terminó con errores.")
 
-# 7.5.3. Generar Guion de Podcast Semanal ('El Mercado IT')
-print("\n[7.5.3/9] 🎙️ Generando guion de podcast semanal (generate_podcast_script.py)...")
-exit_code = run_cmd([python_bin, "generate_podcast_script.py"])
-if exit_code != 0:
-    print("⚠️ Advertencia: El script de podcast terminó con errores.")
+# 7.5.3. Generar Guion de Podcast Semanal (desactivado salvo ENABLE_PODCAST_SCRIPT=true)
+if os.getenv("ENABLE_PODCAST_SCRIPT", "false").lower() == "true":
+    print("\n[7.5.3/9] 🎙️ Generando guion de podcast semanal (generate_podcast_script.py)...")
+    exit_code = run_cmd([python_bin, "generate_podcast_script.py"])
+    if exit_code != 0:
+        print("⚠️ Advertencia: El script de podcast terminó con errores.")
+else:
+    print("\n[7.5.3/9] ⏭️ generate_podcast_script omitido (ENABLE_PODCAST_SCRIPT != true).")
 
 # 7.5.4. Generar Informe del Mercado IT
 print("\n[7.5.4/9] 📊 Generando informe del mercado IT (generate_market_report.py)...")

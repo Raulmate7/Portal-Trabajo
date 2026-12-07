@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import pool from '@/lib/db';
 import { companyLogoLimiter, getClientIp } from '@/lib/rate-limit';
+import { isSafePublicUrl } from '@/lib/urlSafety';
 
 const DOMAIN_REGEX = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*\.[a-z]{2,24}$/;
 
-// SEC-2026-046: Solo MIME raster seguros desde upstream (prohíbe SVG externos) y sandbox CSP estricto
 const ALLOWED_RASTER_MIME_TYPES = new Set([
   'image/png',
   'image/jpeg',
@@ -63,39 +64,42 @@ export async function GET(request: NextRequest) {
     return new NextResponse(null, { status: 403 });
   }
 
+  // CAT-016: Evitar Clearbit (API retirada con timeout 4s); consultar tabla local `companies` o devolver monograma SVG instantáneo
   try {
-    const upstream = await fetch(`https://logo.clearbit.com/${encodeURIComponent(rawDomain)}`, {
-      method: 'GET',
-      redirect: 'error',
-      signal: AbortSignal.timeout(4000),
-      next: { revalidate: 604800 },
-    });
-
-    if (!upstream.ok) {
-      return buildDeterministicMonogramSvg(rawDomain);
+    const res = await pool.query(
+      `SELECT logo_url
+       FROM companies
+       WHERE logo_url IS NOT NULL AND logo_url != ''
+         AND (LOWER(domain) LIKE $1 OR LOWER(canonical_name) LIKE $2)
+       LIMIT 1`,
+      [`%${rawDomain}%`, `%${rawDomain.split('.')[0]}%`]
+    );
+    const logoUrl = res.rows?.[0]?.logo_url ? String(res.rows[0].logo_url).trim() : '';
+    if (logoUrl && isSafePublicUrl(logoUrl)) {
+      const upstream = await fetch(logoUrl, {
+        method: 'GET',
+        redirect: 'error',
+        signal: AbortSignal.timeout(1800),
+      });
+      if (upstream.ok) {
+        const mimeType = (upstream.headers.get('content-type') || '').toLowerCase().split(';')[0].trim();
+        if (ALLOWED_RASTER_MIME_TYPES.has(mimeType)) {
+          const buf = await upstream.arrayBuffer();
+          if (buf.byteLength > 0 && buf.byteLength <= 512 * 1024) {
+            return new NextResponse(buf, {
+              status: 200,
+              headers: {
+                'Content-Type': mimeType,
+                'Cache-Control': 'public, max-age=604800, s-maxage=604800, stale-while-revalidate=86400',
+                'X-Content-Type-Options': 'nosniff',
+                'Content-Security-Policy': LOGO_SANDBOX_CSP,
+              },
+            });
+          }
+        }
+      }
     }
+  } catch {}
 
-    const rawContentType = (upstream.headers.get('content-type') || '').toLowerCase();
-    const mimeType = rawContentType.split(';')[0].trim();
-    if (!ALLOWED_RASTER_MIME_TYPES.has(mimeType)) {
-      return buildDeterministicMonogramSvg(rawDomain);
-    }
-
-    const buf = await upstream.arrayBuffer();
-    if (buf.byteLength === 0 || buf.byteLength > 512 * 1024) {
-      return buildDeterministicMonogramSvg(rawDomain);
-    }
-
-    return new NextResponse(buf, {
-      status: 200,
-      headers: {
-        'Content-Type': mimeType,
-        'Cache-Control': 'public, max-age=604800, s-maxage=604800, stale-while-revalidate=86400',
-        'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': LOGO_SANDBOX_CSP,
-      },
-    });
-  } catch {
-    return buildDeterministicMonogramSvg(rawDomain);
-  }
+  return buildDeterministicMonogramSvg(rawDomain);
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getSafeRedirectUrl } from '@/lib/urlSafety';
 
@@ -27,6 +27,16 @@ export default function PendingJobsModeration({
   const [total, setTotal] = useState<number>(initialTotal ?? initialJobs.length);
   const [page, setPage] = useState<number>(1);
   const [totalPages, setTotalPages] = useState<number>(Math.max(1, Math.ceil((initialTotal ?? initialJobs.length) / 50)));
+
+  useEffect(() => {
+    setJobs(initialJobs);
+  }, [initialJobs]);
+
+  useEffect(() => {
+    const nextTotal = initialTotal ?? initialJobs.length;
+    setTotal(nextTotal);
+    setTotalPages(Math.max(1, Math.ceil(nextTotal / 50)));
+  }, [initialTotal, initialJobs.length]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [loadingList, setLoadingList] = useState<boolean>(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -70,7 +80,15 @@ export default function PendingJobsModeration({
       if (!res.ok) {
         throw new Error(data.error || 'No se pudo completar la acción');
       }
-      setJobs((prev) => prev.filter((item) => item.id !== job.id));
+      const remaining = jobs.filter((item) => item.id !== job.id);
+      setJobs(remaining);
+      const nextTotal = Math.max(0, total - 1);
+      setTotal(nextTotal);
+      setTotalPages(Math.max(1, Math.ceil(nextTotal / 50)));
+      if (remaining.length === 0 && nextTotal > 0) {
+        const targetPage = page > 1 ? page - 1 : 1;
+        await fetchPage(targetPage, searchQuery);
+      }
       router.refresh();
     } catch (err: any) {
       setError(err.message || 'Error al procesar la moderación');

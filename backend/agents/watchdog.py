@@ -44,19 +44,24 @@ class WatchdogAgent(BaseAgentRunner):
         except Exception as exc:
             return {"local_ok": False, "error": str(exc)[:150]}
 
+        deep_http_code: int | None = None
         if secret:
             try:
                 dr = requests.get(deep_url, headers={"x-health-secret": secret}, timeout=8)
+                deep_http_code = dr.status_code
                 payload = dr.json() if dr.content else {}
                 deep_status = payload.get("status", f"http_{dr.status_code}")
                 db_latency_ms = payload.get("db_latency_ms")
                 active_jobs = payload.get("active_jobs")
             except Exception as exc:
                 deep_status = f"error:{str(exc)[:80]}"
+        elif os.getenv("NODE_ENV", "").strip().lower() == "production":
+            deep_status = "missing_secret"
 
         return {
             "local_ok": local_ok,
             "deep_status": deep_status,
+            "deep_http_code": deep_http_code,
             "db_latency_ms": db_latency_ms,
             "active_jobs": active_jobs,
         }
@@ -197,8 +202,16 @@ class WatchdogAgent(BaseAgentRunner):
         backup_info = self._check_backups()
         checks_done += 1
 
-        # P0: Caída web local o pública (único aviso inmediato 24h)
-        if not web_info.get("local_ok") or not public_ok or web_info.get("deep_status") == "error":
+        # P0: Caída web local, pública o /api/health/deep >= 500 (AGT-016)
+        deep_status_val = str(web_info.get("deep_status") or "")
+        deep_code = web_info.get("deep_http_code")
+        deep_failed = (
+            deep_status_val == "error"
+            or deep_status_val.startswith("error:")
+            or deep_status_val == "missing_secret"
+            or (isinstance(deep_code, int) and deep_code >= 500)
+        )
+        if not web_info.get("local_ok") or not public_ok or deep_failed:
             checks_failed += 1
             record_agent_event(
                 context.conn,
@@ -297,8 +310,28 @@ class WatchdogAgent(BaseAgentRunner):
             try:
                 import monitor_search_console
 
-                monitor_search_console.monitor_gsc_and_indexation()
+                seo_res = monitor_search_console.monitor_gsc_and_indexation(notify_telegram=False)
                 seo_audit_ran = True
+                seo_warns = int((seo_res or {}).get("warn_count") or 0)
+                seo_errs = int((seo_res or {}).get("error_count") or 0)
+                if seo_warns > 0 or seo_errs > 0:
+                    checks_failed += seo_errs
+                    record_agent_event(
+                        context.conn,
+                        self.agent_key,
+                        "error" if seo_errs > 0 else "warn",
+                        "seo_monitor_warnings",
+                        f"Monitor SEO: {seo_warns} advertencias y {seo_errs} errores en schemas/sitemaps",
+                        details=seo_res if isinstance(seo_res, dict) else {},
+                        run_id=context.run_id,
+                        telegram_delivery="queued_window",
+                    )
+                else:
+                    resolve_pending_agent_events(
+                        context.conn,
+                        agent_key=self.agent_key,
+                        event_types=("seo_monitor_warnings", "seo_monitor_failed"),
+                    )
             except Exception as seo_exc:
                 record_agent_event(
                     context.conn,

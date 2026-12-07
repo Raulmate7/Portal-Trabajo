@@ -10,11 +10,12 @@ const CITY_SLUG = "barcelona";
 const CITY_NAME = "Barcelona";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const title = `Feina d'Informàtica i Programació a Barcelona [2026] | Portal Treball IT`;
+  const title = `Feina d'Informàtica i Programació a Barcelona [2026]`;
+
   const description = `Trobada de les millors ofertes de feina d'informàtica i desenvolupament de programari a Barcelona. Oportunitats en React, Java, Python, DevOps i més.`;
 
   return {
-    title,
+    title: { absolute: `${title} | Portal Treball IT` },
     description,
     alternates: {
       canonical: `${BASE_URL}/ca/trabajo-barcelona`,

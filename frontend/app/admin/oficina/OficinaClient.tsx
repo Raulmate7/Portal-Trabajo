@@ -52,17 +52,25 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
   const [viewMode, setViewMode] = useState<'ops' | 'pixel'>('ops');
   const [selectedAgentKey, setSelectedAgentKey] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; isError: boolean } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const refreshData = useCallback(async () => {
     try {
       const res = await fetch('/api/admin/oficina', { cache: 'no-store' });
-      if (res.ok) {
-        const json = await res.json();
-        setData(json);
+      if (!res.ok) {
+        if (res.status === 401) {
+          setLoadError('Tu sesión administrativa ha caducado. Recarga o vuelve a iniciar sesión.');
+        } else {
+          setLoadError(`Error al actualizar La Oficina (HTTP ${res.status}).`);
+        }
+        return;
       }
+      const json = await res.json();
+      setLoadError(null);
+      setData(json);
     } catch {
-      // Silencioso en polling
+      setLoadError('Sin conexión temporal con la API de La Oficina.');
     }
   }, []);
 
@@ -89,11 +97,24 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const json = await res.json();
-      setToast(json.message || json.error || 'Acción aplicada.');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setToast({
+          text: json.error || json.message || `No se pudo aplicar la acción (HTTP ${res.status}).`,
+          isError: true,
+        });
+        return;
+      }
+      setToast({
+        text: json.message || 'Acción aplicada.',
+        isError: false,
+      });
       await refreshData();
     } catch {
-      setToast('Error de conexión al ejecutar la acción.');
+      setToast({
+        text: 'Error de conexión al ejecutar la acción.',
+        isError: true,
+      });
     } finally {
       setBusyKey(null);
     }
@@ -120,7 +141,7 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
             </span>
             <h1 className="text-2xl sm:text-3xl font-medium tracking-tight">La Oficina — Control SRE y SEO</h1>
             <p className="text-[14px] text-[var(--text-secondary)]">
-              Estado en vivo de los 14 agentes, presupuesto 0,00 €, cuarentena IA y Pixel-Art en tiempo real.
+              Estado en vivo de los 15 agentes, presupuesto 0,00 €, cuarentena IA y Pixel-Art en tiempo real.
             </p>
           </div>
 
@@ -170,12 +191,28 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
           </div>
         </header>
 
+        {loadError && (
+          <div
+            role="alert"
+            className="ledger-card bg-[var(--status-danger-tint)] border-[var(--status-danger)]/40 px-4 py-3 text-[14px] font-medium text-[var(--status-danger)] flex flex-wrap items-center justify-between gap-2"
+          >
+            <span>{loadError}</span>
+            <Link href="/admin" className="underline text-[var(--text-primary)]">
+              Ir a acceso admin
+            </Link>
+          </div>
+        )}
+
         {toast && (
           <div
-            role="status"
-            className="ledger-card bg-[var(--accent-tint)] border-[var(--accent-primary)] px-4 py-3 text-[14px] font-medium text-[var(--text-primary)]"
+            role={toast.isError ? 'alert' : 'status'}
+            className={`ledger-card px-4 py-3 text-[14px] font-medium ${
+              toast.isError
+                ? 'bg-[var(--status-danger-tint)] border-[var(--status-danger)]/40 text-[var(--status-danger)]'
+                : 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--text-primary)]'
+            }`}
           >
-            {toast}
+            {toast.text}
           </div>
         )}
 
@@ -226,7 +263,7 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
           />
         )}
 
-        {/* Vista 1: Mando Operativo (tarjetas táctiles de los 14 agentes) */}
+        {/* Vista 1: Mando Operativo (tarjetas táctiles de los 15 agentes) */}
         {viewMode === 'ops' && (
           <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
             {(data?.agents || []).map((agent) => {
@@ -378,10 +415,11 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
                   <div className="flex gap-2">
                     <button
                       type="button"
+                      disabled={busyKey !== null}
                       onClick={() => triggerAction({ action: 'resolve_event', eventId: ev.id, decision: 'approved' }, `ev:${ev.id}`)}
-                      className="min-h-[44px] px-4 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[13px] font-medium cursor-pointer"
+                      className="min-h-[44px] px-4 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[13px] font-medium cursor-pointer disabled:opacity-50"
                     >
-                      Marcar revisada
+                      {busyKey === `ev:${ev.id}` ? 'Aplicando...' : 'Marcar revisada'}
                     </button>
                   </div>
                 </div>
@@ -492,6 +530,7 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
+                disabled={busyKey !== null}
                 onClick={() =>
                   triggerAction(
                     {
@@ -502,16 +541,17 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
                     `drawer-toggle:${selectedAgent.agent_key}`
                   )
                 }
-                className="min-h-[44px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] font-medium text-[14px] cursor-pointer"
+                className="min-h-[44px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] font-medium text-[14px] cursor-pointer disabled:opacity-50"
               >
                 {Boolean(selectedAgent.is_enabled) ? 'Pausar agente' : 'Reactivar agente'}
               </button>
               <button
                 type="button"
+                disabled={busyKey !== null}
                 onClick={() =>
                   triggerAction({ action: 'run_now', agentKey: selectedAgent.agent_key }, `drawer-run:${selectedAgent.agent_key}`)
                 }
-                className="min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--accent-primary)] text-white font-medium text-[14px] cursor-pointer"
+                className="min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--accent-primary)] text-white font-medium text-[14px] cursor-pointer disabled:opacity-50"
               >
                 Ejecutar ahora
               </button>

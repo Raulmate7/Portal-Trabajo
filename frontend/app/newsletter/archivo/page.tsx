@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     canonical: `${BASE_URL}/newsletter/archivo`,
   },
   openGraph: {
-    title: 'Archivo de Newsletters IT | Portal Trabajo IT',
+    title: 'Archivo de Newsletters IT',
     description: 'Histórico de boletines semanales sobre el mercado tecnológico en España.',
     url: `${BASE_URL}/newsletter/archivo`,
   }
@@ -47,27 +47,26 @@ export default function NewsletterArchivePage() {
       />
 
       {/* Operate Header */}
-      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
-        <div className="wrap">
-          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
-            Archivo Histórico de Boletines
-          </span>
-          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
-            Archivo de Newsletters IT
-          </h1>
-          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
-            Consulta los análisis de mercado, rankings salariales y selecciones de ofertas publicadas en nuestros envíos semanales.
-          </p>
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Newsletter', href: '/newsletter' },
+            { label: 'Archivo' }
+          ]} />
+          <div>
+            <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+              Archivo Histórico de Boletines
+            </span>
+            <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
+              Archivo de Newsletters IT
+            </h1>
+            <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
+              Consulta los análisis de mercado, rankings salariales y selecciones de ofertas publicadas en nuestros envíos semanales.
+            </p>
+          </div>
         </div>
       </header>
-
-      <div className="wrap pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Newsletter', href: '/newsletter' },
-          { label: 'Archivo' }
-        ]} />
-      </div>
 
       <div className="wrap py-8 space-y-8">
         <AdBanner variant="inline" />

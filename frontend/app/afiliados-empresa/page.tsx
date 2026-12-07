@@ -14,23 +14,18 @@ function AfiliadosEmpresaContent() {
   const [email, setEmail] = useState(emailParam);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [result, setResult] = useState<{
     code: string;
-    referrals: Array<{ referred_company_name: string; commission_paid: boolean; created_at: string }>;
+    referrals: Array<{ referred_company_name: string; plan?: string | null; commission_cents?: number | null; commission_paid: boolean; created_at: string }>;
     authenticated?: boolean;
   } | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (emailParam && tokenParam) {
-      if (typeof window !== 'undefined') {
-        const url = new URL(window.location.href);
-        url.searchParams.delete('email');
-        url.searchParams.delete('token');
-        window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
-      }
       setLoading(true);
       registerRecruiterAffiliate(emailParam, tokenParam)
         .then((res) => {
@@ -45,7 +40,15 @@ function AfiliadosEmpresaContent() {
           }
         })
         .catch(() => setErrorMsg('Error al verificar tu sesión de afiliado.'))
-        .finally(() => setLoading(false));
+        .finally(() => {
+          setLoading(false);
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('email');
+            url.searchParams.delete('token');
+            window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+          }
+        });
     } else {
       getRecruiterAffiliateSession()
         .then((sess) => {
@@ -84,9 +87,11 @@ function AfiliadosEmpresaContent() {
         });
       } else {
         setErrorMsg(res.error || 'Ocurrió un error al unirse al programa.');
+        setTurnstileResetKey((k) => k + 1);
       }
     } catch {
       setErrorMsg('Error de red. Inténtalo de nuevo.');
+      setTurnstileResetKey((k) => k + 1);
     } finally {
       setLoading(false);
     }
@@ -161,14 +166,20 @@ function AfiliadosEmpresaContent() {
               </div>
 
               <form onSubmit={handleRegister} className="space-y-4">
-                <input
-                  type="email"
-                  required
-                  placeholder="tu@email.com"
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
-                />
+                <div>
+                  <label htmlFor="affiliate-recruiter-email" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5 text-left">
+                    Correo corporativo o profesional
+                  </label>
+                  <input
+                    id="affiliate-recruiter-email"
+                    type="email"
+                    required
+                    placeholder="tu@email.com"
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
+                  />
+                </div>
 
                 <label className="flex items-start gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer text-left min-h-[44px]">
                   <input
@@ -196,7 +207,7 @@ function AfiliadosEmpresaContent() {
                   <p><strong>Derechos:</strong> Acceso, rectificación o supresión en <a href="mailto:contacto@portalempleoit.com" className="text-[var(--accent-primary)] underline">contacto@portalempleoit.com</a> (+ info en <Link href="/privacy" className="text-[var(--accent-primary)] underline">Política de Privacidad</Link>).</p>
                 </div>
 
-                <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
+                <TurnstileWidget onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} className="flex justify-center" />
 
                 <button
                   type="submit"
@@ -207,7 +218,7 @@ function AfiliadosEmpresaContent() {
                 </button>
               </form>
 
-              {errorMsg && <p className="text-[var(--status-danger)] text-[13px] text-center font-medium">{errorMsg}</p>}
+              {errorMsg && <p role="alert" className="text-[var(--status-danger)] text-[13px] text-center font-medium">{errorMsg}</p>}
             </div>
           ) : (
             <div className="space-y-6 text-center">
@@ -251,16 +262,20 @@ function AfiliadosEmpresaContent() {
                         <tr className="bg-[var(--bg-canvas)] font-mono text-[13px] font-medium text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
                           <th className="p-3">Empresa Referida</th>
                           <th className="p-3">Fecha</th>
-                          <th className="p-3 text-right">Comisión</th>
+                          <th className="p-3 text-right">Comisión (20%)</th>
                         </tr>
                       </thead>
                       <tbody className="text-[13px] text-[var(--text-primary)]">
                         {result.referrals.map((ref, idx) => (
                           <tr key={idx} className="border-b border-[var(--border-subtle)] last:border-b-0">
-                            <td className="p-3 font-medium">{ref.referred_company_name}</td>
+                            <td className="p-3 font-medium">
+                              {ref.referred_company_name}
+                              {ref.plan && <span className="ml-2 font-mono text-[11px] text-[var(--text-muted)]">({ref.plan})</span>}
+                            </td>
                             <td className="p-3 font-mono tabular-nums text-[var(--text-muted)]">{new Date(ref.created_at).toLocaleDateString('es-ES')}</td>
                             <td className="p-3 text-right">
                               <span className={`inline-block px-2.5 py-0.5 rounded-[var(--r-sm)] font-mono text-[13px] font-medium ${ref.commission_paid ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)]' : 'bg-[var(--status-amber-tint)] text-[var(--status-amber)]'}`}>
+                                {typeof ref.commission_cents === 'number' && ref.commission_cents > 0 ? `${(ref.commission_cents / 100).toFixed(2)}€ · ` : ''}
                                 {ref.commission_paid ? 'Pagada ✓' : 'Pendiente'}
                               </span>
                             </td>

@@ -1,88 +1,134 @@
 import React from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import AdBanner from '@/components/AdBanner';
+import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL } from '@/lib/constants';
 
 export const revalidate = 86400; // Cache de 24 horas (SSG)
 
-const TECH_HUB_DATA: Record<string, { name: string; tag: string; descEs: string; descEn: string; udemyQuery: string }> = {
+interface TechHubEntry {
+  name: string;
+  tag: string;
+  descEs: string;
+  descEn: string;
+  udemyQuery: string;
+  salaryPath: string;
+  interviewPath: string;
+  jobsPath: string;
+}
+
+const TECH_HUB_DATA: Record<string, TechHubEntry> = {
   react: {
     name: 'React',
     tag: 'Frontend',
     descEs: 'Ecosistema completo de React: Next.js, Redux, Tailwind, preguntas de entrevista y bandas salariales en España.',
     descEn: 'Complete React ecosystem: Next.js, Redux, Tailwind, interview questions and salary bands in Spain.',
-    udemyQuery: 'react+nextjs'
+    udemyQuery: 'react+nextjs',
+    salaryPath: '/salarios/react',
+    interviewPath: '/entrevistas/react',
+    jobsPath: '/trabajos/react',
   },
   python: {
     name: 'Python',
     tag: 'Data & Backend',
     descEs: 'Recursos de Python para Ciencia de Datos, Inteligencia Artificial, FastAPI y Django con análisis salarial.',
     descEn: 'Python resources for Data Science, Artificial Intelligence, FastAPI and Django with salary analysis.',
-    udemyQuery: 'python+data+science'
+    udemyQuery: 'python+data+science',
+    salaryPath: '/salarios/python',
+    interviewPath: '/entrevistas/python',
+    jobsPath: '/trabajos/python',
   },
   java: {
     name: 'Java',
     tag: 'Enterprise Backend',
     descEs: 'Guías de desarrollo enterprise con Java y Spring Boot, pruebas de nivel, entrevistas y ofertas activas.',
     descEn: 'Enterprise development guides with Java and Spring Boot, skill tests, interviews and active openings.',
-    udemyQuery: 'java+spring+boot'
+    udemyQuery: 'java+spring+boot',
+    salaryPath: '/salarios/java',
+    interviewPath: '/entrevistas/java',
+    jobsPath: '/trabajos/java',
   },
   node: {
     name: 'Node.js',
     tag: 'Backend JavaScript',
     descEs: 'Desarrollo backend rápido y escalable en Node.js, Express, NestJS y arquitecturas de microservicios.',
     descEn: 'Fast and scalable backend development in Node.js, Express, NestJS and microservices architectures.',
-    udemyQuery: 'nodejs+express'
+    udemyQuery: 'nodejs+express',
+    salaryPath: '/salarios/node',
+    interviewPath: '/entrevistas/node',
+    jobsPath: '/trabajos/node',
   },
   aws: {
     name: 'AWS Cloud',
     tag: 'Cloud & DevOps',
     descEs: 'Certificaciones oficial de Amazon Web Services, arquitecturas serverless, Terraform y salarios Cloud.',
     descEn: 'Official Amazon Web Services certifications, serverless architectures, Terraform and Cloud salaries.',
-    udemyQuery: 'aws+cloud+architect'
+    udemyQuery: 'aws+cloud+architect',
+    salaryPath: '/salarios/aws',
+    interviewPath: '/entrevistas/aws',
+    jobsPath: '/trabajos/aws',
   },
   docker: {
     name: 'Docker & Containers',
     tag: 'DevOps',
     descEs: 'Contenerización de aplicaciones, Kubernetes, CI/CD pipelines y mejores prácticas para producción.',
     descEn: 'App containerization, Kubernetes, CI/CD pipelines and best practices for production.',
-    udemyQuery: 'docker+kubernetes'
+    udemyQuery: 'docker+kubernetes',
+    salaryPath: '/salarios/docker',
+    interviewPath: '/entrevistas/docker',
+    jobsPath: '/trabajos/docker',
   },
   devops: {
     name: 'DevOps & SRE',
     tag: 'Cloud & Infrastructure',
     descEs: 'Cultura DevOps, automatización de infraestructura, CI/CD, monitoreo y salarios senior en España.',
     descEn: 'DevOps culture, infrastructure automation, CI/CD, monitoring and senior salaries in Spain.',
-    udemyQuery: 'devops+kubernetes+aws'
+    udemyQuery: 'devops+kubernetes+aws',
+    salaryPath: '/salarios/docker',
+    interviewPath: '/entrevistas/docker',
+    jobsPath: '/trabajos/cloud',
   },
   typescript: {
     name: 'TypeScript',
     tag: 'Frontend & Backend',
     descEs: 'Tipado estático en JavaScript, integración con React y Node, patrones de diseño y entrevistas.',
     descEn: 'Static typing in JavaScript, React and Node integration, design patterns and interviews.',
-    udemyQuery: 'typescript'
+    udemyQuery: 'typescript',
+    salaryPath: '/salarios/typescript',
+    interviewPath: '/entrevistas/typescript',
+    jobsPath: '/trabajos/typescript',
   },
   frontend: {
     name: 'Frontend Web Development',
     tag: 'Frontend',
     descEs: 'Herramientas modernas para desarrolladores web frontend: HTML5, CSS3, JS, React, Vue, Angular y rendimiento web.',
     descEn: 'Modern tools for frontend web developers: HTML5, CSS3, JS, React, Vue, Angular and web performance.',
-    udemyQuery: 'frontend+web+development'
+    udemyQuery: 'frontend+web+development',
+    salaryPath: '/salarios/react',
+    interviewPath: '/entrevistas/react',
+    jobsPath: '/trabajos/frontend',
   },
   backend: {
     name: 'Backend Engineering',
     tag: 'Backend',
     descEs: 'Arquitectura de software, bases de datos SQL/NoSQL, APIs REST/GraphQL y optimización de servidores.',
     descEn: 'Software architecture, SQL/NoSQL databases, REST/GraphQL APIs and server optimization.',
-    udemyQuery: 'backend+web+development'
+    udemyQuery: 'backend+web+development',
+    salaryPath: '/salarios/node',
+    interviewPath: '/entrevistas/node',
+    jobsPath: '/trabajos/backend',
   },
   data: {
     name: 'Data Science & AI',
     tag: 'Data & Artificial Intelligence',
     descEs: 'Análisis de datos, Machine Learning, PowerBI, SQL, Python y modelos de lenguaje de última generación.',
     descEn: 'Data analytics, Machine Learning, PowerBI, SQL, Python and state-of-the-art language models.',
-    udemyQuery: 'data+science+ai'
+    udemyQuery: 'data+science+ai',
+    salaryPath: '/salarios/python',
+    interviewPath: '/entrevistas/python',
+    jobsPath: '/trabajos/data',
   }
 };
 
@@ -99,23 +145,26 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const resolvedParams = await params;
   const resolvedSearchParams = await searchParams;
   const tech = resolvedParams.tech.toLowerCase();
-  const techData = TECH_HUB_DATA[tech] || {
-    name: tech.charAt(0).toUpperCase() + tech.slice(1),
-    descEs: `Recursos seleccionados, cursos, salarios y empleos para ${tech}.`,
-    descEn: `Curated resources, courses, salaries and job openings for ${tech}.`
-  };
+  const techData = TECH_HUB_DATA[tech];
+
+  if (!techData) {
+    return {
+      title: 'Recurso no encontrado',
+      robots: { index: false, follow: true },
+    };
+  }
 
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
   const title = isEnglish
-    ? `${techData.name} Developer Resources & Career Guide | IT Job Portal`
+    ? `${techData.name} Developer Resources & Career Guide`
     : `Recursos para Programadores ${techData.name}: Guías, Salarios y Empleo`;
 
   const description = isEnglish ? techData.descEn : techData.descEs;
 
   return {
-    title,
+    title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     alternates: {
       canonical: `${BASE_URL}/recursos/${tech}`,
@@ -133,13 +182,11 @@ export default async function TechResourceHubPage({ params, searchParams }: Prop
   const resolvedParams = await params;
   const resolvedSearchParams = await searchParams;
   const tech = resolvedParams.tech.toLowerCase();
-  const techData = TECH_HUB_DATA[tech] || {
-    name: tech.charAt(0).toUpperCase() + tech.slice(1),
-    tag: 'Tecnología',
-    descEs: `Aprende y especialízate en ${tech}. Accede a formación de calidad, banda salarial del mercado y ofertas activas.`,
-    descEn: `Learn and specialize in ${tech}. Access quality training, market salary ranges and active openings.`,
-    udemyQuery: tech
-  };
+  const techData = TECH_HUB_DATA[tech];
+
+  if (!techData) {
+    notFound();
+  }
 
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
@@ -150,17 +197,24 @@ export default async function TechResourceHubPage({ params, searchParams }: Prop
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       {/* Hero */}
-      <div className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] py-12 px-4">
-        <div className="wrap">
-          <span className="inline-flex items-center px-3 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] font-medium text-[var(--accent-primary)] uppercase tracking-[0.04em] mb-4">
-            Hub de Recursos &amp; Carrera
-          </span>
-          <h1 className="text-3xl md:text-4xl font-medium mb-3 tracking-[-0.025em] text-[var(--text-primary)]">
-            {isEnglish ? `${techData.name} Resources & Developer Guide` : `Recursos para Programadores ${techData.name}`}
-          </h1>
-          <p className="text-[var(--text-secondary)] text-[17px] max-w-2xl leading-[1.6]">
-            {isEnglish ? techData.descEn : techData.descEs}
-          </p>
+      <div className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-12 px-4">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
+            { label: isEnglish ? 'Resources' : 'Recursos', href: `/recursos${queryParam}` },
+            { label: techData.name },
+          ]} />
+          <div>
+            <span className="inline-flex items-center px-3 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] font-medium text-[var(--accent-primary)] uppercase tracking-[0.04em] mb-4">
+              Hub de Recursos &amp; Carrera
+            </span>
+            <h1 className="text-3xl md:text-4xl font-medium mb-3 tracking-[-0.025em] text-[var(--text-primary)]">
+              {isEnglish ? `${techData.name} Resources & Developer Guide` : `Recursos para Programadores ${techData.name}`}
+            </h1>
+            <p className="text-[var(--text-secondary)] text-[17px] max-w-2xl leading-[1.6]">
+              {isEnglish ? techData.descEn : techData.descEs}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -171,7 +225,7 @@ export default async function TechResourceHubPage({ params, searchParams }: Prop
         {/* Tarjetas de Accesos Rápidos SEO */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <Link
-            href={`/salarios/${tech}${queryParam}`}
+            href={`${techData.salaryPath}${queryParam}`}
             className="ledger-card p-6 hover:border-[var(--accent-primary)] transition-colors group"
           >
             <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-[0.04em] block mb-2">
@@ -189,7 +243,7 @@ export default async function TechResourceHubPage({ params, searchParams }: Prop
           </Link>
 
           <Link
-            href={`/entrevistas/${tech}${queryParam}`}
+            href={`${techData.interviewPath}${queryParam}`}
             className="ledger-card p-6 hover:border-[var(--accent-primary)] transition-colors group"
           >
             <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-[0.04em] block mb-2">
@@ -207,7 +261,7 @@ export default async function TechResourceHubPage({ params, searchParams }: Prop
           </Link>
 
           <Link
-            href={`/trabajos/${tech}${queryParam}`}
+            href={`${techData.jobsPath}${queryParam}`}
             className="ledger-card p-6 hover:border-[var(--accent-primary)] transition-colors group"
           >
             <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-[0.04em] block mb-2">

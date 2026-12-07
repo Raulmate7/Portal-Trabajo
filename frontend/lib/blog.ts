@@ -612,7 +612,7 @@ La realidad es que las herramientas No-Code y Low-Code son ideales para resolver
 
 En estos escenarios complejos, el diseño de software tradicional por ingenieros altamente capacitados sigue siendo la única solución viable. Las herramientas No-Code y Low-Code se convertirán en aliados de los programadores para prototipar ideas de negocio de forma rápida, pero no sustituirán la necesidad de la ingeniería de software profesional.
 
-Si deseas valorar tu sueldo objetivo o comparar las condiciones salariales de tu perfil técnico, te invitamos a usar de forma gratuita nuestra [Calculadora de Salarios IT](/salarios) o a buscar ofertas transparentes en nuestro [Buscador de Empleo IT](/trabajos/informatica-tecnologia). Asimismo, te recomendamos leer nuestro artículo especializado sobre [tendencias de tecnología](/blog/tendencias-tecnologia-2026-2027) para seguir impulsando tu carrera en tecnología.
+Si deseas valorar tu sueldo objetivo o comparar las condiciones salariales de tu perfil técnico, te invitamos a usar de forma gratuita nuestra [Calculadora de Salarios IT](/salarios) o a buscar ofertas transparentes en nuestro [Buscador de Empleo IT](/trabajos/informatica-tecnologia). Asimismo, te recomendamos leer nuestro artículo especializado sobre [tendencias de tecnología](/noticias/tendencias-tecnologia-2026-2027) para seguir impulsando tu carrera en tecnología.
 `,
     date: '2026-07-01',
     author: 'Equipo Portal Empleo',

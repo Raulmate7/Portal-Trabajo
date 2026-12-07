@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
 import { BASE_URL } from '@/lib/constants';
 import { QUIZZES } from '@/lib/test-nivel';
 
@@ -6,30 +7,45 @@ type Props = {
   params: Promise<{ tech: string }>;
 };
 
+export function generateStaticParams() {
+  return Object.keys(QUIZZES).map((tech) => ({ tech }));
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { tech } = await params;
-  const quiz = Object.values(QUIZZES).find(q => q.slug === tech)
-    ?? QUIZZES[tech];
-  const name = quiz?.name ?? tech.charAt(0).toUpperCase() + tech.slice(1);
+  const quiz = QUIZZES[tech.toLowerCase()];
+
+  if (!quiz) {
+    return {
+      title: 'Test de nivel no encontrado',
+      robots: { index: false, follow: false },
+    };
+  }
 
   return {
-    title: `Test de Nivel ${name} | Evalúa tu Nivel IT`,
-    description: `Comprueba tu nivel técnico de ${name} con 10 preguntas reales de entrevistas. Obtén tu diagnóstico Junior, Mid o Senior en menos de 5 minutos.`,
+    title: `${quiz.name} — Evalúa tu Nivel IT`,
+    description: `Comprueba tu nivel técnico en ${quiz.name} con ${quiz.questions.length} preguntas clave de entrevistas. Obtén tu diagnóstico Junior, Mid o Senior en menos de ${quiz.timeMinutes} minutos.`,
     alternates: {
-      canonical: `${BASE_URL}/test-nivel/${tech}`,
+      canonical: `${BASE_URL}/test-nivel/${quiz.slug}`,
     },
     openGraph: {
-      title: `Test de Nivel ${name} | Portal Trabajo IT`,
-      description: `Evalúa tu nivel de ${name} con preguntas reales de entrevistas IT.`,
-      url: `${BASE_URL}/test-nivel/${tech}`,
+      title: `${quiz.name} — Test de Nivel IT`,
+      description: `Evalúa tu nivel técnico con ${quiz.questions.length} preguntas de entrevista.`,
+      url: `${BASE_URL}/test-nivel/${quiz.slug}`,
     },
   };
 }
 
-export default function TestNivelTechLayout({
+export default async function TestNivelTechLayout({
   children,
+  params,
 }: {
   children: React.ReactNode;
+  params: Promise<{ tech: string }>;
 }) {
+  const { tech } = await params;
+  if (!QUIZZES[tech.toLowerCase()]) {
+    notFound();
+  }
   return children;
 }

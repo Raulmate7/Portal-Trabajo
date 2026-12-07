@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
 import { TECH_DETAILS, DISPLAY_CITIES } from '@/lib/salarios';
+import { computeSalaryStatsSummary } from '@/lib/salary';
 
 export const alt = 'Radiografía Salarial IT por Ciudad';
 export const size = {
@@ -23,9 +24,11 @@ async function getStats(techSlug: string, citySlug: string) {
   const client = await pool.connect();
   try {
     let sql = `
-      SELECT salary, salary_min, salary_max
+      SELECT salary, salary_min, salary_max, salary_currency
       FROM jobs
-      WHERE title ILIKE $1
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND title ILIKE $1
         AND (
           (salary_min IS NOT NULL AND salary_min > 0)
           OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != '')
@@ -42,41 +45,18 @@ async function getStats(techSlug: string, citySlug: string) {
     sql += ` LIMIT 400`;
 
     const res = await client.query(sql, paramsArr);
-    const salaries: number[] = [];
-
-    for (const row of res.rows) {
-      let val = 0;
-      const sMin = row.salary_min ? Number(row.salary_min) : 0;
-      const sMax = row.salary_max ? Number(row.salary_max) : 0;
-      if (sMin > 0 && sMax >= sMin) {
-        val = (sMin + sMax) / 2;
-      } else if (sMin > 0) {
-        val = sMin;
-      } else {
-        const cleanStr = (row.salary || '').toString().replace(/\./g, '').replace(/,/g, '.').replace(/\s/g, '');
-        const numbers = cleanStr.match(/\d+(\.\d+)?/g);
-        if (!numbers || numbers.length === 0) continue;
-        const parsed = numbers.map((n: string) => parseFloat(n)).filter((n: number) => !isNaN(n));
-        if (parsed.length >= 2) val = (parsed[0] + parsed[1]) / 2;
-        else if (parsed.length === 1) val = parsed[0];
-      }
-      if (val > 0 && val < 5000) val *= 12;
-      if (val >= 15000 && val <= 150000) salaries.push(Math.round(val));
-    }
-
-    if (salaries.length === 0) {
+    const summary = computeSalaryStatsSummary(res.rows, { minEur: 15000, maxEur: 180000 });
+    if (summary.count === 0 || summary.average === null) {
       return { techLabel, locText, count: 0, average: 44000, p25: 29000, median: 42000, p75: 58000 };
     }
-    salaries.sort((a, b) => a - b);
-    const average = Math.round(salaries.reduce((a, b) => a + b, 0) / salaries.length);
     return {
       techLabel,
       locText,
-      count: salaries.length,
-      average,
-      p25: salaries[Math.floor(salaries.length * 0.25)],
-      median: salaries[Math.floor(salaries.length * 0.5)],
-      p75: salaries[Math.floor(salaries.length * 0.75)],
+      count: summary.count,
+      average: summary.average,
+      p25: summary.p25 ?? 29000,
+      median: summary.median ?? 42000,
+      p75: summary.p75 ?? 58000,
     };
   } catch {
     return { techLabel, locText, count: 0, average: 44000, p25: 29000, median: 42000, p75: 58000 };

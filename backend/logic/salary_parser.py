@@ -32,6 +32,14 @@ def parse_salary(salary_str: str):
     try:
         clean_str = salary_str.lower()
 
+        # Propagar sufijo 'k' cuando solo aparece en el extremo superior ("50 - 70k" -> "50k - 70k", BACK-015)
+        expanded_for_ranges = re.sub(
+            r'\b(\d+(?:[.,]\d+)?)\s*(-|–|—|\ba\b|\bto\b)\s*(\d+(?:[.,]\d+)?\s*k\b)',
+            r'\1k \2 \3',
+            clean_str,
+            flags=re.IGNORECASE,
+        )
+
         # Detectar moneda
         currency = 'EUR'
         if any(x in clean_str for x in ['$', 'usd', 'dólar', 'dolar', 'dollar']):
@@ -39,17 +47,18 @@ def parse_salary(salary_str: str):
         elif any(x in clean_str for x in ['£', 'gbp', 'libra', 'pound']):
             currency = 'GBP'
 
-        numbers = _normalize_numeric_tokens(clean_str)
+        numbers = _normalize_numeric_tokens(expanded_for_ranges)
         if not numbers:
             return None, None, currency
 
+        has_k_suffix = bool(re.search(r'\d\s*k\b', expanded_for_ranges))
         is_hourly = any(x in clean_str for x in ['/h', 'por hora', 'per hour', 'hourly', '/hora'])
         is_daily = (not is_hourly) and any(
             x in clean_str for x in ['/día', '/dia', '/day', 'daily', 'por día', 'por dia', 'al día', 'al dia']
         )
-        is_monthly = (not is_hourly) and (not is_daily) and (
+        is_monthly = (not is_hourly) and (not is_daily) and (not has_k_suffix) and (
             any(x in clean_str for x in ['mes', 'mensual', 'month', 'monthly', '/m'])
-            or (numbers[0] > 0 and numbers[0] < 6000)
+            or (numbers[-1] > 0 and numbers[-1] < 6000)
         )
 
         if is_hourly:
@@ -64,7 +73,7 @@ def parse_salary(salary_str: str):
         # Si hay rango explícito "X - Y" / "X a Y", priorizarlo antes que capturar bonos secundarios (BUG-064)
         range_match = re.search(
             r'(\d[\d.,]*\s*k?)\s*(?:-|–|—|\ba\b|\bto\b)\s*(\d[\d.,]*\s*k?)',
-            clean_str,
+            expanded_for_ranges,
             re.IGNORECASE,
         )
         if range_match:
@@ -125,11 +134,11 @@ def extract_salary_from_text(text: str):
     # 4. Salario anual único: ej. 35.000 €/año
     # 5. Salario anual simple con moneda: 35.000 €
     patterns = [
-        r'\b\d{2}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)?\s*(?:-|a|to|y|hasta)\s*\d{2}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)?',
+        r'\b\d{2,3}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)?\s*(?:-|a|to|y|hasta)\s*\d{2,3}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)?',
         r'\b\d{2,3}\s*k\s*(?:-|a|to|y|hasta)\s*\d{2,3}\s*k\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)?',
         r'\b\d{1}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)?\s*(?:/|al?|per)\s*(?:mes|mensual|month|monthly)\b',
-        r'\b\d{2}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)?\s*(?:/|al?|per)\s*(?:año|anual|year|yearly)\b',
-        r'\b\d{2}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)'
+        r'\b\d{2,3}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)?\s*(?:/|al?|per)\s*(?:año|anual|year|yearly)\b',
+        r'\b\d{2,3}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)'
     ]
     
     for pattern in patterns:

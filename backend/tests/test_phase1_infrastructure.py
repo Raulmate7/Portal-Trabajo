@@ -119,11 +119,11 @@ class TestPhase1Infrastructure(unittest.TestCase):
                     self.assertNotIn(protected_table, stripped)
 
         self.assertIn(
-            "GRANT SELECT (id, email_notifications_enabled, is_active) ON users TO 'portal_agents'@'127.0.0.1';",
+            "GRANT SELECT (id, email_notifications_enabled, is_active) ON portal_empleo.users TO 'portal_agents'@'127.0.0.1';",
             sql_text,
         )
         self.assertIn(
-            "GRANT SELECT (id, email_notifications_enabled, is_active) ON users TO 'portal_agents'@'localhost';",
+            "GRANT SELECT (id, email_notifications_enabled, is_active) ON portal_empleo.users TO 'portal_agents'@'localhost';",
             sql_text,
         )
 

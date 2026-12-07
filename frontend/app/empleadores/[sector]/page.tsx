@@ -250,7 +250,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const queryParam = isEnglish ? '?lang=en' : '';
 
   return {
-    title: `${title} | Portal Trabajo IT`,
+    title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     alternates: {
       canonical: `${BASE_URL}/empleadores/${sectorSlug}${queryParam}`,
@@ -290,17 +290,6 @@ export default async function EmpleadoresPage({ params, searchParams }: Props) {
     { label: isEnglish ? 'Best Employers' : 'Mejores Empresas' }
   ];
 
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href ? `${BASE_URL}${item.href}` : undefined
-    }))
-  };
-
   const itemListJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'ItemList',
@@ -316,10 +305,6 @@ export default async function EmpleadoresPage({ params, searchParams }: Props) {
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} 
-      />
       <script 
         type="application/ld+json" 
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 

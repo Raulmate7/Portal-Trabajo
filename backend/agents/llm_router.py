@@ -5,15 +5,19 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import datetime
 from typing import Any, Optional, Type, TypeVar
+from zoneinfo import ZoneInfo
 
 import httpx
 from pydantic import BaseModel
 
 from agents.db import record_agent_event
 from logic.privacy import redact_secrets
+
+MADRID_TZ = ZoneInfo("Europe/Madrid")
 
 
 T = TypeVar("T", bound=BaseModel)
@@ -143,6 +147,7 @@ class LLMCallMeta:
     tokens_out: int = 0
     used_grounding: bool = False
     grounding_urls: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -182,6 +187,7 @@ class FreeLLMRouter:
         self.conn = conn
         self.agent_key = agent_key
         self._rate_limited_providers: set[str] = set()
+        self._budget_exhausted_reported: set[tuple[str, str]] = set()
 
     def _provider_has_key(self, provider: str) -> bool:
         if provider in ("gemini", "gemini_decision"):
@@ -192,11 +198,12 @@ class FreeLLMRouter:
             return bool(os.getenv("OPENROUTER_API_KEY", "").strip())
         return False
 
-    def _check_budget(self, provider: str, profile: str) -> bool:
+    def _reserve_budget(self, provider: str) -> bool:
+        """Reserva atómicamente 1 petición diaria para el proveedor compartido entre perfiles."""
         if self.conn is None:
             return True
-        today = date.today().isoformat()
-        scope_key = f"llm:{provider}:{profile}"[:80]
+        today = datetime.now(MADRID_TZ).date().isoformat()
+        scope_key = f"llm:{provider}"[:80]
         max_req, max_tok = get_provider_limits(provider)
         with self.conn.cursor() as cur:
             cur.execute(
@@ -209,6 +216,26 @@ class FreeLLMRouter:
             )
             cur.execute(
                 """
+                UPDATE agent_daily_budgets
+                SET used_requests = used_requests + 1
+                WHERE budget_date = %s
+                  AND scope_key = %s
+                  AND (
+                    LEAST(IF(max_requests > 0, max_requests, %s), %s) = 0
+                    OR used_requests < LEAST(IF(max_requests > 0, max_requests, %s), %s)
+                  )
+                  AND (
+                    LEAST(IF(max_tokens > 0, max_tokens, %s), %s) = 0
+                    OR used_tokens < LEAST(IF(max_tokens > 0, max_tokens, %s), %s)
+                  )
+                """,
+                (today, scope_key, max_req, max_req, max_req, max_req, max_tok, max_tok, max_tok, max_tok),
+            )
+            if cur.rowcount == 1:
+                return True
+
+            cur.execute(
+                """
                 SELECT max_requests, used_requests, max_tokens, used_tokens
                 FROM agent_daily_budgets
                 WHERE budget_date = %s AND scope_key = %s
@@ -217,35 +244,47 @@ class FreeLLMRouter:
                 (today, scope_key),
             )
             row = cur.fetchone()
-            if not row:
-                return True
-            row_req, used_req, row_tok, used_tok = [int(x or 0) for x in row]
-            limit_req = min(row_req, max_req) if row_req > 0 else max_req
-            limit_tok = min(row_tok, max_tok) if row_tok > 0 else max_tok
-            if (limit_req > 0 and used_req >= limit_req) or (limit_tok > 0 and used_tok >= limit_tok):
-                record_agent_event(
-                    self.conn,
-                    self.agent_key,
-                    "warn",
-                    "llm_daily_budget_exhausted",
-                    f"Cuota diaria LLM agotada para {scope_key} ({used_req}/{limit_req} req, {used_tok}/{limit_tok} tok)",
-                    telegram_delivery="not_needed",
+            if row and (today, provider) not in self._budget_exhausted_reported:
+                self._budget_exhausted_reported.add((today, provider))
+                row_req, used_req, row_tok, used_tok = [int(x or 0) for x in row]
+                limit_req = min(row_req, max_req) if row_req > 0 else max_req
+                limit_tok = min(row_tok, max_tok) if row_tok > 0 else max_tok
+                cur.execute(
+                    """
+                    SELECT 1 FROM agent_events
+                    WHERE event_type = 'llm_daily_budget_exhausted'
+                      AND created_at >= CONCAT(%s, ' 00:00:00')
+                      AND details_json LIKE %s
+                    LIMIT 1
+                    """,
+                    (today, f'%"provider": "{provider}"%'),
                 )
-                return False
-        return True
+                already_logged = cur.fetchone() is not None
+                if not already_logged:
+                    record_agent_event(
+                        self.conn,
+                        self.agent_key,
+                        "warn",
+                        "llm_daily_budget_exhausted",
+                        f"Cuota diaria LLM agotada para {scope_key} ({used_req}/{limit_req} req, {used_tok}/{limit_tok} tok)",
+                        details={"provider": provider, "budget_date": today, "scope_key": scope_key},
+                        telegram_delivery="not_needed",
+                    )
+        return False
 
-    def _record_usage(self, provider: str, profile: str, tokens_in: int, tokens_out: int) -> None:
+    def _record_tokens(self, provider: str, tokens_in: int, tokens_out: int) -> None:
         if self.conn is None:
             return
-        today = date.today().isoformat()
-        scope_key = f"llm:{provider}:{profile}"[:80]
+        today = datetime.now(MADRID_TZ).date().isoformat()
+        scope_key = f"llm:{provider}"[:80]
         total_tok = max(0, int(tokens_in)) + max(0, int(tokens_out))
+        if total_tok <= 0:
+            return
         with self.conn.cursor() as cur:
             cur.execute(
                 """
                 UPDATE agent_daily_budgets
-                SET used_requests = used_requests + 1,
-                    used_tokens = used_tokens + %s
+                SET used_tokens = used_tokens + %s
                 WHERE budget_date = %s AND scope_key = %s
                 """,
                 (total_tok, today, scope_key),
@@ -262,7 +301,7 @@ class FreeLLMRouter:
         from google import genai
 
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        client = genai.Client(api_key=api_key)
+        client = genai.Client(api_key=api_key, http_options={"timeout": 45000})
 
         kwargs: dict[str, Any] = {
             "model": model,
@@ -371,12 +410,13 @@ class FreeLLMRouter:
         else:
             schema_hint = ""
 
+        errors: list[str] = []
         for provider, model in resolve_chain(profile):
             if provider == "gemini_decision":
                 continue
             if provider in self._rate_limited_providers or not self._provider_has_key(provider):
                 continue
-            if not self._check_budget(provider, profile):
+            if not self._reserve_budget(provider):
                 continue
             try:
                 if provider == "gemini":
@@ -395,12 +435,16 @@ class FreeLLMRouter:
                         system_instruction=system_instruction,
                         json_mode=True,
                     )
-                self._record_usage(provider, profile, meta.tokens_in, meta.tokens_out)
+                self._record_tokens(provider, meta.tokens_in, meta.tokens_out)
                 parsed_json = extract_json_payload(raw_text)
                 validated = schema_model.model_validate(parsed_json)
+                meta.errors = errors
                 return validated, meta
             except Exception as exc:
-                err_txt = str(exc)
+                err_txt = redact_secrets(str(exc))[:220]
+                msg = f"{provider}:{model} -> {type(exc).__name__}: {err_txt}"
+                errors.append(msg)
+                print(f"⚠️ [FreeLLMRouter] {msg}", file=sys.stderr)
                 if (
                     "429" in err_txt
                     or "402" in err_txt
@@ -410,7 +454,7 @@ class FreeLLMRouter:
                     self._rate_limited_providers.add(provider)
                 continue
 
-        return None, LLMCallMeta()
+        return None, LLMCallMeta(errors=errors)
 
     def decide(
         self,
@@ -424,13 +468,13 @@ class FreeLLMRouter:
                 continue
             if provider in self._rate_limited_providers or not self._provider_has_key(provider):
                 continue
-            if not self._check_budget(provider, PROFILE_CALIBRATED_JUDGE):
+            if not self._reserve_budget(provider):
                 continue
             try:
                 from google import genai
 
                 api_key = os.getenv("GEMINI_API_KEY", "").strip()
-                client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+                client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta", "timeout": 45000})
                 result = client.decisions.create(
                     model=model,
                     input=safe_input,
@@ -438,7 +482,7 @@ class FreeLLMRouter:
                 )
                 usage = getattr(result, "usage", None)
                 tok_in = int(getattr(usage, "total_input_tokens", 0) or 0)
-                self._record_usage(provider, PROFILE_CALIBRATED_JUDGE, tok_in, 0)
+                self._record_tokens(provider, tok_in, 0)
 
                 answers_out: dict[str, dict[str, Any]] = {}
                 raw_answers = getattr(result, "answers", None) or {}
@@ -455,7 +499,8 @@ class FreeLLMRouter:
                     meta=LLMCallMeta(provider="gemini_decision", model=model, tokens_in=tok_in, tokens_out=0),
                 )
             except Exception as exc:
-                err_txt = str(exc)
+                err_txt = redact_secrets(str(exc))[:220]
+                print(f"⚠️ [FreeLLMRouter.decide] {provider}:{model} -> {type(exc).__name__}: {err_txt}", file=sys.stderr)
                 if (
                     "429" in err_txt
                     or "402" in err_txt

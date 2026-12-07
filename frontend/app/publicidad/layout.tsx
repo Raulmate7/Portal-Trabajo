@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { BASE_URL } from '@/lib/constants';
 
 export const metadata: Metadata = {
-  title: 'Publicidad y Patrocinios en Portal Trabajo IT',
+  title: 'Publicidad y Patrocinios B2B',
   description: 'Patrocina nuestra newsletter y llega a miles de programadores e ingenieros de software en España.',
   alternates: {
     canonical: `${BASE_URL}/publicidad`,

@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     canonical: `${BASE_URL}/glosario`,
   },
   openGraph: {
-    title: 'Glosario Tecnológico IT | Portal Trabajo',
+    title: 'Glosario Tecnológico IT',
     description: 'Diccionario de términos del sector tecnológico y desarrollo de software para programadores.',
     url: `${BASE_URL}/glosario`,
   }
@@ -56,47 +56,33 @@ export default function GlossaryIndexPage() {
         type="application/ld+json" 
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(definedTermSetSchema) }} 
       />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: safeJsonLdString({
-            '@context': 'https://schema.org',
-            '@type': 'BreadcrumbList',
-            itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'Inicio', item: BASE_URL },
-              { '@type': 'ListItem', position: 2, name: 'Glosario IT', item: `${BASE_URL}/glosario` },
-            ],
-          }),
-        }}
-      />
       {/* Header */}
-      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
-        <div className="wrap">
-          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
-            Diccionario de desarrollo de software
-          </span>
-          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
-            Glosario Tecnológico
-          </h1>
-          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed mb-4">
-            Domina el vocabulario del sector IT. Definiciones claras de herramientas, metodologías y tecnologías más buscadas por los reclutadores.
-          </p>
-          <div className="flex flex-wrap items-center gap-4 font-mono text-[13px] text-[var(--text-muted)]">
-            <span>Actualizado: Hoy</span>
-            <span>·</span>
-            <span>Supervisor: <Link href="/sobre-nosotros" className="font-medium text-[var(--accent-primary)] hover:underline">Raúl M.</Link></span>
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Glosario' }
+          ]} />
+          <div>
+            <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+              Diccionario de desarrollo de software
+            </span>
+            <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
+              Glosario Tecnológico
+            </h1>
+            <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed mb-4">
+              Domina el vocabulario del sector IT. Definiciones claras de herramientas, metodologías y tecnologías más buscadas por los reclutadores.
+            </p>
+            <div className="flex flex-wrap items-center gap-4 font-mono text-[13px] text-[var(--text-muted)]">
+              <span>Actualizado: Hoy</span>
+              <span>·</span>
+              <span>Supervisor: <Link href="/sobre-nosotros" className="font-medium text-[var(--accent-primary)] hover:underline">Raúl M.</Link></span>
+            </div>
           </div>
         </div>
       </header>
 
-      <div className="wrap pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Glosario' }
-        ]} />
-      </div>
-
-      <div className="wrap py-6">
+      <div className="wrap py-8">
         
         {/* AdBanner unit */}
         <div className="mb-8">
@@ -105,7 +91,7 @@ export default function GlossaryIndexPage() {
 
         {/* Letras de navegación rápida */}
         <div className="ledger-card p-6 mb-10">
-          <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-4">Índice Alfabético</h3>
+          <h2 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-4">Índice Alfabético</h2>
           <div className="flex flex-wrap gap-2.5">
             {alphabet.map((letter) => (
               <a 

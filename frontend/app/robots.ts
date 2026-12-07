@@ -13,6 +13,7 @@ const DISALLOW_PRIVATE_ROUTES = [
   '/ofertas-guardadas',
   '/mi-perfil',
   '/empresa-dashboard',
+  '/offline',
   '/redirect/',
   '/ref/',
 ];
@@ -78,20 +79,32 @@ export default function robots(): MetadataRoute.Robots {
         disallow: [...DISALLOW_PRIVATE_ROUTES, ...DISALLOW_FACET_PARAMS],
       },
       {
-        // Bots de búsqueda con IA: heredan explícitamente las restricciones de facetas (RFC 9309)
+        // Bots de búsqueda con IA: alineados con llms.txt y reglas de facetas (RFC 9309 / SEO-030)
         userAgent: ['OAI-SearchBot', 'ChatGPT-User', 'PerplexityBot', 'ClaudeBot', 'Google-Extended'],
         allow: [
           '/',
           '/en',
+          '/ca/',
+          '/eu/',
           '/salarios',
           '/tendencias',
+          '/informe-mercado-it',
           '/noticias',
+          '/blog',
+          '/empresas',
+          '/empresas-remotas',
+          '/ranking-empresas-it',
           '/trabajos',
           '/trabajo-',
           '/job',
           '/glosario',
           '/entrevistas',
           '/comparar',
+          '/convertirse-en',
+          '/certificaciones',
+          '/cuanto-gana-un-',
+          '/primer-empleo-it',
+          '/recursos',
           '/llms.txt',
           '/_next/static/',
           '/_next/image',
@@ -99,10 +112,6 @@ export default function robots(): MetadataRoute.Robots {
         disallow: [...DISALLOW_PRIVATE_ROUTES, ...DISALLOW_FACET_PARAMS],
       },
     ],
-    sitemap: [
-      `${BASE_URL}/sitemap.xml`,
-      `${BASE_URL}/sitemap-images.xml`,
-      `${BASE_URL}/sitemap-news.xml`,
-    ],
+    sitemap: [`${BASE_URL}/sitemap.xml`],
   };
 }

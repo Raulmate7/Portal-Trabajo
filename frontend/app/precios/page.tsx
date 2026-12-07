@@ -191,7 +191,7 @@ export default function PreciosPage() {
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-[var(--accent-primary)] font-medium">✓</span>
-                Alerta push inmediata a navegadores suscriptores
+                Diseño destacado prioritario y mayor visibilidad
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-[var(--accent-primary)] font-medium">✓</span>
@@ -230,7 +230,7 @@ export default function PreciosPage() {
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-[var(--status-emerald)] font-medium">✓</span>
-                Difusión en <strong className="text-[var(--text-primary)] font-medium">Telegram, LinkedIn, Threads y Mastodon</strong>
+                Difusión prioritaria en <strong className="text-[var(--text-primary)] font-medium">Canal Telegram y Portal Web</strong>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-[var(--status-emerald)] font-medium">✓</span>
@@ -257,21 +257,21 @@ export default function PreciosPage() {
                 Acceso Candidato Premium
               </h3>
               <p className="text-[15px] text-[var(--text-secondary)] leading-relaxed">
-                Acelera tu búsqueda de empleo tecnológico. Suscríbete para ver ofertas prioritarias 24 horas antes que el público general, alertas instantáneas en tu correo y acceso completo a datos salariales.
+                Acelera tu búsqueda de empleo tecnológico. Suscríbete para recibir alertas diarias prioritarias con las mejores vacantes verificadas y gestionar tu suscripción en un clic desde tu perfil.
               </p>
               
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[14px] text-[var(--text-primary)] pt-2">
                 <li className="flex items-center gap-2">
-                  <span className="text-[var(--status-emerald)] font-medium">✓</span> Ver ofertas 24h antes
+                  <span className="text-[var(--status-emerald)] font-medium">✓</span> Alertas diarias prioritarias
                 </li>
                 <li className="flex items-center gap-2">
-                  <span className="text-[var(--status-emerald)] font-medium">✓</span> Alertas push &amp; email ilimitadas
+                  <span className="text-[var(--status-emerald)] font-medium">✓</span> Resumen semanal y radar salarial
                 </li>
                 <li className="flex items-center gap-2">
-                  <span className="text-[var(--status-emerald)] font-medium">✓</span> Calculadora de sueldos avanzada
+                  <span className="text-[var(--status-emerald)] font-medium">✓</span> Portal de autocancelación 1 clic
                 </li>
                 <li className="flex items-center gap-2">
-                  <span className="text-[var(--status-emerald)] font-medium">✓</span> Soporte prioritario de CV
+                  <span className="text-[var(--status-emerald)] font-medium">✓</span> Sin permanencia ni comisiones
                 </li>
               </ul>
             </div>
@@ -311,7 +311,7 @@ export default function PreciosPage() {
                 </div>
 
                 <p className="text-[13px] text-[var(--text-muted)] text-left leading-normal">
-                  Suscripción de 4,99 €/mes (IVA incluido). Renovación mensual automática sin permanencia. Cancela en cualquier momento sin penalización escribiendo a contacto@portalempleoit.com (Art. 108 bis TRLGDCU).
+                  Suscripción de 4,99 €/mes (IVA incluido). Renovación mensual automática sin permanencia. Cancela en cualquier momento con 1 clic desde el portal en <Link href="/mi-perfil" className="underline text-[var(--accent-primary)]">Mi Perfil</Link> o escribiendo a contacto@portalempleoit.com (Art. 108 bis TRLGDCU).
                 </p>
 
                 <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
@@ -325,7 +325,7 @@ export default function PreciosPage() {
                 </button>
               </form>
               
-              {b2cError && <p className="text-[var(--status-danger)] text-[13px] font-medium leading-relaxed">{b2cError}</p>}
+              {b2cError && <p role="alert" className="text-[var(--status-danger)] text-[13px] font-medium leading-relaxed">{b2cError}</p>}
             </div>
           </div>
         </div>

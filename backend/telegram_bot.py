@@ -92,7 +92,7 @@ def send_to_telegram():
     time_window = datetime.now() - timedelta(hours=7)
 
     cur.execute("""
-        SELECT id, title, company, location, salary, category
+        SELECT id, title, company, location, salary, category, title_es
         FROM jobs
         WHERE is_active = TRUE AND created_at > %s
         ORDER BY created_at DESC
@@ -115,7 +115,8 @@ def send_to_telegram():
     remote_jobs = []
     
     for job in jobs:
-        job_id, title, company, location, salary, category = job
+        job_id, title, company, location, salary, category = job[:6]
+        _title_es = job[6] if len(job) > 6 else None
         cat_name = category if category else "Otros"
         jobs_by_category[cat_name].append(job)
         
@@ -132,9 +133,10 @@ def send_to_telegram():
         for cat, cat_jobs in jobs_by_category.items():
             message += f"📁 <b>{cat}</b>\n"
             for job in cat_jobs:
-                job_id, title, company, location, salary, _ = job
-                job_url = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company)}?utm_source=telegram&utm_medium=social&utm_campaign=tg_general_job"
-                title_clean = html.escape(str(title or ''), quote=True)
+                job_id, title, company, location, salary, _ = job[:6]
+                title_es = job[6] if len(job) > 6 else None
+                job_url = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company, title_es=title_es)}?utm_source=telegram&utm_medium=social&utm_campaign=tg_general_job"
+                title_clean = html.escape(str((title_es or title) or ''), quote=True)
                 company_clean = html.escape(str(company or 'Desconocida'), quote=True)
                 message += f"▪️ <a href=\"{job_url}\">{title_clean}</a> en {company_clean}\n"
             cat_slug = get_sector_slug("", cat)
@@ -183,10 +185,11 @@ def send_to_telegram():
         cat_message = f"💻 <b>NUEVAS OFERTAS DE {cat_name.upper()}</b> ({len(cat_jobs)} vacantes)\n\n"
         
         for job in cat_jobs:
-            job_id, title, company, location, salary, _ = job
+            job_id, title, company, location, salary, _ = job[:6]
+            title_es = job[6] if len(job) > 6 else None
             cat_slug_utm = cat_name.lower().replace(' & ', '_').replace(' ', '_')
-            job_url = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company)}?utm_source=telegram&utm_medium=social&utm_campaign=tg_{cat_slug_utm}_job"
-            title_clean = html.escape(str(title or ''), quote=True)
+            job_url = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company, title_es=title_es)}?utm_source=telegram&utm_medium=social&utm_campaign=tg_{cat_slug_utm}_job"
+            title_clean = html.escape(str((title_es or title) or ''), quote=True)
             company_clean = html.escape(str(company or 'Desconocida'), quote=True)
             location_clean = html.escape(str(location or 'Remoto'), quote=True)
             salary_text = f" | 💰 {html.escape(str(salary), quote=True)}" if salary and salary != "Consultar" else ""
@@ -215,9 +218,10 @@ def send_to_telegram():
         remoto_message = f"🌎 <b>NUEVAS OFERTAS EN REMOTO / TELETRABAJO</b> ({len(remote_jobs)} vacantes)\n\n"
         
         for job in remote_jobs:
-            job_id, title, company, location, salary, _ = job
-            job_url = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company)}?utm_source=telegram&utm_medium=social&utm_campaign=tg_remoto_job"
-            title_clean = html.escape(str(title or ''), quote=True)
+            job_id, title, company, location, salary, _ = job[:6]
+            title_es = job[6] if len(job) > 6 else None
+            job_url = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company, title_es=title_es)}?utm_source=telegram&utm_medium=social&utm_campaign=tg_remoto_job"
+            title_clean = html.escape(str((title_es or title) or ''), quote=True)
             company_clean = html.escape(str(company or 'Desconocida'), quote=True)
             salary_text = f" | 💰 {html.escape(str(salary), quote=True)}" if salary and salary != "Consultar" else ""
             remoto_message += f"▪️ <a href=\"{job_url}\">{title_clean}</a> en {company_clean}{salary_text}\n"

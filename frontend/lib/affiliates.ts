@@ -33,21 +33,25 @@ export function getUdemyUrl(courseOrSearchUrl: string, subid?: string): string {
 
 export function getCourseraUrl(subid?: string): string {
   const affiliateId = process.env.NEXT_PUBLIC_COURSERA_AFFILIATE_ID;
-  if (!isValidAffiliateId(affiliateId)) {
+  const campaignId = (process.env.NEXT_PUBLIC_COURSERA_IMPACT_CAMPAIGN || '').trim();
+  const programId = (process.env.NEXT_PUBLIC_COURSERA_IMPACT_PROGRAM || '').trim();
+  if (!isValidAffiliateId(affiliateId) || !/^\d+$/.test(campaignId) || !/^\d+$/.test(programId)) {
     return DEFAULT_COURSERA_FALLBACK;
   }
 
-  const base = `https://coursera.pxf.io/c/${encodeURIComponent(affiliateId.trim())}/1164968/14726`;
+  const base = `https://coursera.pxf.io/c/${encodeURIComponent(affiliateId.trim())}/${campaignId}/${programId}`;
   return subid ? `${base}?subid=${encodeURIComponent(subid)}` : base;
 }
 
 export function getLinkedinLearningUrl(subid?: string): string {
   const affiliateId = process.env.NEXT_PUBLIC_LINKEDIN_AFFILIATE_ID;
-  if (!isValidAffiliateId(affiliateId)) {
+  const campaignId = (process.env.NEXT_PUBLIC_LINKEDIN_IMPACT_CAMPAIGN || '').trim();
+  const programId = (process.env.NEXT_PUBLIC_LINKEDIN_IMPACT_PROGRAM || '').trim();
+  if (!isValidAffiliateId(affiliateId) || !/^\d+$/.test(campaignId) || !/^\d+$/.test(programId)) {
     return DEFAULT_LINKEDIN_LEARNING_FALLBACK;
   }
 
-  const base = `https://linkedin-learning.pxf.io/c/${encodeURIComponent(affiliateId.trim())}/1164968/14726`;
+  const base = `https://linkedin-learning.pxf.io/c/${encodeURIComponent(affiliateId.trim())}/${campaignId}/${programId}`;
   return subid ? `${base}?subid=${encodeURIComponent(subid)}` : base;
 }
 

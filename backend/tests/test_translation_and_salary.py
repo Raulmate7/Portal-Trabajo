@@ -16,8 +16,8 @@ class TestTranslationAndSalary(unittest.TestCase):
         # Mock para evitar bloqueos por cuota de IP pública de Google en tests locales
         mock_instance = MagicMock()
         def fake_translate(text):
-            if "PROTTECH0ZZ" in text:
-                return "Desarrollador PROTTECH0ZZ"
+            if "PROTTECH0" in text:
+                return "Desarrollador PROTTECH0X0ZZ"
             if "Data Scientist" in text:
                 return "Científico de datos"
             return text

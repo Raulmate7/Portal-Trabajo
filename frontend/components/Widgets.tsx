@@ -82,7 +82,7 @@ export function TrendingTechWidget({ trends, lang = 'es' }: { trends: Trend[]; l
 
   return (
     <div className="ui-card rounded-xl p-5">
-      <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-3.5">
+      <h3 className="font-mono text-[13px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-3.5">
         {isEnglish ? 'Trending Categories' : 'Categorías en Tendencia'}
       </h3>
 

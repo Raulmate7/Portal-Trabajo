@@ -18,15 +18,15 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const isEnglish = lang === 'en';
 
   const title = isEnglish 
-    ? 'Free ATS-Friendly Tech Resume Templates | IT Job Portal' 
-    : 'Plantillas de CV para Programadores Gratis (Formato ATS) | Portal Trabajo IT';
+    ? 'Free ATS-Friendly Tech Resume Templates' 
+    : 'Plantillas de CV para Programadores Gratis (Formato ATS)';
 
   const description = isEnglish
     ? 'Download free professional developer resume templates designed specifically to pass automatic recruiter ATS scanners.'
     : 'Descarga gratis plantillas profesionales de currículum para programadores e ingenieros de software, diseñadas para pasar filtros ATS.';
 
   return {
-    title,
+    title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     alternates: {
       canonical: `${BASE_URL}/recursos/plantillas-cv`,

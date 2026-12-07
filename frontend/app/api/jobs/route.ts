@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getJobs } from '@/lib/jobs';
+import { getJobs, getJobsByIds } from '@/lib/jobs';
 import { jobsApiLimiter, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -13,6 +13,23 @@ export async function GET(request: NextRequest) {
   }
 
   const { searchParams } = new URL(request.url);
+  const rawIds = searchParams.get('ids');
+  if (rawIds) {
+    const idList = rawIds
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && s.length <= 64)
+      .slice(0, 50);
+    try {
+      const jobs = await getJobsByIds(idList);
+      return NextResponse.json(jobs, {
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
+    } catch (error) {
+      console.error('Error in GET /api/jobs?ids=:', error);
+      return NextResponse.json({ error: 'Error al consultar las ofertas' }, { status: 500 });
+    }
+  }
   const rawQ = searchParams.get('q');
   const q = rawQ ? rawQ.slice(0, 100).trim() : undefined;
 

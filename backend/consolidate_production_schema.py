@@ -16,14 +16,9 @@ load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 load_dotenv()
 
 def get_executor():
-    """Conecta directamente a MySQL; falla rápido si se intenta migrar DDL a través de db_proxy.php (SEC-013)."""
-    if os.getenv("DB_PROXY_URL") and not os.getenv("MYSQL_HOST") and not os.getenv("DATABASE_URL"):
-        print("❌ Error crítico (SEC-013): Las migraciones DDL (ALTER/CREATE INDEX) no pueden ejecutarse mediante db_proxy.php (bloqueado con 403).")
-        print("   Ejecute este script con conexión directa a MySQL (MYSQL_HOST/MYSQL_USER/MYSQL_PASSWORD o DATABASE_URL).")
-        sys.exit(1)
-
-    if os.getenv("DB_PROXY_URL") and os.getenv("ALLOW_PROXY_MIGRATION") != "true":
-        print("❌ Error crítico (SEC-013): Se detectó DB_PROXY_URL en el entorno. Las migraciones DDL requieren conexión directa a MySQL.")
+    """Conecta directamente a MySQL (BACK-039: sin abortar si DB_PROXY_URL residual existe en el entorno)."""
+    if not os.getenv("MYSQL_HOST") and not os.getenv("DATABASE_URL"):
+        print("❌ Error crítico: Configure MYSQL_HOST/MYSQL_USER/MYSQL_PASSWORD o DATABASE_URL.")
         sys.exit(1)
 
     try:
@@ -146,7 +141,9 @@ def _run_migration_steps(execute):
                 execute(f"ALTER TABLE jobs ADD COLUMN {col} {col_def}")
                 print(f"  + Columna '{col}' añadida a jobs.")
         except Exception as err:
-            print(f"  * Nota sobre jobs.{col}: {err}")
+            if "1060" in str(err) or "duplicate column" in str(err).lower():
+                continue
+            raise
 
     print("\n📦 [3/10] Verificando tabla 'subscribers'...")
     execute("""
@@ -197,7 +194,9 @@ def _run_migration_steps(execute):
         ('confirmed_at', 'TIMESTAMP NULL'),
         ('unsubscribed_at', 'TIMESTAMP NULL'),
         ('status', 'VARCHAR(50) DEFAULT "active"'),
-        ('is_premium', 'BOOLEAN DEFAULT FALSE'),
+        ('user_id', 'INT NULL'),
+        ('newsletter_last_sent_at', 'TIMESTAMP NULL'),
+        ('alert_last_sent_at', 'TIMESTAMP NULL'),
     ]
     for col, col_def in sub_columns:
         try:
@@ -206,7 +205,9 @@ def _run_migration_steps(execute):
                 execute(f"ALTER TABLE subscribers ADD COLUMN {col} {col_def}")
                 print(f"  + Columna '{col}' añadida a subscribers.")
         except Exception as err:
-            print(f"  * Nota sobre subscribers.{col}: {err}")
+            if "1060" in str(err) or "duplicate column" in str(err).lower():
+                continue
+            raise
 
     print("\n📦 [4/10] Verificando tabla 'sponsored_jobs'...")
     execute("""
@@ -215,6 +216,8 @@ def _run_migration_steps(execute):
             company_name VARCHAR(255) NOT NULL,
             company_email VARCHAR(255) NOT NULL,
             company_phone VARCHAR(100) NULL,
+            company_nif VARCHAR(64) NULL,
+            company_fiscal_address VARCHAR(300) NULL,
             job_title VARCHAR(500) NOT NULL,
             job_location VARCHAR(255) NULL,
             job_salary VARCHAR(100) NULL,
@@ -227,6 +230,17 @@ def _run_migration_steps(execute):
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
+    for col, col_def in [
+        ('company_nif', 'VARCHAR(64) NULL'),
+        ('company_fiscal_address', 'VARCHAR(300) NULL'),
+    ]:
+        try:
+            cols = execute(f"SHOW COLUMNS FROM sponsored_jobs LIKE '{col}'")
+            if not cols:
+                execute(f"ALTER TABLE sponsored_jobs ADD COLUMN {col} {col_def}")
+                print(f"  + Columna '{col}' añadida a sponsored_jobs.")
+        except Exception as err:
+            print(f"  * Nota sobre sponsored_jobs.{col}: {err}")
 
     print("\n📦 [5/10] Verificando tabla 'premium_leads'...")
     execute("""
@@ -279,11 +293,41 @@ def _run_migration_steps(execute):
             recruiter_email VARCHAR(255) NOT NULL,
             affiliate_code VARCHAR(100) NOT NULL,
             referred_company_name VARCHAR(255) NULL,
+            plan VARCHAR(50) NULL,
+            commission_cents INT NOT NULL DEFAULT 0,
+            stripe_session_id VARCHAR(255) NULL,
             commission_paid BOOLEAN DEFAULT FALSE,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             INDEX idx_affiliate_code (affiliate_code)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
+    for col, col_def in [
+        ('plan', 'VARCHAR(50) NULL'),
+        ('commission_cents', 'INT NOT NULL DEFAULT 0'),
+        ('stripe_session_id', 'VARCHAR(255) NULL'),
+    ]:
+        try:
+            cols = execute(f"SHOW COLUMNS FROM recruiter_affiliates LIKE '{col}'")
+            if not cols:
+                execute(f"ALTER TABLE recruiter_affiliates ADD COLUMN {col} {col_def}")
+                print(f"  + Columna '{col}' añadida a recruiter_affiliates.")
+        except Exception as err:
+            print(f"  * Nota sobre recruiter_affiliates.{col}: {err}")
+    try:
+        cols_owner = execute("SHOW COLUMNS FROM recruiter_affiliates LIKE 'base_email_key'")
+        if not cols_owner:
+            execute(
+                "ALTER TABLE recruiter_affiliates ADD COLUMN base_email_key VARCHAR(255) "
+                "GENERATED ALWAYS AS (CASE WHEN referred_company_name IS NULL THEN LOWER(recruiter_email) ELSE NULL END) STORED"
+            )
+        idx_owner = execute("SHOW INDEX FROM recruiter_affiliates WHERE Key_name = 'uniq_recruiter_affiliate_owner'")
+        if not idx_owner:
+            execute("ALTER TABLE recruiter_affiliates ADD UNIQUE KEY uniq_recruiter_affiliate_owner (base_email_key)")
+        idx_sess = execute("SHOW INDEX FROM recruiter_affiliates WHERE Key_name = 'uniq_recruiter_affiliate_session'")
+        if not idx_sess:
+            execute("ALTER TABLE recruiter_affiliates ADD UNIQUE KEY uniq_recruiter_affiliate_session (affiliate_code, stripe_session_id)")
+    except Exception as err:
+        print(f"  * Nota índices recruiter_affiliates: {err}")
 
     print("\n📦 [8/10] Verificando tabla 'stripe_processed_events'...")
     execute("""
@@ -553,6 +597,9 @@ def _run_migration_steps(execute):
     """)
 
     ensure_column("subscribers", "user_id", "INT NULL")
+    ensure_column("users", "streak_count", "INT NOT NULL DEFAULT 0")
+    ensure_column("users", "streak_last_date", "DATE NULL")
+    ensure_column("job_reactions", "user_id", "INT NULL")
     ensure_column("jobs", "dedup_hash", "VARCHAR(64) NULL")
     ensure_column("jobs", "company_id", "INT NULL")
     ensure_column("jobs", "work_mode", "ENUM('remote', 'hybrid', 'onsite') NULL")
@@ -561,6 +608,8 @@ def _run_migration_steps(execute):
     ensure_column("jobs", "seniority_level", "ENUM('junior', 'mid', 'senior', 'lead') NULL")
     ensure_column("jobs", "expired_at", "TIMESTAMP NULL")
     ensure_column("company_reviews", "company_id", "INT NULL")
+    ensure_column("company_reviews", "is_hidden", "BOOLEAN NOT NULL DEFAULT FALSE")
+    ensure_column("premium_leads", "status", "VARCHAR(50) NOT NULL DEFAULT 'active'")
 
     print("\n📦 [26/27] Verificando tabla 'seo_category_metrics' (métricas pSEO precalculadas)...")
     execute("""
@@ -775,12 +824,14 @@ def _run_migration_steps(execute):
             unique_visitors INT UNSIGNED NOT NULL DEFAULT 0,
             apply_clicks INT UNSIGNED NOT NULL DEFAULT 0,
             cta_clicks INT UNSIGNED NOT NULL DEFAULT 0,
+            checkout_starts INT UNSIGNED NOT NULL DEFAULT 0,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY (metric_date, path),
             INDEX idx_adp_route_date (route_group, metric_date DESC),
             INDEX idx_adp_views (metric_date DESC, views DESC)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
+    ensure_column("analytics_daily_pages", "checkout_starts", "INT UNSIGNED NOT NULL DEFAULT 0")
 
     print("\n📦 [37/40] Verificando tabla 'analytics_daily_sources' (fuentes, dispositivos y países)...")
     execute("""
@@ -929,6 +980,7 @@ def _run_migration_steps(execute):
             COALESCE(SUM(fee_cents), 0) AS fee_cents,
             COALESCE(SUM(amount_net_cents), 0) AS net_cents
         FROM payments_ledger
+        WHERE status IN ('succeeded', 'refunded', 'disputed')
         GROUP BY DATE_FORMAT(occurred_at, '%Y-%m'), provider, product_line, status, currency
         ORDER BY month_ym DESC;
     """)
@@ -957,8 +1009,21 @@ def _run_migration_steps(execute):
     ensure_column("blog_posts", "quality_score", "TINYINT UNSIGNED NULL")
     ensure_column("blog_posts", "last_pruner_eval_at", "TIMESTAMP NULL")
     ensure_column("sponsored_jobs", "job_id", "VARCHAR(255) NULL")
+    ensure_column("sponsored_jobs", "company_nif", "VARCHAR(64) NULL")
+    ensure_column("sponsored_jobs", "company_fiscal_address", "VARCHAR(255) NULL")
+    ensure_column("newsletter_sponsors", "sent_at", "TIMESTAMP NULL")
     ensure_column("agent_events", "telegram_chat_id", "VARCHAR(64) NULL")
     ensure_column("agent_events", "telegram_message_id", "BIGINT NULL")
+
+    try:
+        execute("""
+            UPDATE subscribers s
+            INNER JOIN users u ON LOWER(TRIM(u.email)) = LOWER(TRIM(s.email))
+            SET s.user_id = u.id
+            WHERE s.user_id IS NULL
+        """)
+    except Exception as backfill_err:
+        print(f"  * Nota backfill subscribers.user_id: {backfill_err}")
 
     print("\n🔐 Verificando tablas 'admin_trusted_devices' y 'user_email_verifications' (SEC-022/026)...")
     execute("""
@@ -1054,11 +1119,16 @@ def _run_migration_steps(execute):
         ("jobs", "idx_jobs_seniority_active", "CREATE INDEX idx_jobs_seniority_active ON jobs (seniority_level, is_active, created_at DESC)"),
         ("jobs", "idx_jobs_expired_at", "CREATE INDEX idx_jobs_expired_at ON jobs (is_active, expired_at)"),
         ("jobs", "idx_jobs_company_id", "CREATE INDEX idx_jobs_company_id ON jobs (company_id)"),
+        ("jobs", "idx_jobs_dedup_hash", "CREATE INDEX idx_jobs_dedup_hash ON jobs (dedup_hash)"),
+        ("jobs", "idx_jobs_url_source", "CREATE INDEX idx_jobs_url_source ON jobs (url_source(255))"),
+        ("jobs", "idx_jobs_salary_range", "CREATE INDEX idx_jobs_salary_range ON jobs (salary_min, salary_max)"),
+        ("jobs", "idx_jobs_company_mode_created", "CREATE INDEX idx_jobs_company_mode_created ON jobs (company(120), work_mode, created_at DESC)"),
         ("jobs", "idx_jobs_moderation_status", "CREATE INDEX idx_jobs_moderation_status ON jobs (moderation_status, is_active, created_at DESC)"),
         ("jobs", "idx_jobs_enrichment", "CREATE INDEX idx_jobs_enrichment ON jobs (is_active, enriched_at, enrichment_version)"),
         ("jobs", "idx_jobs_link_check", "CREATE INDEX idx_jobs_link_check ON jobs (is_active, last_link_check_at)"),
         ("jobs", "ft_jobs_search", "CREATE FULLTEXT INDEX ft_jobs_search ON jobs (title, company, description_snippet)"),
         ("subscribers", "idx_subscribers_user_id", "CREATE INDEX idx_subscribers_user_id ON subscribers (user_id)"),
+        ("job_reactions", "uniq_job_react_user", "CREATE UNIQUE INDEX uniq_job_react_user ON job_reactions (job_id, user_id)"),
         ("blog_posts", "idx_blog_post_type_date", "CREATE INDEX idx_blog_post_type_date ON blog_posts (post_type, date DESC)"),
         ("sponsored_jobs", "idx_sponsored_jobs_job_id", "CREATE INDEX idx_sponsored_jobs_job_id ON sponsored_jobs (job_id)"),
     ]

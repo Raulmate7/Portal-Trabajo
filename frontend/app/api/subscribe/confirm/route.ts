@@ -3,6 +3,8 @@ import crypto from 'crypto';
 import pool from '@/lib/db';
 import { GDPR_SUPPRESSION_REASONS } from '@/lib/emailSync';
 import { verifyDoubleOptInToken } from '@/lib/doiToken';
+import { generateReportToken } from '@/lib/reportToken';
+import { sendTransactionalEmail } from '@/lib/emailSender';
 import { getClientIp, subscribeLimiter } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -24,6 +26,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const email = (searchParams.get('email') || '').trim().toLowerCase();
   const token = (searchParams.get('token') || '').trim();
+  const reportMode = (searchParams.get('report') || '').trim().toLowerCase();
 
   const check = verifyDoubleOptInToken(email, token);
   if (!check.valid) {
@@ -39,6 +42,7 @@ export async function GET(request: NextRequest) {
 
   const safeEmail = escapeHtmlAttr(email);
   const safeToken = escapeHtmlAttr(token);
+  const safeReportInput = reportMode === 'free' ? '<input type="hidden" name="report" value="free" />' : '';
   const html = `<!doctype html>
 <html lang="es">
 <head>
@@ -54,6 +58,7 @@ export async function GET(request: NextRequest) {
     <form method="POST" action="/api/subscribe/confirm">
       <input type="hidden" name="email" value="${safeEmail}" />
       <input type="hidden" name="token" value="${safeToken}" />
+      ${safeReportInput}
       <button type="submit" style="background:#4f46e5;color:#fff;border:0;border-radius:10px;padding:12px 24px;font-size:15px;font-weight:600;cursor:pointer;">Confirmar mi suscripción →</button>
     </form>
   </main>
@@ -79,15 +84,18 @@ export async function POST(request: NextRequest) {
 
   let email = '';
   let token = '';
+  let reportMode = '';
   const contentType = request.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
     const body = await request.json().catch(() => ({}));
     email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     token = typeof body?.token === 'string' ? body.token.trim() : '';
+    reportMode = typeof body?.report === 'string' ? body.report.trim().toLowerCase() : '';
   } else {
     const form = await request.formData().catch(() => null);
     email = form ? String(form.get('email') || '').trim().toLowerCase() : '';
     token = form ? String(form.get('token') || '').trim() : '';
+    reportMode = form ? String(form.get('report') || '').trim().toLowerCase() : '';
   }
 
   const check = verifyDoubleOptInToken(email, token);
@@ -127,6 +135,23 @@ export async function POST(request: NextRequest) {
       [email]
     );
     try {
+      const refLookup = await client.query(
+        'SELECT referred_by FROM subscribers WHERE email = $1 LIMIT 1',
+        [email]
+      );
+      const refEmail = String(refLookup.rows?.[0]?.referred_by || '').trim().toLowerCase();
+      if (refEmail && refEmail !== email) {
+        const countRes = await client.query(
+          'SELECT COUNT(*) AS total FROM subscribers WHERE referred_by = $1 AND is_active = TRUE',
+          [refEmail]
+        );
+        await client.query(
+          'UPDATE subscribers SET referrals_count = $1 WHERE email = $2',
+          [Number(countRes.rows?.[0]?.total || 0), refEmail]
+        );
+      }
+    } catch {}
+    try {
       await client.query(
         "INSERT INTO consent_audit_log (email_hash, action, policy_version, created_at) VALUES ($1, 'double_opt_in_confirmed', 'v2026.11', NOW())",
         [emailHash]
@@ -139,9 +164,24 @@ export async function POST(request: NextRequest) {
     client.release();
   }
 
+  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
+  if (reportMode === 'free') {
+    const summaryToken = generateReportToken(email, 'summary', `free_${emailHash.slice(0, 16)}`);
+    const downloadUrl = `${baseUrl}/api/checkout/report/download?token=${encodeURIComponent(summaryToken)}`;
+    await sendTransactionalEmail({
+      to: email,
+      from: process.env.EMAIL_FROM || 'Portal Trabajo IT <no-reply@portalempleoit.com>',
+      subject: 'Tu Informe Resumido de Mercado IT 2026 (PDF) — Portal Trabajo IT',
+      context: 'doi_free_report',
+      html: `<p>¡Correo confirmado! Aquí tienes tu descarga directa del resumen ejecutivo del Informe de Mercado IT 2026:</p><p><a href="${downloadUrl}">Descargar Informe Resumido PDF →</a></p>`,
+    }).catch(() => {});
+    if (contentType.includes('application/json')) {
+      return NextResponse.json({ success: true, confirmed: true, downloadUrl });
+    }
+    return NextResponse.redirect(`${baseUrl}/informe-mercado-it?token=${encodeURIComponent(summaryToken)}`, 303);
+  }
   if (contentType.includes('application/json')) {
     return NextResponse.json({ success: true, confirmed: true });
   }
-  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
   return NextResponse.redirect(`${baseUrl}/?confirmed=true`, 303);
 }

@@ -3,7 +3,8 @@ import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import SalaryReportView from '@/components/SalaryReportView';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
-import { TECH_DETAILS } from '@/lib/salarios';
+import { TECH_DETAILS, getTechSalaryTitleFilter } from '@/lib/salarios';
+import { computeSalaryStatsSummary } from '@/lib/salary';
 
 export const revalidate = 3600; // Cache de 1 hora (ISR)
 
@@ -17,73 +18,18 @@ async function getSalaryStatsForTech(techSlug: string) {
 
   const client = await pool.connect();
   try {
+    const titleFilter = getTechSalaryTitleFilter(techSlug, techInfo.label, 1);
     const sql = `
-      SELECT salary
+      SELECT salary, salary_min, salary_max, salary_currency
       FROM jobs
-      WHERE salary IS NOT NULL 
-        AND salary != 'Consultar'
-        AND salary != ''
-        AND title ILIKE $1
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
+        AND ${titleFilter.clause}
       LIMIT 500
     `;
-    const result = await client.query(sql, [`%${techInfo.label}%`]);
-    const rows = result.rows;
-
-    const salaries: number[] = [];
-
-    for (const row of rows) {
-      const salaryStr = (row.salary || '').toString();
-      const cleanStr = salaryStr.replace(/\./g, '').replace(/,/g, '.').replace(/\s/g, '');
-      const numbers = cleanStr.match(/\d+(\.\d+)?/g);
-      if (!numbers || numbers.length === 0) continue;
-
-      const parsedNums = numbers.map((n: string) => parseFloat(n)).filter((n: number) => !isNaN(n));
-
-      let val = 0;
-      if (parsedNums.length >= 2) {
-        val = (parsedNums[0] + parsedNums[1]) / 2;
-      } else if (parsedNums.length === 1) {
-        val = parsedNums[0];
-      }
-
-      // Convertir mensual a anual si es necesario
-      if (val > 0 && val < 5000) val = val * 12;
-
-      if (val >= 15000 && val <= 150000) {
-        salaries.push(Math.round(val));
-      }
-    }
-
-    if (salaries.length === 0) {
-      return {
-        count: 0,
-        average: null,
-        median: null,
-        min: null,
-        max: null,
-        p25: null,
-        p75: null,
-      };
-    }
-
-    salaries.sort((a, b) => a - b);
-
-    const average = Math.round(salaries.reduce((a, b) => a + b, 0) / salaries.length);
-    const median = salaries[Math.floor(salaries.length / 2)];
-    const min = salaries[0];
-    const max = salaries[salaries.length - 1];
-    const p25 = salaries[Math.floor(salaries.length * 0.25)];
-    const p75 = salaries[Math.floor(salaries.length * 0.75)];
-
-    return {
-      count: salaries.length,
-      average,
-      median,
-      min,
-      max,
-      p25,
-      p75,
-    };
+    const result = await client.query(sql, titleFilter.params);
+    return computeSalaryStatsSummary(result.rows, { minEur: 15000, maxEur: 180000 });
   } catch (error) {
     console.error(`Error calculating salary stats for ${techSlug}:`, error);
     return null;
@@ -92,17 +38,20 @@ async function getSalaryStatsForTech(techSlug: string) {
   }
 }
 
-async function getJobsForTech(techLabel: string) {
+async function getJobsForTech(techSlug: string, techLabel: string) {
   const client = await pool.connect();
   try {
+    const titleFilter = getTechSalaryTitleFilter(techSlug, techLabel, 1);
     const sql = `
       SELECT *
       FROM jobs
-      WHERE is_active = TRUE AND title ILIKE $1
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND ${titleFilter.clause}
       ORDER BY created_at DESC
       LIMIT 3
     `;
-    const result = await client.query(sql, [`%${techLabel}%`]);
+    const result = await client.query(sql, titleFilter.params);
     return result.rows;
   } catch (error) {
     console.error("Error fetching jobs for salary tech page:", error);
@@ -138,6 +87,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title,
     description,
+    robots: {
+      index: Boolean(stats && stats.count >= 5),
+      follow: true,
+    },
     alternates: {
       canonical: `${BASE_URL}/salarios/${techSlug}`,
     },
@@ -184,7 +137,7 @@ export default async function SalarioTechPage({ params }: Props) {
   }
 
   const stats = await getSalaryStatsForTech(techSlug);
-  const recentJobs = await getJobsForTech(techInfo.label);
+  const recentJobs = await getJobsForTech(techSlug, techInfo.label);
 
   const breadcrumbItems = [
     { label: 'Inicio', href: '/' },
@@ -192,31 +145,18 @@ export default async function SalarioTechPage({ params }: Props) {
     { label: techInfo.label }
   ];
 
-  // Datos salariales de referencia por si la base de datos local tiene pocas muestras
-  const avg = stats && stats.count > 0 ? stats.average : 42000;
-  const med = stats && stats.count > 0 ? stats.median : 40000;
-  const minVal = stats && stats.count > 0 ? stats.min : 24000;
-  const maxVal = stats && stats.count > 0 ? stats.max : 75000;
-  const p25Val = stats && stats.count > 0 ? stats.p25 : 32000;
-  const p75Val = stats && stats.count > 0 ? stats.p75 : 55000;
-  const totalCount = stats && stats.count > 0 ? stats.count : 45;
+  const hasSample = Boolean(stats && stats.count >= 3 && stats.average !== null);
+  const avg = hasSample && stats ? stats.average : null;
+  const med = hasSample && stats ? stats.median : null;
+  const minVal = hasSample && stats ? stats.min : null;
+  const maxVal = hasSample && stats ? stats.max : null;
+  const p25Val = hasSample && stats ? stats.p25 : null;
+  const p75Val = hasSample && stats ? stats.p75 : null;
+  const totalCount = stats?.count ?? 0;
 
-  const dynamicMarketText = `El desarrollo de software con especialización en ${techInfo.label} se mantiene como uno de los perfiles más buscados y estables en todo el territorio nacional. Con una retribución media estimada de ${formatEur(avg)} brutos anuales, la demanda se extiende a través de múltiples sectores y geografías. Las vacantes activas y el dinamismo general de las contrataciones sugieren que las empresas siguen valorando de manera prioritaria la experiencia en este ecosistema técnico.`;
-
-  const rangePercent = minVal && maxVal && avg
-    ? Math.round(((avg - minVal) / (maxVal - minVal)) * 100)
-    : 50;
-
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href ? `${BASE_URL}${item.href}` : undefined
-    }))
-  };
+  const dynamicMarketText = hasSample && avg !== null
+    ? `El desarrollo de software con especialización en ${techInfo.label} se mantiene como uno de los perfiles más buscados y estables en todo el territorio nacional. Con una retribución media verificada de ${formatEur(avg)} brutos anuales sobre ${totalCount} vacantes activas, la demanda se extiende a través de múltiples sectores y geografías.`
+    : `El desarrollo de software con especialización en ${techInfo.label} forma parte de los perfiles demandados en el mercado IT español. Actualmente contamos con ${totalCount} oferta${totalCount === 1 ? '' : 's'} activa${totalCount === 1 ? '' : 's'} con salario publicado (se requieren al menos 3 para mostrar percentiles estadísticos fiables).`;
 
   const faqJsonLd = {
     '@context': 'https://schema.org',
@@ -227,7 +167,9 @@ export default async function SalarioTechPage({ params }: Props) {
         name: `¿Cuál es el sueldo medio de un programador ${techInfo.label} en España?`,
         acceptedAnswer: {
           '@type': 'Answer',
-          text: `El sueldo medio de un programador ${techInfo.label} en España es de ${formatEur(avg)} brutos anuales, basado en las ofertas reales con salarios publicados recopiladas en nuestro portal.`
+          text: hasSample && avg !== null
+            ? `El sueldo medio de un programador ${techInfo.label} en España es de ${formatEur(avg)} brutos anuales, basado en ${totalCount} ofertas reales activas con salarios publicados recopiladas en nuestro portal.`
+            : `Actualmente no hay muestra suficiente (${totalCount} ofertas activas con salario público; mínimo 3) para calcular una media verificada de ${techInfo.label} en España.`
         }
       },
       {
@@ -235,7 +177,9 @@ export default async function SalarioTechPage({ params }: Props) {
         name: `¿Cuánto cobra un desarrollador ${techInfo.label} Junior en España?`,
         acceptedAnswer: {
           '@type': 'Answer',
-          text: `Un desarrollador ${techInfo.label} Junior (con menos de 2 años de experiencia) suele ganar en torno al percentil 25%, es decir, unos ${formatEur(p25Val)} brutos al año en España.`
+          text: hasSample && p25Val !== null
+            ? `Un desarrollador ${techInfo.label} Junior (con menos de 2 años de experiencia) suele ganar en torno al percentil 25%, es decir, unos ${formatEur(p25Val)} brutos al año en España.`
+            : `La banda Junior (percentil 25%) se calcula automáticamente en cuanto existan al menos 3 ofertas activas con salario publicado para ${techInfo.label}.`
         }
       },
       {
@@ -243,13 +187,15 @@ export default async function SalarioTechPage({ params }: Props) {
         name: `¿Cuál es el rango salarial para un desarrollador ${techInfo.label} Senior?`,
         acceptedAnswer: {
           '@type': 'Answer',
-          text: `Para perfiles Senior con más de 5 años de experiencia, los salarios de ${techInfo.label} suelen situarse a partir del percentil 75%, rondando los ${formatEur(p75Val)} brutos anuales, pudiendo superar los ${formatEur(maxVal)} en empresas que ofrecen trabajo remoto.`
+          text: hasSample && p75Val !== null && maxVal !== null
+            ? `Para perfiles Senior con más de 5 años de experiencia, los salarios de ${techInfo.label} suelen situarse a partir del percentil 75%, rondando los ${formatEur(p75Val)} brutos anuales, pudiendo superar los ${formatEur(maxVal)} en empresas que ofrecen trabajo remoto.`
+            : `La referencia Senior (percentil 75%) se publica cuando la muestra alcanza al menos 3 ofertas activas con retribución declarada.`
         }
       }
     ]
   };
 
-  const occupationJsonLd = {
+  const occupationJsonLd = hasSample && avg !== null ? {
     '@context': 'https://schema.org',
     '@type': 'Occupation',
     name: `Programador ${techInfo.label}`,
@@ -271,22 +217,20 @@ export default async function SalarioTechPage({ params }: Props) {
         percentile90: maxVal,
       },
     ],
-  };
+  } : null;
 
   return (
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }}
-      />
-      <script
-        type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }}
       />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(occupationJsonLd) }}
-      />
+      {occupationJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: safeJsonLdString(occupationJsonLd) }}
+        />
+      )}
       <SalaryReportView
         breadcrumbItems={breadcrumbItems}
         eyebrow={`ESTADÍSTICAS SALARIALES · ${techInfo.label.toUpperCase()}`}
@@ -299,6 +243,11 @@ export default async function SalarioTechPage({ params }: Props) {
         minVal={minVal}
         maxVal={maxVal}
         totalCount={totalCount}
+        sampleNote={
+          hasSample
+            ? `Calculado sobre ${totalCount} ofertas activas con salario publicado`
+            : `Muestra insuficiente (${totalCount} ofertas activas con sueldo; mínimo 3 requeridas para calcular estadísticas)`
+        }
         techLabel={techInfo.label}
         techSlug={techSlug}
         marketAnalysisTitle={`Análisis del mercado para ${techInfo.label}`}
@@ -308,30 +257,36 @@ export default async function SalarioTechPage({ params }: Props) {
         faqs={[
           {
             question: `¿Cuál es el sueldo medio de un programador ${techInfo.label} en España?`,
-            answer: (
+            answer: hasSample && avg !== null ? (
               <>
                 El sueldo medio bruto de un desarrollador {techInfo.label} se sitúa en los{' '}
                 <strong className="font-medium text-[var(--text-primary)]">{formatEur(avg)}</strong> brutos al año. Este valor varía en función de los años de experiencia y la ubicación.
               </>
+            ) : (
+              `Actualmente no hay suficientes ofertas activas con salario declarado (${totalCount}; mínimo 3) para mostrar una media verificada.`
             ),
           },
           {
             question: `¿Cuánto gana un desarrollador ${techInfo.label} Junior en España?`,
-            answer: (
+            answer: hasSample && p25Val !== null ? (
               <>
                 Los profesionales que inician su carrera en {techInfo.label} (0–2 años de experiencia) suelen percibir salarios en torno a{' '}
                 <strong className="font-medium text-[var(--text-primary)]">{formatEur(p25Val)}</strong> brutos anuales.
               </>
+            ) : (
+              `El percentil 25% estará disponible en cuanto existan al menos 3 ofertas activas con salario publicado para ${techInfo.label}.`
             ),
           },
           {
             question: `¿Cuánto cobra un desarrollador ${techInfo.label} Senior en España?`,
-            answer: (
+            answer: hasSample && p75Val !== null && maxVal !== null ? (
               <>
                 Los programadores {techInfo.label} Senior (+5 años de trayectoria) obtienen sueldos a partir de{' '}
                 <strong className="font-medium text-[var(--text-primary)]">{formatEur(p75Val)}</strong> brutos anuales, pudiendo alcanzar{' '}
                 <strong className="font-medium text-[var(--text-primary)]">{formatEur(maxVal)}</strong> en vacantes multinacionales o 100% remotas.
               </>
+            ) : (
+              `El percentil 75% estará disponible en cuanto la muestra alcance al menos 3 ofertas activas con salario publicado.`
             ),
           },
         ]}

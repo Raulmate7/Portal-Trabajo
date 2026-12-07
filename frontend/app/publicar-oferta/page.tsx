@@ -84,23 +84,27 @@ export default function PublicarOfertaPage() {
         </div>
       </section>
 
-      {/* Plan único gratuito de lanzamiento */}
+      {/* Modalidades de publicación alineadas con JOB_PRICING_PLANS */}
       <section id="planes" className="wrap py-6">
         <div className="ledger-card p-8 border-[var(--border-featured)] bg-[var(--bg-surface)]">
-          <span className="inline-block px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[var(--status-emerald)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
-            Fase de Lanzamiento · 100% Gratuito
-          </span>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <span className="inline-block px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[var(--status-emerald)] font-mono text-[13px] font-medium uppercase tracking-wider">
+              Plan Básico Gratuito (0€) · Planes Destacados desde 9€
+            </span>
+            <Link href="/precios" className="link-arrow text-[13px] font-medium">
+              Comparar todos los planes →
+            </Link>
+          </div>
           <h2 className="text-2xl font-medium text-[var(--text-primary)] mb-3">
-            Publica tu vacante sin coste
+            Publica gratis o destaca tu vacante con máxima visibilidad
           </h2>
           <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl mb-6 leading-relaxed">
-            Actualmente todas las publicaciones de empleo son <strong className="text-[var(--text-primary)] font-medium">totalmente gratuitas</strong> para priorizar el crecimiento de ofertas de calidad.
-            Cada envío pasa por una breve supervisión manual de nuestro equipo antes de activarse en el buscador.
+            Puedes publicar gratis con revisión editorial previa o elegir en el formulario un plan destacado (9€/15d, 19€/30d o 49€/30d + IVA) con activación instantánea y difusión prioritaria en newsletter y Telegram.
           </p>
           <div className="flex flex-wrap gap-3 text-[13px] text-[var(--text-primary)] font-mono">
-            <span className="px-3 py-1.5 rounded-[var(--r-sm)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">✓ Listado completo 30 días</span>
-            <span className="px-3 py-1.5 rounded-[var(--r-sm)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">✓ Revisión anti-spam &lt;24h</span>
-            <span className="px-3 py-1.5 rounded-[var(--r-sm)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">✓ Sin tarjeta ni compromisos</span>
+            <span className="px-3 py-1.5 rounded-[var(--r-sm)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">✓ Plan Básico: 0€ (revisión &lt;24h)</span>
+            <span className="px-3 py-1.5 rounded-[var(--r-sm)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">⭐ Destacados desde 9€ (+IVA)</span>
+            <span className="px-3 py-1.5 rounded-[var(--r-sm)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">✓ Factura fiscal automática RD 1619/2012</span>
           </div>
         </div>
       </section>

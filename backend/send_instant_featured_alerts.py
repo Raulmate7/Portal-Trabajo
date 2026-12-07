@@ -11,6 +11,8 @@ from datetime import datetime
 from dotenv import load_dotenv
 from logic.slug import get_job_slug
 from logic.privacy import mask_email
+from logic.legal import get_legal_footer_identity
+from logic.email_transport import EmailTransportClient
 from logic.tracking import build_track_click_url, build_track_open_url
 
 load_dotenv()
@@ -33,12 +35,13 @@ def generate_unsubscribe_link(email: str) -> str:
 
 def build_alert_email(email, job):
     """Construye el HTML para la alerta urgente de oferta destacada sanitizando variables."""
-    job_id, title, company, location, salary, category = job
-    safe_title = html_escape.escape(str(title or ''))
+    job_id, title, company, location, salary, category, title_es = job
+    display_title = title_es or title
+    safe_title = html_escape.escape(str(display_title or ''))
     safe_company = html_escape.escape(str(company or ''))
     safe_location = html_escape.escape(str(location or ''))
     category = category or 'Otros'
-    original_job_link = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company)}?utm_source=featured_alert&utm_medium=email&utm_campaign=instant_alert_{job_id}&utm_term={urllib.parse.quote(category)}&utm_content={job_id}"
+    original_job_link = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company, title_es=title_es)}?utm_source=featured_alert&utm_medium=email&utm_campaign=instant_alert_{job_id}&utm_term={urllib.parse.quote(category)}&utm_content={job_id}"
     campaign_id = f"instant_alert_{job_id}"
     job_link = build_track_click_url(BASE_URL, email, campaign_id, original_job_link)
     open_pixel_url = build_track_open_url(BASE_URL, email, campaign_id)
@@ -81,7 +84,7 @@ def build_alert_email(email, job):
             </div>
             <div style="background: #f9fafb; padding: 18px 16px; text-align: center; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; line-height: 1.5;">
                 <p style="margin: 0 0 4px 0;">
-                    <strong>Portal Trabajo IT</strong> · Alertas de empleo tech en España.<br>
+                    {get_legal_footer_identity()}<br>
                     Recibes este aviso porque solicitaste alertas de empleo destacadas en portalempleoit.com.
                 </p>
                 <p style="margin: 0;">
@@ -103,10 +106,6 @@ def send_instant_featured_alerts():
     print("===============================================")
     print("🚨 INICIANDO ENVÍO DE ALERTAS DESTACADAS INSTANTÁNEAS")
 
-    if not EMAIL_USER or not EMAIL_PASSWORD:
-        print("❌ Error: EMAIL_USER o EMAIL_PASSWORD no configurados en .env")
-        return
-
     # 1. Conectar a la base de datos
     try:
         conn = psycopg2.connect(os.getenv("DATABASE_URL"))
@@ -115,11 +114,13 @@ def send_instant_featured_alerts():
         print(f"❌ Error conectando a BD: {e}")
         return
 
-    # 2. Buscar ofertas destacadas no alertadas
+    # 2. Buscar ofertas destacadas activas, no expiradas y no alertadas (BACK-021 / BACK-022)
     cur.execute("""
-        SELECT id, title, company, location, salary, category 
+        SELECT id, title, company, location, salary, category, title_es 
         FROM jobs 
-        WHERE is_active = TRUE AND is_featured = TRUE AND last_instant_alert_sent_at IS NULL
+        WHERE is_active = TRUE AND is_featured = TRUE
+          AND (featured_expires_at IS NULL OR featured_expires_at > NOW())
+          AND last_instant_alert_sent_at IS NULL
         ORDER BY created_at DESC
     """)
     featured_jobs = cur.fetchall()
@@ -149,7 +150,7 @@ def send_instant_featured_alerts():
           )
           AND NOT EXISTS (
             SELECT 1 FROM users u
-            WHERE u.email = subscribers.email
+            WHERE u.id = subscribers.user_id
               AND u.email_notifications_enabled = FALSE
           )
     """)
@@ -162,21 +163,13 @@ def send_instant_featured_alerts():
         conn.close()
         return
 
-    # 4. Iniciar sesión SMTP
+    # 4. Inicializar transporte unificado (Resend + fallback SMTP por micro-lotes)
+    transport = EmailTransportClient(batch_size=50, conn=conn, cur=cur)
     try:
-        import ssl
-        ssl_ctx = ssl.create_default_context()
-        smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com")
-        smtp_port = int(os.getenv("SMTP_PORT", "587"))
-        if smtp_port == 465:
-            server = smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=30, context=ssl_ctx)
-        else:
-            server = smtplib.SMTP(smtp_host, smtp_port, timeout=30)
-            server.starttls(context=ssl_ctx)
-        server.login(EMAIL_USER, EMAIL_PASSWORD)
-        print(f"✅ Login en servidor SMTP ({smtp_host}:{smtp_port}) correcto.")
+        transport.ensure_ready()
+        print("✅ Transporte de correo inicializado correctamente.")
     except Exception as e:
-        print(f"❌ Error de inicio de sesión SMTP: {e}")
+        print(f"❌ Error de configuración de correo: {e}")
         cur.close()
         conn.close()
         return
@@ -184,51 +177,77 @@ def send_instant_featured_alerts():
     alerts_sent_total = 0
 
     for job in featured_jobs:
-        job_id, title, company, location, salary, category = job
-        title_lower = title.lower()
+        job_id, title, company, location, salary, category, title_es = job
+        display_title = title_es or title
+        title_lower = f"{title or ''} {title_es or ''}".lower()
         
         # Encontrar suscriptores con keywords coincidentes
         matching_emails = []
         for email, tech_keywords in subscribers:
+            wildcard_values = {"todas", "all", "cualquiera"}
             if tech_keywords and tech_keywords.strip():
-                keywords = [k.strip().lower() for k in tech_keywords.split(',') if k.strip()]
-                if any(kw in title_lower for kw in keywords):
+                keywords = [k.strip().lower() for k in tech_keywords.split(',') if k.strip() and k.strip().lower() not in wildcard_values]
+                if not keywords or any(kw in title_lower for kw in keywords):
                     matching_emails.append(email)
             else:
                 # Si el suscriptor no tiene preferencias, lo incluimos en ofertas de alta relevancia
                 matching_emails.append(email)
 
         if not matching_emails:
-            print(f"ℹ️ Ningún suscriptor coincide con la oferta: '{title}' — Marcando como enviada igualmente.")
+            print(f"ℹ️ Ningún suscriptor coincide con la oferta: '{display_title}' — Marcando como enviada igualmente.")
             cur.execute("UPDATE jobs SET last_instant_alert_sent_at = %s WHERE id = %s", (datetime.now(), job_id))
             conn.commit()
             continue
 
-        print(f"📣 Enviando alerta de '{title}' en '{company}' a {len(matching_emails)} suscriptores coincidentes...")
+        # Excluir suscriptores ya notificados por este job_id (idempotencia BACK-021)
+        cur.execute(
+            """
+            SELECT LOWER(subscriber_email)
+            FROM subscriber_job_notifications
+            WHERE job_id = %s AND channel = 'email_instant'
+            """,
+            (str(job_id),),
+        )
+        already_notified = {row[0] for row in (cur.fetchall() or []) if row and row[0]}
+        pending_emails = [em for em in matching_emails if em.strip().lower() not in already_notified]
+
+        if not pending_emails:
+            print(f"ℹ️ Todos los suscriptores compatibles ya habían recibido alerta para {job_id}.")
+            cur.execute("UPDATE jobs SET last_instant_alert_sent_at = %s WHERE id = %s", (datetime.now(), job_id))
+            conn.commit()
+            continue
+
+        print(f"📣 Enviando alerta de '{display_title}' en '{company}' a {len(pending_emails)} suscriptores...")
 
         job_sent_count = 0
-        for email in matching_emails:
+        for email in pending_emails:
             try:
                 html_body = build_alert_email(email, job)
                 unsubscribe_link = generate_unsubscribe_link(email)
-                
-                from logic.legal import sanitize_header
-                msg = MIMEMultipart()
-                msg['From'] = f"Portal Trabajo IT <{EMAIL_USER}>"
-                msg['To'] = email
-                msg['Subject'] = sanitize_header(f"🚨 ALERTA URGENTE: Oferta destacada de {title} en {company}")
-                msg['List-Unsubscribe'] = f"<mailto:contacto@portalempleoit.com?subject=unsubscribe>, <{unsubscribe_link}>"
-                msg['List-Unsubscribe-Post'] = "List-Unsubscribe=One-Click"
-                msg.attach(MIMEText(html_body, 'html'))
-                
-                server.send_message(msg)
-                alerts_sent_total += 1
-                job_sent_count += 1
+                subject = f"🚨 ALERTA URGENTE: Oferta destacada de {display_title} en {company}"
+                delivered = transport.send(
+                    to_email=email,
+                    subject=subject,
+                    html_body=html_body,
+                    unsubscribe_url=unsubscribe_link,
+                )
+                if delivered:
+                    cur.execute(
+                        """
+                        INSERT IGNORE INTO subscriber_job_notifications (subscriber_email, job_id, channel)
+                        VALUES (%s, %s, 'email_instant')
+                        """,
+                        (email.strip().lower(), str(job_id)),
+                    )
+                    conn.commit()
+                    alerts_sent_total += 1
+                    job_sent_count += 1
                 
             except Exception as e:
+                conn.rollback()
                 print(f"  ⚠️ Error enviando alerta a {mask_email(email)} para la oferta {job_id}: {e}")
 
-        # Actualizar timestamp en la oferta destacada solo si al menos un correo salió bien (BUG-049)
+        # Actualizar timestamp en la oferta destacada solo si al menos un correo salió bien o ya estaban notificados
         if job_sent_count > 0:
             cur.execute("UPDATE jobs SET last_instant_alert_sent_at = %s WHERE id = %s", (datetime.now(), job_id))
             conn.commit()
@@ -236,7 +255,7 @@ def send_instant_featured_alerts():
         else:
             print(f"⚠️ Ningún correo pudo enviarse para la oferta {job_id}; no se marca como alertada para reintentar.")
 
-    server.quit()
+    transport.close()
     cur.close()
     conn.close()
     print(f"🎉 Envío de alertas finalizado. Total enviadas: {alerts_sent_total}")

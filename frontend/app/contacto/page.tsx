@@ -3,7 +3,7 @@ import { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: 'Contacto | Portal Trabajo IT',
+  title: 'Contacto',
   description: 'Ponte en contacto con el equipo de Portal Trabajo IT para sugerencias, soporte o publicidad.',
   alternates: {
     canonical: '/contacto',
@@ -33,8 +33,8 @@ export default function ContactoPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-6">
           <div className="p-5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex flex-col justify-center">
             <span className="font-mono text-[13px] uppercase tracking-[0.04em] text-[var(--text-muted)] mb-1.5">Correo Electrónico</span>
-            <a 
-              href="mailto:contacto@portalempleoit.com" 
+            <a
+              href="mailto:contacto@portalempleoit.com"
               className="text-[var(--accent-primary)] hover:underline font-medium text-[15px] break-all min-h-[44px] flex items-center"
             >
               contacto@portalempleoit.com
@@ -44,10 +44,10 @@ export default function ContactoPage() {
 
           <div className="p-5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex flex-col justify-center">
             <span className="font-mono text-[13px] uppercase tracking-[0.04em] text-[var(--text-muted)] mb-1.5">Canal de Telegram</span>
-            <a 
-              href="https://t.me/PortalDeTrabajo" 
-              target="_blank" 
-              rel="noopener noreferrer" 
+            <a
+              href="https://t.me/PortalDeTrabajo"
+              target="_blank"
+              rel="noopener noreferrer"
               className="text-[var(--accent-primary)] hover:underline font-medium text-[15px] min-h-[44px] flex items-center"
             >
               @PortalDeTrabajo

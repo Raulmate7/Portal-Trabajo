@@ -5,14 +5,10 @@ import pool from '@/lib/db';
 import { getClientIp, userRegisterLimiter } from '@/lib/rate-limit';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 import { hashClientIp } from '@/lib/ipHash';
-import {
-  createAndPersistUserSession,
-  ensureUserAuthTables,
-  getUserSessionCookieName,
-  hashPassword,
-} from '@/lib/userAuth';
-import { syncEmailNotificationPreference } from '@/lib/emailSync';
+import { ensureUserAuthTables, hashPassword } from '@/lib/userAuth';
 import { sendTransactionalEmail } from '@/lib/emailSender';
+import { sanitizeNextUrl } from '@/lib/urlSafety';
+import { resolveReferrerEmailFromCookie } from '@/lib/referral';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +38,7 @@ const registerSchema = z.object({
   techKeywords: z.string().max(500).optional(),
   locationPref: z.string().max(100).optional(),
   frequency: z.enum(['daily', 'weekly']).optional(),
+  next: z.string().max(300).optional(),
   turnstileToken: z.string().optional(),
   'cf-turnstile-response': z.string().optional(),
 });
@@ -101,14 +98,20 @@ export async function POST(request: NextRequest) {
       const consentIpHash = hashClientIp(clientIp);
       const emailHash = crypto.createHash('sha256').update(cleanEmail).digest('hex');
 
+      const referredBy = resolveReferrerEmailFromCookie(
+        request.cookies.get('referrer_email')?.value,
+        cleanEmail
+      );
+
+      // CAND-004: No activar email_notifications_enabled hasta verificar el correo electrónico
       const insertRes = await client.query(
         `INSERT INTO users (
            uuid, email, password_hash, full_name, role, email_verified,
            email_notifications_enabled, email_consent_updated_at,
            privacy_policy_version, consent_ip_hash, session_version, last_login_at, is_active
          )
-         VALUES ($1, $2, $3, $4, $5, FALSE, $6, NOW(), 'v2026.11', $7, 1, NOW(), TRUE)`,
-        [userUuid, cleanEmail, passwordHash, data.fullName, data.role, data.wantsEmails, consentIpHash]
+         VALUES ($1, $2, $3, $4, $5, FALSE, FALSE, NOW(), 'v2026.11', $6, 1, NOW(), TRUE)`,
+        [userUuid, cleanEmail, passwordHash, data.fullName, data.role, consentIpHash]
       );
 
       let userId = Number((insertRes as any).insertId || 0);
@@ -117,36 +120,74 @@ export async function POST(request: NextRequest) {
         userId = Number(lookup.rows[0]?.id || 0);
       }
 
-      // SEC-2026-026: Solo activar suscripciones reales tras confirmar correo; antes solo emitir token de verificación
-      if (data.wantsEmails) {
-        await syncEmailNotificationPreference({
-          client,
-          userId,
-          email: cleanEmail,
-          enabled: false,
-          emailVerified: false,
-          clientIp,
-          action: 'register_pending_email_verification',
-          techKeywords: data.techKeywords,
-          locationPref: data.locationPref,
-          frequency: data.frequency,
-        });
+      // CAND-004: Guardar preferencias pendientes sin desactivar suscriptores previos ni perder tech/loc/frequency
+      const cleanTech = (data.techKeywords || 'todas').trim().slice(0, 500) || 'todas';
+      const cleanLoc = (data.locationPref || 'Remoto/España').trim().slice(0, 100) || 'Remoto/España';
+      const cleanFreq = data.frequency || 'weekly';
+      const techJson = JSON.stringify({
+        keywords: cleanTech.split(',').map((s) => s.trim()).filter(Boolean),
+        operator: 'OR',
+      });
+
+      const existingSub = await client.query(
+        'SELECT id, is_active, status FROM subscribers WHERE email = $1 LIMIT 1',
+        [cleanEmail]
+      );
+
+      if (existingSub.rows && existingSub.rows.length > 0) {
+        const subRow = existingSub.rows[0];
+        if (data.wantsEmails && !subRow.is_active && subRow.status !== 'erased') {
+          await client.query(
+            `UPDATE subscribers
+             SET user_id = $1, tech_keywords = $2, tech_keywords_json = $3,
+                 location_pref = $4, frequency = $5, status = 'pending_verification',
+                 referred_by = COALESCE(referred_by, $6)
+             WHERE id = $7`,
+            [userId, cleanTech, techJson, cleanLoc, cleanFreq, referredBy, subRow.id]
+          );
+        } else {
+          await client.query(
+            'UPDATE subscribers SET user_id = COALESCE(user_id, $1) WHERE id = $2',
+            [userId, subRow.id]
+          );
+        }
+      } else if (data.wantsEmails || referredBy) {
+        await client.query(
+          `INSERT INTO subscribers (
+             email, user_id, tech_keywords, tech_keywords_json, location_pref, frequency,
+             referred_by, source, is_active, status, created_at, consent_timestamp,
+             consent_ip_hash, consent_policy_version, marketing_accepted
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'account_register', FALSE, $8, NOW(), NOW(), $9, 'v2026.11', $10)`,
+          [
+            cleanEmail,
+            userId,
+            cleanTech,
+            techJson,
+            cleanLoc,
+            cleanFreq,
+            referredBy,
+            data.wantsEmails ? 'pending_verification' : 'account_only_no_email',
+            consentIpHash,
+            data.wantsEmails,
+          ]
+        );
       }
 
       const verifRawToken = crypto.randomBytes(32).toString('hex');
       const verifTokenHash = crypto.createHash('sha256').update(verifRawToken).digest('hex');
       const verifExpiresAt = Date.now() + 24 * 60 * 60 * 1000;
-      await client
-        .query(
-          `INSERT INTO user_email_verifications (token_hash, user_id, email, expires_at, created_at)
-           VALUES ($1, $2, $3, $4, NOW())`,
-          [verifTokenHash, userId, cleanEmail, verifExpiresAt]
-        )
-        .catch(() => {});
+      await client.query(
+        `INSERT INTO user_email_verifications (token_hash, user_id, email, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, NOW())`,
+        [verifTokenHash, userId, cleanEmail, verifExpiresAt]
+      );
 
       const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
-      const verifyUrl = `${baseUrl}/api/auth/verify-email?token=${encodeURIComponent(verifRawToken)}`;
-      await sendTransactionalEmail({
+      const safeNext = sanitizeNextUrl(data.next, '');
+      const nextQs = safeNext ? `&next=${encodeURIComponent(safeNext)}` : '';
+      const verifyUrl = `${baseUrl}/api/auth/verify-email?token=${encodeURIComponent(verifRawToken)}${nextQs}`;
+      const emailRes = await sendTransactionalEmail({
         to: cleanEmail,
         from: process.env.EMAIL_FROM || 'Portal Trabajo IT <no-reply@portalempleoit.com>',
         subject: 'Verifica tu correo en Portal Trabajo IT',
@@ -155,7 +196,7 @@ export async function POST(request: NextRequest) {
           <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px;">
             <h2 style="color: #4338ca; margin-top: 0;">Confirma tu correo electrónico</h2>
             <p style="color: #374151; font-size: 14px; line-height: 1.5;">
-              Gracias por registrarte en <strong>Portal Trabajo IT</strong>. Para verificar tu dirección de correo y habilitar tus alertas personalizadas, pulsa en el siguiente enlace (válido 24h):
+              Gracias por registrarte en <strong>Portal Trabajo IT</strong>. Para verificar tu dirección de correo y activar tu cuenta, pulsa en el siguiente enlace (válido 24h):
             </p>
             <p style="margin: 24px 0;">
               <a href="${verifyUrl}" style="background-color: #4f46e5; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold; display: inline-block;">
@@ -166,6 +207,20 @@ export async function POST(request: NextRequest) {
         `,
       });
 
+      if (!emailRes.sent) {
+        // Revertir usuario recién creado sin verificar para permitir reintento limpio si falla Resend
+        await client.query('DELETE FROM user_email_verifications WHERE user_id = $1', [userId]).catch(() => {});
+        await client.query("DELETE FROM subscribers WHERE user_id = $1 AND is_active = FALSE AND status IN ('pending_verification', 'account_only_no_email')", [userId]).catch(() => {});
+        await client.query('DELETE FROM users WHERE id = $1 AND email_verified = FALSE', [userId]).catch(() => {});
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'No pudimos enviar el correo de verificación en este momento. Inténtalo de nuevo en unos minutos.',
+          },
+          { status: 503 }
+        );
+      }
+
       try {
         await client.query(
           'INSERT INTO consent_audit_log (email_hash, action, policy_version, marketing_accepted, ip_hash, created_at) VALUES ($1, $2, $3, $4, $5, NOW())',
@@ -173,40 +228,17 @@ export async function POST(request: NextRequest) {
         );
       } catch {}
 
-      const session = await createAndPersistUserSession({
-        userId,
-        sessionVersion: 1,
-        rememberMe: true,
-        clientIp,
-        userAgent: request.headers.get('user-agent'),
-      });
-
-      const response = NextResponse.json(
+      await enforceRegisterMinLatency(startedAt);
+      // CAND-004: Respuesta y status idénticos a cuenta existente (sin emisión de sesión previa a verificar email)
+      return NextResponse.json(
         {
           success: true,
-          message: data.wantsEmails
-            ? 'Cuenta creada correctamente con las alertas de correo activadas.'
-            : 'Cuenta creada correctamente. No recibirás correos electrónicos promocionales ni alertas salvo que los actives en tu perfil.',
-          user: {
-            uuid: userUuid,
-            email: cleanEmail,
-            fullName: data.fullName,
-            role: data.role,
-            emailNotificationsEnabled: data.wantsEmails,
-          },
+          verificationRequired: true,
+          message:
+            'Si los datos proporcionados son válidos y el correo es elegible, recibirás un enlace de verificación en tu bandeja.',
         },
-        { status: 201 }
+        { status: 200 }
       );
-
-      response.cookies.set(getUserSessionCookieName(), session.token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        path: '/',
-        maxAge: session.maxAgeSeconds,
-      });
-
-      return response;
     } finally {
       client.release();
     }

@@ -5,10 +5,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
+import sys
+from pathlib import Path
 from typing import Literal, Optional
 
 import bleach
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 import build_seo_metrics
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
@@ -21,7 +24,9 @@ from agents.llm_router import (
 from agents.scout import trigger_internal_revalidate
 from logic.classifier import classify_job
 from logic.job_identity import infer_work_mode
-from logic.salary_parser import parse_salary
+from logic.salary_parser import parse_salary_eur
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
 ENRICHMENT_VERSION = 1
@@ -35,12 +40,19 @@ ALLOWED_SENIORITY = {"junior", "mid", "senior", "lead"}
 class EnrichedJobItem(BaseModel):
     id: str
     title_es: Optional[str] = Field(default=None, max_length=255)
+    description_snippet_es: Optional[str] = Field(default=None, max_length=600)
     skills: list[str] = Field(default_factory=list, max_length=10)
     work_mode: Optional[Literal["remote", "hybrid", "onsite"]] = None
     seniority_level: Optional[Literal["junior", "mid", "senior", "lead"]] = None
     normalized_city: Optional[str] = Field(default=None, max_length=80)
     salary_min_eur: Optional[int] = Field(default=None, ge=12000, le=300000)
     salary_max_eur: Optional[int] = Field(default=None, ge=12000, le=300000)
+
+    @model_validator(mode="after")
+    def _normalize_salary_order(self) -> "EnrichedJobItem":
+        if self.salary_min_eur is not None and self.salary_max_eur is not None and self.salary_min_eur > self.salary_max_eur:
+            self.salary_min_eur, self.salary_max_eur = self.salary_max_eur, self.salary_min_eur
+        return self
 
 
 class EnrichBatchResponse(BaseModel):
@@ -86,9 +98,9 @@ class EnricherAgent(BaseAgentRunner):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id, title, company, location, salary, salary_min, salary_max,
+                SELECT id, title, company, location, salary, salary_min, salary_max, salary_currency,
                        category, work_mode, skills_json, normalized_city, seniority_level,
-                       title_es, LEFT(COALESCE(description_snippet, ''), 800)
+                       title_es, description_snippet_es, LEFT(COALESCE(description_snippet, ''), 800)
                 FROM jobs
                 WHERE is_active = 1
                   AND (enriched_at IS NULL OR enrichment_version < %s)
@@ -121,12 +133,14 @@ class EnricherAgent(BaseAgentRunner):
                 salary_str,
                 s_min,
                 s_max,
+                s_curr,
                 category,
                 raw_mode,
                 raw_skills,
                 raw_city,
                 raw_seniority,
                 raw_title_es,
+                raw_desc_es,
                 snippet,
             ) = row
             jid = str(job_id)
@@ -152,12 +166,15 @@ class EnricherAgent(BaseAgentRunner):
                 det_mode = "remote" if det_city == "remoto" else "onsite"
 
             det_s_min, det_s_max = s_min, s_max
+            det_currency = s_curr
             if det_s_min is None and salary_str:
-                p_min, p_max, _curr = parse_salary(salary_str)
+                p_min, p_max, _curr = parse_salary_eur(salary_str)
                 if p_min and 12000 <= p_min <= 300000:
                     det_s_min = p_min
+                    det_currency = "EUR"
                 if p_max and 12000 <= p_max <= 300000:
                     det_s_max = p_max
+                    det_currency = "EUR"
 
             entry = {
                 "id": jid,
@@ -170,12 +187,14 @@ class EnricherAgent(BaseAgentRunner):
                 "seniority_level": det_seniority,
                 "normalized_city": det_city,
                 "title_es": raw_title_es,
+                "description_snippet_es": raw_desc_es,
                 "salary_min": det_s_min,
                 "salary_max": det_s_max,
+                "salary_currency": det_currency,
             }
             pre_items[jid] = entry
 
-            if _needs_llm_refinement(det_skills, det_mode, det_seniority, det_city, raw_title_es, title or ""):
+            if _needs_llm_refinement(det_skills, det_mode, det_seniority, det_city, raw_title_es, title or "") or (not raw_desc_es and raw_title_es):
                 needs_llm.append(entry)
 
         # Paso 2 (LLM rápido en lotes de hasta 5 ofertas)
@@ -184,6 +203,8 @@ class EnricherAgent(BaseAgentRunner):
         last_meta = None
         total_tok_in = 0
         total_tok_out = 0
+        needs_llm_ids = {str(item["id"]) for item in needs_llm}
+        llm_completed_ids: set[str] = set()
 
         sys_inst = (
             "Eres un extractor técnico de datos para un portal de empleo IT en España. "
@@ -206,7 +227,8 @@ class EnricherAgent(BaseAgentRunner):
             prompt = (
                 "Analiza estas ofertas IT y completa SOLO los campos deducibles (skills técnicas clave, "
                 "work_mode ['remote'|'hybrid'|'onsite'], seniority_level ['junior'|'mid'|'senior'|'lead'], "
-                "normalized_city slug en minúsculas si aplica, title_es natural en español y rango salarial EUR anual si aparece explícito):\n\n"
+                "normalized_city slug en minúsculas si aplica, title_es natural en español y description_snippet_es en español "
+                "conservando el prefijo '[Fuente: ...]' si la oferta original está en inglés, además de rango salarial EUR anual si aparece explícito):\n\n"
                 + "\n\n".join(blocks)
             )
 
@@ -217,13 +239,16 @@ class EnricherAgent(BaseAgentRunner):
                 system_instruction=sys_inst,
             )
             if parsed is None:
-                # Sin API key o cuotas agotadas: conservar preprocesado determinista sin fallar
+                # Sin API key o cuotas agotadas: conservar preprocesado determinista sin sellar enrichment_version=1
                 break
 
             llm_batches += 1
             last_meta = meta
             total_tok_in += meta.tokens_in
             total_tok_out += meta.tokens_out
+
+            for chunk_item in chunk:
+                llm_completed_ids.add(str(chunk_item["id"]))
 
             for llm_item in parsed.jobs:
                 target = pre_items.get(llm_item.id)
@@ -240,16 +265,30 @@ class EnricherAgent(BaseAgentRunner):
                     if clean_city:
                         target["normalized_city"] = clean_city
                 if llm_item.title_es and not target["title_es"]:
-                    target["title_es"] = bleach.clean(llm_item.title_es, tags=[], strip=True)[:255]
+                    clean_tes = bleach.clean(llm_item.title_es, tags=[], strip=True)[:255]
+                    if clean_tes.strip().lower() != (target["title"] or "").strip().lower():
+                        target["title_es"] = clean_tes
+                if llm_item.description_snippet_es and not target["description_snippet_es"]:
+                    clean_des = bleach.clean(llm_item.description_snippet_es, tags=[], strip=True)[:600]
+                    if clean_des.strip().lower() != (target["snippet"] or "").strip().lower():
+                        target["description_snippet_es"] = clean_des
                 if target["salary_min"] is None and llm_item.salary_min_eur:
                     target["salary_min"] = llm_item.salary_min_eur
+                    target["salary_currency"] = "EUR"
                 if target["salary_max"] is None and llm_item.salary_max_eur:
                     target["salary_max"] = llm_item.salary_max_eur
+                    target["salary_currency"] = "EUR"
 
-        # Persistir enriquecimiento en MySQL
+        # Persistir enriquecimiento en MySQL (solo marcar ENRICHMENT_VERSION si no necesitaba LLM o fue evaluado por el LLM)
         updated = 0
+        pending_llm_retry = 0
         with conn.cursor() as cur:
             for item in pre_items.values():
+                item_id = str(item["id"])
+                resolved = (item_id not in needs_llm_ids) or (item_id in llm_completed_ids)
+                version_to_store = ENRICHMENT_VERSION if resolved else 0
+                if not resolved:
+                    pending_llm_retry += 1
                 cur.execute(
                     """
                     UPDATE jobs
@@ -259,9 +298,11 @@ class EnricherAgent(BaseAgentRunner):
                         seniority_level = %s,
                         normalized_city = %s,
                         title_es = COALESCE(title_es, %s),
+                        description_snippet_es = COALESCE(description_snippet_es, %s),
                         salary_min = COALESCE(salary_min, %s),
                         salary_max = COALESCE(salary_max, %s),
-                        enriched_at = NOW(),
+                        salary_currency = COALESCE(NULLIF(%s, ''), salary_currency),
+                        enriched_at = IF(%s >= 1, NOW(), enriched_at),
                         enrichment_version = %s
                     WHERE id = %s
                     """,
@@ -272,9 +313,12 @@ class EnricherAgent(BaseAgentRunner):
                         item["seniority_level"],
                         item["normalized_city"],
                         item["title_es"],
+                        item["description_snippet_es"],
                         item["salary_min"],
                         item["salary_max"],
-                        ENRICHMENT_VERSION,
+                        item.get("salary_currency"),
+                        version_to_store,
+                        version_to_store,
                         item["id"],
                     ),
                 )
@@ -305,6 +349,21 @@ class EnricherAgent(BaseAgentRunner):
         if updated > 0:
             revalidated = trigger_internal_revalidate(["/", "/salarios", "/trabajos/informatica-tecnologia"])
 
+        messenger_triggered = False
+        if context.trigger_type == "event" and updated > 0:
+            try:
+                py_bin = str(BACKEND_DIR / "venv" / "bin" / "python3")
+                if not os.path.exists(py_bin):
+                    py_bin = sys.executable
+                subprocess.Popen(
+                    ["nice", "-n", "10", py_bin, "-m", "agents.cli", "--run", "messenger", "--trigger", "event"],
+                    cwd=str(BACKEND_DIR),
+                    start_new_session=True,
+                )
+                messenger_triggered = True
+            except Exception:
+                messenger_triggered = False
+
         return AgentRunResult(
             status="success",
             items_processed=len(rows),
@@ -314,9 +373,11 @@ class EnricherAgent(BaseAgentRunner):
                 "enriched_jobs": updated,
                 "llm_candidates": len(needs_llm),
                 "llm_batches": llm_batches,
+                "pending_llm_retry": pending_llm_retry,
                 "tokens_in": total_tok_in,
                 "tokens_out": total_tok_out,
                 "seo_metrics_updated": seo_metrics_updated,
                 "revalidated": revalidated,
+                "messenger_triggered": messenger_triggered,
             },
         )

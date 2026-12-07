@@ -76,6 +76,8 @@
   --text-primary: var(--p-ink);
   --text-secondary: var(--p-secondary);
   --text-muted: var(--p-muted);
+  --text-inverse: var(--p-inv-ink);
+  --text-muted-inverse: var(--p-inv-muted);
   --display-weight: 500;
   --display-tracking: -0.035em;
   --display-tracking-xl: -0.045em;
@@ -228,6 +230,7 @@ button, [role="button"], .chip, .tab {
 }
 
 /* Equal Edges Container, Grid & Reading Measure */
+@layer components {
 .wrap {
   width: min(100% - 2 * var(--gut), 1280px);
   margin-inline: auto;
@@ -372,6 +375,7 @@ button, [role="button"], .chip, .tab {
     border-color: var(--border-strong);
     box-shadow: var(--shadow-card-hover);
   }
+}
 }
 
 /* Persuade Hero One-Shot Entrance (/aaaDiseño3 + /aaaDiseño2 choreograph) */

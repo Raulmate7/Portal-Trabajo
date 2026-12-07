@@ -1,12 +1,16 @@
 import os
 import sys
 import psycopg2
+from datetime import datetime
 from dotenv import load_dotenv
 
 # Añadimos el directorio actual al path para importar el parseador de salarios
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-from logic.salary_parser import parse_salary
+from logic.salary_parser import parse_salary_eur, FX_TO_EUR
 from logic.runtime_paths import get_runtime_dir
+
+def _fmt_eur(amount: int) -> str:
+    return f"{amount:,}".replace(",", ".") + "€"
 
 load_dotenv()
 
@@ -61,16 +65,17 @@ def main():
         print("Ranking de tecnologías calculado.")
 
         # 3. Salarios medios por tecnología
-        cur.execute("SELECT title, description_snippet, salary, salary_min, salary_max, location FROM jobs WHERE is_active = TRUE AND salary IS NOT NULL AND salary != 'Consultar' AND salary != ''")
+        cur.execute("SELECT title, description_snippet, salary, salary_min, salary_max, salary_currency, location FROM jobs WHERE is_active = TRUE AND salary IS NOT NULL AND salary != 'Consultar' AND salary != ''")
         jobs_with_salary = cur.fetchall()
         
         tech_salaries = {t[0]: [] for t in TECHS}
-        for title, snippet, salary_str, s_min, s_max, location in jobs_with_salary:
+        for title, snippet, salary_str, s_min, s_max, s_curr, location in jobs_with_salary:
             val = None
             if s_min is not None and s_max is not None:
-                val = (float(s_min) + float(s_max)) / 2
+                fx = FX_TO_EUR.get(str(s_curr or "EUR").strip().upper(), 1.0)
+                val = ((float(s_min) + float(s_max)) / 2) * fx
             else:
-                p_min, p_max, _ = parse_salary(salary_str)
+                p_min, p_max, _ = parse_salary_eur(salary_str)
                 if p_min is not None and p_max is not None:
                     val = (p_min + p_max) / 2
             
@@ -140,7 +145,7 @@ def main():
         city_salary_stats = []
         for city_name, pattern in CITIES:
             city_salaries = []
-            for title, snippet, salary_str, s_min, s_max, location in jobs_with_salary:
+            for title, snippet, salary_str, s_min, s_max, s_curr, location in jobs_with_salary:
                 loc_lower = (location or '').lower()
                 is_match = False
                 if city_name == 'Remoto':
@@ -152,9 +157,10 @@ def main():
                 if is_match:
                     val = None
                     if s_min is not None and s_max is not None:
-                        val = (float(s_min) + float(s_max)) / 2
+                        fx = FX_TO_EUR.get(str(s_curr or "EUR").strip().upper(), 1.0)
+                        val = ((float(s_min) + float(s_max)) / 2) * fx
                     else:
-                        p_min, p_max, _ = parse_salary(salary_str)
+                        p_min, p_max, _ = parse_salary_eur(salary_str)
                         if p_min is not None and p_max is not None:
                             val = (p_min + p_max) / 2
                     if val is not None and val >= 15000 and val <= 150000:
@@ -172,9 +178,15 @@ def main():
         # 6. Escribir el informe a Markdown en directorio runtime (fuera del árbol Git)
         marketing_dir = get_runtime_dir('marketing')
         report_path = os.path.join(marketing_dir, 'informe_mercado_it.md')
+        meses_es = [
+            "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+            "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+        ]
+        now = datetime.now()
+        periodo_str = f"{meses_es[now.month - 1]} {now.year}"
         
         with open(report_path, 'w', encoding='utf-8') as f:
-            f.write("# 📊 Informe del Mercado Laboral IT en España — Junio 2026\n\n")
+            f.write(f"# 📊 Informe del Mercado Laboral IT en España — {periodo_str}\n\n")
             f.write(f"*Informe dinámico y automatizado basado en el análisis de **{total_active_jobs}** ofertas de empleo tecnológicas activas.*\n\n")
             f.write("---\n\n")
             
@@ -194,7 +206,7 @@ def main():
             f.write("| Tecnología | Muestra de Ofertas | Salario Medio | Mediana Salarial | Rango Mín/Máx Detectado |\n")
             f.write("|---|:---:|:---:|:---:|:---:|\n")
             for tech, cnt, avg_sal, med_sal, min_sal, max_sal in tech_salary_stats:
-                f.write(f"| **{tech}** | {cnt} | {avg_sal.toLocaleString if hasattr(avg_sal, 'toLocaleString') else f'{avg_sal:,}€'.replace(',', '.')} | {med_sal.toLocaleString if hasattr(med_sal, 'toLocaleString') else f'{med_sal:,}€'.replace(',', '.')} | {min_sal:,}€ - {max_sal:,}€ |\n".replace(',', '.'))
+                f.write(f"| **{tech}** | {cnt} | {_fmt_eur(avg_sal)} | {_fmt_eur(med_sal)} | {_fmt_eur(min_sal)} - {_fmt_eur(max_sal)} |\n")
             f.write("\n")
             
             # 6.3 Modalidades
@@ -213,7 +225,7 @@ def main():
             f.write("| Localidad / Ciudad | Ofertas con Salario | Salario Medio | Mediana Salarial |\n")
             f.write("|---|:---:|:---:|:---:|\n")
             for city, cnt, avg_sal, med_sal in city_salary_stats:
-                f.write(f"| **{city}** | {cnt} | {avg_sal:,}€ | {med_sal:,}€ |\n".replace(',', '.'))
+                f.write(f"| **{city}** | {cnt} | {_fmt_eur(avg_sal)} | {_fmt_eur(med_sal)} |\n")
             f.write("\n")
             
             f.write("---\n")

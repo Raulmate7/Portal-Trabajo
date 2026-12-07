@@ -1,36 +1,16 @@
 """
-Migración DDL: Agregar columnas stripe_customer_id y stripe_subscription_id
-a la tabla subscribers para trazabilidad y revocación canónica (VULN-32).
+[DEPRECATED] Script DDL heredado (BACK-042).
+Las columnas `stripe_customer_id` y `stripe_subscription_id` en `subscribers`
+se gestionan en `backend/consolidate_production_schema.py`.
 """
-import os
-import sys
-from dotenv import load_dotenv
 
-load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
-load_dotenv(os.path.join(os.path.dirname(__file__), '../frontend/.env.local'))
+from consolidate_production_schema import run_migration
 
-from db_helper import get_db_connection
 
 def add_stripe_columns():
-    print("🚀 Verificando/agregando columnas stripe_* a subscribers...")
-    statements = [
-        "ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS stripe_customer_id VARCHAR(255);",
-        "ALTER TABLE subscribers ADD COLUMN IF NOT EXISTS stripe_subscription_id VARCHAR(255);",
-        "CREATE INDEX IF NOT EXISTS idx_subscribers_stripe_sub ON subscribers (stripe_subscription_id);"
-    ]
-    try:
-        conn = get_db_connection()
-        with conn.cursor() as cursor:
-            for sql in statements:
-                try:
-                    cursor.execute(sql)
-                except Exception as stmt_err:
-                    print(f"Nota en statement: {stmt_err}")
-        conn.close()
-        print("✅ Columnas de Stripe en subscribers verificadas con éxito.")
-    except Exception as e:
-        print(f"ℹ️ Conexión directa a MySQL omitida o no disponible: {e}")
+    print("⚠️ [DEPRECATED] add_stripe_columns_to_subscribers.py ha sido sustituido por consolidate_production_schema.py.")
+    run_migration()
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     add_stripe_columns()
-

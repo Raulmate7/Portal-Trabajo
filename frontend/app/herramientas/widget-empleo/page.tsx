@@ -9,6 +9,7 @@ export default function WidgetGeneratorPage() {
   const [tech, setTech] = useState('python');
   const [city, setCity] = useState('madrid');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [copied, setCopied] = useState(false);
 
   const iframeCode = `<iframe src="${BASE_URL}/api/widget?tech=${tech}&city=${city}&theme=${theme}" width="100%" height="400" frameborder="0" style="border-radius:16px; border:1px solid #e2e8f0;"></iframe>`;
 
@@ -112,14 +113,19 @@ export default function WidgetGeneratorPage() {
           </div>
 
           <button
+            type="button"
             onClick={() => {
-              navigator.clipboard.writeText(iframeCode);
-              alert('Código de widget copiado al portapapeles.');
+              navigator.clipboard?.writeText(iframeCode).catch(() => {});
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 2500);
             }}
-            className="btn-primary w-full min-h-[44px] text-[14px]"
+            className="btn-primary w-full min-h-[44px] text-[14px] cursor-pointer"
           >
-            Copiar Código HTML
+            {copied ? 'Código copiado ✓' : 'Copiar Código HTML'}
           </button>
+          <p role="status" aria-live="polite" className="text-[13px] text-[var(--status-emerald)] text-center min-h-[20px] m-0">
+            {copied ? 'Código HTML del widget copiado al portapapeles.' : ''}
+          </p>
         </div>
 
       </div>

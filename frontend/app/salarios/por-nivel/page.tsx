@@ -4,6 +4,7 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 import AdBanner from '@/components/AdBanner';
 import { Metadata } from 'next';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { extractAnnualSalaryEur } from '@/lib/salary';
 
 export const revalidate = 3600; // Cache 1 hora
 
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
     canonical: `${BASE_URL}/salarios/por-nivel`,
   },
   openGraph: {
-    title: 'Salarios IT por Nivel de Experiencia [2026] | Portal Trabajo',
+    title: 'Salarios IT por Nivel de Experiencia [2026]',
     description: 'Tablas de retribución bruta anual en España clasificadas por senioridad y años de experiencia laboral en tecnología.',
     url: `${BASE_URL}/salarios/por-nivel`,
     images: [
@@ -38,9 +39,11 @@ async function getSalaryByLevelStats() {
   const client = await pool.connect();
   try {
     const sql = `
-      SELECT salary, title 
+      SELECT salary, salary_min, salary_max, salary_currency, title 
       FROM jobs 
-      WHERE is_active = TRUE AND salary IS NOT NULL AND salary != 'Consultar' AND salary != ''
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
     `;
     const res = await client.query(sql);
 
@@ -52,35 +55,20 @@ async function getSalaryByLevelStats() {
     };
 
     for (const row of res.rows) {
-      const salaryStr = (row.salary || '').toString();
-      const cleanStr = salaryStr.replace(/\./g, '').replace(/,/g, '.').replace(/\s/g, '');
-      const numbers = cleanStr.match(/\d+(\.\d+)?/g);
-      if (!numbers || numbers.length === 0) continue;
-
-      const parsedNums = numbers.map((n: string) => parseFloat(n)).filter((n: number) => !isNaN(n));
-      let val = 0;
-      if (parsedNums.length >= 2) {
-        val = (parsedNums[0] + parsedNums[1]) / 2;
-      } else if (parsedNums.length === 1) {
-        val = parsedNums[0];
-      }
-
-      if (val > 0 && val < 5000) val = val * 12;
-
-      if (val >= 12000 && val <= 150000) {
-        const roundedVal = Math.round(val);
+      const eur = extractAnnualSalaryEur(row, { minEur: 12000, maxEur: 180000 });
+      if (eur !== null) {
         const titleLower = (row.title || '').toLowerCase();
 
         if (titleLower.includes('junior') || titleLower.includes('trainee') || titleLower.includes('becario') || titleLower.includes('practicas')) {
-          levels.junior.push(roundedVal);
+          levels.junior.push(eur);
         } else if (titleLower.includes('senior') || titleLower.includes('sr') || titleLower.includes('lead') || titleLower.includes('architect') || titleLower.includes('principal')) {
           if (titleLower.includes('lead') || titleLower.includes('architect') || titleLower.includes('principal') || titleLower.includes('head')) {
-            levels.lead.push(roundedVal);
+            levels.lead.push(eur);
           } else {
-            levels.senior.push(roundedVal);
+            levels.senior.push(eur);
           }
         } else {
-          levels.mid.push(roundedVal);
+          levels.mid.push(eur);
         }
       }
     }
@@ -166,7 +154,7 @@ export default async function SalariosPorNivelPage() {
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
               GUÍA DE SALARIOS POR SENIORIDAD · ESPAÑA 2026
             </span>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               Salarios IT por nivel de experiencia
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">

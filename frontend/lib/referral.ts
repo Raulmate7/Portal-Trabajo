@@ -93,3 +93,29 @@ export function decryptReferralCode(code: string): string | null {
     return null;
   }
 }
+
+/**
+ * Resuelve la cookie referrer_email almacenada como código cifrado (ref_...) o correo legado.
+ */
+export function resolveReferrerEmailFromCookie(cookieVal: string | null | undefined, candidateEmail?: string): string | null {
+  if (!cookieVal || typeof cookieVal !== 'string') return null;
+  const trimmed = cookieVal.trim();
+  if (!trimmed) return null;
+
+  let resolved: string | null = null;
+  if (trimmed.startsWith('ref_')) {
+    resolved = decryptReferralCode(trimmed);
+  } else {
+    const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+    const clean = trimmed.toLowerCase();
+    if (clean.length <= 254 && EMAIL_REGEX.test(clean)) {
+      resolved = clean;
+    }
+  }
+
+  if (!resolved) return null;
+  if (candidateEmail && resolved === candidateEmail.trim().toLowerCase()) {
+    return null;
+  }
+  return resolved;
+}

@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -19,11 +20,13 @@ from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
 from agents.db import build_agent_database_url, cleanup_resolved_telegram_messages, record_agent_event
 from logic.telegram_admin import (
     ADMIN_TOPICS,
+    get_telegram_token,
     is_instant_group_delivery_enabled,
     resolve_admin_destination,
     resolve_topic_for_agent,
     send_telegram_admin_message,
     send_telegram_admin_message_with_id,
+    split_telegram_html_chunks,
 )
 
 
@@ -123,7 +126,7 @@ class MessengerAgent(BaseAgentRunner):
     """Gestiona Telegram Admin (12-20h + silencio nocturno salvo P0), comandos y canales activos."""
 
     agent_key = "messenger"
-    lock_ttl_seconds = 300
+    lock_ttl_seconds = 1200
     default_max_runs_per_day = 2000  # Polling continuo + triggers
 
     def _send_to_topic_with_ref(
@@ -383,15 +386,21 @@ class MessengerAgent(BaseAgentRunner):
                     cur.execute("SELECT 1 FROM agent_registry WHERE agent_key = %s LIMIT 1", (arg,))
                     exists = cur.fetchone() is not None
                 if exists:
-                    subprocess.Popen(
-                        [python_bin, "-m", "agents.cli", "--run", arg, "--trigger", "manual_telegram"],
-                        cwd=str(BACKEND_DIR),
-                        start_new_session=True,
+                    record_agent_event(
+                        context.conn,
+                        str(arg),
+                        "info",
+                        "manual_run_requested",
+                        f"Ejecución manual solicitada vía Telegram: {arg}",
+                        details={"source": "telegram_admin", "agent_key": str(arg)},
+                        run_id=context.run_id,
+                        requires_human_review=True,
+                        telegram_delivery="not_needed",
                     )
                     self._send_to_topic(
                         token,
                         admin_id,
-                        f"🚀 Lanzado <code>{html.escape(arg)}</code> en subproceso aislado.",
+                        f"🚀 Ejecución de <code>{html.escape(arg)}</code> encolada en el supervisor.",
                         chat_id_override=msg_chat_id,
                         thread_id_override=msg_thread_id,
                     )
@@ -406,12 +415,10 @@ class MessengerAgent(BaseAgentRunner):
                 handled += 1
 
         if max_update_id >= offset:
-            new_cfg = dict(context.config)
-            new_cfg["telegram_update_offset"] = max_update_id + 1
             with context.conn.cursor() as cur:
                 cur.execute(
-                    "UPDATE agent_registry SET config_json = %s WHERE agent_key = %s",
-                    (json.dumps(new_cfg), self.agent_key),
+                    "UPDATE agent_registry SET config_json = JSON_SET(COALESCE(config_json, JSON_OBJECT()), '$.telegram_update_offset', %s) WHERE agent_key = %s",
+                    (int(max_update_id + 1), self.agent_key),
                 )
 
         return handled
@@ -519,13 +526,15 @@ class MessengerAgent(BaseAgentRunner):
                     if thread_id is not None and topic_label
                     else "🔔 <b>Aviso · Oficina 24/7</b>"
                 )
-                for gkey in bucket["grouped_order"]:
+                for g_idx, gkey in enumerate(bucket["grouped_order"]):
                     sev, ag, ttl = gkey
                     group_ids = bucket["grouped_ev_ids"][gkey]
                     count = bucket["grouped"][gkey]
                     icon = "🔴" if sev == "error" else ("⚠️" if sev == "warn" else "ℹ️")
                     suffix = f" (×{count})" if count > 1 else ""
                     line = f"{icon} <code>{html.escape(ag)}</code>: {html.escape(ttl)}{suffix}"
+                    if g_idx > 0:
+                        time.sleep(0.15)
                     ok_send, sent_chat, sent_msg_id = _send_telegram_with_ref(
                         token,
                         target_chat_id,
@@ -552,18 +561,25 @@ class MessengerAgent(BaseAgentRunner):
                     suffix = f" (×{count})" if count > 1 else ""
                     digest_lines.append(f"{icon} <code>{html.escape(ag)}</code>: {html.escape(ttl)}{suffix}")
 
-                ok_send, sent_chat, sent_msg_id = _send_telegram_with_ref(
-                    token,
-                    target_chat_id,
-                    "\n".join(digest_lines),
-                    **kwargs_send,
-                )
-                if ok_send:
+                chunks = split_telegram_html_chunks("\n".join(digest_lines), max_len=3800)
+                bucket_ok = True
+                for c_idx, chunk_html in enumerate(chunks):
+                    if c_idx > 0:
+                        time.sleep(0.15)
+                    ok_send, sent_chat, sent_msg_id = _send_telegram_with_ref(
+                        token,
+                        target_chat_id,
+                        chunk_html,
+                        **kwargs_send,
+                    )
+                    if ok_send:
+                        if sent_chat and sent_msg_id is not None:
+                            sent_refs.append((bucket["ev_ids"], sent_chat, sent_msg_id))
+                    else:
+                        bucket_ok = False
+                        all_ok = False
+                if bucket_ok:
                     delivered_ev_ids.extend(bucket["ev_ids"])
-                    if sent_chat and sent_msg_id is not None:
-                        sent_refs.append((bucket["ev_ids"], sent_chat, sent_msg_id))
-                else:
-                    all_ok = False
 
         if delivered_ev_ids:
             delivery_state = "sent_immediate" if immediate else "sent_digest"
@@ -1003,7 +1019,7 @@ class MessengerAgent(BaseAgentRunner):
     def execute(self, context: AgentContext) -> AgentRunResult:
         now_madrid = datetime.now(MADRID_TZ)
         in_window = is_in_active_window(now_madrid)
-        token = os.getenv("TELEGRAM_TOKEN", "").strip()
+        token = get_telegram_token()
         admin_id = os.getenv("TELEGRAM_ADMIN_ID", "").strip()
 
         cmds = self._process_admin_commands(context, token, admin_id)

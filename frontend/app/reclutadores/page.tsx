@@ -25,7 +25,7 @@ export default function RecruitersLandingPage() {
         'name': '¿Cuánto cuesta publicar una oferta de empleo?',
         'acceptedAnswer': {
           '@type': 'Answer',
-          'text': 'Disponemos de un plan básico 100% gratuito para que puedas probar la plataforma. Si necesitas mayor visibilidad, contamos con planes destacados desde 19€ y 39€.'
+          'text': 'Disponemos de un plan básico 100% gratuito para que puedas probar la plataforma. Si necesitas mayor visibilidad, contamos con planes destacados desde 9€ (15 días), 19€ (Pro 30 días) y 49€ (Enterprise 30 días) + IVA.'
         }
       },
       {
@@ -41,7 +41,7 @@ export default function RecruitersLandingPage() {
         'name': '¿A qué canales se difunden las ofertas patrocinadas?',
         'acceptedAnswer': {
           '@type': 'Answer',
-          'text': 'Las ofertas patrocinadas y destacadas se publican en la web, se envían al canal de Telegram y se difunden en nuestras redes sociales (LinkedIn, Twitter y Mastodon) además del boletín semanal.'
+          'text': 'Las ofertas patrocinadas y destacadas se publican con prioridad en el portal y, según el plan elegido (Pro o Enterprise), se incluyen en nuestro canal de Telegram y boletín semanal para programadores.'
         }
       }
     ]
@@ -118,7 +118,7 @@ export default function RecruitersLandingPage() {
             <span className="font-mono text-[13px] text-[var(--accent-primary)] font-medium block mb-3">02 · ALCANCE</span>
             <h3 className="text-lg font-medium text-[var(--text-primary)] mb-2">Difusión Multicanal</h3>
             <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed">
-              No nos limitamos a mostrar tu vacante en la web. La publicamos en nuestro canal automatizado de Telegram, boletines por email específicos por tecnología y en nuestras cuentas de redes sociales.
+              No nos limitamos a mostrar tu vacante en la web. En planes Pro y Enterprise la difundimos en nuestro boletín semanal y en el canal de Telegram especializado por perfil técnico.
             </p>
           </div>
 

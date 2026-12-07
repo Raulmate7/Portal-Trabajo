@@ -1,12 +1,13 @@
+from urllib.parse import urljoin
 from bs4 import BeautifulSoup
-from logic.ssrf import safe_http_get
-from logic.tdm import is_scraping_allowed
+from logic.ssrf import is_safe_public_url, safe_http_get
+from logic.tdm import DEFAULT_USER_AGENT, is_scraping_allowed
 
 def get_jobfluent_jobs():
     print("💃 Bailando con JobFluent (Startups España)...")
     url = "https://www.jobfluent.com/es/empleos-startup-espana"
 
-    headers = {'User-Agent': 'PortalTrabajoITBot/1.0 (+https://portalempleoit.com/bot; bot@portalempleoit.com)'}
+    headers = {'User-Agent': DEFAULT_USER_AGENT}
 
     if not is_scraping_allowed(url):
         print("⛔ JobFluent bloqueado por robots.txt. Omitiendo.")
@@ -34,8 +35,13 @@ def get_jobfluent_jobs():
                 if not link_elem:
                     continue
 
+                href = str(link_elem.get('href') or '').strip()
                 title = link_elem.get_text(strip=True)
-                url_source = "https://www.jobfluent.com" + link_elem['href']
+                if not href or not title:
+                    continue
+                url_source = urljoin("https://www.jobfluent.com", href)
+                if not is_safe_public_url(url_source, resolve_dns=True):
+                    continue
 
                 company = "Startup"
                 comp_elem = offer.find('h4')

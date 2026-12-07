@@ -28,7 +28,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const queryParam = ''; // Para canonical
 
   return {
-    title: `${post.title} | Noticias Portal Empleo IT`,
+    title: post.title,
     description: post.excerpt,
     robots: {
       index: true,
@@ -178,12 +178,12 @@ export default async function NewsDetailPage({ params }: Props) {
     headline: post.title,
     description: post.excerpt,
     image: [
-      `${BASE_URL}/blog/${resolvedParams.slug}/opengraph-image`
+      `${BASE_URL}/noticias/${resolvedParams.slug}/opengraph-image`
     ],
     datePublished: new Date(post.date).toISOString(),
     dateModified: post.updatedAt ? new Date(post.updatedAt).toISOString() : new Date().toISOString(),
     author: {
-      '@type': 'Person',
+      '@type': /sistema|equipo|redacci[oó]n|podcast|editorial/i.test(post.author || '') ? 'Organization' : 'Person',
       name: post.author,
       url: `${BASE_URL}/sobre-nosotros`
     },

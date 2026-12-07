@@ -1,6 +1,6 @@
 import pool from '@/lib/db';
 import { NextRequest, NextResponse } from 'next/server';
-import { trackOpenLimiter, getClientIp } from '@/lib/rate-limit';
+import { execLocalRedisCommands, trackOpenLimiter, getClientIp } from '@/lib/rate-limit';
 import { verifyOpaqueTrackingToken, verifyTrackingSignature } from '@/lib/trackingAuth';
 
 export const dynamic = 'force-dynamic';
@@ -14,6 +14,31 @@ function cleanupRecentOpens(now: number) {
       recentOpens.delete(key);
     }
   }
+}
+
+async function isDuplicateOpen(dedupKey: string): Promise<boolean> {
+  const redisUrl = process.env.REDIS_URL;
+  if (redisUrl) {
+    try {
+      const res = await execLocalRedisCommands(redisUrl, [
+        ['SET', `email_open:dedup:${dedupKey}`, '1', 'EX', '60', 'NX'],
+      ]);
+      if (res && res[0] === null) return true;
+      if (res && res[0] === 'OK') return false;
+    } catch {
+      // Fallback en memoria si Redis no responde
+    }
+  }
+  const now = Date.now();
+  const lastOpen = recentOpens.get(dedupKey);
+  if (lastOpen && now - lastOpen <= OPEN_DEDUP_WINDOW_MS) {
+    return true;
+  }
+  recentOpens.set(dedupKey, now);
+  if (recentOpens.size > 2000) {
+    cleanupRecentOpens(now);
+  }
+  return false;
 }
 
 export async function GET(request: NextRequest) {
@@ -69,14 +94,8 @@ export async function GET(request: NextRequest) {
 
   if (isAuthorized && emailValid && campaignValid) {
     const dedupKey = `${email}:${campaign}`;
-    const now = Date.now();
-    const lastOpen = recentOpens.get(dedupKey);
-    if (lastOpen && now - lastOpen <= OPEN_DEDUP_WINDOW_MS) {
+    if (await isDuplicateOpen(dedupKey)) {
       return response;
-    }
-    recentOpens.set(dedupKey, now);
-    if (recentOpens.size > 2000) {
-      cleanupRecentOpens(now);
     }
 
     const client = await pool.connect();

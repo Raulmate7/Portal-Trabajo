@@ -17,8 +17,8 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const isEnglish = lang === 'en';
 
   const title = isEnglish
-    ? `IT and Programming Jobs in ${CITY_NAME}${isPaged ? ` - Page ${page}` : ''} [2026] | IT Job Portal`
-    : `Trabajo de Informática y Programación en ${CITY_NAME}${isPaged ? ` - Página ${page}` : ''} [2026] | Portal Trabajo IT`;
+    ? `IT and Programming Jobs in ${CITY_NAME}${isPaged ? ` - Page ${page}` : ''} [2026]`
+    : `Trabajo de Informática y Programación en ${CITY_NAME}${isPaged ? ` - Página ${page}` : ''} [2026]`;
 
   const description = isEnglish
     ? `Find the best IT and software development job offers in ${CITY_NAME}. Apply to active openings for React, Java, Python, DevOps, and more.${isPaged ? ` (Page ${page})` : ''}`
@@ -26,7 +26,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 
   const queryParam = isEnglish ? '?lang=en' : '';
   const metadata: Metadata = {
-    title,
+    title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     alternates: {
       canonical: `${BASE_URL}/trabajo-${CITY_SLUG}${queryParam}`,
@@ -62,10 +62,10 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 export default async function Page({ searchParams }: Props) {
   const resolvedSearchParams = await searchParams;
   return (
-    <CityLandingPage 
-      citySlug={CITY_SLUG} 
-      cityName={CITY_NAME} 
-      searchParams={resolvedSearchParams} 
+    <CityLandingPage
+      citySlug={CITY_SLUG}
+      cityName={CITY_NAME}
+      searchParams={resolvedSearchParams}
     />
   );
 }

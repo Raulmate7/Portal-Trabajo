@@ -1,3 +1,4 @@
+"""[DEPRECATED] BACK-042: Script histórico de migración PostgreSQL->MySQL sustituido por backend/consolidate_production_schema.py."""
 import sys
 import os
 if os.getenv("ALLOW_LEGACY_MIGRATION") != "true":

@@ -106,7 +106,7 @@ export default async function CuantoGanaRolPage({ params }: Props) {
           <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
             GUÍA SALARIAL ESPAÑA {new Date().getFullYear()}
           </span>
-          <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+          <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
             ¿Cuánto gana un {data.role.roleTitle} en España?
           </h1>
           <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0 max-w-3xl">

@@ -9,6 +9,7 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 import AuthorBox from '@/components/AuthorBox';
 import pool from '@/lib/db';
 import JobCard from '@/components/JobCard';
+import { computeSalaryStatsSummary } from '@/lib/salary';
 
 export const revalidate = 3600; // Cache por 1 hora
 
@@ -19,29 +20,43 @@ type Props = {
 async function getGlossaryTechData(tech: string) {
   const client = await pool.connect();
   try {
-    // 1. Obtener salario medio
+    const cleanTech = tech.toLowerCase().trim();
+    const modFilter = `(moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))`;
+    let matchCond = `(title ILIKE $1 OR category ILIKE $1)`;
+    let matchParam = `%${cleanTech}%`;
+
+    if (cleanTech === 'java') {
+      matchCond = `(title REGEXP $1 OR category ILIKE '%java%')`;
+      matchParam = '(^|[^a-zA-Z0-9])java([^a-zA-Z0-9]|$)';
+    } else if (cleanTech === 'go') {
+      matchCond = `(title REGEXP $1 OR category ILIKE '%go%')`;
+      matchParam = '(^|[^a-zA-Z0-9])(go|golang)([^a-zA-Z0-9]|$)';
+    }
+
     const salaryRes = await client.query(`
-      SELECT AVG((salary_min + salary_max) / 2) as avg_sal
+      SELECT salary, salary_min, salary_max, salary_currency
       FROM jobs
       WHERE is_active = TRUE
-        AND (title ILIKE $1 OR category ILIKE $1)
-        AND salary_min IS NOT NULL
-        AND salary_max IS NOT NULL
-        AND salary_min >= 12000
-        AND salary_max <= 150000
-    `, [`%${tech}%`]);
-    
-    // 2. Obtener 5 trabajos más recientes
+        AND ${modFilter}
+        AND ${matchCond}
+        AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
+      LIMIT 300
+    `, [matchParam]);
+
+    const summary = computeSalaryStatsSummary(salaryRes.rows, { minEur: 12000, maxEur: 180000 });
+
     const jobsRes = await client.query(`
-      SELECT * FROM jobs
+      SELECT id, title, title_es, company, location, url_source, salary, salary_min, salary_max, salary_currency, work_mode, category, created_at, description_snippet, is_featured
+      FROM jobs
       WHERE is_active = TRUE
-        AND (title ILIKE $1 OR category ILIKE $1)
+        AND ${modFilter}
+        AND ${matchCond}
       ORDER BY created_at DESC
       LIMIT 5
-    `, [`%${tech}%`]);
+    `, [matchParam]);
 
     return {
-      averageSalary: salaryRes.rows[0]?.avg_sal ? Math.round(parseFloat(salaryRes.rows[0].avg_sal)) : null,
+      averageSalary: summary.count >= 2 ? summary.average : null,
       jobs: jobsRes.rows
     };
   } catch (error) {
@@ -63,7 +78,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const item = GLOSSARY_TERMS.find((t) => t.slug === term);
 
   if (!item) {
-    return { title: 'Término no encontrado | Portal Trabajo IT' };
+    return { title: 'Término no encontrado' };
   }
 
   return {
@@ -71,11 +86,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: `${item.definition.slice(0, 150)}... Descubre qué significa este término y su relevancia en el mercado laboral informático.`,
     alternates: {
       canonical: `${BASE_URL}/glosario/${term}`,
-      languages: {
-        'es-ES': `${BASE_URL}/glosario/${term}`,
-        'en': `${BASE_URL}/en/glosario/${term}`,
-        'x-default': `${BASE_URL}/glosario/${term}`,
-      }
     },
     openGraph: {
       title: `¿Qué es ${item.term}? | Diccionario para Programadores`,
@@ -116,48 +126,33 @@ export default async function GlossaryDetailPage({ params }: Props) {
         type="application/ld+json" 
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(definedTermSchema) }} 
       />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: safeJsonLdString({
-            '@context': 'https://schema.org',
-            '@type': 'BreadcrumbList',
-            itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'Inicio', item: BASE_URL },
-              { '@type': 'ListItem', position: 2, name: 'Glosario IT', item: `${BASE_URL}/glosario` },
-              { '@type': 'ListItem', position: 3, name: item.term, item: `${BASE_URL}/glosario/${item.slug}` },
-            ],
-          }),
-        }}
-      />
 
       {/* Header */}
-      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
-        <div className="wrap">
-          <Link href="/glosario" className="inline-flex items-center gap-1.5 text-[var(--accent-primary)] hover:underline font-mono text-[13px] font-medium uppercase tracking-wider mb-4 min-h-[44px]">
-            ← Volver al Glosario
-          </Link>
-          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
-            {item.term}
-          </h1>
-          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl mb-4">
-            Definición técnica y relevancia del concepto en el empleo de tecnología en España.
-          </p>
-          <div className="flex flex-wrap items-center gap-4 font-mono text-[13px] text-[var(--text-muted)]">
-            <span>Actualizado: Hoy</span>
-            <span>·</span>
-            <span>Supervisor: <Link href="/sobre-nosotros" className="font-medium text-[var(--accent-primary)] hover:underline">Raúl M.</Link></span>
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Glosario', href: '/glosario' },
+            { label: item.term }
+          ]} />
+          <div>
+            <Link href="/glosario" className="inline-flex items-center gap-1.5 text-[var(--accent-primary)] hover:underline font-mono text-[13px] font-medium uppercase tracking-wider mb-3 min-h-[44px]">
+              ← Volver al Glosario
+            </Link>
+            <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
+              {item.term}
+            </h1>
+            <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl mb-4">
+              Definición técnica y relevancia del concepto en el empleo de tecnología en España.
+            </p>
+            <div className="flex flex-wrap items-center gap-4 font-mono text-[13px] text-[var(--text-muted)]">
+              <span>Actualizado: Hoy</span>
+              <span>·</span>
+              <span>Supervisor: <Link href="/sobre-nosotros" className="font-medium text-[var(--accent-primary)] hover:underline">Raúl M.</Link></span>
+            </div>
           </div>
         </div>
       </header>
-
-      <div className="wrap pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Glosario', href: '/glosario' },
-          { label: item.term }
-        ]} />
-      </div>
 
       <div className="wrap py-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         

@@ -11,7 +11,8 @@ from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from logic.slug import get_job_slug
 from logic.privacy import mask_email
-from logic.legal import build_unsubscribe_headers
+from logic.legal import build_unsubscribe_headers, get_legal_footer_identity
+from logic.email_transport import EmailTransportClient
 from logic.tracking import build_track_click_url, build_track_open_url
 
 load_dotenv()
@@ -47,12 +48,13 @@ def get_custom_udemy_link(tech_keywords):
 def get_onboarding_jobs(cur, tech_keywords):
     """Obtiene hasta 3 ofertas recientes que coincidan con las tecnologías del suscriptor."""
     params = []
-    sql = "SELECT id, title, company, location, salary, category FROM jobs WHERE is_active = TRUE"
+    sql = "SELECT id, title, company, location, salary, category, title_es FROM jobs WHERE is_active = TRUE"
     
     if tech_keywords and tech_keywords.strip():
-        keywords = [k.strip() for k in tech_keywords.split(',') if k.strip()]
+        wildcard_values = {"todas", "all", "cualquiera"}
+        keywords = [k.strip() for k in tech_keywords.split(',') if k.strip() and k.strip().lower() not in wildcard_values]
         if keywords:
-            keyword_conditions = " OR ".join([f"title ILIKE %s" for _ in keywords])
+            keyword_conditions = " OR ".join(["title ILIKE %s" for _ in keywords])
             sql += f" AND ({keyword_conditions})"
             params.extend([f"%{kw}%" for kw in keywords])
             
@@ -69,13 +71,14 @@ def build_welcome_email(email, tech_keywords, jobs):
     
     if jobs:
         for job in jobs:
-            job_id, title, company, location, salary, category = job
+            job_id, title, company, location, salary, category, title_es = job
             category = category or 'Otros'
-            title_esc = html.escape(str(title or ''))
+            display_title = title_es or title
+            title_esc = html.escape(str(display_title or ''))
             company_esc = html.escape(str(company or ''))
             location_esc = html.escape(str(location or ''))
             sal_text = f" | 💰 {html.escape(str(salary))}" if salary and salary not in ("Consultar", "") else ""
-            original_link = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company)}?utm_source=onboarding&utm_medium=email&utm_campaign=welcome_1&utm_term={urllib.parse.quote(category)}&utm_content={job_id}"
+            original_link = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company, title_es=title_es)}?utm_source=onboarding&utm_medium=email&utm_campaign=welcome_1&utm_term={urllib.parse.quote(category)}&utm_content={job_id}"
             job_link = build_track_click_url(BASE_URL, email, "welcome_email_1", original_link)
             jobs_html += f"""
             <div style="margin-bottom: 12px; padding: 12px; background: #f8faff; border-left: 4px solid #4f46e5; border-radius: 4px;">
@@ -125,7 +128,7 @@ def build_welcome_email(email, tech_keywords, jobs):
             </div>
             <div style="background: #f9fafb; padding: 18px 16px; text-align: center; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; line-height: 1.5;">
                 <p style="margin: 0 0 4px 0;">
-                    <strong>Portal Trabajo IT</strong> · Empleo tecnológico en España.<br>
+                    {get_legal_footer_identity()}<br>
                     Recibes este aviso informativo porque te suscribiste a las alertas de empleo en portalempleoit.com.
                 </p>
                 <p style="margin: 0;">
@@ -143,7 +146,7 @@ def build_welcome_email(email, tech_keywords, jobs):
     </html>
     """
 
-def build_resources_email(email, tech_keywords):
+def build_resources_email(email, tech_keywords, include_marketing: bool = False):
     """Construye el segundo email de onboarding con recursos de calculadora salarial y CV."""
     BOOTCAMP_LINK = get_custom_udemy_link(tech_keywords)
     CV_LINK = f"{BASE_URL}/recursos?utm_source=onboarding&utm_medium=email&utm_campaign=welcome_2"
@@ -158,6 +161,20 @@ def build_resources_email(email, tech_keywords):
     referidos_track = build_track_click_url(BASE_URL, email, "welcome_email_2", original_referidos_link)
     open_pixel_url_2 = build_track_open_url(BASE_URL, email, "welcome_email_2")
     open_pixel_html_2 = f'<img src="{open_pixel_url_2}" width="1" height="1" style="display:none;" alt="" />' if open_pixel_url_2 else ""
+
+    affiliate_html = ""
+    if include_marketing:
+        affiliate_html = f"""
+                <h3 style="color: #1e1b4b; margin-top: 24px; font-size: 16px;">🚀 Recursos formativos recomendados (Patrocinado)</h3>
+                <p style="font-size: 13.5px; color: #4b5563; margin-top: 0;">
+                    Si quieres reforzar tu stack técnico con cursos prácticos orientados a las demandas actuales del mercado:
+                </p>
+                <div style="text-align: center; margin: 16px 0;">
+                    <a href="{bootcamp_track}" style="display: inline-block; background: #f59e0b; color: #1f2937; padding: 8px 20px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 13px;">
+                        Ver Cursos Recomendados →
+                    </a>
+                </div>
+        """
     
     return f"""
     <html>
@@ -193,6 +210,8 @@ def build_resources_email(email, tech_keywords):
                     </a>
                 </div>
 
+                {affiliate_html}
+
                 <h3 style="color: #1e1b4b; margin-top: 24px; font-size: 16px;">👥 Programa de Referidos IT</h3>
                 <p style="font-size: 13.5px; color: #4b5563; margin-top: 0;">
                     ¿Te gusta nuestro portal? ¡Compártelo con tus compañeros! Si traes a <strong>3 referidos</strong>, todos obtendréis ventajas premium gratis y visibilidad destacada en el portal.
@@ -205,7 +224,7 @@ def build_resources_email(email, tech_keywords):
             </div>
             <div style="background: #f9fafb; padding: 18px 16px; text-align: center; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; line-height: 1.5;">
                 <p style="margin: 0 0 4px 0;">
-                    <strong>Portal Trabajo IT</strong> · Empleo tecnológico en España.<br>
+                    {get_legal_footer_identity()}<br>
                     Recibes este aviso informativo porque te suscribiste a las alertas de empleo en portalempleoit.com.
                 </p>
                 <p style="margin: 0;">
@@ -227,10 +246,6 @@ def run_onboarding():
     print("===============================================")
     print("📧 INICIANDO PROCESADO DE ONBOARDING AUTOMÁTICO")
 
-    if not EMAIL_USER or not EMAIL_PASSWORD:
-        print("❌ Error: EMAIL_USER o EMAIL_PASSWORD no configurados en el archivo .env")
-        return
-
     # 1. Conectar a Base de Datos
     try:
         conn = psycopg2.connect(os.getenv("DATABASE_URL"))
@@ -239,9 +254,9 @@ def run_onboarding():
         print(f"❌ Error conectando a BD: {e}")
         return
 
-    # 2. Obtener usuarios en onboarding_stage < 2 (activos, confirmados, no suprimidos, excluyendo avisos únicos)
+    # 2. Obtener usuarios en onboarding_stage < 2 (excluyendo avisos únicos y flujos puntuales, BACK-024)
     cur.execute("""
-        SELECT email, tech_keywords, onboarding_stage, onboarding_last_sent_at
+        SELECT email, tech_keywords, onboarding_stage, onboarding_last_sent_at, COALESCE(marketing_accepted, FALSE)
         FROM subscribers
         WHERE (onboarding_stage < 2 OR onboarding_stage IS NULL)
           AND email IS NOT NULL
@@ -249,13 +264,18 @@ def run_onboarding():
           AND is_active = TRUE
           AND confirmed_at IS NOT NULL
           AND (frequency IS NULL OR frequency != 'once')
+          AND (source IS NULL OR source NOT IN ('saved_jobs_reminder', 'streak_reminder'))
+          AND (tech_keywords IS NULL OR (
+              tech_keywords NOT LIKE 'origen:saved_jobs_reminder%%'
+              AND tech_keywords NOT LIKE 'origen:streak_reminder%%'
+          ))
           AND NOT EXISTS (
             SELECT 1 FROM email_suppression_list esl
             WHERE esl.email_hash = SHA2(LOWER(TRIM(subscribers.email)), 256)
           )
           AND NOT EXISTS (
             SELECT 1 FROM users u
-            WHERE u.email = subscribers.email
+            WHERE u.id = subscribers.user_id
               AND u.email_notifications_enabled = FALSE
           )
     """)
@@ -267,28 +287,20 @@ def run_onboarding():
         conn.close()
         return
 
-    # 3. Iniciar servidor SMTP
+    # 3. Inicializar transporte unificado (Resend + fallback SMTP por micro-lotes)
+    transport = EmailTransportClient(batch_size=50, conn=conn, cur=cur)
     try:
-        import ssl
-        ssl_ctx = ssl.create_default_context()
-        smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com")
-        smtp_port = int(os.getenv("SMTP_PORT", "587"))
-        if smtp_port == 465:
-            server = smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=30, context=ssl_ctx)
-        else:
-            server = smtplib.SMTP(smtp_host, smtp_port, timeout=30)
-            server.starttls(context=ssl_ctx)
-        server.login(EMAIL_USER, EMAIL_PASSWORD)
-        print(f"✅ Login en SMTP ({smtp_host}:{smtp_port}) correcto.")
+        transport.ensure_ready()
+        print("✅ Transporte de correo inicializado correctamente.")
     except Exception as e:
-        print(f"❌ Error al iniciar sesión en SMTP: {e}")
+        print(f"❌ Error de configuración de correo: {e}")
         conn.close()
         return
 
     welcome_sent = 0
     resources_sent = 0
 
-    for (email, tech_keywords, stage, last_sent) in subscribers:
+    for (email, tech_keywords, stage, last_sent, include_marketing) in subscribers:
         # Inicializar stage si es None
         current_stage = stage if stage is not None else 0
         
@@ -299,62 +311,52 @@ def run_onboarding():
                 jobs = get_onboarding_jobs(cur, tech_keywords)
                 html_body = build_welcome_email(email, tech_keywords, jobs)
                 unsubscribe_link = generate_unsubscribe_link(email)
-                
-                msg = MIMEMultipart()
-                msg['From'] = f"Portal Trabajo IT <{EMAIL_USER}>"
-                msg['To'] = email
-                msg['Subject'] = "¡Te damos la bienvenida a Portal Trabajo IT! 🚀"
-                for h_k, h_v in build_unsubscribe_headers(unsubscribe_link).items():
-                    msg[h_k] = h_v
-                msg.attach(MIMEText(html_body, 'html'))
-                
-                server.send_message(msg)
-                
-                # Actualizar base de datos
-                cur.execute("""
-                    UPDATE subscribers
-                    SET onboarding_stage = 1, onboarding_last_sent_at = %s
-                    WHERE email = %s
-                """, (datetime.now(), email))
-                conn.commit()
-                welcome_sent += 1
-                print(f"  ✅ Completado Email 1 para {mask_email(email)}")
-
-            # EMAIL 2: A los 4 días (stage = 1)
-            elif current_stage == 1:
-                # Comprobar si han pasado al menos 4 días (96 horas)
-                time_diff = datetime.now() - last_sent if last_sent else timedelta(days=5)
-                if time_diff >= timedelta(days=4):
-                    print(f"💌 Enviando Email 2 (Recursos y Salarios) a: {mask_email(email)}...")
-                    html_body = build_resources_email(email, tech_keywords)
-                    unsubscribe_link = generate_unsubscribe_link(email)
-                    
-                    msg = MIMEMultipart()
-                    msg['From'] = f"Portal Trabajo IT <{EMAIL_USER}>"
-                    msg['To'] = email
-                    msg['Subject'] = "💰 Recursos recomendados y calculadora de salarios en Portal Trabajo IT"
-                    for h_k, h_v in build_unsubscribe_headers(unsubscribe_link).items():
-                        msg[h_k] = h_v
-                    msg.attach(MIMEText(html_body, 'html'))
-                    
-                    server.send_message(msg)
-                    
-                    # Actualizar base de datos
+                delivered = transport.send(
+                    to_email=email,
+                    subject="¡Te damos la bienvenida a Portal Trabajo IT! 🚀",
+                    html_body=html_body,
+                    unsubscribe_url=unsubscribe_link,
+                )
+                if delivered:
                     cur.execute("""
                         UPDATE subscribers
-                        SET onboarding_stage = 2, onboarding_last_sent_at = %s
+                        SET onboarding_stage = 1, onboarding_last_sent_at = %s
                         WHERE email = %s
                     """, (datetime.now(), email))
                     conn.commit()
-                    resources_sent += 1
-                    print(f"  ✅ Completado Email 2 (Fin Onboarding) para {mask_email(email)}")
+                    welcome_sent += 1
+                    print(f"  ✅ Completado Email 1 para {mask_email(email)}")
+
+            # EMAIL 2: A los 4 días (stage = 1)
+            elif current_stage == 1:
+                time_diff = datetime.now() - last_sent if last_sent else timedelta(days=5)
+                if time_diff >= timedelta(days=4):
+                    print(f"💌 Enviando Email 2 (Recursos y Salarios) a: {mask_email(email)}...")
+                    html_body = build_resources_email(email, tech_keywords, include_marketing=bool(include_marketing))
+                    unsubscribe_link = generate_unsubscribe_link(email)
+                    delivered = transport.send(
+                        to_email=email,
+                        subject="💰 Recursos recomendados y calculadora de salarios en Portal Trabajo IT",
+                        html_body=html_body,
+                        unsubscribe_url=unsubscribe_link,
+                    )
+                    if delivered:
+                        cur.execute("""
+                            UPDATE subscribers
+                            SET onboarding_stage = 2, onboarding_last_sent_at = %s
+                            WHERE email = %s
+                        """, (datetime.now(), email))
+                        conn.commit()
+                        resources_sent += 1
+                        print(f"  ✅ Completado Email 2 (Fin Onboarding) para {mask_email(email)}")
                 else:
                     print(f"  ⏭️ {mask_email(email)} en etapa 1, pero aún no han pasado 4 días (pasaron {time_diff.days} días).")
 
         except Exception as e:
+            conn.rollback()
             print(f"❌ Error procesando onboarding de {mask_email(email)}: {e}")
 
-    server.quit()
+    transport.close()
     cur.close()
     conn.close()
     print(f"🎉 Onboarding terminado: {welcome_sent} bienvenidos, {resources_sent} recursos de salarios.")

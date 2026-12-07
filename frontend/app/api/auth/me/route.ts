@@ -10,6 +10,7 @@ import {
   createAndPersistUserSession,
   getCurrentUser,
   getUserSessionCookieName,
+  getUserSessionCookieOptions,
   hashPassword,
   USER_SESSION_COOKIE_NAME,
   verifyPassword,
@@ -49,17 +50,26 @@ export async function GET(request: NextRequest) {
     emailVerified: user?.emailVerified,
     adminSessionToken,
     trustedDeviceToken,
+    userAgent: request.headers.get('user-agent'),
   });
 
   if (!user) {
     const strict = request.nextUrl.searchParams.get('strict') === '1';
-    return NextResponse.json(
+    const rawUserCookie = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'user_session');
+    const res = NextResponse.json(
       { authenticated: false, user: null, showAdminShortcut },
       {
         status: strict ? 401 : 200,
         headers: { 'Cache-Control': 'private, no-store' },
       }
     );
+    if (rawUserCookie) {
+      const { name: _n, ...clearOpts } = getUserSessionCookieOptions(0);
+      for (const name of new Set([getUserSessionCookieName(), USER_SESSION_COOKIE_NAME])) {
+        res.cookies.set(name, '', clearOpts);
+      }
+    }
+    return res;
   }
 
   const client = await pool.connect();
@@ -67,7 +77,7 @@ export async function GET(request: NextRequest) {
     let subscriberPrefs: any = null;
     try {
       const subRes = await client.query(
-        `SELECT tech_keywords, location_pref, frequency, tech_keywords_json, referrals_count
+        `SELECT tech_keywords, location_pref, frequency, tech_keywords_json, referrals_count, is_premium, stripe_customer_id
          FROM subscribers
          WHERE email = $1
          LIMIT 1`,
@@ -76,16 +86,23 @@ export async function GET(request: NextRequest) {
       if (subRes.rows && subRes.rows.length > 0) {
         subscriberPrefs = subRes.rows[0];
       }
-    } catch {}
+    } catch { }
 
     let savedJobsCount = 0;
+    let savedJobIds: string[] = [];
     try {
       const savedRes = await client.query(
-        'SELECT COUNT(*) AS total FROM user_saved_jobs WHERE user_id = $1',
+        `SELECT u.job_id
+         FROM user_saved_jobs u
+         INNER JOIN jobs j ON j.id = u.job_id
+         WHERE u.user_id = $1
+         ORDER BY u.saved_at DESC
+         LIMIT 200`,
         [user.id]
       );
-      savedJobsCount = Number(savedRes.rows[0]?.total || 0);
-    } catch {}
+      savedJobIds = (savedRes.rows || []).map((r: any) => String(r.job_id));
+      savedJobsCount = savedJobIds.length;
+    } catch { }
 
     return NextResponse.json(
       {
@@ -99,6 +116,8 @@ export async function GET(request: NextRequest) {
           emailVerified: user.emailVerified,
           emailNotificationsEnabled: user.emailNotificationsEnabled,
           emailConsentUpdatedAt: user.emailConsentUpdatedAt,
+          isPremium: Boolean(subscriberPrefs?.is_premium),
+          hasBillingPortal: Boolean(subscriberPrefs?.stripe_customer_id),
         },
         preferences: subscriberPrefs || {
           tech_keywords: '',
@@ -108,6 +127,7 @@ export async function GET(request: NextRequest) {
           referrals_count: 0,
         },
         savedJobsCount,
+        savedJobIds,
       },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );
@@ -132,6 +152,15 @@ export async function PATCH(request: NextRequest) {
   }
 
   const data = parsed.data;
+  if (data.emailNotificationsEnabled === true && !user.emailVerified) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: 'Debes verificar tu correo electrónico antes de activar las notificaciones por email.',
+      },
+      { status: 403 }
+    );
+  }
   const clientIp = getClientIp(request);
   const client = await pool.connect();
 
@@ -220,8 +249,8 @@ export async function PATCH(request: NextRequest) {
           data.emailNotificationsEnabled === true
             ? 'profile_opt_in_emails'
             : data.emailNotificationsEnabled === false
-            ? 'profile_opt_out_emails'
-            : 'profile_update_alert_preferences',
+              ? 'profile_opt_out_emails'
+              : 'profile_update_alert_preferences',
         techKeywords: data.techKeywords,
         locationPref: data.locationPref,
         frequency: data.frequency,
@@ -236,13 +265,8 @@ export async function PATCH(request: NextRequest) {
     });
 
     if (rotatedSessionToken) {
-      response.cookies.set(getUserSessionCookieName(), rotatedSessionToken.token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        path: '/',
-        maxAge: rotatedSessionToken.maxAgeSeconds,
-      });
+      const { name, ...cookieOpts } = getUserSessionCookieOptions(rotatedSessionToken.maxAgeSeconds);
+      response.cookies.set(name, rotatedSessionToken.token, cookieOpts);
     }
 
     return response;
@@ -311,18 +335,15 @@ export async function DELETE(request: NextRequest) {
       success: true,
       message: 'Tu cuenta y datos personales han sido eliminados de forma permanente.',
     });
+    const { name: _n, ...clearSessionOpts } = getUserSessionCookieOptions(0);
     for (const name of new Set([getUserSessionCookieName(), USER_SESSION_COOKIE_NAME])) {
-      response.cookies.set(name, '', {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        path: '/',
-        maxAge: 0,
-      });
+      response.cookies.set(name, '', clearSessionOpts);
     }
+    response.cookies.set('portal_streak_sig', '', clearSessionOpts);
+    response.cookies.set('referrer_email', '', clearSessionOpts);
     return response;
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK').catch(() => { });
     console.error('Error en DELETE /api/auth/me:', error);
     return NextResponse.json(
       { success: false, error: 'Error interno al eliminar la cuenta.' },

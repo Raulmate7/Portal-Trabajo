@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
+import { extractAnnualSalaryEur } from '@/lib/salary';
 
 export const alt = 'Comparativa de Mercado IT en España';
 export const size = {
@@ -34,48 +35,49 @@ async function getEntityMetrics(rawKey: string) {
 
   const client = await pool.connect();
   try {
-    const cond = isCity
-      ? `(location ILIKE $1 OR title ILIKE $2)`
-      : `(title ILIKE $1 OR description_snippet ILIKE $2)`;
+    const modFilter = `(moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))`;
+    let cond = '';
+    let filterParams: string[] = [];
+
+    if (isCity) {
+      cond = `(location ILIKE $1 OR title ILIKE $2)`;
+      filterParams = [pattern, pattern];
+    } else if (key === 'go') {
+      cond = `(title REGEXP $1 OR description_snippet REGEXP $2)`;
+      filterParams = ['(^|[^a-zA-Z0-9])(go|golang)([^a-zA-Z0-9]|$)', '(^|[^a-zA-Z0-9])(go|golang)([^a-zA-Z0-9]|$)'];
+    } else if (key === 'java') {
+      cond = `(title REGEXP $1 OR description_snippet REGEXP $2)`;
+      filterParams = ['(^|[^a-zA-Z0-9])java([^a-zA-Z0-9]|$)', '(^|[^a-zA-Z0-9])java([^a-zA-Z0-9]|$)'];
+    } else {
+      cond = `(title ILIKE $1 OR description_snippet ILIKE $2)`;
+      filterParams = [pattern, pattern];
+    }
 
     const res = await client.query(
       `SELECT
          COUNT(*) AS total,
          SUM(CASE WHEN location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' THEN 1 ELSE 0 END) AS remote_cnt
        FROM jobs
-       WHERE is_active = TRUE AND ${cond}`,
-      [pattern, pattern]
+       WHERE is_active = TRUE AND ${modFilter} AND ${cond}`,
+      filterParams
     );
     const total = parseInt(res.rows[0]?.total || '0', 10);
     const remoteCnt = parseInt(res.rows[0]?.remote_cnt || '0', 10);
     const remotePct = total > 0 ? Math.round((remoteCnt / total) * 100) : 0;
 
     const salRes = await client.query(
-      `SELECT salary_min, salary_max, salary
+      `SELECT salary_min, salary_max, salary_currency, salary
        FROM jobs
-       WHERE is_active = TRUE AND ${cond}
+       WHERE is_active = TRUE AND ${modFilter} AND ${cond}
          AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
        LIMIT 150`,
-      [pattern, pattern]
+      filterParams
     );
 
     const salaries: number[] = [];
     for (const r of salRes.rows) {
-      let val = 0;
-      const sMin = r.salary_min ? Number(r.salary_min) : 0;
-      const sMax = r.salary_max ? Number(r.salary_max) : 0;
-      if (sMin > 0 && sMax >= sMin) val = (sMin + sMax) / 2;
-      else if (sMin > 0) val = sMin;
-      else {
-        const clean = (r.salary || '').toString().replace(/\./g, '').replace(/,/g, '.').replace(/\s/g, '');
-        const nums = clean.match(/\d+(\.\d+)?/g);
-        if (!nums) continue;
-        const parsed = nums.map((n: string) => parseFloat(n)).filter((n: number) => !isNaN(n));
-        if (parsed.length >= 2) val = (parsed[0] + parsed[1]) / 2;
-        else if (parsed.length === 1) val = parsed[0];
-      }
-      if (val > 0 && val < 5000) val *= 12;
-      if (val >= 15000 && val <= 150000) salaries.push(Math.round(val));
+      const eur = extractAnnualSalaryEur(r, { minEur: 15000, maxEur: 180000 });
+      if (eur !== null) salaries.push(eur);
     }
     const avgSalary = salaries.length > 0 ? Math.round(salaries.reduce((a, b) => a + b, 0) / salaries.length) : 41000;
     return { label, total, remotePct, avgSalary };

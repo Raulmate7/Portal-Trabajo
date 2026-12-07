@@ -5,11 +5,13 @@ import AdBanner from "@/components/AdBanner";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import StickyDesktopAd from "@/components/StickyDesktopAd";
 import Link from "next/link";
+import { cache } from "react";
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import ShareButton from "@/components/ShareButton";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { getJobSlug, slugify } from "@/lib/slug";
+import { extractAnnualSalaryEur } from "@/lib/salary";
 import CompanyReviewForm from "@/components/CompanyReviewForm";
 import ReportReviewModal from "@/components/ReportReviewModal";
 import { getCompanyReviews } from "@/app/actions";
@@ -26,6 +28,11 @@ interface Job {
   category?: string | null;
   created_at: string;
   salary?: string | null;
+  salary_min?: number | null;
+  salary_max?: number | null;
+  salary_currency?: string | null;
+  work_mode?: string | null;
+  is_featured?: boolean | number | null;
   title_es?: string | null;
 }
 
@@ -85,30 +92,50 @@ const categoryNamesEn: Record<string, string> = {
   'otros': 'Other Roles'
 };
 
-async function getAllJobsByCompany(companySlug: string) {
+const getAllJobsByCompany = cache(async (companySlug: string) => {
   const client = await pool.connect();
   try {
-    // 1. Obtener todas las empresas distintas que tienen ofertas activas
-    const resCompanies = await client.query(
-      "SELECT DISTINCT company FROM jobs WHERE is_active = TRUE AND company IS NOT NULL AND company != 'Desconocida'"
-    );
-    
-    // 2. Encontrar la empresa cuyo slug coincide con el buscado en JS
-    const targetCompany = resCompanies.rows.find(
-      (row: any) => slugify(row.company) === companySlug
-    );
-    
-    if (!targetCompany) {
+    let matchedCompany: string | null = null;
+    try {
+      const compRes = await client.query(
+        "SELECT canonical_name AS name FROM companies WHERE slug = $1 LIMIT 1",
+        [companySlug]
+      );
+      if (compRes.rows.length > 0 && compRes.rows[0].name) {
+        matchedCompany = compRes.rows[0].name;
+      }
+    } catch {
+      // companies table lookup fallback below
+    }
+
+    if (!matchedCompany) {
+      const resCompanies = await client.query(
+        `SELECT DISTINCT company FROM jobs
+         WHERE is_active = TRUE
+           AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+           AND company IS NOT NULL
+           AND LOWER(TRIM(company)) NOT IN ('desconocida', 'startup', 'confidencial', 'confidential', 'n/a', 'unknown', 'empresa', '')`
+      );
+      const targetCompany = resCompanies.rows.find(
+        (row: any) => slugify(row.company) === companySlug
+      );
+      matchedCompany = targetCompany?.company || null;
+    }
+
+    if (!matchedCompany) {
       return [];
     }
 
-    // 3. Consultar las ofertas usando el nombre exacto de la empresa
     const sql = `
-      SELECT * FROM jobs 
-      WHERE is_active = TRUE AND company = $1
+      SELECT id, title, title_es, company, location, url_source, description_snippet, category, created_at, salary, salary_min, salary_max, salary_currency, work_mode, is_featured
+      FROM jobs
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND LOWER(company) = LOWER($1)
       ORDER BY created_at DESC
+      LIMIT 500
     `;
-    const res = await client.query(sql, [targetCompany.company]);
+    const res = await client.query(sql, [matchedCompany]);
     return res.rows as Job[];
   } catch (error) {
     console.error("Error cargando ofertas de la empresa:", error);
@@ -116,7 +143,7 @@ async function getAllJobsByCompany(companySlug: string) {
   } finally {
     client.release();
   }
-}
+});
 
 function calculateCompanyStats(jobs: Job[]) {
   let countWithSalary = 0;
@@ -124,32 +151,15 @@ function calculateCompanyStats(jobs: Job[]) {
   let remoteCount = 0;
 
   for (const job of jobs) {
-    const text = `${job.title} ${job.location} ${job.description_snippet || ''}`.toLowerCase();
+    const text = `${job.title} ${job.location} ${job.work_mode || ''} ${job.description_snippet || ''}`.toLowerCase();
     if (text.includes('remoto') || text.includes('teletrabajo') || text.includes('remote')) {
       remoteCount++;
     }
 
-    if (job.salary) {
-      const cleanStr = job.salary.replace(/\./g, '').replace(/\s/g, '');
-      const numbers = cleanStr.match(/\d+/g);
-      if (numbers && numbers.length > 0) {
-        const parsedNums = numbers.map((n: string) => parseInt(n));
-        let val = 0;
-        if (parsedNums.length >= 2) {
-          val = (parsedNums[0] + parsedNums[1]) / 2;
-        } else {
-          val = parsedNums[0];
-        }
-
-        if (val > 0 && val < 5000) {
-          val = val * 12;
-        }
-
-        if (val >= 12000 && val <= 150000) {
-          sumSalary += val;
-          countWithSalary++;
-        }
-      }
+    const eur = extractAnnualSalaryEur(job, { minEur: 12000, maxEur: 180000 });
+    if (eur !== null) {
+      sumSalary += eur;
+      countWithSalary++;
     }
   }
 
@@ -221,7 +231,7 @@ function generateCompanyEditorial(companyName: string, stats: any, techStack: st
       ? `usually search for professionals with mastery of technologies like ${techStack.join(', ')}` 
       : 'offers opportunities across different technologies and engineering areas';
 
-    return `Working at ${companyName} represents a solid choice in today's tech market. According to vacancies analyzed recently on our platform, the organization stands out for ${remoteText}. In terms of compensation, ${remoteText}. Their recruitment processes ${techText}. This information is analyzed and updated regularly to reflect the reality of the company's hiring.`;
+    return `Working at ${companyName} represents a solid choice in today's tech market. According to vacancies analyzed recently on our platform, the organization stands out for ${remoteText}. In terms of compensation, ${salaryText}. Their recruitment processes ${techText}. This information is analyzed and updated regularly to reflect the reality of the company's hiring.`;
   }
 
   const remoteText = stats.remoteRatio > 50 
@@ -253,7 +263,9 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   
   if (!allJobs || allJobs.length === 0) {
     return {
-      title: isEnglish ? 'Company not found | IT Job Portal' : 'Empresa no encontrada | Portal Trabajo',
+      title: isEnglish
+        ? { absolute: 'Company not found | IT Job Portal' }
+        : 'Empresa no encontrada',
     };
   }
 
@@ -269,8 +281,8 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   const ratingValue = realReviewsCount > 0 ? (realReviewsSum / realReviewsCount).toFixed(1) : null;
 
   let titleSeo = isEnglish
-    ? `Reviews and Jobs at ${companyName} (${totalJobs} openings) | IT Job Portal`
-    : `Opiniones y Empleo en ${companyName} (${totalJobs} ofertas) | Portal Trabajo`;
+    ? `Reviews and Jobs at ${companyName} (${totalJobs} openings)`
+    : `Opiniones y Empleo en ${companyName} (${totalJobs} ofertas)`;
   if (isPaged) {
     titleSeo += isEnglish ? ` - Page ${page}` : ` - Página ${page}`;
   }
@@ -291,7 +303,7 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
 
   const queryParam = isEnglish ? '?lang=en' : '';
   const metadata: Metadata = {
-    title: titleSeo,
+    title: isEnglish ? { absolute: `${titleSeo} | IT Job Portal` } : titleSeo,
     description: description,
     alternates: {
       canonical: `${BASE_URL}/empresas/${slug}${queryParam}`,
@@ -380,7 +392,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           href: `/trabajos/${techSlug}-remoto${queryParam}`
         });
       } else {
-        const citySlug = city.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        const citySlug = slugify(city);
         crossLinks.push({
           label: isEnglish ? `View ${topTech} jobs in ${city}` : `Ver ofertas de ${topTech} en ${city}`,
           href: `/trabajos/${techSlug}-en-${citySlug}${queryParam}`
@@ -415,17 +427,6 @@ export default async function CompanyPage({ params, searchParams }: Props) {
     { label: isEnglish ? 'Companies' : 'Empresas', href: isEnglish ? '/empresas?lang=en' : '/empresas' },
     { label: companyName }
   ];
-
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href !== '#' ? `${BASE_URL}${item.href}` : undefined
-    }))
-  };
 
   const organizationJsonLd: Record<string, any> = {
     '@context': 'https://schema.org',
@@ -527,11 +528,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   };
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} 
-      />
+    <main className="container mx-auto px-4 pt-[calc(var(--nav)+24px)] pb-12">
       <script 
         type="application/ld+json" 
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(organizationJsonLd) }} 
@@ -767,7 +764,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
                           <span className="text-sm font-semibold text-gray-900 block">
                             {rev.role || 'Puesto no especificado'}
                           </span>
-                          <span className="text-xs text-gray-500 block">
+                          <span className="text-[13px] text-gray-500 block">
                             Publicado el {new Date(rev.created_at).toLocaleDateString('es-ES', {
                               year: 'numeric',
                               month: 'long',
@@ -812,6 +809,6 @@ export default async function CompanyPage({ params, searchParams }: Props) {
         </div>
       </div>
       <StickyDesktopAd />
-    </div>
+    </main>
   );
 }

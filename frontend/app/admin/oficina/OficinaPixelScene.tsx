@@ -244,22 +244,49 @@ export default function OficinaPixelScene({
   };
 
   return (
-    <div className="ledger-card overflow-hidden bg-[#0b1120] p-3 sm:p-4 space-y-3">
+    <div
+      role="region"
+      aria-label="Vista interactiva de los 15 agentes autónomos de La Oficina"
+      className="ledger-card overflow-hidden bg-[#0b1120] p-3 sm:p-4 space-y-3"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] font-mono text-slate-300">
-        <span>Planta Autónoma 24/7 — Toca cualquier escritorio para inspeccionar logs y acciones</span>
-        <div className="flex flex-wrap items-center gap-3 text-[12px]">
-          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-emerald-400 inline-block" /> Trabajando</span>
-          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-blue-500 inline-block" /> En espera</span>
-          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-indigo-400 inline-block" /> Modo silencioso</span>
-          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-amber-400 inline-block" /> Pausado/Alerta</span>
+        <span>Planta Autónoma 24/7 — Toca un escritorio o selecciona un agente con teclado</span>
+        <div className="flex flex-wrap items-center gap-3 text-[13px]">
+          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-emerald-400 inline-block" aria-hidden="true" /> Trabajando</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-blue-500 inline-block" aria-hidden="true" /> En espera</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-indigo-400 inline-block" aria-hidden="true" /> Modo silencioso</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-amber-400 inline-block" aria-hidden="true" /> Pausado/Alerta</span>
         </div>
+      </div>
+
+      {/* Controles accesibles por teclado y lector de pantalla equivalentes al mapa visual */}
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Seleccionar agente por teclado">
+        {agents.map((ag) => {
+          const isSelected = selectedAgentKey === ag.agent_key;
+          return (
+            <button
+              key={ag.agent_key}
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => onSelectAgent(ag.agent_key)}
+              className={`min-h-[44px] px-3 rounded-[var(--r-sm)] font-mono text-[13px] border transition-colors cursor-pointer ${
+                isSelected
+                  ? 'bg-blue-600 text-white border-blue-400'
+                  : 'bg-slate-900 text-slate-200 border-slate-700 hover:border-slate-500'
+              }`}
+            >
+              {ag.display_name}
+            </button>
+          );
+        })}
       </div>
 
       <div className="w-full overflow-x-auto">
         <canvas
           ref={canvasRef}
+          aria-hidden="true"
           onClick={handleCanvasClick}
-          className="w-full min-w-[640px] h-auto rounded-[var(--r-md)] border border-slate-700 cursor-pointer touch-manipulation"
+          className="w-full h-auto rounded-[var(--r-md)] border border-slate-700 cursor-pointer touch-manipulation"
           style={{ aspectRatio: `${LOGICAL_W} / ${LOGICAL_H}` }}
         />
       </div>

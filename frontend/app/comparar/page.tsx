@@ -1,19 +1,19 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import AdBanner from '@/components/AdBanner';
 
 export const revalidate = 86400; // Cache 24h
 
 export const metadata: Metadata = {
-  title: 'Directorio de Comparativas Tech y Salarios | Portal Trabajo IT',
+  title: 'Directorio de Comparativas Tech y Salarios',
   description: 'Compara salarios, demanda laboral, teletrabajo y futuro profesional entre los principales lenguajes de programación, frameworks, herramientas cloud y ciudades de España.',
   alternates: {
     canonical: `${BASE_URL}/comparar`,
   },
   openGraph: {
-    title: 'Directorio de Comparativas Tecnológicas y Geográficas | Portal Trabajo',
+    title: 'Directorio de Comparativas Tecnológicas y Geográficas',
     description: 'Compara tecnologías (React vs Angular, Python vs Java) y ciudades (Madrid vs Barcelona) en volumen de empleo y salarios brutos.',
     url: `${BASE_URL}/comparar`,
     images: [
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Directorio de Comparativas Tech y Salarios | Portal Trabajo IT',
+    title: 'Directorio de Comparativas Tech y Salarios',
     description: 'Compara lenguajes, frameworks y ciudades en ofertas reales de empleo.',
     images: [`${BASE_URL}/og-image.png`],
   },
@@ -114,7 +114,7 @@ export default function CompararIndexPage() {
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
               ANÁLISIS COMPARATIVO · ESPAÑA 2026
             </span>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               Directorio de comparativas tech
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">

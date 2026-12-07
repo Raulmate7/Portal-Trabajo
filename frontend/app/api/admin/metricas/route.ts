@@ -3,7 +3,8 @@ import { cookies } from 'next/headers';
 import pool from '@/lib/db';
 import { verifyAdminSessionTokenAsync } from '@/lib/adminAuth';
 import { escapeCsvCell } from '@/lib/paymentsLedger';
-import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
+import { getMadridDateKey } from '@/lib/metricsCollect';
+import { adminActionLimiter, execLocalRedisCommands, getClientIp } from '@/lib/rate-limit';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 
 export const dynamic = 'force-dynamic';
@@ -47,17 +48,23 @@ export async function GET(req: NextRequest) {
     const days = RANGE_DAYS[rangeKey];
     const routeGroup = VALID_GROUPS.has(sp.get('routeGroup') || '') ? (sp.get('routeGroup') || 'all') : 'all';
     const exportType = sp.get('export') || '';
+    const madridToday = getMadridDateKey();
+
+    const dateStartSql = days === 0 ? 'DATE($1)' : 'DATE_SUB($1, INTERVAL $2 DAY)';
+    const dateStartParams: (string | number)[] = days === 0 ? [madridToday] : [madridToday, days];
 
     const client = await pool.connect();
     try {
-      // Exportaciones CSV seguras
+      // Exportaciones CSV seguras respetando rango y sección activos (ADM-010 / ADM-031)
       if (exportType === 'csv_ledger') {
         const ledgerRes = await client.query(
           `SELECT id, occurred_at, provider, product_line, status, currency,
                   amount_gross_cents, fee_cents, amount_net_cents, provider_event_id
            FROM payments_ledger
+           WHERE occurred_at >= ${dateStartSql}
            ORDER BY occurred_at DESC
-           LIMIT 2000`
+           LIMIT 2000`,
+          dateStartParams
         );
         const header = [
           'id',
@@ -89,46 +96,110 @@ export async function GET(req: NextRequest) {
           status: 200,
           headers: {
             'Content-Type': 'text/csv; charset=utf-8',
-            'Content-Disposition': 'attachment; filename="portalempleoit_pagos_ledger.csv"',
+            'Content-Disposition': `attachment; filename="portalempleoit_pagos_${rangeKey}.csv"`,
             'Cache-Control': 'no-store',
           },
         });
       }
 
       if (exportType === 'csv_pages') {
-        const expDays = Math.max(days, 1);
-        const pagesCsvRes = await client.query(
-          `SELECT route_group, path, SUM(views) AS views, SUM(unique_visitors) AS uniques, SUM(apply_clicks) AS apply_clicks
-           FROM analytics_daily_pages
-           WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)
-           GROUP BY route_group, path
-           ORDER BY views DESC
-           LIMIT 1000`,
-          [expDays]
-        );
+        const csvHistParams =
+          routeGroup === 'all' ? [madridToday, days] : [madridToday, days, routeGroup];
+        const csvTodayParams = routeGroup === 'all' ? [madridToday] : [madridToday, routeGroup];
+        const [histCsvRes, todayCsvRes] = await Promise.all([
+          days === 0
+            ? Promise.resolve({ rows: [] as any[] })
+            : client.query(
+                `SELECT route_group, path, SUM(views) AS views, SUM(unique_visitors) AS uniques, SUM(apply_clicks) AS apply_clicks
+                 FROM analytics_daily_pages
+                 WHERE metric_date >= DATE_SUB($1, INTERVAL $2 DAY)
+                   AND metric_date < $1
+                   ${routeGroup === 'all' ? '' : ' AND route_group = $3'}
+                 GROUP BY route_group, path
+                 LIMIT 1000`,
+                csvHistParams
+              ),
+          client.query(
+            `SELECT MAX(route_group) AS route_group, path,
+                    SUM(CASE WHEN event_type = 'pageview' THEN 1 ELSE 0 END) AS views,
+                    COUNT(DISTINCT CASE WHEN event_type = 'pageview' THEN visitor_day_hash END) AS uniques,
+                    SUM(CASE WHEN event_type = 'apply_click' THEN 1 ELSE 0 END) AS apply_clicks
+             FROM analytics_events_raw
+             WHERE created_at >= $1
+               ${routeGroup === 'all' ? '' : ' AND route_group = $2'}
+             GROUP BY path
+             LIMIT 1000`,
+            csvTodayParams
+          ),
+        ]);
+
+        const mergedPages = new Map<
+          string,
+          { routeGroup: string; path: string; views: number; uniques: number; applyClicks: number }
+        >();
+        for (const r of [...(histCsvRes.rows || []), ...(todayCsvRes.rows || [])]) {
+          const p = String(r.path || '');
+          const prev = mergedPages.get(p) || {
+            routeGroup: String(r.route_group || 'other'),
+            path: p,
+            views: 0,
+            uniques: 0,
+            applyClicks: 0,
+          };
+          prev.views += Number(r.views || 0);
+          prev.uniques += Number(r.uniques || 0);
+          prev.applyClicks += Number(r.apply_clicks || 0);
+          mergedPages.set(p, prev);
+        }
+
         const header = 'seccion,ruta,vistas,unicos_diarios,clics_aplicar';
-        const lines = (pagesCsvRes.rows || []).map((r: any) =>
-          [
-            escapeCsvCell(r.route_group),
-            escapeCsvCell(r.path),
-            escapeCsvCell(r.views),
-            escapeCsvCell(r.uniques),
-            escapeCsvCell(r.apply_clicks),
-          ].join(',')
-        );
+        const lines = Array.from(mergedPages.values())
+          .sort((a, b) => b.views - a.views)
+          .slice(0, 1000)
+          .map((r) =>
+            [
+              escapeCsvCell(r.routeGroup),
+              escapeCsvCell(r.path),
+              escapeCsvCell(r.views),
+              escapeCsvCell(r.uniques),
+              escapeCsvCell(r.applyClicks),
+            ].join(',')
+          );
         return new NextResponse([header, ...lines].join('\n'), {
           status: 200,
           headers: {
             'Content-Type': 'text/csv; charset=utf-8',
-            'Content-Disposition': `attachment; filename="portalempleoit_paginas_${rangeKey}.csv"`,
+            'Content-Disposition': `attachment; filename="portalempleoit_paginas_${rangeKey}_${routeGroup}.csv"`,
             'Cache-Control': 'no-store',
           },
         });
       }
 
+      // Caché compartida en Redis (30s) para evitar picos de 19 consultas simultáneas (ADM-011)
+      const cacheKey = `admin:metricas:v2:${madridToday}:${rangeKey}:${routeGroup}`;
+      const redisUrl = process.env.REDIS_URL;
+      if (redisUrl) {
+        try {
+          const [cachedRaw] = await execLocalRedisCommands(redisUrl, [['GET', cacheKey]]);
+          if (typeof cachedRaw === 'string' && cachedRaw) {
+            return new NextResponse(cachedRaw, {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/json',
+                'Cache-Control': 'private, no-store',
+                'X-Metrics-Cache': 'HIT',
+              },
+            });
+          }
+        } catch {}
+      }
+
       const lookbackDays = days === 0 ? 0 : days;
-      const groupFilterClause = routeGroup === 'all' ? '' : ' AND route_group = $2';
-      const groupParams = routeGroup === 'all' ? [lookbackDays] : [lookbackDays, routeGroup];
+      const histGroupClause = routeGroup === 'all' ? '' : ' AND route_group = $3';
+      const histGroupParams =
+        routeGroup === 'all' ? [madridToday, lookbackDays] : [madridToday, lookbackDays, routeGroup];
+      const todayGroupClause = routeGroup === 'all' ? '' : ' AND route_group = $2';
+      const todayGroupParams = routeGroup === 'all' ? [madridToday] : [madridToday, routeGroup];
 
       const [
         histSeriesRes,
@@ -159,22 +230,22 @@ export async function GET(req: NextRequest) {
                       COALESCE(SUM(unique_visitors), 0) AS uniques,
                       COALESCE(SUM(apply_clicks), 0) AS apply_clicks
                FROM analytics_daily_pages
-               WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)
-                 AND metric_date < CURDATE()
-                 ${groupFilterClause}
+               WHERE metric_date >= DATE_SUB($1, INTERVAL $2 DAY)
+                 AND metric_date < $1
+                 ${histGroupClause}
                GROUP BY metric_date
                ORDER BY metric_date ASC`,
-              groupParams
+              histGroupParams
             ),
         client.query(
-          `SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS d,
+          `SELECT $1 AS d,
                   SUM(CASE WHEN event_type = 'pageview' THEN 1 ELSE 0 END) AS views,
                   COUNT(DISTINCT CASE WHEN event_type = 'pageview' THEN visitor_day_hash END) AS uniques,
                   SUM(CASE WHEN event_type = 'apply_click' THEN 1 ELSE 0 END) AS apply_clicks
            FROM analytics_events_raw
-           WHERE created_at >= CURDATE()
-             ${routeGroup === 'all' ? '' : ' AND route_group = $1'}`,
-          routeGroup === 'all' ? [] : [routeGroup]
+           WHERE created_at >= $1
+             ${todayGroupClause}`,
+          todayGroupParams
         ),
         days === 0
           ? Promise.resolve({ rows: [] })
@@ -184,13 +255,13 @@ export async function GET(req: NextRequest) {
                       COALESCE(SUM(unique_visitors), 0) AS uniques,
                       COALESCE(SUM(apply_clicks), 0) AS apply_clicks
                FROM analytics_daily_pages
-               WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)
-                 AND metric_date < CURDATE()
-                 ${groupFilterClause}
+               WHERE metric_date >= DATE_SUB($1, INTERVAL $2 DAY)
+                 AND metric_date < $1
+                 ${histGroupClause}
                GROUP BY path
                ORDER BY views DESC
                LIMIT 40`,
-              groupParams
+              histGroupParams
             ),
         client.query(
           `SELECT path, MAX(route_group) AS route_group,
@@ -198,108 +269,118 @@ export async function GET(req: NextRequest) {
                   COUNT(DISTINCT CASE WHEN event_type = 'pageview' THEN visitor_day_hash END) AS uniques,
                   SUM(CASE WHEN event_type = 'apply_click' THEN 1 ELSE 0 END) AS apply_clicks
            FROM analytics_events_raw
-           WHERE created_at >= CURDATE()
-             ${routeGroup === 'all' ? '' : ' AND route_group = $1'}
+           WHERE created_at >= $1
+             ${todayGroupClause}
            GROUP BY path
            ORDER BY views DESC
            LIMIT 40`,
-          routeGroup === 'all' ? [] : [routeGroup]
+          todayGroupParams
         ),
         days === 0
           ? client.query(
               `SELECT COALESCE(SUM(views), 0) AS views
                FROM analytics_daily_pages
-               WHERE metric_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)`
+               WHERE metric_date = DATE_SUB($1, INTERVAL 1 DAY)`,
+              [madridToday]
             )
           : client.query(
               `SELECT COALESCE(SUM(views), 0) AS views
                FROM analytics_daily_pages
-               WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)
-                 AND metric_date < DATE_SUB(CURDATE(), INTERVAL $2 DAY)`,
-              [lookbackDays * 2, lookbackDays]
+               WHERE metric_date >= DATE_SUB($1, INTERVAL $2 DAY)
+                 AND metric_date < DATE_SUB($1, INTERVAL $3 DAY)`,
+              [madridToday, lookbackDays * 2, lookbackDays]
             ),
         days === 0
           ? Promise.resolve({ rows: [] })
           : client.query(
               `SELECT source, COALESCE(SUM(views), 0) AS views, COALESCE(SUM(unique_visitors), 0) AS uniques
                FROM analytics_daily_sources
-               WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)
-                 AND metric_date < CURDATE()
+               WHERE metric_date >= DATE_SUB($1, INTERVAL $2 DAY)
+                 AND metric_date < $1
                GROUP BY source
                ORDER BY views DESC
                LIMIT 12`,
-              [lookbackDays]
+              [madridToday, lookbackDays]
             ),
         client.query(
           `SELECT CASE WHEN utm_source != '' THEN utm_source ELSE referrer_host END AS source,
                   COUNT(*) AS views,
                   COUNT(DISTINCT visitor_day_hash) AS uniques
            FROM analytics_events_raw
-           WHERE event_type = 'pageview' AND created_at >= CURDATE()
-           GROUP BY source`
+           WHERE event_type = 'pageview' AND created_at >= $1
+           GROUP BY source`,
+          [madridToday]
         ),
         days === 0
           ? Promise.resolve({ rows: [] })
           : client.query(
               `SELECT device_type, COALESCE(SUM(views), 0) AS views
                FROM analytics_daily_sources
-               WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)
-                 AND metric_date < CURDATE()
+               WHERE metric_date >= DATE_SUB($1, INTERVAL $2 DAY)
+                 AND metric_date < $1
                GROUP BY device_type`,
-              [lookbackDays]
+              [madridToday, lookbackDays]
             ),
         client.query(
           `SELECT device_type, COUNT(*) AS views
            FROM analytics_events_raw
-           WHERE event_type = 'pageview' AND created_at >= CURDATE()
-           GROUP BY device_type`
+           WHERE event_type = 'pageview' AND created_at >= $1
+           GROUP BY device_type`,
+          [madridToday]
         ),
         days === 0
           ? Promise.resolve({ rows: [] })
           : client.query(
               `SELECT query_norm, COALESCE(SUM(searches_count), 0) AS searches, COALESCE(SUM(zero_results_count), 0) AS zero_res
                FROM analytics_daily_searches
-               WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)
-                 AND metric_date < CURDATE()
+               WHERE metric_date >= DATE_SUB($1, INTERVAL $2 DAY)
+                 AND metric_date < $1
                GROUP BY query_norm
                ORDER BY searches DESC
                LIMIT 30`,
-              [lookbackDays]
+              [madridToday, lookbackDays]
             ),
         client.query(
           `SELECT LEFT(COALESCE(entity_slug, ''), 160) AS query_norm,
                   COUNT(*) AS searches,
                   SUM(CASE WHEN search_zero_results THEN 1 ELSE 0 END) AS zero_res
            FROM analytics_events_raw
-           WHERE event_type = 'search' AND created_at >= CURDATE()
+           WHERE event_type = 'search' AND created_at >= $1
              AND entity_slug IS NOT NULL AND entity_slug != ''
-           GROUP BY query_norm`
+           GROUP BY query_norm`,
+          [madridToday]
         ),
         client.query(
           `SELECT
              SUM(CASE WHEN event_type = 'pageview' AND route_group = 'job' THEN 1 ELSE 0 END) AS job_views,
              SUM(CASE WHEN event_type = 'apply_click' THEN 1 ELSE 0 END) AS apply_clicks,
+             SUM(CASE WHEN event_type = 'apply_click' AND route_group = 'job' THEN 1 ELSE 0 END) AS job_apply_clicks,
              SUM(CASE WHEN event_type = 'pageview' AND route_group = 'monetization' THEN 1 ELSE 0 END) AS monetization_views
            FROM analytics_events_raw
-           WHERE created_at >= CURDATE()`
+           WHERE created_at >= $1`,
+          [madridToday]
         ),
         days === 0
-          ? Promise.resolve({ rows: [{ job_views: 0, monetization_views: 0 }] })
+          ? Promise.resolve({ rows: [{ job_views: 0, job_apply_clicks: 0, monetization_views: 0 }] })
           : client.query(
               `SELECT
                  COALESCE(SUM(CASE WHEN route_group = 'job' THEN views ELSE 0 END), 0) AS job_views,
+                 COALESCE(SUM(CASE WHEN route_group = 'job' THEN apply_clicks ELSE 0 END), 0) AS job_apply_clicks,
                  COALESCE(SUM(CASE WHEN route_group = 'monetization' THEN views ELSE 0 END), 0) AS monetization_views
                FROM analytics_daily_pages
-               WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)
-                 AND metric_date < CURDATE()`,
-              [lookbackDays]
+               WHERE metric_date >= DATE_SUB($1, INTERVAL $2 DAY)
+                 AND metric_date < $1`,
+              [madridToday, lookbackDays]
             ),
         client.query(
-          `SELECT COUNT(*) AS checkout_starts
-           FROM analytics_events_raw
-           WHERE event_type = 'checkout_start'
-             AND created_at >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)`,
-          [lookbackDays]
+          `SELECT
+             (SELECT COUNT(*) FROM analytics_events_raw WHERE event_type = 'checkout_start' AND created_at >= $1) +
+             ${
+               days === 0
+                 ? '0'
+                 : `(SELECT COALESCE(SUM(checkout_starts), 0) FROM analytics_daily_pages WHERE metric_date >= DATE_SUB($1, INTERVAL $2 DAY) AND metric_date < $1)`
+             } AS checkout_starts`,
+          days === 0 ? [madridToday] : [madridToday, lookbackDays]
         ),
         client.query(
           `SELECT
@@ -309,26 +390,29 @@ export async function GET(req: NextRequest) {
              SUM(CASE WHEN status = 'succeeded' THEN 1 ELSE 0 END) AS succeeded_count,
              SUM(CASE WHEN status IN ('refunded', 'disputed') THEN 1 ELSE 0 END) AS refunds_count
            FROM payments_ledger
-           WHERE occurred_at >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)`,
-          [Math.max(lookbackDays, 1)]
+           WHERE occurred_at >= ${dateStartSql}`,
+          dateStartParams
         ),
         client.query(
           `SELECT provider, product_line,
                   COUNT(*) AS tx_count,
-                  COALESCE(SUM(amount_gross_cents), 0) AS gross_cents,
-                  COALESCE(SUM(amount_net_cents), 0) AS net_cents
+                  COALESCE(SUM(CASE WHEN status IN ('succeeded', 'refunded', 'disputed') THEN amount_gross_cents ELSE 0 END), 0) AS gross_cents,
+                  COALESCE(SUM(CASE WHEN status IN ('succeeded', 'refunded', 'disputed') THEN amount_net_cents ELSE 0 END), 0) AS net_cents
            FROM payments_ledger
-           WHERE occurred_at >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)
+           WHERE occurred_at >= ${dateStartSql}
+             AND status IN ('succeeded', 'refunded', 'disputed')
            GROUP BY provider, product_line
            ORDER BY net_cents DESC`,
-          [Math.max(lookbackDays, 1)]
+          dateStartParams
         ),
         client.query(
           `SELECT id, provider, product_line, amount_gross_cents, fee_cents, amount_net_cents,
                   currency, status, metadata_json, occurred_at
            FROM payments_ledger
+           WHERE occurred_at >= ${dateStartSql}
            ORDER BY occurred_at DESC
-           LIMIT 40`
+           LIMIT 40`,
+          dateStartParams
         ),
         client.query(
           `SELECT slug, title, post_type, views_count, cta_clicks_count,
@@ -341,8 +425,8 @@ export async function GET(req: NextRequest) {
           `SELECT
              (SELECT COUNT(*) FROM jobs WHERE is_active = TRUE) AS active_jobs,
              (SELECT COUNT(*) FROM subscribers WHERE status = 'active') AS active_subscribers,
-             (SELECT COUNT(*) FROM subscribers WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL $1 DAY)) AS new_subscribers`,
-          [Math.max(lookbackDays, 1)]
+             (SELECT COUNT(*) FROM subscribers WHERE created_at >= ${dateStartSql}) AS new_subscribers`,
+          dateStartParams
         ),
       ]);
 
@@ -431,6 +515,10 @@ export async function GET(req: NextRequest) {
 
       const jobViews =
         Number(funnelHistRes.rows?.[0]?.job_views || 0) + Number(funnelTodayRes.rows?.[0]?.job_views || 0);
+      // ADM-032: Alinear numerador (clics en ofertas) con denominador (vistas en ofertas)
+      const jobApplyClicks =
+        Number(funnelHistRes.rows?.[0]?.job_apply_clicks || 0) +
+        Number(funnelTodayRes.rows?.[0]?.job_apply_clicks || 0);
       const monetizationViews =
         Number(funnelHistRes.rows?.[0]?.monetization_views || 0) +
         Number(funnelTodayRes.rows?.[0]?.monetization_views || 0);
@@ -439,60 +527,74 @@ export async function GET(req: NextRequest) {
       const lSum = ledgerSummaryRes.rows?.[0] || {};
       const cat = catalogStatsRes.rows?.[0] || {};
 
-      return NextResponse.json(
-        {
-          range: rangeKey,
-          routeGroup,
-          kpis: {
-            views: totalViews,
-            prevViews,
-            uniques: totalUniques,
-            applyClicks: totalApplyClicks,
-            grossEur: Number(lSum.gross_cents || 0) / 100,
-            feesEur: Number(lSum.fees_cents || 0) / 100,
-            netEur: Number(lSum.net_cents || 0) / 100,
-            txCount: Number(lSum.succeeded_count || 0),
-            refundsCount: Number(lSum.refunds_count || 0),
-            activeJobs: Number(cat.active_jobs || 0),
-            activeSubscribers: Number(cat.active_subscribers || 0),
-            newSubscribers: Number(cat.new_subscribers || 0),
-          },
-          funnels: {
-            jobViews,
-            applyClicks: totalApplyClicks,
-            applyRatePct: jobViews > 0 ? Number(((totalApplyClicks / jobViews) * 100).toFixed(2)) : 0,
-            monetizationViews,
-            checkoutStarts,
-            paidOrders: Number(lSum.succeeded_count || 0),
-          },
-          dailySeries,
-          topPages,
-          topSources,
-          devices,
-          topSearches,
-          zeroResultGaps,
-          gscTopPosts: gscPostsRes.rows || [],
-          ledgerByProduct: (ledgerByProductRes.rows || []).map((r: any) => ({
-            provider: r.provider,
-            productLine: r.product_line,
-            txCount: Number(r.tx_count || 0),
-            grossEur: Number(r.gross_cents || 0) / 100,
-            netEur: Number(r.net_cents || 0) / 100,
-          })),
-          ledgerRows: (ledgerRowsRes.rows || []).map((r: any) => ({
-            id: Number(r.id),
-            provider: r.provider,
-            productLine: r.product_line,
-            grossEur: Number(r.amount_gross_cents || 0) / 100,
-            feeEur: Number(r.fee_cents || 0) / 100,
-            netEur: Number(r.amount_net_cents || 0) / 100,
-            currency: r.currency,
-            status: r.status,
-            occurredAt: r.occurred_at,
-          })),
+      const payload = {
+        range: rangeKey,
+        routeGroup,
+        kpis: {
+          views: totalViews,
+          prevViews,
+          uniques: totalUniques,
+          uniquesAggregation: days === 0 ? 'distinct_today' : 'sum_daily_uniques',
+          applyClicks: totalApplyClicks,
+          grossEur: Number(lSum.gross_cents || 0) / 100,
+          feesEur: Number(lSum.fees_cents || 0) / 100,
+          netEur: Number(lSum.net_cents || 0) / 100,
+          txCount: Number(lSum.succeeded_count || 0),
+          refundsCount: Number(lSum.refunds_count || 0),
+          activeJobs: Number(cat.active_jobs || 0),
+          activeSubscribers: Number(cat.active_subscribers || 0),
+          newSubscribers: Number(cat.new_subscribers || 0),
         },
-        { headers: { 'Cache-Control': 'no-store' } }
-      );
+        funnels: {
+          jobViews,
+          applyClicks: jobApplyClicks,
+          applyRatePct: jobViews > 0 ? Number(((jobApplyClicks / jobViews) * 100).toFixed(2)) : 0,
+          monetizationViews,
+          checkoutStarts,
+          paidOrders: Number(lSum.succeeded_count || 0),
+        },
+        dailySeries,
+        topPages,
+        topSources,
+        devices,
+        topSearches,
+        zeroResultGaps,
+        gscTopPosts: gscPostsRes.rows || [],
+        ledgerByProduct: (ledgerByProductRes.rows || []).map((r: any) => ({
+          provider: r.provider,
+          productLine: r.product_line,
+          txCount: Number(r.tx_count || 0),
+          grossEur: Number(r.gross_cents || 0) / 100,
+          netEur: Number(r.net_cents || 0) / 100,
+        })),
+        ledgerRows: (ledgerRowsRes.rows || []).map((r: any) => ({
+          id: Number(r.id),
+          provider: r.provider,
+          productLine: r.product_line,
+          grossEur: Number(r.amount_gross_cents || 0) / 100,
+          feeEur: Number(r.fee_cents || 0) / 100,
+          netEur: Number(r.amount_net_cents || 0) / 100,
+          currency: r.currency,
+          status: r.status,
+          occurredAt: r.occurred_at,
+        })),
+      };
+
+      const serialized = JSON.stringify(payload);
+      if (redisUrl) {
+        try {
+          await execLocalRedisCommands(redisUrl, [['SET', cacheKey, serialized, 'EX', '30']]);
+        } catch {}
+      }
+
+      return new NextResponse(serialized, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'private, no-store',
+          'X-Metrics-Cache': 'MISS',
+        },
+      });
     } finally {
       client.release();
     }

@@ -30,6 +30,14 @@ test('Clasifica rutas y excluye admin, api, estáticos y opengraph-image', () =>
     routeGroup: 'pseo_jobs',
     entitySlug: 'trabajo:madrid:react',
   });
+  assert.deepEqual(classifyRouteGroup('/en/trabajos/react'), {
+    routeGroup: 'pseo_jobs',
+    entitySlug: 'trabajos:react',
+  });
+  assert.deepEqual(classifyRouteGroup('/en/trabajo-madrid'), {
+    routeGroup: 'pseo_jobs',
+    entitySlug: 'trabajo-madrid',
+  });
   assert.deepEqual(classifyRouteGroup('/blog/salarios-it-2026'), {
     routeGroup: 'editorial',
     entitySlug: 'salarios-it-2026',

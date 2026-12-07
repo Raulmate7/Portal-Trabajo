@@ -6,7 +6,7 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 import AdBanner from '@/components/AdBanner';
 
 export const metadata: Metadata = {
-  title: 'Blog de Empleo Tech | Portal Trabajo',
+  title: 'Blog de Empleo Tech',
   description: 'Consejos, guías salariales y recursos para encontrar trabajo como programador en España.',
   alternates: {
     canonical: '/blog',
@@ -19,7 +19,7 @@ export default async function BlogPage() {
   const blogJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Blog',
-    'name': 'Blog de Empleo Tech | Portal Trabajo',
+    'name': 'Blog de Empleo Tech — Portal Trabajo IT',
     'description': 'Consejos, guías salariales y recursos para encontrar trabajo como programador en España.',
     'url': `${BASE_URL}/blog`,
     'blogPost': posts.map(post => ({
@@ -37,7 +37,7 @@ export default async function BlogPage() {
   };
 
   return (
-    <div className="container mx-auto px-4 py-12 max-w-5xl min-h-screen">
+    <main className="container mx-auto px-4 py-12 max-w-5xl min-h-screen">
       <link 
         rel="alternate" 
         type="application/rss+xml" 
@@ -78,7 +78,7 @@ export default async function BlogPage() {
           <span className="inline-block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--status-amber)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] px-2.5 py-0.5 rounded-[var(--r-sm)]">
             Tendencias &amp; Salarios 2026
           </span>
-          <h3 className="text-xl font-medium text-[var(--text-primary)]">¿Estás cobrando acorde a tu mercado?</h3>
+          <h2 className="text-xl font-medium text-[var(--text-primary)]">¿Estás cobrando acorde a tu mercado?</h2>
           <p className="text-[14px] text-[var(--text-secondary)] max-w-xl">
             Compara tu retribución con datos en tiempo real de vacantes activas en España en nuestra calculadora salarial gratuita.
           </p>
@@ -103,7 +103,7 @@ export default async function BlogPage() {
                     {new Date(post.date).toLocaleDateString('es-ES', { year: 'numeric', month: 'long', day: 'numeric' })}
                   </time>
                   <span className="text-[var(--text-muted)]">·</span>
-                  <span className="text-[var(--text-muted)]">Raúl M.</span>
+                  <span className="text-[var(--text-muted)]">{post.author || 'Equipo Portal Empleo'}</span>
                 </div>
                 <h2 className="text-xl font-medium text-[var(--text-primary)] mb-3 group-hover:text-[var(--accent-primary)] transition-colors leading-snug">
                   {post.title}
@@ -126,6 +126,6 @@ export default async function BlogPage() {
           return [card];
         })}
       </div>
-    </div>
+    </main>
   );
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { subscribeUser } from '@/app/actions';
+import AccessibleModal from '@/components/AccessibleModal';
 
 export default function ExitIntentPopup() {
   const [visible, setVisible] = useState(false);
@@ -123,11 +124,11 @@ export default function ExitIntentPopup() {
   if (!visible) return null;
 
   return (
-    <div 
-      className="fixed inset-0 flex items-center justify-center z-[100] backdrop-blur-sm bg-black/50 p-4 animate-in fade-in duration-200"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) handleClose();
-      }}
+    <AccessibleModal
+      isOpen={visible}
+      onClose={handleClose}
+      labelledBy="exit-intent-modal-title"
+      overlayClassName="fixed inset-0 flex items-center justify-center z-[100] backdrop-blur-sm bg-black/50 p-4 animate-in fade-in duration-200"
     >
       <div className="bg-[var(--bg-surface)] rounded-[var(--r-lg)] shadow-2xl max-w-md w-full p-6 sm:p-8 relative border border-[var(--border-subtle)] animate-in zoom-in-95 duration-200">
         
@@ -142,7 +143,7 @@ export default function ExitIntentPopup() {
 
         {success ? (
           <div className="text-center py-6 space-y-3">
-            <h3 className="text-2xl font-medium text-[var(--text-primary)]">
+            <h3 id="exit-intent-modal-title" className="text-2xl font-medium text-[var(--text-primary)]">
               Suscripción completada
             </h3>
             <p className="text-[14px] text-[var(--text-secondary)]">
@@ -157,7 +158,7 @@ export default function ExitIntentPopup() {
               </span>
             </div>
 
-            <h2 className="text-2xl font-medium mb-2 text-[var(--text-primary)] tracking-tight">
+            <h2 id="exit-intent-modal-title" className="text-2xl font-medium mb-2 text-[var(--text-primary)] tracking-tight">
               Alertas Semanales de Empleo Tech
             </h2>
             <p className="text-[14px] text-[var(--text-secondary)] mb-5 leading-relaxed">
@@ -232,6 +233,6 @@ export default function ExitIntentPopup() {
           </>
         )}
       </div>
-    </div>
+    </AccessibleModal>
   );
 }

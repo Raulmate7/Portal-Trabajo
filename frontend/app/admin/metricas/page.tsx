@@ -5,7 +5,7 @@ import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import MetricasClient from './MetricasClient';
 
 export const metadata = {
-  title: 'Métricas Privadas y Pagos | Portal Trabajo IT',
+  title: 'Métricas Privadas y Pagos',
   robots: { index: false, follow: false },
 };
 

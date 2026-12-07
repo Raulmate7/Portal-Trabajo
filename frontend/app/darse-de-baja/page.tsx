@@ -8,40 +8,48 @@ import TurnstileWidget from '@/components/TurnstileWidget';
 function UnsubscribeContent() {
   const searchParams = useSearchParams();
   const rawEmail = searchParams.get('email') || '';
-  const token = searchParams.get('token') || '';
-  // SEC-056: Solo aceptar email pre-rellenado cuando viene acompañado de token firmado
-  const email = token ? rawEmail : '';
+  const rawToken = searchParams.get('token') || '';
   const successParam = searchParams.get('success') === 'true';
 
+  const [email, setEmail] = useState(() => (rawToken ? rawEmail : ''));
+  const [token, setToken] = useState(() => rawToken);
   const [confirmed, setConfirmed] = useState(successParam);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [manualEmail, setManualEmail] = useState('');
   const [manualLoading, setManualLoading] = useState(false);
   const [manualMessage, setManualMessage] = useState('');
+  const [manualIsError, setManualIsError] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const autoTriggeredRef = useRef(false);
 
-  // LEG-013: Baja efectiva en un solo paso cuando el enlace contiene email + token HMAC válido (Art. 7.3 RGPD)
+  // LEG-013 & CAND-032: Mantener email/token en estado hasta completar POST y solo limpiar URL al confirmar
   useEffect(() => {
-    if (!email || !token || confirmed || autoTriggeredRef.current) return;
-    autoTriggeredRef.current = true;
-    if (typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('email');
-      url.searchParams.delete('token');
-      window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+    const targetEmail = rawToken ? rawEmail : '';
+    const targetToken = rawToken;
+    if (targetEmail && targetToken) {
+      setEmail(targetEmail);
+      setToken(targetToken);
     }
+    if (!targetEmail || !targetToken || confirmed || autoTriggeredRef.current) return;
+    autoTriggeredRef.current = true;
     setLoading(true);
     fetch('/api/unsubscribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, token }),
+      body: JSON.stringify({ email: targetEmail, token: targetToken }),
     })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.success) {
           setConfirmed(true);
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('email');
+            url.searchParams.delete('token');
+            window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+          }
         } else {
           setError(data.error || 'No se pudo verificar el enlace de cancelación.');
         }
@@ -52,7 +60,7 @@ function UnsubscribeContent() {
       .finally(() => {
         setLoading(false);
       });
-  }, [email, token, confirmed]);
+  }, [rawEmail, rawToken, confirmed]);
 
   const handleRequestLink = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,6 +68,7 @@ function UnsubscribeContent() {
 
     setManualLoading(true);
     setManualMessage('');
+    setManualIsError(false);
 
     try {
       const res = await fetch('/api/unsubscribe', {
@@ -67,10 +76,19 @@ function UnsubscribeContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: manualEmail.trim(), action: 'request_link', turnstileToken }),
       });
-      const data = await res.json();
-      setManualMessage(data.message || data.error || 'Petición enviada.');
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setManualIsError(false);
+        setManualMessage(data.message || 'Te hemos enviado un enlace de cancelación a tu correo.');
+      } else {
+        setManualIsError(true);
+        setManualMessage(data.error || 'No se pudo enviar el enlace de cancelación.');
+        setTurnstileResetKey((k) => k + 1);
+      }
     } catch {
+      setManualIsError(true);
       setManualMessage('Error de conexión al solicitar el enlace.');
+      setTurnstileResetKey((k) => k + 1);
     } finally {
       setManualLoading(false);
     }
@@ -92,9 +110,15 @@ function UnsubscribeContent() {
         body: JSON.stringify({ email, token }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         setConfirmed(true);
+        if (typeof window !== 'undefined') {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('email');
+          url.searchParams.delete('token');
+          window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+        }
       } else {
         setError(data.error || 'No se pudo verificar el enlace de cancelación.');
       }
@@ -202,7 +226,11 @@ function UnsubscribeContent() {
                   placeholder="tu@email.com"
                   className="w-full min-h-[48px] text-[16px] px-3.5 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
-                <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
+                <TurnstileWidget
+                  onTokenChange={setTurnstileToken}
+                  resetKey={turnstileResetKey}
+                  className="flex justify-center"
+                />
                 <button
                   type="submit"
                   disabled={manualLoading}
@@ -213,7 +241,14 @@ function UnsubscribeContent() {
               </form>
 
               {manualMessage && (
-                <p className="text-[13px] text-[var(--accent-primary)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] p-3 rounded-[var(--r-md)] leading-relaxed">
+                <p
+                  role={manualIsError ? 'alert' : 'status'}
+                  className={`text-[13px] border border-[var(--border-subtle)] p-3 rounded-[var(--r-md)] leading-relaxed ${
+                    manualIsError
+                      ? 'text-[var(--status-danger)] bg-[var(--status-danger-tint)]'
+                      : 'text-[var(--accent-primary)] bg-[var(--accent-tint)]'
+                  }`}
+                >
                   {manualMessage}
                 </p>
               )}

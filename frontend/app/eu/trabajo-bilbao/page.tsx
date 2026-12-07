@@ -10,7 +10,7 @@ const CITY_SLUG = "bilbao";
 const CITY_NAME = "Bilbao";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const title = `Informatika eta Programazio Lanak Bilbon [2026] | Portal Trabajo IT`;
+  const title = `Informatika eta Programazio Lanak Bilbon [2026]`;
   const description = `Aurkitu informatikako eta software garapeneko lan-eskaintza onenak Bilbon. React, Java, Python, DevOps eta gehiago.`;
 
   return {

@@ -5,7 +5,7 @@ import Breadcrumbs from "@/components/Breadcrumbs";
 import Link from "next/link";
 import { Metadata } from "next";
 import { cache } from "react";
-import { BASE_URL , safeJsonLdString } from "@/lib/constants";
+import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { slugify } from "@/lib/slug";
 
 export const revalidate = 3600; // Cache de 1 hora (ISR)
@@ -251,10 +251,10 @@ function parseSector(sectorSlug: string) {
 }
 
 const getCompaniesBySector = cache(async (
-  tec: string, 
-  ciudad: string, 
-  dbCategory: string | undefined, 
-  experiencia: string = '', 
+  tec: string,
+  ciudad: string,
+  dbCategory: string | undefined,
+  experiencia: string = '',
   modalidad: string = '',
   contrato: string = '',
   salaryMin?: number | null,
@@ -396,9 +396,9 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const resolvedSearchParams = await searchParams;
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
-  
+
   const { tec, ciudad, experiencia, modalidad, contrato, dbCategory, salaryMin, salaryMax } = parseSector(sectorSlug);
-  
+
   const displayNameMapUsed = isEnglish ? displayNameMapEn : displayNameMap;
   const categoriaBonita = displayNameMapUsed[tec] || dbCategory || tec.replace(/-/g, ' ');
 
@@ -418,7 +418,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const queryParam = isEnglish ? '?lang=en' : '';
 
   return {
-    title: `${title} | Portal Trabajo`,
+    title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     robots: {
       index: totalCompanies > 0,
@@ -457,17 +457,6 @@ export default async function SectorCompaniesPage({ params, searchParams }: Prop
     { label: isEnglish ? 'Companies' : 'Empresas' }
   ];
 
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href ? `${BASE_URL}${item.href}` : undefined
-    }))
-  };
-
   const itemListJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'ItemList',
@@ -482,14 +471,10 @@ export default async function SectorCompaniesPage({ params, searchParams }: Prop
   };
 
   return (
-    <div className="container mx-auto px-4 py-8 font-sans">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} 
-      />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 
+    <main className="container mx-auto px-4 py-8 font-sans">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }}
       />
 
       <Breadcrumbs items={breadcrumbItems} />
@@ -500,7 +485,7 @@ export default async function SectorCompaniesPage({ params, searchParams }: Prop
             {isEnglish ? `Companies hiring ${categoriaBonita} ${locLabel}` : `Empresas que contratan ${categoriaBonita} ${locLabel}`}
           </h1>
           <p className="text-sm text-gray-500 mt-2">
-            {isEnglish 
+            {isEnglish
               ? `List of top companies offering ${categoriaBonita} openings sorted by active job count.`
               : `Ranking de las principales empresas con vacantes activas de ${categoriaBonita} ordenadas por volumen.`}
           </p>
@@ -550,7 +535,7 @@ export default async function SectorCompaniesPage({ params, searchParams }: Prop
                         </span>
                         <Link
                           href={`/empresas/${companySlug}${isEnglish ? '?lang=en' : ''}`}
-                          className="btn-primary min-h-[36px] px-3.5 py-1.5 text-[13px] shrink-0"
+                          className="btn-primary min-h-[44px] inline-flex items-center px-3.5 py-1.5 text-[13px] shrink-0"
                         >
                           {companyRow.count} {isEnglish ? 'Jobs' : 'Ofertas'}
                         </Link>
@@ -561,7 +546,7 @@ export default async function SectorCompaniesPage({ params, searchParams }: Prop
               </div>
             )}
           </div>
-          
+
           <div className="mt-8">
             <AdBanner variant="inline" />
           </div>
@@ -575,6 +560,6 @@ export default async function SectorCompaniesPage({ params, searchParams }: Prop
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

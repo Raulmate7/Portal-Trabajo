@@ -3,6 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
+import TurnstileWidget from './TurnstileWidget';
+import AccessibleModal from './AccessibleModal';
 
 interface StreakData {
   lastVisitDate: string;
@@ -34,6 +36,85 @@ function getNextMilestone(streak: number): number {
   return 30;
 }
 
+interface StreakApiResponse {
+  count: number;
+  lastVisitDate: string;
+  milestoneReached?: boolean;
+}
+
+const STREAK_SESSION_KEY = 'portal_streak_session_v1';
+let inFlightStreakPromise: Promise<StreakApiResponse | null> | null = null;
+let cachedStreakResponse: StreakApiResponse | null = null;
+let milestoneModalClaimed = false;
+
+function getMadridTodayStr(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Madrid',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function hasFunctionalCookieConsent(): boolean {
+  try {
+    const raw = localStorage.getItem('cookies_consent');
+    if (!raw) return false;
+    if (raw === 'all' || raw === 'necessary') return true;
+    const parsed = JSON.parse(raw);
+    return Boolean(
+      parsed &&
+        (parsed.accepted || parsed.essential || parsed.necessary || parsed.analytics || parsed.notifications)
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function fetchDailyStreakOnce(): Promise<StreakApiResponse | null> {
+  const todayStr = getMadridTodayStr();
+  if (cachedStreakResponse && cachedStreakResponse.lastVisitDate === todayStr) {
+    return { count: cachedStreakResponse.count, lastVisitDate: cachedStreakResponse.lastVisitDate, milestoneReached: false };
+  }
+  try {
+    const rawSession = sessionStorage.getItem(STREAK_SESSION_KEY);
+    if (rawSession) {
+      const parsed = JSON.parse(rawSession) as StreakApiResponse;
+      if (parsed && parsed.lastVisitDate === todayStr && typeof parsed.count === 'number') {
+        cachedStreakResponse = parsed;
+        return { count: parsed.count, lastVisitDate: parsed.lastVisitDate, milestoneReached: false };
+      }
+    }
+  } catch {}
+
+  if (!inFlightStreakPromise) {
+    const headers: Record<string, string> = {};
+    if (hasFunctionalCookieConsent()) {
+      headers['x-streak-consent'] = '1';
+    }
+    inFlightStreakPromise = fetch('/api/streak', { method: 'POST', headers })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((serverData: StreakApiResponse | null) => {
+        if (serverData && typeof serverData.count === 'number' && serverData.lastVisitDate) {
+          cachedStreakResponse = { count: serverData.count, lastVisitDate: serverData.lastVisitDate };
+          try {
+            sessionStorage.setItem(STREAK_SESSION_KEY, JSON.stringify(cachedStreakResponse));
+          } catch {}
+        }
+        return serverData;
+      })
+      .catch(() => null)
+      .finally(() => {
+        inFlightStreakPromise = null;
+      });
+  }
+  return inFlightStreakPromise;
+}
+
 export default function UserStreak({ lang = 'es' }: { lang?: string }) {
   const isEnglish = lang === 'en';
   const [streak, setStreak] = useState<number>(0);
@@ -42,31 +123,35 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
   const [email, setEmail] = useState('');
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [emailSaved, setEmailSaved] = useState(false);
+  const [emailSaving, setEmailSaving] = useState(false);
   const [emailError, setEmailError] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   useEffect(() => {
     setMounted(true);
-    fetch('/api/streak', { method: 'POST' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((serverData) => {
-        if (serverData && typeof serverData.count === 'number') {
-          setStreak(serverData.count);
-          if (serverData.milestoneReached) {
-            setTimeout(() => setShowModal(true), 800);
-          }
-          try {
-            const storageKey = 'portal_streak_data';
-            const raw = localStorage.getItem(storageKey);
-            const existing: StreakData = raw ? JSON.parse(raw) : { lastVisitDate: '', count: 0 };
-            localStorage.setItem(
-              storageKey,
-              JSON.stringify({ ...existing, lastVisitDate: serverData.lastVisitDate, count: serverData.count })
-            );
-            if (existing.emailCaptured) setEmailSaved(true);
-          } catch {}
+    let active = true;
+    fetchDailyStreakOnce().then((serverData) => {
+      if (!active) return;
+      if (serverData && typeof serverData.count === 'number') {
+        setStreak(serverData.count);
+        if (serverData.milestoneReached && !milestoneModalClaimed) {
+          milestoneModalClaimed = true;
+          setTimeout(() => {
+            if (active) setShowModal(true);
+          }, 800);
         }
-      })
-      .catch(() => {
+        try {
+          const storageKey = 'portal_streak_data';
+          const raw = localStorage.getItem(storageKey);
+          const existing: StreakData = raw ? JSON.parse(raw) : { lastVisitDate: '', count: 0 };
+          localStorage.setItem(
+            storageKey,
+            JSON.stringify({ ...existing, lastVisitDate: serverData.lastVisitDate, count: serverData.count })
+          );
+          if (existing.emailCaptured) setEmailSaved(true);
+        } catch {}
+      } else {
         try {
           const raw = localStorage.getItem('portal_streak_data');
           if (raw) {
@@ -75,7 +160,11 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
             if (parsed.emailCaptured) setEmailSaved(true);
           }
         } catch {}
-      });
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleSaveEmail = async () => {
@@ -89,22 +178,42 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
       return;
     }
     setEmailError('');
+    setEmailSaving(true);
     try {
-      const storageKey = 'portal_streak_data';
-      const raw = localStorage.getItem(storageKey);
-      if (raw) {
-        const data = JSON.parse(raw);
-        data.emailCaptured = trimmed;
-        localStorage.setItem(storageKey, JSON.stringify(data));
-      }
-      await fetch('/api/subscribe', {
+      const res = await fetch('/api/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: trimmed, source: 'streak_reminder', privacy_accepted: true }),
+        body: JSON.stringify({
+          email: trimmed,
+          source: 'streak_reminder',
+          privacy_accepted: true,
+          turnstileToken,
+        }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        setEmailError(
+          data?.error ||
+            data?.message ||
+            (isEnglish ? 'Could not activate reminder. Try again.' : 'No se pudo activar el recordatorio. Inténtalo de nuevo.')
+        );
+        setTurnstileResetKey((k) => k + 1);
+        return;
+      }
+
+      try {
+        const storageKey = 'portal_streak_data';
+        const raw = localStorage.getItem(storageKey);
+        const existing = raw ? JSON.parse(raw) : { lastVisitDate: getMadridTodayStr(), count: streak };
+        existing.emailCaptured = trimmed;
+        localStorage.setItem(storageKey, JSON.stringify(existing));
+      } catch {}
       setEmailSaved(true);
     } catch {
-      setEmailSaved(true);
+      setEmailError(isEnglish ? 'Network error. Check your connection.' : 'Error de conexión. Inténtalo de nuevo.');
+      setTurnstileResetKey((k) => k + 1);
+    } finally {
+      setEmailSaving(false);
     }
   };
 
@@ -123,11 +232,11 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
   const renderModal = () => {
     if (!showModal) return null;
     return (
-      <div
-        className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="streak-modal-title"
+      <AccessibleModal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        labelledBy="streak-modal-title"
+        overlayClassName="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4"
       >
         <div className="bg-[var(--bg-surface)] rounded-[var(--r-lg)] p-6 max-w-md w-full border border-[var(--border-strong)] shadow-[var(--shadow-overlay)] relative text-left">
           <button
@@ -207,10 +316,15 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
                 <button
                   type="button"
                   onClick={handleSaveEmail}
-                  className="btn-primary whitespace-nowrap"
+                  disabled={emailSaving}
+                  className="btn-primary whitespace-nowrap min-h-[48px] disabled:opacity-60"
                 >
-                  {isEnglish ? 'Save' : 'Guardar'}
+                  {emailSaving ? (isEnglish ? 'Saving...' : 'Guardando...') : isEnglish ? 'Save' : 'Guardar'}
                 </button>
+              </div>
+
+              <div className="mt-3">
+                <TurnstileWidget onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} />
               </div>
 
               <label className="flex items-start gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer mt-3">
@@ -236,7 +350,7 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
                 <p><strong>Derechos:</strong> <a href="mailto:contacto@portalempleoit.com" className="underline">contacto@portalempleoit.com</a> (<Link href="/privacy" className="underline">{isEnglish ? 'Privacy Policy' : 'Privacidad'}</Link>).</p>
               </div>
 
-              {emailError && <p className="text-[13px] text-[var(--status-danger)] mt-2">{emailError}</p>}
+              {emailError && <p role="alert" className="text-[13px] text-[var(--status-danger)] mt-2">{emailError}</p>}
             </div>
           ) : (
             <div className="border-t border-[var(--border-subtle)] pt-4 text-[14px] text-[var(--status-emerald)] font-medium">
@@ -244,7 +358,7 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
             </div>
           )}
         </div>
-      </div>
+      </AccessibleModal>
     );
   };
 

@@ -72,7 +72,7 @@ export default async function EmpresasRemotasTechPage({ params }: Props) {
         <Breadcrumbs items={breadcrumbItems} />
 
         <header className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
-          <span className="inline-block text-xs font-bold uppercase tracking-wider text-sky-700 bg-sky-50 px-3 py-1 rounded-full mb-3">
+          <span className="inline-block text-[13px] font-bold uppercase tracking-wider text-sky-700 bg-sky-50 px-3 py-1 rounded-full mb-3">
             Teletrabajo 100% IT
           </span>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900">

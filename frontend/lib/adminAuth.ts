@@ -20,7 +20,6 @@ import { readCookieWithLegacyFallback } from './cookieNames';
 const revokedSessions = new Map<string, number>();
 let globalRevokeBefore: number = 0;
 let currentSessionVersion: number = 1;
-let securityTablesReady = false;
 
 function getSessionSecret(): string {
   return getAdminSessionSecretOrThrow();
@@ -35,59 +34,8 @@ function cleanupRevoked() {
   }
 }
 
-async function ensureAdminSecurityTables(): Promise<void> {
-  if (securityTablesReady) return;
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS admin_security_state (
-        id TINYINT PRIMARY KEY,
-        session_version INT NOT NULL DEFAULT 1,
-        global_revoke_before BIGINT NOT NULL DEFAULT 0,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
-    await pool.query(`
-      INSERT IGNORE INTO admin_security_state (id, session_version, global_revoke_before)
-      VALUES (1, 1, 0)
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS revoked_admin_sessions (
-        jti VARCHAR(64) PRIMARY KEY,
-        expires_at BIGINT NOT NULL
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS admin_audit_logs (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        event_type VARCHAR(64) NOT NULL,
-        ip_hash VARCHAR(64) NOT NULL,
-        user_agent VARCHAR(255) NULL,
-        success BOOLEAN NOT NULL DEFAULT FALSE,
-        details VARCHAR(255) NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        INDEX idx_admin_audit_created (created_at)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS admin_trusted_devices (
-        device_id VARCHAR(64) PRIMARY KEY,
-        user_agent_hash VARCHAR(64) NULL,
-        issued_at BIGINT NOT NULL,
-        expires_at BIGINT NOT NULL,
-        revoked BOOLEAN NOT NULL DEFAULT FALSE,
-        last_used_at TIMESTAMP NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        INDEX idx_admin_trusted_exp (expires_at, revoked)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
-    securityTablesReady = true;
-  } catch {
-    // Fallback tolerante si el entorno no tiene BD disponible durante build/test
-  }
-}
-
+// ADM-012: Tablas creadas por backend/consolidate_production_schema.py; sin DDL en caliente en runtime web.
 async function loadSecurityState(): Promise<{ version: number; revokeBefore: number }> {
-  await ensureAdminSecurityTables();
   try {
     const res = await pool.query(
       'SELECT session_version, global_revoke_before FROM admin_security_state WHERE id = 1 LIMIT 1'
@@ -149,7 +97,6 @@ export async function revokeAdminSessionAsync(token: string | undefined | null):
   const timestamp = parseInt(parts[0], 10);
   const expiresAt = (isNaN(timestamp) ? Date.now() : timestamp) + (8 * 60 * 60 * 1000);
 
-  await ensureAdminSecurityTables();
   try {
     await pool.query(
       'INSERT IGNORE INTO revoked_admin_sessions (jti, expires_at) VALUES ($1, $2)',
@@ -170,7 +117,6 @@ export function revokeAllAdminSessions(): void {
 
 export async function revokeAllAdminSessionsAsync(): Promise<void> {
   revokeAllAdminSessions();
-  await ensureAdminSecurityTables();
   try {
     await pool.query(
       'UPDATE admin_security_state SET session_version = session_version + 1, global_revoke_before = $1 WHERE id = 1',
@@ -192,7 +138,6 @@ export async function recordAdminAuditLog(params: {
   success: boolean;
   details?: string;
 }): Promise<void> {
-  await ensureAdminSecurityTables();
   const salt = getSessionSecret();
   const ipHash = crypto.createHash('sha256').update(`${params.clientIp}:${salt}`).digest('hex');
   const ua = (params.userAgent || '').slice(0, 250);
@@ -283,7 +228,6 @@ export async function createAdminTrustedDeviceTokenAsync(userAgent?: string | nu
 export async function revokeAdminTrustedDeviceAsync(token: string | undefined | null): Promise<void> {
   const parsed = parseTrustedDeviceToken(token);
   if (!parsed) return;
-  await ensureAdminSecurityTables();
   try {
     await pool.query('UPDATE admin_trusted_devices SET revoked = TRUE WHERE device_id = $1', [
       parsed.deviceId,
@@ -292,7 +236,8 @@ export async function revokeAdminTrustedDeviceAsync(token: string | undefined | 
 }
 
 export async function verifyAdminTrustedDeviceTokenAsync(
-  token: string | undefined | null
+  token: string | undefined | null,
+  userAgent?: string | null
 ): Promise<boolean> {
   if (!token) return false;
   try {
@@ -311,7 +256,7 @@ export async function verifyAdminTrustedDeviceTokenAsync(
     const parsed = parseTrustedDeviceToken(token);
     if (!parsed) return false;
     const res = await pool.query(
-      'SELECT revoked, expires_at FROM admin_trusted_devices WHERE device_id = $1 LIMIT 1',
+      'SELECT revoked, expires_at, user_agent_hash FROM admin_trusted_devices WHERE device_id = $1 LIMIT 1',
       [parsed.deviceId]
     );
     if (!res.rows || res.rows.length === 0) {
@@ -321,6 +266,22 @@ export async function verifyAdminTrustedDeviceTokenAsync(
     if (row.revoked === true || row.revoked === 1 || Number(row.expires_at) < Date.now()) {
       return false;
     }
+
+    // ADM-014: Verificar huella de User-Agent almacenada en tiempo constante
+    const storedUaHash = typeof row.user_agent_hash === 'string' ? row.user_agent_hash.trim() : '';
+    if (storedUaHash) {
+      if (!userAgent) return false;
+      const expectedUaHash = crypto
+        .createHash('sha256')
+        .update(`${userAgent.slice(0, 200)}:${secretKey}`)
+        .digest('hex');
+      const a = Buffer.from(storedUaHash, 'utf8');
+      const b = Buffer.from(expectedUaHash, 'utf8');
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return false;
+      }
+    }
+
     await pool
       .query('UPDATE admin_trusted_devices SET last_used_at = NOW() WHERE device_id = $1', [
         parsed.deviceId,
@@ -350,6 +311,7 @@ export async function hasAdminShortcutAccessAsync(params: {
   emailVerified?: boolean;
   adminSessionToken?: string | null;
   trustedDeviceToken?: string | null;
+  userAgent?: string | null;
 }): Promise<boolean> {
   if (isUserAdminAccount(params.email, params.role, Boolean(params.emailVerified))) {
     return true;
@@ -359,7 +321,7 @@ export async function hasAdminShortcutAccessAsync(params: {
   }
   if (
     params.trustedDeviceToken &&
-    (await verifyAdminTrustedDeviceTokenAsync(params.trustedDeviceToken))
+    (await verifyAdminTrustedDeviceTokenAsync(params.trustedDeviceToken, params.userAgent))
   ) {
     return true;
   }

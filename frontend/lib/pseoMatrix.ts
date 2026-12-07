@@ -1,5 +1,6 @@
 import pool from '@/lib/db';
 import { getProgrammaticMarketInsights, ProgrammaticMarketInsights } from '@/lib/seoInsights';
+import { extractAnnualSalaryEur } from '@/lib/salary';
 
 export interface PseoRoleInfo {
   label: string;
@@ -50,25 +51,6 @@ export interface MatrixQueryResult {
   isIndexable: boolean;
 }
 
-function extractNumericSalary(row: any): number | null {
-  let val = 0;
-  const sMin = row.salary_min ? Number(row.salary_min) : 0;
-  const sMax = row.salary_max ? Number(row.salary_max) : 0;
-  if (sMin > 0 && sMax >= sMin) val = (sMin + sMax) / 2;
-  else if (sMin > 0) val = sMin;
-  else if (row.salary && !/consultar|no especificado|a convenir/i.test(String(row.salary))) {
-    const clean = String(row.salary).replace(/\./g, '').replace(/,/g, '.').replace(/\s/g, '');
-    const nums = clean.match(/\d+(\.\d+)?/g);
-    if (!nums) return null;
-    const parsed = nums.map((n) => parseFloat(n)).filter((n) => !isNaN(n));
-    if (parsed.length >= 2) val = (parsed[0] + parsed[1]) / 2;
-    else if (parsed.length === 1) val = parsed[0];
-  }
-  if (val > 0 && val < 5000) val *= 12;
-  if (val >= 14000 && val <= 160000) return Math.round(val);
-  return null;
-}
-
 export async function queryPseoMatrix(
   slug: string,
   mode: 'junior' | 'freelance' | 'remote_companies' | 'salary_guide'
@@ -87,7 +69,7 @@ export async function queryPseoMatrix(
       const p2 = `$${params.length}`;
       return `(title ILIKE ${p1} OR description_snippet ILIKE ${p2})`;
     });
-    let where = `is_active = TRUE AND (${termConds.join(' OR ')})`;
+    let where = `is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected')) AND (${termConds.join(' OR ')})`;
 
     if (mode === 'junior') {
       where += ` AND (title ILIKE '%junior%' OR title ILIKE '%jr%' OR title ILIKE '%trainee%' OR title ILIKE '%beca%' OR title ILIKE '%prácticas%' OR description_snippet ILIKE '%sin experiencia%' OR seniority_level = 'junior')`;
@@ -99,7 +81,7 @@ export async function queryPseoMatrix(
 
     const [jobsRes, countRes, statsRes, insights] = await Promise.all([
       client.query(
-        `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, category, created_at, url_source, is_featured
+        `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, category, created_at, url_source, is_featured
          FROM jobs
          WHERE ${where}
          ORDER BY is_featured DESC, created_at DESC
@@ -108,7 +90,7 @@ export async function queryPseoMatrix(
       ),
       client.query(`SELECT COUNT(*) AS cnt FROM jobs WHERE ${where}`, params),
       client.query(
-        `SELECT company, salary, salary_min, salary_max, location
+        `SELECT company, salary, salary_min, salary_max, salary_currency, location
          FROM jobs
          WHERE ${where}
          LIMIT 400`,
@@ -127,7 +109,7 @@ export async function queryPseoMatrix(
       const loc = String(r.location || '').toLowerCase();
       if (/remoto|remote|teletrabajo|worldwide/.test(loc)) remoteCnt++;
 
-      const sal = extractNumericSalary(r);
+      const sal = extractAnnualSalaryEur(r, { minEur: 14000, maxEur: 180000 });
       if (sal) salaries.push(sal);
 
       const comp = String(r.company || '').trim();

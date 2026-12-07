@@ -24,6 +24,9 @@ if command -v redis-server >/dev/null 2>&1 && [ -f /etc/redis/redis.conf ]; then
   chmod 0400 /etc/redis/portal_redis.pass
   REDIS_PASS="$(tr -d '\r\n' < /etc/redis/portal_redis.pass)"
 
+  sed -i '/^# portal_empleo hardening SEC-2026-008$/d' /etc/redis/redis.conf
+  sed -i -E '/^bind 127\.0\.0\.1( ::1)?$/d' /etc/redis/redis.conf
+  sed -i -E '/^protected-mode /d' /etc/redis/redis.conf
   sed -i -E '/^#?requirepass /d' /etc/redis/redis.conf
   sed -i -E '/^rename-command (FLUSHALL|FLUSHDB|CONFIG|DEBUG|SCRIPT|EVAL) /d' /etc/redis/redis.conf
   cat >> /etc/redis/redis.conf <<EOF
@@ -154,9 +157,11 @@ FLUSH PRIVILEGES;
 SQL
 fi
 
-echo "== Recargando PM2 tras actualizar REDIS_URL =="
-if command -v pm2 >/dev/null 2>&1; then
-  su - ecosierra -c "pm2 restart portalempleoit --update-env" || true
+echo "== Recargando servicio web / PM2 tras actualizar REDIS_URL =="
+if systemctl list-unit-files portal-web.service >/dev/null 2>&1 && systemctl is-enabled portal-web.service >/dev/null 2>&1; then
+  systemctl restart portal-web.service
+elif command -v pm2 >/dev/null 2>&1; then
+  su - ecosierra -c "pm2 reload portal-trabajo --update-env || pm2 restart portal-trabajo --update-env" || true
 fi
 
 echo "Hardening servidor Medias S3 completado."

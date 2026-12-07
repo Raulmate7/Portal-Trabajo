@@ -149,12 +149,15 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // SEC-2026-034: Comprobar existencia real antes de disparar email saliente (evita correo bombing)
+      // SEC-2026-034 / ADM-018: Comprobar subscribers o users con alertas activas antes de enviar
       const checkClient = await pool.connect();
       let isSubscribed = false;
       try {
         const subCheck = await checkClient.query(
-          'SELECT 1 FROM subscribers WHERE email = $1 AND is_active = TRUE LIMIT 1',
+          `SELECT 1 FROM subscribers WHERE email = $1 AND is_active = TRUE
+           UNION ALL
+           SELECT 1 FROM users WHERE email = $1 AND email_notifications_enabled = TRUE
+           LIMIT 1`,
           [email]
         );
         if (subCheck.rows && subCheck.rows.length > 0) {
@@ -181,7 +184,7 @@ export async function POST(request: NextRequest) {
         const safeUnsubLinkHtml = escapeHtml(unsubLink);
         const safeBaseUrlHtml = escapeHtml(baseUrl);
 
-        await sendTransactionalEmail({
+        const mailResult = await sendTransactionalEmail({
           to: email,
           from: process.env.EMAIL_FROM || 'Portal Trabajo IT <alertas@portalempleoit.com>',
           subject: 'Enlace para cancelar tu suscripción — Portal Trabajo IT',
@@ -205,6 +208,16 @@ export async function POST(request: NextRequest) {
             </div>
           `,
         });
+
+        if (!mailResult.sent) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: 'No se pudo enviar el enlace de baja por correo en este momento. Inténtalo de nuevo en unos minutos.',
+            },
+            { status: 503 }
+          );
+        }
       }
 
       return NextResponse.json({

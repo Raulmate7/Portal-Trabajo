@@ -10,7 +10,6 @@ import * as z from "zod";
 import { isSafeStripeRedirectUrl } from "@/lib/urlSafety";
 import { VALID_JOB_PLAN_IDS, JOB_PRICING_PLANS } from "@/lib/pricingPlans";
 import { trackPortalMetric } from "@/lib/analytics";
-import { buildPayPalCheckoutUrl } from "@/lib/paypal";
 import TurnstileWidget from "@/components/TurnstileWidget";
 
 const jobSchema = z.object({
@@ -28,7 +27,8 @@ const jobSchema = z.object({
     .max(80, "El salario no puede superar los 80 caracteres")
     .refine((val) => !/^\s*-\d/.test(val), "El salario no puede ser negativo"),
   job_description: z.string().min(50, "La descripción debe tener al menos 50 caracteres"),
-  job_url: z.string().url("Debe ser una URL válida (ej. https://...)").refine((u) => /^https?:\/\//i.test(u), "La URL debe comenzar por https:// o http://")
+  job_url: z.string().url("Debe ser una URL válida (ej. https://...)").refine((u) => /^https?:\/\//i.test(u), "La URL debe comenzar por https:// o http://"),
+  category: z.string().optional(),
 });
 type JobFormValues = z.infer<typeof jobSchema>;
 
@@ -38,17 +38,24 @@ export default function PublishForm() {
   const canceled = searchParams.get("canceled") === "true";
   const free = searchParams.get("free") === "true";
   const pending = searchParams.get("pending") === "true";
+  const sessionId = searchParams.get("session_id");
   const urlPlan = searchParams.get("plan");
+  const urlRef = searchParams.get("ref");
+  const AFFILIATE_STORAGE_KEY = "portal_b2b_affiliate_ref";
+
+  const [paymentVerified, setPaymentVerified] = useState<"idle" | "checking" | "paid" | "unpaid">("idle");
 
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [message, setMessage] = useState("");
   const [selectedPlan, setSelectedPlan] = useState<"basico" | "destacado_basico" | "destacado_pro" | "destacado_enterprise">("basico");
+  const [affiliateCode, setAffiliateCode] = useState("");
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [waiverAccepted, setWaiverAccepted] = useState(false);
   const [honeypot, setHoneypot] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
-  // VULN-22: Validación estricta del plan seleccionado vía parámetro de consulta
+  // VULN-22: Validación estricta del plan seleccionado vía parámetro de consulta y persistencia de código de afiliado B2B
   useEffect(() => {
     if (urlPlan) {
       const normalized = urlPlan.trim().toLowerCase();
@@ -56,7 +63,42 @@ export default function PublishForm() {
         setSelectedPlan(normalized as any);
       }
     }
-  }, [urlPlan]);
+    try {
+      const candidateRef = (urlRef || "").trim().toUpperCase();
+      if (/^RECR-[A-Z0-9]{4,12}$/.test(candidateRef)) {
+        sessionStorage.setItem(AFFILIATE_STORAGE_KEY, candidateRef);
+        setAffiliateCode(candidateRef);
+      } else {
+        const storedRef = (sessionStorage.getItem(AFFILIATE_STORAGE_KEY) || "").trim().toUpperCase();
+        if (/^RECR-[A-Z0-9]{4,12}$/.test(storedRef)) {
+          setAffiliateCode(storedRef);
+        }
+      }
+    } catch {}
+  }, [urlPlan, urlRef]);
+
+  useEffect(() => {
+    if (!success || free || pending) return;
+    if (!sessionId || !sessionId.startsWith("cs_")) {
+      setPaymentVerified("unpaid");
+      return;
+    }
+    let active = true;
+    setPaymentVerified("checking");
+    fetch(`/api/checkout/verify?session_id=${encodeURIComponent(sessionId)}`, { cache: "no-store" })
+      .then((r) => r.json().catch(() => ({})))
+      .then((d) => {
+        if (!active) return;
+        setPaymentVerified(d?.paid ? "paid" : "unpaid");
+      })
+      .catch(() => {
+        if (!active) return;
+        setPaymentVerified("unpaid");
+      });
+    return () => {
+      active = false;
+    };
+  }, [success, free, pending, sessionId]);
 
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<JobFormValues>({
     resolver: zodResolver(jobSchema),
@@ -86,6 +128,7 @@ export default function PublishForm() {
       if (value) formData.append(key, value);
     });
     formData.append("plan", selectedPlan);
+    formData.append("category", data.category || "Otros");
     formData.append("website_hp", honeypot);
     formData.append("privacy_accepted", "true");
     if (turnstileToken) {
@@ -99,6 +142,7 @@ export default function PublishForm() {
       } else {
         setStatus(result.success ? "success" : "error");
         setMessage(result.message);
+        if (!result.success) setTurnstileResetKey((k) => k + 1);
       }
     } else {
       if (!waiverAccepted) {
@@ -115,32 +159,38 @@ export default function PublishForm() {
 
       try {
         trackPortalMetric({ eventType: "checkout_start", entitySlug: selectedPlan });
-        // 1. Guardar la oferta en la base de datos como solicitud pendiente
-        const result = await submitSponsoredJob(formData);
-        if (!result.success) {
-          throw new Error(result.message || "No se pudo registrar la oferta en el sistema.");
-        }
-
-        // 2. Redirigir a PayPal con desglose de IVA (21%) y dirección de facturación (RD 1619/2012)
-        const planConfig = JOB_PRICING_PLANS[selectedPlan];
-        const price = planConfig?.priceEur || 19;
-        const planName = planConfig?.name || "Oferta Destacada";
-
-        const paypalUrl = buildPayPalCheckoutUrl({
-          amount: price,
-          itemName: `${planName} - Portal Trabajo IT ("${data.job_title}")`,
-          returnUrl: `${window.location.origin}/publicar-oferta?success=true&plan=${selectedPlan}`,
-          cancelUrl: `${window.location.origin}/publicar-oferta?canceled=true`,
-          custom: `job_${selectedPlan}_${data.company_email}_${data.company_nif.trim()}`,
-          buyerEmail: data.company_email,
-          applyVat21: true,
-          requireBillingAddress: true,
+        const response = await fetch("/api/checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: data.job_title,
+            company: data.company_name,
+            company_email: data.company_email,
+            company_phone: data.company_phone || "",
+            company_nif: data.company_nif.trim(),
+            company_fiscal_address: data.company_fiscal_address.trim(),
+            privacy_accepted: true,
+            waiver_accepted: true,
+            location: data.job_location,
+            salary: data.job_salary,
+            description_snippet: data.job_description,
+            url_source: data.job_url,
+            category: data.category || "Otros",
+            plan: selectedPlan,
+            affiliate_code: affiliateCode || undefined,
+            turnstileToken,
+          }),
         });
-
-        window.location.href = paypalUrl;
+        const checkoutData = await response.json().catch(() => ({}));
+        if (response.ok && checkoutData?.url && isSafeStripeRedirectUrl(checkoutData.url)) {
+          window.location.href = checkoutData.url;
+          return;
+        }
+        throw new Error(checkoutData?.error || "No se pudo iniciar la pasarela de pago en Stripe.");
       } catch (err: any) {
         setStatus("error");
-        setMessage(err.message || "Error al conectar con la pasarela de PayPal.");
+        setMessage(err.message || "Error al conectar con la pasarela de pago Stripe.");
+        setTurnstileResetKey((k) => k + 1);
       }
     }
   };
@@ -168,6 +218,38 @@ export default function PublishForm() {
       );
     }
 
+    if (paymentVerified === "checking") {
+      return (
+        <div className="ledger-card p-8 md:p-12 border-[var(--border-subtle)] text-center">
+          <p className="text-[var(--text-secondary)] text-[15px]">Verificando confirmación de pago con Stripe...</p>
+        </div>
+      );
+    }
+
+    if (paymentVerified === "unpaid") {
+      return (
+        <div role="alert" className="ledger-card p-8 md:p-12 border-[var(--border-subtle)] text-center space-y-4">
+          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-amber-tint)] text-[var(--status-amber)] font-mono text-[13px] font-medium">
+            Pago pendiente de confirmación
+          </span>
+          <h2 className="text-2xl font-medium text-[var(--text-primary)]">
+            No pudimos confirmar el cobro en Stripe
+          </h2>
+          <p className="text-[var(--text-secondary)] max-w-md mx-auto text-[14px]">
+            Si acabas de pagar, es posible que la pasarela tarde unos segundos o no se haya completado. Revisa tu Panel de Empresa o inténtalo de nuevo.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <Link href="/empresa-dashboard" className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px]">
+              Ir a Panel de Empresa
+            </Link>
+            <Link href="/publicar-oferta" className="btn-secondary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px]">
+              Volver al formulario
+            </Link>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="ledger-card p-8 md:p-12 border-[var(--border-featured)] text-center">
         <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] font-mono text-[13px] font-medium mb-4">
@@ -182,9 +264,14 @@ export default function PublishForm() {
         <p className="text-[var(--text-muted)] text-[14px] max-w-md mx-auto mb-8">
           Recibirás el justificante de la transacción y la factura legal correspondiente por correo electrónico.
         </p>
-        <Link href="/" className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px]">
-          Ir al Buscador
-        </Link>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link href="/empresa-dashboard" className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px]">
+            Gestionar en Panel de Empresa →
+          </Link>
+          <Link href="/" className="btn-secondary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px]">
+            Ir al Buscador
+          </Link>
+        </div>
       </div>
     );
   }
@@ -221,24 +308,75 @@ export default function PublishForm() {
     return "Gratis";
   };
 
+  const activePlanMeta = selectedPlan === "basico" ? null : JOB_PRICING_PLANS[selectedPlan];
+
   return (
     <div className="ledger-card p-6 md:p-10 bg-[var(--bg-surface)]">
       <h2 className="text-2xl md:text-3xl font-medium text-[var(--text-primary)] mb-2">
-        Publicar tu oferta gratis
+        {selectedPlan === "basico" ? "Publicar tu oferta gratis" : `Publicar oferta — ${activePlanMeta?.name || "Plan Destacado"}`}
       </h2>
       <p className="text-[var(--text-secondary)] mb-6 text-[14px]">
-        Rellena los datos de tu vacante. Un administrador la revisará antes de publicarla.
+        {selectedPlan === "basico"
+          ? "Rellena los datos de tu vacante. Un administrador la revisará antes de publicarla."
+          : "Activación prioritaria inmediata tras el pago seguro en Stripe con factura fiscal RD 1619/2012."}
       </p>
 
-      {/* Banner publicación gratuita con moderación */}
-      <div className="mb-8 p-4 rounded-[var(--r-md)] border border-[var(--border-featured)] bg-[var(--status-emerald-tint)] flex items-center justify-between gap-4">
+      {/* Selector interactivo de plan (B2B-016) */}
+      <div className="mb-6">
+        <span className="block font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-2.5">
+          Selecciona modalidad de publicación
+        </span>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {[
+            { id: "basico" as const, name: "Básico Gratis", meta: "Revisión <24h", price: "0€" },
+            { id: "destacado_basico" as const, name: JOB_PRICING_PLANS.destacado_basico.name, meta: "15 días arriba", price: `${JOB_PRICING_PLANS.destacado_basico.priceEur}€` },
+            { id: "destacado_pro" as const, name: JOB_PRICING_PLANS.destacado_pro.name, meta: "30d + Newsletter", price: `${JOB_PRICING_PLANS.destacado_pro.priceEur}€` },
+            { id: "destacado_enterprise" as const, name: JOB_PRICING_PLANS.destacado_enterprise.name, meta: "30d + Telegram", price: `${JOB_PRICING_PLANS.destacado_enterprise.priceEur}€` },
+          ].map((option) => {
+            const isSelected = selectedPlan === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => setSelectedPlan(option.id)}
+                className={`p-3 rounded-[var(--r-md)] border text-left transition-colors cursor-pointer ${
+                  isSelected
+                    ? "border-[var(--accent-primary)] bg-[var(--accent-tint)] text-[var(--text-primary)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[13px] font-medium text-[var(--text-primary)]">{option.name}</span>
+                  <span className="font-mono text-[13px] font-semibold text-[var(--accent-primary)] tabular-nums">{option.price}</span>
+                </div>
+                <span className="block text-[12px] text-[var(--text-muted)] mt-0.5">{option.meta}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Banner dinámico acorde al plan activo */}
+      <div className={`mb-8 p-4 rounded-[var(--r-md)] border flex items-center justify-between gap-4 ${
+        selectedPlan === "basico"
+          ? "border-[var(--border-featured)] bg-[var(--status-emerald-tint)]"
+          : "border-[var(--border-accent)] bg-[var(--accent-tint)]"
+      }`}>
         <div>
-          <span className="block text-[14px] font-medium text-[var(--status-emerald)]">Publicación Gratuita · Revisión previa (&lt;24h)</span>
+          <span className={`block text-[14px] font-medium ${selectedPlan === "basico" ? "text-[var(--status-emerald)]" : "text-[var(--accent-primary)]"}`}>
+            {selectedPlan === "basico"
+              ? "Publicación Gratuita · Revisión previa (<24h)"
+              : `${activePlanMeta?.name} · Activación instantánea (${activePlanMeta?.durationDays} días)`}
+          </span>
           <span className="block text-[13px] text-[var(--text-secondary)] mt-0.5">
-            Listado completo durante 30 días tras la validación del administrador.
+            {selectedPlan === "basico"
+              ? "Listado completo durante 30 días tras la validación del administrador."
+              : activePlanMeta?.description}
           </span>
         </div>
-        <span className="text-lg font-medium font-mono tabular-nums text-[var(--status-emerald)] shrink-0">0€</span>
+        <span className={`text-lg font-medium font-mono tabular-nums shrink-0 ${selectedPlan === "basico" ? "text-[var(--status-emerald)]" : "text-[var(--accent-primary)]"}`}>
+          {selectedPlan === "basico" ? "0€" : `${getPlanPrice()} + IVA`}
+        </span>
       </div>
 
       {canceled && (
@@ -415,6 +553,22 @@ export default function PublishForm() {
               </p>
             </div>
             <div>
+              <label htmlFor="job_category" className="block text-[14px] font-medium text-[var(--text-primary)] mb-1.5">
+                Especialidad / Categoría
+              </label>
+              <select
+                id="job_category"
+                {...register("category")}
+                disabled={isLoading}
+                defaultValue="Otros"
+                className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors disabled:opacity-50"
+              >
+                {["Backend", "Frontend", "Fullstack", "Cloud & DevOps", "Data & AI", "Mobile", "Ciberseguridad", "QA", "Otros"].map((cat) => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
+            </div>
+            <div>
               <label htmlFor="job_description" className="block text-[14px] font-medium text-[var(--text-primary)] mb-1.5">
                 Descripción del puesto
               </label>
@@ -496,27 +650,23 @@ export default function PublishForm() {
           </div>
         )}
 
-        <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
+        <TurnstileWidget onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} className="flex justify-center" />
 
         <button
           type="submit"
           disabled={isLoading}
-          className={`w-full min-h-[48px] font-medium text-[15px] px-6 rounded-[var(--r-btn)] transition-colors disabled:opacity-50 flex justify-center items-center gap-2 cursor-pointer ${
-            selectedPlan !== "basico"
-              ? "bg-[#0070ba] hover:bg-[#003087] text-white"
-              : "btn-primary"
-          }`}
+          className="btn-primary w-full min-h-[48px] font-medium text-[15px] px-6 disabled:opacity-50 flex justify-center items-center gap-2 cursor-pointer"
         >
           {isLoading
             ? "Enviando..."
             : selectedPlan === "basico"
             ? "Enviar oferta gratuita para revisión"
-            : `Pagar y Destacar con PayPal (${getPlanPrice()})`}
+            : `Pagar y Destacar con Stripe (${getPlanPrice()} + IVA)`}
         </button>
 
         <p className="text-center text-[var(--text-muted)] text-[13px] mt-3">
           {selectedPlan !== "basico"
-            ? "Procesamiento de pago seguro e instantáneo mediante PayPal (saldo o tarjeta)."
+            ? "Procesamiento de pago seguro e instantáneo mediante Stripe (tarjeta y factura fiscal RD 1619/2012)."
             : "Revisión manual y moderación previa por nuestro equipo."}
         </p>
       </form>

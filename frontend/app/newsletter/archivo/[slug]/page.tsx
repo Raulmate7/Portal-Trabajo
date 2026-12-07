@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 
   return {
-    title: `${edition.title} | Newsletter Portal Trabajo IT`,
+    title: `${edition.title} · Archivo Newsletter`,
     description: edition.summary,
     alternates: {
       canonical: `${BASE_URL}/newsletter/archivo/${slug}`,
@@ -82,8 +82,16 @@ export default async function NewsletterEditionPage({ params }: Props) {
       />
 
       {/* Header */}
-      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
         <div className="wrap">
+          <div className="mb-4">
+            <Breadcrumbs items={[
+              { label: 'Inicio', href: '/' },
+              { label: 'Newsletter', href: '/newsletter' },
+              { label: 'Archivo', href: '/newsletter/archivo' },
+              { label: edition.slug }
+            ]} />
+          </div>
           <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium mb-4">
             Boletín Semanal · {new Date(edition.date).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })}
           </span>
@@ -95,15 +103,6 @@ export default async function NewsletterEditionPage({ params }: Props) {
           </p>
         </div>
       </header>
-
-      <div className="wrap pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Newsletter', href: '/newsletter' },
-          { label: 'Archivo', href: '/newsletter/archivo' },
-          { label: edition.slug }
-        ]} />
-      </div>
 
       <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         
@@ -160,7 +159,7 @@ export default async function NewsletterEditionPage({ params }: Props) {
             <h3 className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)]">Tecnologías Tratadas</h3>
             <div className="flex flex-wrap gap-2">
               {edition.featuredTechs.map((tech) => (
-                <Link key={tech} href={`/trabajos/${tech}`} className="min-h-[36px] inline-flex items-center font-mono text-[13px] bg-[var(--accent-tint)] text-[var(--accent-primary)] px-3 py-1 rounded-[var(--r-sm)] font-medium hover:underline">
+                <Link key={tech} href={`/trabajos/${tech}`} className="min-h-[44px] inline-flex items-center font-mono text-[13px] bg-[var(--accent-tint)] text-[var(--accent-primary)] px-3 py-1 rounded-[var(--r-sm)] font-medium hover:underline">
                   {tech} →
                 </Link>
               ))}

@@ -1,13 +1,14 @@
-// Enlaces de afiliado configurables por entorno (FUNC-031)
-const UDEMY_BASE_URL = process.env.NEXT_PUBLIC_UDEMY_AFFILIATE_URL || "https://trk.udemy.com/9VMAEj";
-const CV_BUILDER_LINK = process.env.NEXT_PUBLIC_CV_AFFILIATE_URL || UDEMY_BASE_URL;
+import { getUdemyUrl } from "@/lib/affiliates";
+
+const CV_BUILDER_LINK =
+  (process.env.NEXT_PUBLIC_CV_AFFILIATE_URL || "").trim() ||
+  getUdemyUrl("https://www.udemy.com/courses/search/?q=curriculum+entrevista+it", "course_affiliate_cv");
 
 const getUdemyLink = (techKey: string | null) => {
-  const defaultBase = UDEMY_BASE_URL;
   if (!techKey) {
-    return `${defaultBase}?ulp=${encodeURIComponent("https://www.udemy.com/courses/search/?q=programacion")}`;
+    return getUdemyUrl("https://www.udemy.com/courses/search/?q=programacion", "course_affiliate_cta");
   }
-  
+
   // Mapear claves a términos de búsqueda más específicos y optimizados para Udemy
   const terms: Record<string, string> = {
     python: "python data science machine learning",
@@ -18,7 +19,7 @@ const getUdemyLink = (techKey: string | null) => {
   };
 
   const searchQuery = terms[techKey] || techKey;
-  return `${defaultBase}?ulp=${encodeURIComponent(`https://www.udemy.com/courses/search/?q=${searchQuery}`)}`;
+  return getUdemyUrl(`https://www.udemy.com/courses/search/?q=${encodeURIComponent(searchQuery)}`, "course_affiliate_cta");
 };
 
 const COURSE_MAP: Record<string, { name: string; emoji: string; desc: string }> = {

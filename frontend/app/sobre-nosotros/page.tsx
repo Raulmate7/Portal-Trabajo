@@ -16,7 +16,7 @@ async function getPortalStats(): Promise<Stats> {
   try {
     const totalJobsRes = await client.query("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE");
     const totalCompaniesRes = await client.query("SELECT COUNT(DISTINCT company) FROM jobs WHERE company IS NOT NULL AND company != 'Desconocida'");
-    
+
     const totalJobsRow = totalJobsRes.rows[0];
     const totalCompaniesRow = totalCompaniesRes.rows[0];
 
@@ -37,7 +37,7 @@ async function getPortalStats(): Promise<Stats> {
 }
 
 export async function generateMetadata(): Promise<Metadata> {
-  const title = "Sobre Nosotros y Cómo Funciona | Portal Trabajo IT";
+  const title = "Sobre Nosotros y Cómo Funciona";
   const description = "Conoce al creador de Portal Trabajo IT, nuestro flujo técnico de datos automatizado y nuestro compromiso E-E-A-T con la transparencia y calidad del empleo tecnológico.";
   const canonicalUrl = `${BASE_URL}/sobre-nosotros`;
 
@@ -95,12 +95,12 @@ export default async function SobreNosotrosPage() {
 
       {/* Main Content Layout */}
       <div className="ledger-card p-6 md:p-10 space-y-10 text-[var(--text-secondary)]">
-        
+
         {/* Section 1: Mission */}
         <section className="space-y-4">
           <h2 className="text-2xl font-medium text-[var(--text-primary)]">Nuestra Misión: Transparencia y Eficiencia</h2>
           <p className="text-[16px] leading-[1.7]">
-            Portal Trabajo IT nació con la vocación de mitigar la fragmentación extrema y la falta de claridad en el mercado del empleo tecnológico en España. Los profesionales de software pierden valiosas horas diarias navegando por portales saturados de spam, ofertas de empleo obsoletas o descripciones salariales ambiguas. 
+            Portal Trabajo IT nació con la vocación de mitigar la fragmentación extrema y la falta de claridad en el mercado del empleo tecnológico en España. Los profesionales de software pierden valiosas horas diarias navegando por portales saturados de spam, ofertas de empleo obsoletas o descripciones salariales ambiguas.
           </p>
           <p className="text-[16px] leading-[1.7]">
             Nuestra meta es consolidar un agregador especializado, deduplicado y enriquecido con métricas de mercado reales, de forma que buscar tu siguiente oportunidad en tecnología sea un proceso directo, limpio y eficiente.
@@ -132,7 +132,7 @@ export default async function SobreNosotrosPage() {
           <p className="text-[16px] leading-[1.7]">
             Para garantizar que el portal muestre información fresca y libre de redundancias, ejecutamos una secuencia técnica automatizada cada 6 horas:
           </p>
-          
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">
             <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-2">
               <div className="flex items-center gap-2.5">
@@ -143,7 +143,7 @@ export default async function SobreNosotrosPage() {
                 Rastreamos más de una decena de fuentes y bolsas de empleo nacionales e internacionales filtrando únicamente vacantes del sector informático y tecnológico.
               </p>
             </div>
-            
+
             <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-2">
               <div className="flex items-center gap-2.5">
                 <span className="flex items-center justify-center w-6 h-6 rounded-full bg-[var(--bg-subtle)] text-[var(--accent-primary)] font-mono font-medium text-[13px]">2</span>
@@ -184,7 +184,7 @@ export default async function SobreNosotrosPage() {
               Si quieres que indexemos tu bolsa de empleo, si organizas una comunidad técnica o si tienes dudas sobre nuestra política de datos, escríbenos directamente.
             </p>
           </div>
-          <Link 
+          <Link
             href="/contacto"
             className="btn-primary shrink-0 inline-flex items-center justify-center min-h-[44px] px-6 text-[14px] font-medium"
           >

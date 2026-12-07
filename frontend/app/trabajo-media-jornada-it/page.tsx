@@ -5,12 +5,12 @@ import JobCard from '@/components/JobCard';
 import SubscribeForm from '@/components/SubscribeForm';
 import AdBanner from '@/components/AdBanner';
 import Breadcrumbs from '@/components/Breadcrumbs';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 
 export const revalidate = 7200; // Cache de 2 horas (ISR)
 
 export const metadata: Metadata = {
-  title: 'Trabajo a Media Jornada y Part-time en Tecnología | Portal Trabajo IT',
+  title: 'Trabajo a Media Jornada y Part-time en Tecnología',
   description: 'Explora ofertas de empleo a media jornada, part-time y horarios flexibles para programadores y técnicos de sistemas en España.',
   alternates: {
     canonical: '/trabajo-media-jornada-it',
@@ -71,9 +71,9 @@ export default async function TrabajoMediaJornadaPage() {
 
   return (
     <div className="container mx-auto px-4 py-8 font-sans max-w-6xl min-h-screen">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }}
       />
 
       <Breadcrumbs items={[

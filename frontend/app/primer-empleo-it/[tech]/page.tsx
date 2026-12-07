@@ -88,7 +88,7 @@ export default async function PrimerEmpleoTechPage({ params }: Props) {
           <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
             PRIMER EMPLEO IT &amp; JUNIOR
           </span>
-          <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+          <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
             Primer empleo en {data.role.label} en España
           </h1>
           <p className="text-[16px] text-[var(--text-secondary)] m-0">

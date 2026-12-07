@@ -42,6 +42,10 @@ export default function SearchFilters() {
       event.preventDefault();
       searchInputRef.current?.focus();
     }
+    if (typeof window !== "undefined" && window.location.hash === "#search-q") {
+      searchInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      searchInputRef.current?.focus();
+    }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, []);
@@ -66,25 +70,40 @@ export default function SearchFilters() {
     !!searchParams?.get("date_range")
   );
 
-  // BÚSQUEDA AUTOMÁTICA CON DEBOUNCE (400ms)
+  // BÚSQUEDA AUTOMÁTICA CON DEBOUNCE (400ms) sin sobrescribir ?page= en el montaje inicial (CAT-008)
+  const mountedRef = useRef(false);
   useEffect(() => {
+    const params = new URLSearchParams();
+    if (query.trim()) params.set("q", query);
+    if (location.trim()) params.set("location", location);
+    if (modality) params.set("modality", modality);
+    if (experience) params.set("experience", experience);
+    if (minSalary) params.set("min_salary", minSalary);
+    if (dateRange) params.set("date_range", dateRange);
+    if (withSalary) params.set("with_salary", "1");
+    if (sort && sort !== "recent") params.set("sort", sort);
+
+    const lang = searchParams?.get("lang");
+    if (lang === "en") params.set("lang", "en");
+
+    const nextQsWithoutPage = params.toString();
+
+    const currentWithoutPage = new URLSearchParams(searchParams?.toString() || "");
+    currentWithoutPage.delete("page");
+    const currQsWithoutPage = currentWithoutPage.toString();
+
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      if (nextQsWithoutPage === currQsWithoutPage) return;
+    }
+
+    if (nextQsWithoutPage === currQsWithoutPage) {
+      return;
+    }
+
     const timer = setTimeout(() => {
-      const params = new URLSearchParams();
-      
-      if (query.trim()) params.set("q", query);
-      if (location.trim()) params.set("location", location);
-      if (modality) params.set("modality", modality);
-      if (experience) params.set("experience", experience);
-      if (minSalary) params.set("min_salary", minSalary);
-      if (dateRange) params.set("date_range", dateRange);
-      if (withSalary) params.set("with_salary", "1");
-      if (sort && sort !== "recent") params.set("sort", sort);
-
-      const lang = searchParams?.get("lang");
-      if (lang === "en") params.set("lang", "en");
-
       startTransition(() => {
-        replace(`/?${params.toString()}`);
+        replace(nextQsWithoutPage ? `/?${nextQsWithoutPage}` : "/");
       });
     }, 400);
 
@@ -115,7 +134,7 @@ export default function SearchFilters() {
   const filteredLoc = LOC_OPTIONS.filter(l => l.toLowerCase().includes(location.toLowerCase()));
 
   return (
-    <div role="search" className="ledger-card p-4 sm:p-5">
+    <div id="search-q" role="search" className="ledger-card p-4 sm:p-5 scroll-mt-24">
       {/* BARRA UNIFICADA SPOTLIGHT / COMMAND-BAR (48px, 0ms focus) */}
       <div className="bg-[var(--bg-canvas)] border border-[var(--border-strong)] rounded-[var(--r-md)] flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)] focus-within:border-[var(--accent-primary)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--accent-primary)] focus-within:outline-offset-1">
         {/* BUSCADOR */}
@@ -130,6 +149,7 @@ export default function SearchFilters() {
           </span>
           <input
             id="search-tech-input"
+            name="q"
             ref={searchInputRef}
             type="text"
             placeholder="Cargo, stack o empresa (React, Go, Python...)"
@@ -318,7 +338,7 @@ export default function SearchFilters() {
                 onClick={() => setQuery(query === tech ? "" : tech)}
                 type="button"
                 aria-pressed={isActive}
-                className={`ui-btn-press min-h-[36px] px-3 py-1.5 rounded-[var(--r-sm)] border font-mono text-[13px] font-medium transition-colors duration-150 cursor-pointer ${
+                className={`ui-btn-press min-h-[44px] px-3 py-1.5 rounded-[var(--r-sm)] border font-mono text-[13px] font-medium transition-colors duration-150 cursor-pointer ${
                   isActive
                     ? "bg-[var(--accent-primary)] border-[var(--accent-primary)] text-[var(--p-action-ink)]"
                     : "bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]"
@@ -333,7 +353,7 @@ export default function SearchFilters() {
             onClick={() => setModality(modality === "remoto" ? "" : "remoto")}
             type="button"
             aria-pressed={modality === "remoto"}
-            className={`ui-btn-press inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[var(--r-sm)] border font-mono text-[13px] font-medium transition-colors duration-150 cursor-pointer ${
+            className={`ui-btn-press inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-[var(--r-sm)] border font-mono text-[13px] font-medium transition-colors duration-150 cursor-pointer ${
               modality === "remoto"
                 ? "bg-[var(--status-emerald-tint)] border-[var(--status-emerald)] text-[var(--status-emerald)]"
                 : "bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]"
@@ -346,7 +366,7 @@ export default function SearchFilters() {
             onClick={() => setWithSalary(!withSalary)}
             type="button"
             aria-pressed={withSalary}
-            className={`ui-btn-press inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[var(--r-sm)] border font-mono text-[13px] font-medium transition-colors duration-150 cursor-pointer ${
+            className={`ui-btn-press inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-[var(--r-sm)] border font-mono text-[13px] font-medium transition-colors duration-150 cursor-pointer ${
               withSalary
                 ? "bg-[var(--status-emerald-tint)] border-[var(--status-emerald)] text-[var(--status-emerald)]"
                 : "bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]"

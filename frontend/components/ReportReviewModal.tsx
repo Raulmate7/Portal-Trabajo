@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { reportCompanyReview } from '@/app/actions';
+import TurnstileWidget from '@/components/TurnstileWidget';
+import AccessibleModal from '@/components/AccessibleModal';
 
 interface ReportReviewModalProps {
   reviewId: number;
@@ -16,6 +18,8 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
   const [goodFaith, setGoodFaith] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ text: string; success: boolean } | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const handleOpen = () => {
     setIsOpen(true);
@@ -48,6 +52,7 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
     formData.append('explanation', explanation.trim());
     formData.append('reporter_email', reporterEmail.trim());
     formData.append('good_faith', 'true');
+    formData.append('turnstileToken', turnstileToken);
 
     try {
       const res = await reportCompanyReview(formData);
@@ -56,13 +61,17 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
         setExplanation('');
         setReporterEmail('');
         setGoodFaith(false);
+        setTurnstileResetKey((k) => k + 1);
         setTimeout(() => {
           setIsOpen(false);
           setMessage(null);
         }, 3500);
+      } else {
+        setTurnstileResetKey((k) => k + 1);
       }
     } catch {
       setMessage({ text: 'Error de red al enviar la notificación. Inténtalo de nuevo.', success: false });
+      setTurnstileResetKey((k) => k + 1);
     } finally {
       setLoading(false);
     }
@@ -79,32 +88,31 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
         Reportar
       </button>
 
-      {isOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) handleClose();
-          }}
-        >
-          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-lg)] max-w-lg w-full p-6 shadow-2xl relative animate-in zoom-in-95 duration-200 text-left">
-            <button
-              type="button"
-              onClick={handleClose}
-              className="absolute top-3 right-3 w-11 h-11 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] text-lg font-medium"
-              aria-label="Cerrar modal"
-            >
-              ✕
-            </button>
+      <AccessibleModal
+        isOpen={isOpen}
+        onClose={handleClose}
+        labelledBy={`report-review-title-${reviewId}`}
+        overlayClassName="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200"
+      >
+        <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-lg)] max-w-lg w-full p-6 shadow-2xl relative animate-in zoom-in-95 duration-200 text-left max-h-[90vh] overflow-y-auto">
+          <button
+            type="button"
+            onClick={handleClose}
+            className="absolute top-3 right-3 w-11 h-11 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] text-lg font-medium"
+            aria-label="Cerrar modal"
+          >
+            ✕
+          </button>
 
-            <div className="flex items-center gap-2 mb-2 pr-8">
-              <h3 className="text-base font-medium text-[var(--text-primary)]">
-                Notificar contenido ilícito (Art. 16 DSA)
-              </h3>
-            </div>
+          <div className="flex items-center gap-2 mb-2 pr-8">
+            <h3 id={`report-review-title-${reviewId}`} className="text-base font-medium text-[var(--text-primary)]">
+              Notificar contenido ilícito (Art. 16 DSA)
+            </h3>
+          </div>
 
-            <p className="text-[13px] text-[var(--text-secondary)] mb-4 leading-relaxed">
-              Mecanismo oficial de Notificación y Retirada conforme al Reglamento (UE) 2022/2065 (Ley de Servicios Digitales). Analizaremos tu solicitud con prontitud y te notificaremos la resolución.
-            </p>
+          <p className="text-[13px] text-[var(--text-secondary)] mb-4 leading-relaxed">
+            Mecanismo oficial de Notificación y Retirada conforme al Reglamento (UE) 2022/2065 (Ley de Servicios Digitales). Analizaremos tu solicitud con prontitud y te notificaremos la resolución.
+          </p>
 
             {message && (
               <div
@@ -184,6 +192,12 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
                 Tus datos se tratarán únicamente para tramitar la notificación conforme al Reglamento (UE) 2022/2065 (DSA).
               </p>
 
+              <TurnstileWidget
+                onTokenChange={setTurnstileToken}
+                resetKey={turnstileResetKey}
+                className="flex justify-center"
+              />
+
               <div className="flex justify-end gap-3 pt-3 border-t border-[var(--border-subtle)]">
                 <button
                   type="button"
@@ -202,8 +216,7 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
               </div>
             </form>
           </div>
-        </div>
-      )}
+      </AccessibleModal>
     </>
   );
 }

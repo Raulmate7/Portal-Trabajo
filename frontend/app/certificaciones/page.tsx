@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { CERTIFICATIONS } from '@/lib/certificaciones';
 import AdBanner from '@/components/AdBanner';
 import Breadcrumbs from '@/components/Breadcrumbs';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 
 export const revalidate = 86400; // 24h
 
@@ -47,23 +47,16 @@ export default function CertificacionesIndexPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(collectionJsonLd) }}
       />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: safeJsonLdString({
-            '@context': 'https://schema.org',
-            '@type': 'BreadcrumbList',
-            itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'Inicio', item: BASE_URL },
-              { '@type': 'ListItem', position: 2, name: 'Certificaciones IT', item: `${BASE_URL}/certificaciones` },
-            ],
-          }),
-        }}
-      />
 
       {/* Header */}
-      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
         <div className="wrap">
+          <div className="mb-4">
+            <Breadcrumbs items={[
+              { label: 'Inicio', href: '/' },
+              { label: 'Certificaciones IT' }
+            ]} />
+          </div>
           <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
             Acreditaciones Oficiales IT 2026
           </span>
@@ -75,13 +68,6 @@ export default function CertificacionesIndexPage() {
           </p>
         </div>
       </header>
-
-      <div className="wrap pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Certificaciones IT' }
-        ]} />
-      </div>
 
       <div className="wrap py-8 space-y-10">
         <AdBanner variant="inline" />

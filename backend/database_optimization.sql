@@ -1,6 +1,6 @@
 -- ==============================================================================
--- DEFINITIVE PRODUCTION SCHEMA & DATABASE OPTIMIZATIONS (MySQL / MariaDB)
--- Portal Trabajo IT - Raiola Networks & Vercel
+-- ESQUEMA DE REFERENCIA E ÍNDICES DE PRODUCCIÓN (MySQL 8) — Portal Trabajo IT
+-- Fuente canónica ejecutable: backend/consolidate_production_schema.py
 -- ==============================================================================
 
 -- 0. TABLA: sectors (Categorías y sectores tecnológicos)
@@ -425,6 +425,30 @@ PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 SET @idx = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'jobs' AND INDEX_NAME = 'ft_jobs_search');
 SET @sql = IF(@idx = 0, 'CREATE FULLTEXT INDEX ft_jobs_search ON jobs (title, company, description_snippet)', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'subscribers' AND COLUMN_NAME = 'newsletter_last_sent_at');
+SET @sql = IF(@col_exists = 0, 'ALTER TABLE subscribers ADD COLUMN newsletter_last_sent_at TIMESTAMP NULL', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'subscribers' AND COLUMN_NAME = 'alert_last_sent_at');
+SET @sql = IF(@col_exists = 0, 'ALTER TABLE subscribers ADD COLUMN alert_last_sent_at TIMESTAMP NULL', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'jobs' AND COLUMN_NAME = 'dedup_hash');
+SET @sql = IF(@col_exists = 0, 'ALTER TABLE jobs ADD COLUMN dedup_hash VARCHAR(64) NULL', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'jobs' AND INDEX_NAME = 'idx_jobs_dedup_hash');
+SET @sql = IF(@idx = 0, 'CREATE INDEX idx_jobs_dedup_hash ON jobs (dedup_hash)', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'jobs' AND INDEX_NAME = 'idx_jobs_url_source');
+SET @sql = IF(@idx = 0, 'CREATE INDEX idx_jobs_url_source ON jobs (url_source(255))', 'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'jobs' AND INDEX_NAME = 'idx_jobs_company_mode_created');
+SET @sql = IF(@idx = 0, 'CREATE INDEX idx_jobs_company_mode_created ON jobs (company(120), work_mode, created_at DESC)', 'SELECT 1');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 SET @idx = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'subscribers' AND INDEX_NAME = 'idx_subscribers_user_id');

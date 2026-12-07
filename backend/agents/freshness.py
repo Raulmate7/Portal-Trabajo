@@ -120,20 +120,24 @@ class FreshnessAgent(BaseAgentRunner):
                 """
             )
 
-            # 2. Expirar ofertas activas > 45 días (lotes de 40 para respetar cuota Google Indexing)
+            # 2. Expirar ofertas activas > 45 días en lotes paginados para evitar cola atrasada (AGT-010)
             expiration_limit = datetime.now() - timedelta(days=45)
-            cur.execute(
-                """
-                SELECT id, title, title_es, company, location
-                FROM jobs
-                WHERE is_active = 1 AND created_at < %s
-                ORDER BY created_at ASC
-                LIMIT 40
-                """,
-                (expiration_limit,),
-            )
-            expired_rows = cur.fetchall()
-            if expired_rows:
+            frontend_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
+            expired_urls: list[str] = []
+            while True:
+                cur.execute(
+                    """
+                    SELECT id, title, title_es, company, location
+                    FROM jobs
+                    WHERE is_active = 1 AND created_at < %s
+                    ORDER BY created_at ASC
+                    LIMIT 500
+                    """,
+                    (expiration_limit,),
+                )
+                expired_rows = cur.fetchall()
+                if not expired_rows:
+                    break
                 exp_ids = [r[0] for r in expired_rows]
                 placeholders = ", ".join(["%s"] * len(exp_ids))
                 cur.execute(
@@ -146,17 +150,20 @@ class FreshnessAgent(BaseAgentRunner):
                     """,
                     tuple(exp_ids),
                 )
-                expired_45d = len(exp_ids)
-
-                frontend_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
-                url_list = [
+                expired_45d += len(exp_ids)
+                expired_urls.extend(
                     f"{frontend_url}/job/{get_job_slug(r[0], r[1], location=r[4], company=r[3], title_es=r[2])}"
                     for r in expired_rows
-                ]
+                )
+                if len(expired_rows) < 500:
+                    break
+
+            if expired_urls:
                 try:
                     from logic.indexnow import submit_urls_to_indexnow
 
-                    submit_urls_to_indexnow(url_list, frontend_url, timeout=10)
+                    for idx in range(0, len(expired_urls), 1000):
+                        submit_urls_to_indexnow(expired_urls[idx : idx + 1000], frontend_url, timeout=10)
                 except Exception:
                     pass
 
@@ -229,7 +236,14 @@ class FreshnessAgent(BaseAgentRunner):
                 WHERE is_active = 0
                   AND (is_featured = 0 OR is_featured IS NULL)
                   AND plan IS NOT NULL AND plan != 'basico'
+                  AND (moderation_status IS NULL OR moderation_status != 'auto_paid')
+                  AND expired_at IS NULL
+                  AND archived_reason IS NULL
                   AND created_at < %s
+                  AND NOT EXISTS (
+                      SELECT 1 FROM sponsored_jobs s
+                      WHERE s.job_id = jobs.id AND s.status != 'pendiente'
+                  )
                 """,
                 (abandoned_limit,),
             )
@@ -245,21 +259,11 @@ class FreshnessAgent(BaseAgentRunner):
             recirculation_cutoff = datetime.now() - timedelta(days=30)
             grace_cutoff = datetime.now() - timedelta(days=40)
 
-            cur.execute(
-                """
-                SELECT id, category, normalized_city, impressions_count, clicks_count
-                FROM jobs
-                WHERE is_active = 0
-                  AND COALESCE(expired_at, created_at) < %s
-                  AND (is_featured = 0 OR is_featured IS NULL)
-                LIMIT 500
-                """,
-                (recirculation_cutoff,),
-            )
-            tomb_rows = cur.fetchall()
-            if tomb_rows:
+            def _ensure_tombstones(rows_batch: list[tuple[Any, ...]]) -> list[Any]:
                 tomb_inserts = []
-                for j_id, j_cat, j_city, imp_cnt, clk_cnt in tomb_rows:
+                batch_ids = []
+                for j_id, j_cat, j_city, imp_cnt, clk_cnt in rows_batch:
+                    batch_ids.append(j_id)
                     has_equity = (imp_cnt or 0) >= 500 or (clk_cnt or 0) >= 50
                     if has_equity:
                         cat_slug = re.sub(r"[^a-z0-9]+", "-", (j_cat or "informatica-tecnologia").lower()).strip("-") or "informatica-tecnologia"
@@ -272,36 +276,61 @@ class FreshnessAgent(BaseAgentRunner):
                         tomb_inserts.append((str(j_id), "301", redir))
                     else:
                         tomb_inserts.append((str(j_id), "410", None))
-                cur.executemany(
-                    "INSERT IGNORE INTO expired_jobs_tombstones (job_id, action, redirect_path) VALUES (%s, %s, %s)",
-                    tomb_inserts,
+                if tomb_inserts:
+                    cur.executemany(
+                        "INSERT IGNORE INTO expired_jobs_tombstones (job_id, action, redirect_path) VALUES (%s, %s, %s)",
+                        tomb_inserts,
+                    )
+                return batch_ids
+
+            # Lotes acotados: garantizar tombstone en expired_jobs_tombstones para CADA fila eliminada (AGT-002)
+            while True:
+                cur.execute(
+                    """
+                    SELECT j.id, j.category, j.normalized_city, j.impressions_count, j.clicks_count
+                    FROM jobs j
+                    WHERE j.is_active = 0
+                      AND COALESCE(j.expired_at, j.created_at) < %s
+                      AND (j.is_featured = 0 OR j.is_featured IS NULL)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM user_saved_jobs usj
+                          WHERE usj.job_id COLLATE utf8mb4_unicode_ci = CAST(j.id AS CHAR) COLLATE utf8mb4_unicode_ci
+                      )
+                    LIMIT 500
+                    """,
+                    (recirculation_cutoff,),
                 )
+                recirc_batch = cur.fetchall()
+                if not recirc_batch:
+                    break
+                del_ids = _ensure_tombstones(recirc_batch)
+                ph = ", ".join(["%s"] * len(del_ids))
+                cur.execute(f"DELETE FROM jobs WHERE id IN ({ph})", tuple(del_ids))
+                purged_total += cur.rowcount or 0
+                if len(recirc_batch) < 500:
+                    break
 
-            cur.execute(
-                """
-                DELETE FROM jobs
-                WHERE is_active = 0
-                  AND COALESCE(expired_at, created_at) < %s
-                  AND (is_featured = 0 OR is_featured IS NULL)
-                  AND NOT EXISTS (
-                      SELECT 1 FROM user_saved_jobs usj
-                      WHERE usj.job_id COLLATE utf8mb4_unicode_ci = CAST(jobs.id AS CHAR) COLLATE utf8mb4_unicode_ci
-                  )
-                """,
-                (recirculation_cutoff,),
-            )
-            purged_total += cur.rowcount or 0
-
-            cur.execute(
-                """
-                DELETE FROM jobs
-                WHERE is_active = 0
-                  AND COALESCE(expired_at, created_at) < %s
-                  AND (is_featured = 0 OR is_featured IS NULL)
-                """,
-                (grace_cutoff,),
-            )
-            purged_total += cur.rowcount or 0
+            while True:
+                cur.execute(
+                    """
+                    SELECT id, category, normalized_city, impressions_count, clicks_count
+                    FROM jobs
+                    WHERE is_active = 0
+                      AND COALESCE(expired_at, created_at) < %s
+                      AND (is_featured = 0 OR is_featured IS NULL)
+                    LIMIT 500
+                    """,
+                    (grace_cutoff,),
+                )
+                grace_batch = cur.fetchall()
+                if not grace_batch:
+                    break
+                del_ids = _ensure_tombstones(grace_batch)
+                ph = ", ".join(["%s"] * len(del_ids))
+                cur.execute(f"DELETE FROM jobs WHERE id IN ({ph})", tuple(del_ids))
+                purged_total += cur.rowcount or 0
+                if len(grace_batch) < 500:
+                    break
 
             cur.execute(
                 """

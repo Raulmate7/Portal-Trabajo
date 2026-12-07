@@ -20,7 +20,7 @@ export function mapStripeMetadataToProductLine(rawType: string | null | undefine
     case 'premium_candidate':
       return 'premium_candidate';
     default:
-      return rawType ? 'other' : 'sponsored_job';
+      return 'other';
   }
 }
 

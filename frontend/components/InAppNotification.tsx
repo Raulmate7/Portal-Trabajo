@@ -15,6 +15,18 @@ export default function InAppNotification() {
 
     if (sessionStorage.getItem('fresh_alerts_shown') === 'true') return;
 
+    let pendingReveal = false;
+    const revealIfAllowed = () => {
+      if (!pendingReveal) return;
+      const bannerOpen = document.documentElement.dataset.cookieBannerOpen === '1';
+      const hasConsentChoice = Boolean(localStorage.getItem('cookies_consent'));
+      if (!bannerOpen && hasConsentChoice) {
+        pendingReveal = false;
+        setShowToast(true);
+        sessionStorage.setItem('fresh_alerts_shown', 'true');
+      }
+    };
+
     const timer = setTimeout(async () => {
       const rawKws = localStorage.getItem('subscriber_tech_keywords');
       if (!rawKws) return;
@@ -29,15 +41,21 @@ export default function InAppNotification() {
         if (data.count && data.count > 0) {
           setFreshCount(data.count);
           setTechList(kws.join(', ').toUpperCase());
-          setShowToast(true);
-          sessionStorage.setItem('fresh_alerts_shown', 'true');
+          pendingReveal = true;
+          revealIfAllowed();
         }
       } catch (err) {
         console.error('Error fetching in-app notifications:', err);
       }
     }, 15000);
 
-    return () => clearTimeout(timer);
+    window.addEventListener('cookie_banner_visibility', revealIfAllowed);
+    window.addEventListener('cookie_consent_updated', revealIfAllowed);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('cookie_banner_visibility', revealIfAllowed);
+      window.removeEventListener('cookie_consent_updated', revealIfAllowed);
+    };
   }, []);
 
   if (!mounted || !showToast) return null;
@@ -46,7 +64,8 @@ export default function InAppNotification() {
 
   return (
     <div
-      className="fixed bottom-6 left-4 sm:left-6 z-[85] max-w-sm w-[calc(100%-32px)] bg-[var(--p-inv-bg)] border border-white/15 border-l-[3px] border-l-[var(--status-emerald)] text-[var(--p-inv-ink)] rounded-[var(--r-lg)] p-4 shadow-[var(--shadow-overlay)]"
+      className="fixed left-4 sm:left-6 z-[85] max-w-sm w-[calc(100%-32px)] bg-[var(--p-inv-bg)] border border-white/15 border-l-[3px] border-l-[var(--status-emerald)] text-[var(--p-inv-ink)] rounded-[var(--r-lg)] p-4 shadow-[var(--shadow-overlay)]"
+      style={{ bottom: 'calc(1.5rem + var(--safe-bottom, 0px) + var(--bottom-sticky-offset, 0px))' }}
       role="status"
     >
       <div className="flex items-start justify-between gap-2 mb-1">

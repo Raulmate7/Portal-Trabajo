@@ -10,6 +10,7 @@ import { cache } from "react";
 import ShareButton from "@/components/ShareButton";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { getJobSlug, slugify } from "@/lib/slug";
+import { extractAnnualSalaryEur } from "@/lib/salary";
 import CompanyReviewForm from "@/components/CompanyReviewForm";
 import { getCompanyReviews } from "@/app/actions";
 
@@ -25,6 +26,11 @@ interface Job {
   category?: string | null;
   created_at: string;
   salary?: string | null;
+  salary_min?: number | null;
+  salary_max?: number | null;
+  salary_currency?: string | null;
+  work_mode?: string | null;
+  is_featured?: boolean | number | null;
   title_es?: string | null;
 }
 
@@ -129,33 +135,58 @@ const displayNameMapEn: Record<string, string> = {
   'cobol': 'COBOL'
 };
 
-const getJobsByCompanyAndCategory = cache(async (companySlug: string, catKey: string) => {
-  const dbCategory = categorySlugMap[catKey];
+const getCompanyName = cache(async (companySlug: string) => {
   let client;
   try {
     client = await pool.connect();
-    // 1. Obtener todas las empresas distintas
+    try {
+      const compRes = await client.query(
+        "SELECT canonical_name AS name FROM companies WHERE slug = $1 LIMIT 1",
+        [companySlug]
+      );
+      if (compRes.rows.length > 0 && compRes.rows[0].name) {
+        return compRes.rows[0].name as string;
+      }
+    } catch {
+      // Fallback to jobs query
+    }
     const resCompanies = await client.query(
-      "SELECT DISTINCT company FROM jobs WHERE is_active = TRUE AND company IS NOT NULL AND company != 'Desconocida'"
+      `SELECT DISTINCT company FROM jobs
+       WHERE company IS NOT NULL
+         AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+         AND LOWER(TRIM(company)) NOT IN ('desconocida', 'startup', 'confidencial', 'confidential', 'n/a', 'unknown', 'empresa', '')`
     );
-    
-    // 2. Encontrar la empresa coincidente
     const targetCompany = resCompanies.rows.find(
       (row: any) => slugify(row.company) === companySlug
     );
-    
-    if (!targetCompany) {
-      return [];
-    }
+    return targetCompany?.company || null;
+  } catch (error) {
+    console.error("Error cargando nombre de la empresa:", error);
+    return null;
+  } finally {
+    client?.release();
+  }
+});
 
+const getJobsByCompanyAndCategory = cache(async (companySlug: string, catKey: string) => {
+  const dbCategory = categorySlugMap[catKey];
+  const matchedCompany = await getCompanyName(companySlug);
+  if (!matchedCompany) {
+    return [];
+  }
+  let client;
+  try {
+    client = await pool.connect();
+    const baseCols = "id, title, title_es, company, location, url_source, description_snippet, category, created_at, salary, salary_min, salary_max, salary_currency, work_mode, is_featured";
     let sql = '';
-    const params = [targetCompany.company];
-    
+    const params: any[] = [matchedCompany];
+
     if (dbCategory) {
       sql = `
-        SELECT * FROM jobs 
-        WHERE is_active = TRUE 
-          AND company = $1
+        SELECT ${baseCols} FROM jobs 
+        WHERE is_active = TRUE
+          AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+          AND LOWER(company) = LOWER($1)
           AND category = $2
         ORDER BY created_at DESC
       `;
@@ -163,9 +194,10 @@ const getJobsByCompanyAndCategory = cache(async (companySlug: string, catKey: st
     } else {
       const techName = displayNameMap[catKey] || catKey;
       sql = `
-        SELECT * FROM jobs 
-        WHERE is_active = TRUE 
-          AND company = $1
+        SELECT ${baseCols} FROM jobs 
+        WHERE is_active = TRUE
+          AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+          AND LOWER(company) = LOWER($1)
           AND (title ILIKE $2 OR description_snippet ILIKE $2)
         ORDER BY created_at DESC
       `;
@@ -182,57 +214,21 @@ const getJobsByCompanyAndCategory = cache(async (companySlug: string, catKey: st
   }
 });
 
-const getCompanyName = cache(async (companySlug: string) => {
-  let client;
-  try {
-    client = await pool.connect();
-    const resCompanies = await client.query(
-      "SELECT DISTINCT company FROM jobs WHERE company IS NOT NULL AND company != 'Desconocida'"
-    );
-    const targetCompany = resCompanies.rows.find(
-      (row: any) => slugify(row.company) === companySlug
-    );
-    return targetCompany?.company || null;
-  } catch (error) {
-    console.error("Error cargando nombre de la empresa:", error);
-    return null;
-  } finally {
-    client?.release();
-  }
-});
-
 function calculateCategoryStats(jobs: Job[]) {
   let countWithSalary = 0;
   let sumSalary = 0;
   let remoteCount = 0;
 
   for (const job of jobs) {
-    const text = `${job.title} ${job.location} ${job.description_snippet || ''}`.toLowerCase();
+    const text = `${job.title} ${job.location} ${job.work_mode || ''} ${job.description_snippet || ''}`.toLowerCase();
     if (text.includes('remoto') || text.includes('teletrabajo') || text.includes('remote')) {
       remoteCount++;
     }
 
-    if (job.salary) {
-      const cleanStr = job.salary.replace(/\./g, '').replace(/\s/g, '');
-      const numbers = cleanStr.match(/\d+/g);
-      if (numbers && numbers.length > 0) {
-        const parsedNums = numbers.map((n: string) => parseInt(n));
-        let val = 0;
-        if (parsedNums.length >= 2) {
-          val = (parsedNums[0] + parsedNums[1]) / 2;
-        } else {
-          val = parsedNums[0];
-        }
-
-        if (val > 0 && val < 5000) {
-          val = val * 12;
-        }
-
-        if (val >= 12000 && val <= 150000) {
-          sumSalary += val;
-          countWithSalary++;
-        }
-      }
+    const eur = extractAnnualSalaryEur(job, { minEur: 12000, maxEur: 180000 });
+    if (eur !== null) {
+      sumSalary += eur;
+      countWithSalary++;
     }
   }
 
@@ -275,8 +271,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     : (displayNameMapUsed[catKey] || catKey.charAt(0).toUpperCase() + catKey.slice(1));
 
   let titleSeo = isEnglish
-    ? `${categoryPretty} Jobs at ${companyName} (${totalJobs} openings) | IT Job Portal`
-    : `Empleo de ${categoryPretty} en ${companyName} (${totalJobs} ofertas) | Portal Trabajo`;
+    ? `${categoryPretty} Jobs at ${companyName} (${totalJobs} openings)`
+    : `Empleo de ${categoryPretty} en ${companyName} (${totalJobs} ofertas)`;
   if (isPaged) {
     titleSeo += isEnglish ? ` - Page ${page}` : ` - Página ${page}`;
   }
@@ -288,7 +284,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const queryParam = isEnglish ? '?lang=en' : '';
   
   return {
-    title: titleSeo,
+    title: isEnglish ? { absolute: `${titleSeo} | IT Job Portal` } : titleSeo,
     description: description,
     robots: {
       index: totalJobs > 0,
@@ -389,17 +385,6 @@ export default async function CompanyCategoryPage({ params, searchParams }: Prop
     { label: categoryPretty }
   ];
 
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href ? `${BASE_URL}${item.href}` : undefined
-    }))
-  };
-
   const organizationJsonLd: Record<string, any> = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
@@ -425,11 +410,7 @@ export default async function CompanyCategoryPage({ params, searchParams }: Prop
   };
 
   return (
-    <div className="container mx-auto px-4 py-8 font-sans">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} 
-      />
+    <main className="container mx-auto px-4 pt-[calc(var(--nav)+24px)] pb-12 font-sans">
       <script 
         type="application/ld+json" 
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(organizationJsonLd) }} 
@@ -544,6 +525,6 @@ export default async function CompanyCategoryPage({ params, searchParams }: Prop
         <h2 className="text-xl font-bold text-gray-900 mb-4">{isEnglish ? 'Reviews & Opinions' : 'Opiniones sobre la empresa'}</h2>
         <CompanyReviewForm companySlug={slug} />
       </div>
-    </div>
+    </main>
   );
 }

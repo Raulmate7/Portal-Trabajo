@@ -102,10 +102,10 @@ def _same_major(v1: str, v2: str) -> bool:
 
 
 def scan_nextjs_rules(frontend_dir: Path, public_env_allowlist: list[str] | None = None) -> list[Finding]:
-    """Ejecuta reglas SAST regex acotadas sobre frontend/app, frontend/lib y frontend/middleware.ts."""
+    """Ejecuta reglas SAST regex acotadas sobre frontend/app, frontend/lib, frontend/components y frontend/middleware.ts."""
     allowlist = set(public_env_allowlist or [])
     targets: list[Path] = []
-    for sub in ("app", "lib"):
+    for sub in ("app", "lib", "components"):
         base = frontend_dir / sub
         if base.is_dir():
             for p in base.rglob("*"):
@@ -390,7 +390,7 @@ class SecCodeguardAgent(SecLegalAgent):
             if not pin_re.search(req_text):
                 continue
 
-            branch = f"autofix/sec-deps-{re.sub(r'[^a-z0-9_-]+', '-', pkg.lower())}-{now_dt.strftime('%Y%m%d')}"[:60]
+            branch = f"autofix/sec-deps-{re.sub(r'[^a-z0-9_-]+', '-', pkg.lower())}-{now_dt.strftime('%Y%m%d-%H%M')}"[:60]
             vulns_label = ", ".join(cand["vuln_ids"])
             pr_title = f"[Security AutoFix] Bump {pkg} {old_v}→{new_v} ({vulns_label})"
             pr_body = (
@@ -466,9 +466,35 @@ class SecCodeguardAgent(SecLegalAgent):
             ], set()
 
         raw_out = (proc.stdout or "").strip()
+        if proc.returncode not in (0, 1):
+            err_excerpt = redact_secrets(proc.stderr or "")[:200]
+            return [
+                Finding(
+                    check_id="bandit_sast",
+                    target="tool_error:bandit",
+                    severity="warn",
+                    complexity="low",
+                    title=f"Bandit falló al ejecutarse (exit={proc.returncode})",
+                    details={"tool": "bandit", "returncode": proc.returncode, "stderr": err_excerpt},
+                    remediation="Revisar la configuración/dependencias de Bandit en backend/venv.",
+                )
+            ], set()
         if not raw_out:
             return [], {"bandit_sast"}
-        data = json.loads(raw_out)
+        try:
+            data = json.loads(raw_out)
+        except Exception as exc:
+            return [
+                Finding(
+                    check_id="bandit_sast",
+                    target="tool_error:bandit",
+                    severity="warn",
+                    complexity="low",
+                    title="Bandit produjo salida JSON inválida",
+                    details={"error": str(exc)[:180]},
+                    remediation="Ejecutar bandit manualmente en local para diagnosticar su salida.",
+                )
+            ], set()
         findings: list[Finding] = []
         for res in data.get("results") or []:
             conf = str(res.get("issue_confidence") or "").upper()

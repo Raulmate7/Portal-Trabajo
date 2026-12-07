@@ -101,15 +101,23 @@ def _extract_third_party_domains_from_frontend(frontend_dir: Path) -> set[str]:
     """Extrae dominios externos de llamadas SDK/API/CSP/Script en frontend."""
     found: set[str] = set()
     scan_files: list[Path] = []
-    for sub in ("lib",):
+    seen_paths: set[Path] = set()
+    for sub in ("lib", "components", "app"):
         base = frontend_dir / sub
         if base.is_dir():
             for p in base.rglob("*"):
-                if p.is_file() and p.suffix in (".ts", ".tsx", ".js") and "tests" not in p.parts:
+                if (
+                    p.is_file()
+                    and p.suffix in (".ts", ".tsx", ".js")
+                    and not (set(p.parts) & {"tests", "node_modules", ".next"})
+                    and p not in seen_paths
+                ):
+                    seen_paths.add(p)
                     scan_files.append(p)
     for fixed in ("next.config.ts", "middleware.ts", "app/layout.tsx"):
         fp = frontend_dir / fixed
-        if fp.is_file():
+        if fp.is_file() and fp not in seen_paths:
+            seen_paths.add(fp)
             scan_files.append(fp)
 
     for path in scan_files:
@@ -152,6 +160,7 @@ class LegalPrivacyAgent(SecLegalAgent):
     def _check_retention(self, context: AgentContext) -> tuple[list[Finding], set[str]]:
         findings: list[Finding] = []
         permission_missing = False
+        query_error = False
 
         with context.conn.cursor() as cur:
             for idx, (label, sql) in enumerate(RETENTION_TASKS):
@@ -189,10 +198,25 @@ class LegalPrivacyAgent(SecLegalAgent):
                                 remediation="Ejecutar `sudo bash scripts/hardening/apply_security_legal_grants.sh` en ecosierraserver.",
                             )
                         )
+                    else:
+                        query_error = True
+                        findings.append(
+                            Finding(
+                                check_id="rgpd_retention_query_error",
+                                target=f"retention:{idx}",
+                                severity="warn",
+                                complexity="low",
+                                title=f"Error SQL auditando retención '{label}'",
+                                details={"task": label, "error": str(exc)[:180]},
+                                remediation="Revisar esquema o conectividad de portal_agents en MySQL.",
+                            )
+                        )
 
-        ran_ids = {"rgpd_retention_overdue"}
+        ran_ids = {"rgpd_retention_overdue", "rgpd_retention_query_error"}
         if permission_missing:
             ran_ids.add("permission_missing")
+        if query_error:
+            ran_ids.discard("rgpd_retention_overdue")
         return findings, ran_ids
 
     def _check_pii_leaks(self, context: AgentContext) -> tuple[list[Finding], set[str]]:
@@ -362,10 +386,12 @@ class LegalPrivacyAgent(SecLegalAgent):
                     )
 
         base = str(context.config.get("public_site_url") or PUBLIC_SITE_URL).rstrip("/")
+        ran_checks = {"third_party_unregistered"}
         try:
             with httpx.Client(timeout=10.0, follow_redirects=True) as client:
                 priv_resp = client.get(f"{base}/privacy", headers={"User-Agent": "PortalLegalPrivacy/1.0"})
             if priv_resp.status_code == 200:
+                ran_checks.add("third_party_missing_in_privacy")
                 priv_low = (priv_resp.text or "").lower()
                 for domain, meta in registered.items():
                     if not isinstance(meta, dict) or not meta.get("in_privacy_policy"):
@@ -384,6 +410,7 @@ class LegalPrivacyAgent(SecLegalAgent):
                             )
                         )
         except Exception:
+            # No marcar third_party_missing_in_privacy como completado si falla la descarga de /privacy
             pass
 
-        return findings, {"third_party_unregistered", "third_party_missing_in_privacy"}
+        return findings, ran_checks

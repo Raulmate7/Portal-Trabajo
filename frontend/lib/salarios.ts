@@ -1,5 +1,6 @@
 import pool from './db';
 import { escapeLikePattern } from './sqlUtils';
+import { extractAnnualSalaryEur } from './salary';
 
 export interface TechDetail {
   label: string;
@@ -22,13 +23,18 @@ export interface LevelDetail {
 
 export const TECH_DETAILS: Record<string, TechDetail> = {
   'react': { label: 'React', icon: '⚛️', desc: 'Desarrollador/a Frontend experto en React, hooks, estado y componentes.', baseAvg: 41000 },
+  'angular': { label: 'Angular', icon: '🅰️', desc: 'Desarrollador/a Frontend especializado en Angular, TypeScript y RxJS.', baseAvg: 40000 },
+  'vue': { label: 'Vue', icon: '💚', desc: 'Desarrollador/a Frontend especializado en Vue.js, Nuxt y composición reactiva.', baseAvg: 39500 },
+  'javascript': { label: 'JavaScript', icon: '🟨', desc: 'Desarrollador/a JavaScript moderno (ES2024+, Web APIs y ecosistemas Node/Browser).', baseAvg: 40000 },
   'node': { label: 'Node.js', icon: '🟩', desc: 'Desarrollador/a Backend enfocado en Node.js, Express, NestJS y APIs.', baseAvg: 43000 },
   'python': { label: 'Python', icon: '🐍', desc: 'Programador/a Python para ciencia de datos, inteligencia artificial o desarrollo backend.', baseAvg: 44000 },
   'java': { label: 'Java', icon: '☕', desc: 'Desarrollador/a Java Enterprise, Spring Boot y microservicios.', baseAvg: 45000 },
   'typescript': { label: 'TypeScript', icon: '🔷', desc: 'Desarrollador/a de software especializado en tipado estático con TypeScript.', baseAvg: 43000 },
   'aws': { label: 'AWS', icon: '☁️', desc: 'Ingeniero/a Cloud de Amazon Web Services, infraestructura y serverless.', baseAvg: 48000 },
   'docker': { label: 'Docker', icon: '🐳', desc: 'Ingeniero/a DevOps enfocado en contenerización con Docker, CI/CD y despliegue.', baseAvg: 47000 },
+  'kubernetes': { label: 'Kubernetes', icon: '☸️', desc: 'Ingeniero/a Platform y SRE especializado en orquestación de contenedores con Kubernetes.', baseAvg: 49000 },
   'flutter': { label: 'Flutter', icon: '📱', desc: 'Desarrollador/a Mobile de aplicaciones nativas híbridas con Flutter y Dart.', baseAvg: 39000 },
+  'swift': { label: 'Swift', icon: '🍎', desc: 'Desarrollador/a iOS nativo con Swift, SwiftUI y arquitectura móvil.', baseAvg: 43000 },
   'csharp': { label: 'C# / .NET', icon: '🔵', desc: 'Programador/a C# y arquitectura .NET para aplicaciones robustas.', baseAvg: 42000 },
   'php': { label: 'PHP', icon: '🐘', desc: 'Desarrollador/a web con PHP, Laravel o Symfony.', baseAvg: 36000 },
   'sql': { label: 'SQL', icon: '🗃️', desc: 'Analista de datos o Administrador de Bases de Datos (DBA) especialista en SQL.', baseAvg: 38000 },
@@ -42,6 +48,26 @@ export const TECH_DETAILS: Record<string, TechDetail> = {
   'terraform': { label: 'Terraform', icon: '🏗️', desc: 'Ingeniero/a DevOps especializado en Infraestructura como Código (IaC) con Terraform.', baseAvg: 48000 },
   'cobol': { label: 'COBOL', icon: '💾', desc: 'Programador/a COBOL para sistemas heredados, banca y gran empresa.', baseAvg: 36000 },
 };
+
+export function getTechSalaryTitleFilter(
+  techSlug: string,
+  techLabel: string,
+  paramStartIdx: number = 1
+): { clause: string; params: string[]; nextParamIndex: number } {
+  const slug = techSlug.toLowerCase();
+  if (slug === 'csharp') {
+    return {
+      clause: `(title ILIKE $${paramStartIdx} OR title ILIKE $${paramStartIdx + 1})`,
+      params: ['%c#%', '%.net%'],
+      nextParamIndex: paramStartIdx + 2,
+    };
+  }
+  return {
+    clause: `title ILIKE $${paramStartIdx}`,
+    params: [`%${techLabel}%`],
+    nextParamIndex: paramStartIdx + 1,
+  };
+}
 
 export const DISPLAY_CITIES: Record<string, CityDetail> = {
   'madrid': { label: 'Madrid', factor: 1.05 },
@@ -121,6 +147,21 @@ export async function calculateSalaryStats(tech: string, location: string, exper
       sql += ` AND location ILIKE $${paramIndex} ESCAPE '\\'`;
       params.push(`%${escapeLikePattern(cleanLocation)}%`);
       paramIndex++;
+    } else {
+      // UX-015: En estadísticas generales de España (/salarios), acotar a divisas EUR y evitar hubs extranjeros no españoles
+      sql += `
+        AND (salary_currency IS NULL OR TRIM(salary_currency) = '' OR UPPER(salary_currency) IN ('EUR', '€'))
+        AND COALESCE(location, '') NOT ILIKE '%United States%'
+        AND COALESCE(location, '') NOT ILIKE '%USA%'
+        AND COALESCE(location, '') NOT ILIKE '%United Kingdom%'
+        AND COALESCE(location, '') NOT ILIKE '%London%'
+        AND COALESCE(location, '') NOT ILIKE '%Switzerland%'
+        AND COALESCE(location, '') NOT ILIKE '%Germany%'
+        AND COALESCE(location, '') NOT ILIKE '%Canada%'
+        AND COALESCE(location, '') NOT ILIKE '%Worldwide%'
+        AND COALESCE(location, '') NOT ILIKE '%San Francisco%'
+        AND COALESCE(location, '') NOT ILIKE '%New York%'
+      `;
     }
 
     // Filtrar por experiencia si se especifica
@@ -143,56 +184,13 @@ export async function calculateSalaryStats(tech: string, location: string, exper
     const result = await client.query(sql, params);
     const rows = result.rows;
 
-    const FX_TO_EUR: Record<string, number> = { EUR: 1.0, USD: 0.92, GBP: 1.17 };
-
-    // Procesar salarios priorizando columnas normalizadas y fallback textual robusto (BUG-011)
+    // Procesar salarios mediante extractor unificado en EUR (BUG-011 / CAT-003 / CAT-011)
     const salaries: number[] = [];
 
     for (const row of rows) {
-      const sMin = row.salary_min !== null && row.salary_min !== undefined ? Number(row.salary_min) : NaN;
-      const sMax = row.salary_max !== null && row.salary_max !== undefined ? Number(row.salary_max) : NaN;
-      const rowCurr = (row.salary_currency || 'EUR').toString().toUpperCase();
-      const rowRate = FX_TO_EUR[rowCurr] ?? 1.0;
-
-      let val = 0;
-      if (!Number.isNaN(sMin) && sMin > 0 && !Number.isNaN(sMax) && sMax > 0) {
-        val = ((sMin + sMax) / 2) * rowRate;
-      } else if (!Number.isNaN(sMin) && sMin > 0) {
-        val = sMin * rowRate;
-      } else if (!Number.isNaN(sMax) && sMax > 0) {
-        val = sMax * rowRate;
-      } else {
-        const salaryStr = (row.salary || '').toString().toLowerCase();
-        let currency = 'EUR';
-        if (/(\$|usd|dólar|dolar|dollar)/.test(salaryStr)) currency = 'USD';
-        else if (/(£|gbp|libra|pound)/.test(salaryStr)) currency = 'GBP';
-
-        let normalized = salaryStr.replace(/(\d+)[.,](\d{1,2})\s*k\b/g, (_: string, a: string, b: string) =>
-          String(Math.round(parseFloat(`${a}.${b}`) * 1000))
-        );
-        normalized = normalized.replace(/(\d+)\s*k\b/g, '$1000');
-        normalized = normalized.replace(/(?<=\d)[.,]\d{2}(?!\d)/g, '');
-        normalized = normalized.replace(/(?<=\d)[.,](?=\d{3}\b)/g, '');
-
-        const numbers = normalized.match(/\d+/g);
-        if (!numbers || numbers.length === 0) continue;
-
-        const parsedNums = numbers.map((n: string) => parseInt(n, 10)).filter((n: number) => !Number.isNaN(n) && n > 0);
-        if (parsedNums.length === 0) continue;
-
-        val = parsedNums.length >= 2 ? (parsedNums[0] + parsedNums[1]) / 2 : parsedNums[0];
-
-        const isHourly = /(\/h\b|por hora|per hour|hourly|\/hora)/.test(salaryStr);
-        const isMonthly = !isHourly && (/(mes|mensual|month|monthly|\/m\b)/.test(salaryStr) || (val > 0 && val < 6000));
-        if (isHourly) val = val * 1760;
-        else if (isMonthly) val = val * 12;
-
-        val = val * (FX_TO_EUR[currency] ?? 1.0);
-      }
-
-      // Rango razonable de salarios IT en España (15k – 150k)
-      if (val >= 15000 && val <= 150000) {
-        salaries.push(Math.round(val));
+      const val = extractAnnualSalaryEur(row, { minEur: 15000, maxEur: 150000 });
+      if (val !== null) {
+        salaries.push(val);
       }
     }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import type {
   SecurityLegalFinding,
@@ -9,10 +9,26 @@ import type {
   FindingActionType,
 } from '@/lib/securityFindings';
 
+interface PendingReviewReport {
+  id: number;
+  review_id: number | null;
+  company_slug: string;
+  reason: string;
+  status: string;
+  created_at: string;
+  rating: number | null;
+  review_text: string | null;
+  role: string | null;
+}
+
 interface ApiPayload {
   timestamp: string;
   openCounts: Record<FindingSeverity, number>;
   findings: SecurityLegalFinding[];
+  total?: number;
+  page?: number;
+  totalPages?: number;
+  pendingReviewReports?: PendingReviewReport[];
 }
 
 const SEV_BADGE: Record<FindingSeverity, string> = {
@@ -42,44 +58,74 @@ const AGENT_OPTIONS = [
 export default function SeguridadLegalClient() {
   const [data, setData] = useState<ApiPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [domainFilter, setDomainFilter] = useState<'all' | 'security' | 'legal'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | FindingStatus>('open');
   const [severityFilter, setSeverityFilter] = useState<'all' | FindingSeverity>('all');
   const [agentFilter, setAgentFilter] = useState<string>('all');
+  const [searchInput, setSearchInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [page, setPage] = useState(1);
+
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [noteModal, setNoteModal] = useState<{ id: number; action: 'accept_risk' | 'false_positive' } | null>(null);
   const [noteInput, setNoteInput] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; isError: boolean } | null>(null);
+
+  // Estado ARSOLP / RGPD (ADM-026)
+  const [gdprEmail, setGdprEmail] = useState('');
+  const [gdprBusy, setGdprBusy] = useState(false);
+  const [gdprResult, setGdprResult] = useState<any | null>(null);
+  const [confirmErase, setConfirmErase] = useState(false);
+  const [reportBusyId, setReportBusyId] = useState<number | null>(null);
 
   const loadFindings = useCallback(async () => {
+    setLoading(true);
     try {
-      const res = await fetch('/api/admin/seguridad-legal', { cache: 'no-store' });
-      if (res.ok) {
-        const json = await res.json();
-        setData(json);
+      const qs = new URLSearchParams({
+        page: String(page),
+        limit: '50',
+        domain: domainFilter,
+        status: statusFilter,
+        severity: severityFilter,
+        agent: agentFilter,
+      });
+      if (searchQuery.trim()) qs.set('q', searchQuery.trim());
+
+      const res = await fetch(`/api/admin/seguridad-legal?${qs.toString()}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setLoadError(
+          res.status === 401
+            ? 'Sesión expirada. Vuelve a iniciar sesión en /admin.'
+            : json.error || `Error cargando hallazgos (HTTP ${res.status}).`
+        );
+        return;
       }
+      setLoadError(null);
+      setData(json);
     } catch {
-      // silencioso
+      setLoadError('Error de conexión con la API de seguridad y cumplimiento legal.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page, domainFilter, statusFilter, severityFilter, agentFilter, searchQuery]);
 
   useEffect(() => {
     loadFindings();
   }, [loadFindings]);
 
-  const filtered = useMemo(() => {
-    if (!data) return [];
-    return data.findings.filter((f) => {
-      if (domainFilter !== 'all' && f.domain !== domainFilter) return false;
-      if (statusFilter !== 'all' && f.status !== statusFilter) return false;
-      if (severityFilter !== 'all' && f.severity !== severityFilter) return false;
-      if (agentFilter !== 'all' && f.agent_key !== agentFilter) return false;
-      return true;
-    });
-  }, [data, domainFilter, statusFilter, severityFilter, agentFilter]);
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setNoteModal(null);
+        setNoteInput('');
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, []);
 
   const submitAction = async (id: number, action: FindingActionType, note?: string) => {
     setBusyId(id);
@@ -90,21 +136,115 @@ export default function SeguridadLegalClient() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, action, note }),
       });
-      const json = await res.json();
-      setToast(json.message || json.error || 'Acción aplicada.');
-      if (res.ok) {
-        setNoteModal(null);
-        setNoteInput('');
-        await loadFindings();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setToast({ text: json.error || json.message || 'Error aplicando acción.', isError: true });
+        return;
       }
+      setToast({ text: json.message || 'Acción aplicada.', isError: false });
+      setNoteModal(null);
+      setNoteInput('');
+      await loadFindings();
     } catch {
-      setToast('Error de red aplicando acción.');
+      setToast({ text: 'Error de red aplicando acción.', isError: true });
     } finally {
       setBusyId(null);
     }
   };
 
+  const handleGdprExport = async () => {
+    const clean = gdprEmail.trim().toLowerCase();
+    if (!clean || !clean.includes('@')) {
+      setToast({ text: 'Introduce un email válido para consultar ARSOLP.', isError: true });
+      return;
+    }
+    setGdprBusy(true);
+    setConfirmErase(false);
+    setToast(null);
+    try {
+      const res = await fetch(`/api/admin/gdpr?email=${encodeURIComponent(clean)}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setToast({ text: json.error || `Error ARSOLP (HTTP ${res.status}).`, isError: true });
+        return;
+      }
+      setGdprResult(json);
+      setToast({ text: `Datos ARSOLP recopilados para ${clean}.`, isError: false });
+    } catch {
+      setToast({ text: 'Error de conexión consultando RGPD.', isError: true });
+    } finally {
+      setGdprBusy(false);
+    }
+  };
+
+  const handleGdprDownloadJson = () => {
+    if (!gdprResult) return;
+    const blob = new Blob([JSON.stringify(gdprResult, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `arsolp_${(gdprResult.subject || 'sujeto').replace(/[^a-z0-9._-]/gi, '_')}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleGdprErase = async () => {
+    const clean = gdprEmail.trim().toLowerCase();
+    if (!clean || !clean.includes('@')) return;
+    setGdprBusy(true);
+    setToast(null);
+    try {
+      const res = await fetch('/api/admin/gdpr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'erase', email: clean }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setToast({ text: json.error || `Error en supresión (HTTP ${res.status}).`, isError: true });
+        return;
+      }
+      setConfirmErase(false);
+      setGdprResult(null);
+      setToast({ text: json.message || 'Supresión RGPD completada.', isError: false });
+    } catch {
+      setToast({ text: 'Error de red ejecutando supresión RGPD.', isError: true });
+    } finally {
+      setGdprBusy(false);
+    }
+  };
+
+  const handleResolveReport = async (reportId: number, decision: 'hide_review' | 'dismiss') => {
+    setReportBusyId(reportId);
+    setToast(null);
+    try {
+      const res = await fetch('/api/admin/gdpr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'resolve_report', reportId, decision }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setToast({ text: json.error || `No se pudo resolver el reporte (HTTP ${res.status}).`, isError: true });
+        return;
+      }
+      setToast({
+        text: decision === 'hide_review' ? 'Reseña ocultada y reporte cerrado.' : 'Reporte descartado.',
+        isError: false,
+      });
+      await loadFindings();
+    } catch {
+      setToast({ text: 'Error de conexión resolviendo reporte.', isError: true });
+    } finally {
+      setReportBusyId(null);
+    }
+  };
+
   const openCounts = data?.openCounts || { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  const findings = data?.findings || [];
+  const totalFindings = data?.total ?? findings.length;
+  const totalPages = data?.totalPages ?? 1;
+  const pendingReports = data?.pendingReviewReports || [];
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] p-4 sm:p-6 md:p-8">
@@ -116,10 +256,18 @@ export default function SeguridadLegalClient() {
             </span>
             <h1 className="text-2xl sm:text-3xl font-medium tracking-tight">Seguridad y Cumplimiento Legal</h1>
             <p className="text-[14px] text-[var(--text-secondary)]">
-              Vigilancia continua de vulnerabilidades, secretos, RGPD, AI Act, TDM y normativa laboral.
+              Vigilancia continua de vulnerabilidades, secretos, RGPD/ARSOLP, moderación de reseñas y AI Act.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={loadFindings}
+              disabled={loading}
+              className="btn-secondary min-h-[44px] px-4 text-[14px] cursor-pointer disabled:opacity-50"
+            >
+              ↻ Actualizar
+            </button>
             <a
               href="/api/admin/seguridad-legal/export"
               className="btn-primary min-h-[44px] px-4 inline-flex items-center text-[14px]"
@@ -141,12 +289,28 @@ export default function SeguridadLegalClient() {
           </div>
         </header>
 
+        {loadError && (
+          <div
+            role="alert"
+            className="ledger-card bg-[var(--status-danger-tint)] border-[var(--status-danger)]/40 px-4 py-3 text-[14px] font-medium text-[var(--status-danger)] flex flex-wrap items-center justify-between gap-2"
+          >
+            <span>{loadError}</span>
+            <Link href="/admin" className="underline text-[var(--text-primary)]">
+              Ir a /admin
+            </Link>
+          </div>
+        )}
+
         {toast && (
           <div
-            role="status"
-            className="ledger-card bg-[var(--accent-tint)] border-[var(--accent-primary)] px-4 py-3 text-[14px] font-medium text-[var(--text-primary)]"
+            role={toast.isError ? 'alert' : 'status'}
+            className={`ledger-card px-4 py-3 text-[14px] font-medium ${
+              toast.isError
+                ? 'bg-[var(--status-danger-tint)] border-[var(--status-danger)]/40 text-[var(--status-danger)]'
+                : 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--text-primary)]'
+            }`}
           >
-            {toast}
+            {toast.text}
           </div>
         )}
 
@@ -154,73 +318,266 @@ export default function SeguridadLegalClient() {
         <section className="grid grid-cols-2 sm:grid-cols-5 gap-3">
           {(['critical', 'high', 'medium', 'low', 'info'] as FindingSeverity[]).map((sev) => (
             <div key={sev} className="ledger-card p-4 space-y-1">
-              <span className="font-mono text-[12px] text-[var(--text-muted)] uppercase">Abiertos · {sev}</span>
+              <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase">Abiertos · {sev}</span>
               <p className="font-mono text-2xl font-medium tabular-nums">{openCounts[sev] ?? 0}</p>
             </div>
           ))}
         </section>
 
-        {/* Filtros */}
-        <section className="ledger-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <label className="space-y-1 text-[13px]">
-            <span className="font-mono text-[var(--text-muted)] uppercase">Dominio</span>
-            <select
-              value={domainFilter}
-              onChange={(e) => setDomainFilter(e.target.value as any)}
-              className="w-full min-h-[42px] px-3 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[14px]"
-            >
-              <option value="all">Todos</option>
-              <option value="security">Ciberseguridad</option>
-              <option value="legal">Cumplimiento Legal</option>
-            </select>
-          </label>
+        {/* Consola ARSOLP (RGPD) y Moderación de Reportes de Reseñas (ADM-026) */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="ledger-card p-5 space-y-4">
+            <div>
+              <h2 className="text-base font-medium text-[var(--text-primary)]">
+                Derechos ARSOLP / RGPD (Exportación y Supresión)
+              </h2>
+              <p className="text-[13px] text-[var(--text-secondary)]">
+                Consulta íntegra (Arts. 15/20) o supresión definitiva y bloqueo (Art. 17) por correo electrónico.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="email"
+                value={gdprEmail}
+                onChange={(e) => {
+                  setGdprEmail(e.target.value);
+                  setConfirmErase(false);
+                }}
+                placeholder="usuario@ejemplo.com"
+                className="flex-1 min-h-[44px] px-3.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[14px]"
+              />
+              <button
+                type="button"
+                disabled={gdprBusy}
+                onClick={handleGdprExport}
+                className="btn-primary min-h-[44px] px-4 text-[13px] cursor-pointer disabled:opacity-50"
+              >
+                Consultar datos
+              </button>
+            </div>
 
-          <label className="space-y-1 text-[13px]">
-            <span className="font-mono text-[var(--text-muted)] uppercase">Estado</span>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as any)}
-              className="w-full min-h-[42px] px-3 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[14px]"
-            >
-              <option value="open">Abiertos</option>
-              <option value="all">Todos</option>
-              <option value="resolved">Resueltos</option>
-              <option value="accepted_risk">Riesgo aceptado</option>
-              <option value="false_positive">Falso positivo</option>
-            </select>
-          </label>
+            {gdprResult && (
+              <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                  <span className="font-mono">
+                    Sujeto: <strong>{gdprResult.subject}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleGdprDownloadJson}
+                    className="btn-secondary min-h-[44px] px-3 text-[13px] cursor-pointer"
+                  >
+                    ⬇ Descargar JSON ARSOLP
+                  </button>
+                </div>
+                <pre className="max-h-48 overflow-auto text-[12px] font-mono p-2.5 rounded-[var(--r-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+                  {JSON.stringify(gdprResult.data, null, 2)}
+                </pre>
+                {!confirmErase ? (
+                  <button
+                    type="button"
+                    disabled={gdprBusy}
+                    onClick={() => setConfirmErase(true)}
+                    className="min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] text-[var(--status-danger)] border border-[var(--status-danger)]/40 text-[13px] font-medium cursor-pointer"
+                  >
+                    Suprimir datos (Art. 17 RGPD)...
+                  </button>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-[var(--r-sm)] bg-[var(--status-danger-tint)] border border-[var(--status-danger)]/40">
+                    <span className="text-[13px] font-medium text-[var(--status-danger)]">
+                      ¿Confirmar supresión irreversible de {gdprResult.subject}?
+                    </span>
+                    <button
+                      type="button"
+                      disabled={gdprBusy}
+                      onClick={handleGdprErase}
+                      className="min-h-[44px] px-3 rounded-[var(--r-sm)] bg-[var(--status-danger)] text-white text-[13px] font-medium cursor-pointer"
+                    >
+                      Confirmar borrado
+                    </button>
+                    <button
+                      type="button"
+                      disabled={gdprBusy}
+                      onClick={() => setConfirmErase(false)}
+                      className="min-h-[44px] px-3 text-[13px] text-[var(--text-secondary)] cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
-          <label className="space-y-1 text-[13px]">
-            <span className="font-mono text-[var(--text-muted)] uppercase">Severidad</span>
-            <select
-              value={severityFilter}
-              onChange={(e) => setSeverityFilter(e.target.value as any)}
-              className="w-full min-h-[42px] px-3 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[14px]"
-            >
-              <option value="all">Todas</option>
-              <option value="critical">Critical</option>
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-              <option value="info">Info</option>
-            </select>
-          </label>
+          <div className="ledger-card p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-medium text-[var(--text-primary)]">
+                  Reportes de Reseñas Pendientes ({pendingReports.length})
+                </h2>
+                <p className="text-[13px] text-[var(--text-secondary)]">
+                  Moderación DSA de valoraciones reportadas en empresas.
+                </p>
+              </div>
+            </div>
+            {pendingReports.length === 0 ? (
+              <p className="text-[13px] text-[var(--text-muted)] italic">
+                No hay reportes de reseñas pendientes de moderación.
+              </p>
+            ) : (
+              <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                {pendingReports.map((rep) => (
+                  <div
+                    key={rep.id}
+                    className="p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] space-y-2 text-[13px]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
+                      <span className="font-medium text-[var(--text-primary)]">
+                        #{rep.id} · {rep.company_slug}
+                      </span>
+                      <span className="text-[var(--text-muted)]">
+                        {rep.rating ? `★ ${rep.rating}/5` : 'Sin reseña'}
+                      </span>
+                    </div>
+                    <p className="text-[var(--status-amber)] m-0">Motivo: {rep.reason}</p>
+                    {rep.review_text && (
+                      <p className="text-[var(--text-secondary)] bg-[var(--bg-surface)] p-2 rounded border border-[var(--border-subtle)] m-0 line-clamp-3">
+                        &ldquo;{rep.review_text}&rdquo;
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={reportBusyId === rep.id}
+                        onClick={() => handleResolveReport(rep.id, 'hide_review')}
+                        className="btn-primary min-h-[44px] px-3 text-[13px] cursor-pointer disabled:opacity-50"
+                      >
+                        Ocultar reseña y resolver
+                      </button>
+                      <button
+                        type="button"
+                        disabled={reportBusyId === rep.id}
+                        onClick={() => handleResolveReport(rep.id, 'dismiss')}
+                        className="btn-secondary min-h-[44px] px-3 text-[13px] cursor-pointer disabled:opacity-50"
+                      >
+                        Descartar reporte
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
 
-          <label className="space-y-1 text-[13px]">
-            <span className="font-mono text-[var(--text-muted)] uppercase">Agente</span>
-            <select
-              value={agentFilter}
-              onChange={(e) => setAgentFilter(e.target.value)}
-              className="w-full min-h-[42px] px-3 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[14px]"
-            >
-              <option value="all">Todos</option>
-              {AGENT_OPTIONS.map((ag) => (
-                <option key={ag} value={ag}>
-                  {ag}
-                </option>
-              ))}
-            </select>
-          </label>
+        {/* Filtros y Buscador (ADM-030) */}
+        <section className="ledger-card p-4 space-y-3">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setPage(1);
+              setSearchQuery(searchInput);
+            }}
+            className="flex flex-col sm:flex-row gap-2"
+          >
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Buscar por título, archivo target o check_id..."
+              className="flex-1 min-h-[44px] px-3.5 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[14px]"
+            />
+            <button type="submit" className="btn-primary min-h-[44px] px-5 text-[14px] cursor-pointer">
+              Buscar
+            </button>
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchInput('');
+                  setSearchQuery('');
+                  setPage(1);
+                }}
+                className="btn-secondary min-h-[44px] px-4 text-[14px] cursor-pointer"
+              >
+                Limpiar
+              </button>
+            )}
+          </form>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <label className="space-y-1 text-[13px]">
+              <span className="font-mono text-[var(--text-muted)] uppercase">Dominio</span>
+              <select
+                value={domainFilter}
+                onChange={(e) => {
+                  setDomainFilter(e.target.value as any);
+                  setPage(1);
+                }}
+                className="w-full min-h-[44px] px-3 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[14px]"
+              >
+                <option value="all">Todos</option>
+                <option value="security">Ciberseguridad</option>
+                <option value="legal">Cumplimiento Legal</option>
+              </select>
+            </label>
+
+            <label className="space-y-1 text-[13px]">
+              <span className="font-mono text-[var(--text-muted)] uppercase">Estado</span>
+              <select
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as any);
+                  setPage(1);
+                }}
+                className="w-full min-h-[44px] px-3 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[14px]"
+              >
+                <option value="open">Abiertos</option>
+                <option value="all">Todos</option>
+                <option value="resolved">Resueltos</option>
+                <option value="accepted_risk">Riesgo aceptado</option>
+                <option value="false_positive">Falso positivo</option>
+              </select>
+            </label>
+
+            <label className="space-y-1 text-[13px]">
+              <span className="font-mono text-[var(--text-muted)] uppercase">Severidad</span>
+              <select
+                value={severityFilter}
+                onChange={(e) => {
+                  setSeverityFilter(e.target.value as any);
+                  setPage(1);
+                }}
+                className="w-full min-h-[44px] px-3 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[14px]"
+              >
+                <option value="all">Todas</option>
+                <option value="critical">Critical</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+                <option value="info">Info</option>
+              </select>
+            </label>
+
+            <label className="space-y-1 text-[13px]">
+              <span className="font-mono text-[var(--text-muted)] uppercase">Agente</span>
+              <select
+                value={agentFilter}
+                onChange={(e) => {
+                  setAgentFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full min-h-[44px] px-3 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[14px]"
+              >
+                <option value="all">Todos</option>
+                {AGENT_OPTIONS.map((ag) => (
+                  <option key={ag} value={ag}>
+                    {ag}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </section>
 
         {/* Listado */}
@@ -229,13 +586,13 @@ export default function SeguridadLegalClient() {
             <div className="p-8 text-center font-mono text-[14px] text-[var(--text-muted)]">
               Cargando hallazgos...
             </div>
-          ) : filtered.length === 0 ? (
+          ) : findings.length === 0 ? (
             <div className="p-8 text-center font-mono text-[14px] text-[var(--text-muted)]">
               No hay hallazgos que coincidan con los filtros actuales.
             </div>
           ) : (
             <div className="divide-y divide-[var(--border-subtle)]">
-              {filtered.map((item) => {
+              {findings.map((item) => {
                 const isExpanded = expandedId === item.id;
                 const isBusy = busyId === item.id;
                 return (
@@ -244,22 +601,22 @@ export default function SeguridadLegalClient() {
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span
-                            className={`px-2 py-0.5 rounded-[var(--r-sm)] border font-mono text-[12px] uppercase font-medium ${SEV_BADGE[item.severity]}`}
+                            className={`px-2 py-0.5 rounded-[var(--r-sm)] border font-mono text-[13px] uppercase font-medium ${SEV_BADGE[item.severity]}`}
                           >
                             {item.severity}
                           </span>
-                          <span className="px-2 py-0.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] font-mono text-[12px]">
+                          <span className="px-2 py-0.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] font-mono text-[13px]">
                             {item.domain === 'security' ? 'SEC' : 'LEGAL'} · {item.complexity}
                           </span>
-                          <span className="px-2 py-0.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] font-mono text-[12px] text-[var(--text-secondary)]">
+                          <span className="px-2 py-0.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] font-mono text-[13px] text-[var(--text-secondary)]">
                             {STATUS_LABEL[item.status]}
                           </span>
-                          <span className="font-mono text-[12px] text-[var(--text-muted)]">
+                          <span className="font-mono text-[13px] text-[var(--text-muted)]">
                             {item.agent_key} · {item.check_id}
                           </span>
                         </div>
                         <p className="text-[15px] font-medium text-[var(--text-primary)]">{item.title}</p>
-                        <p className="font-mono text-[12px] text-[var(--text-secondary)] break-all">
+                        <p className="font-mono text-[13px] text-[var(--text-secondary)] break-all">
                           Target: {item.target} · {item.occurrences}x · Última vez:{' '}
                           {new Date(item.last_seen_at).toLocaleString('es-ES')}
                         </p>
@@ -268,8 +625,12 @@ export default function SeguridadLegalClient() {
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => setExpandedId(isExpanded ? null : item.id)}
-                          className="btn-secondary min-h-[38px] px-3 text-[13px]"
+                          onClick={() => {
+                            setExpandedId(isExpanded ? null : item.id);
+                            setNoteModal(null);
+                            setNoteInput('');
+                          }}
+                          className="btn-secondary min-h-[44px] px-3 text-[13px] cursor-pointer"
                         >
                           {isExpanded ? 'Ocultar detalle' : 'Ver detalle'}
                         </button>
@@ -280,7 +641,7 @@ export default function SeguridadLegalClient() {
                       <div className="rounded-[var(--r-md)] bg-[var(--bg-subtle)] p-4 space-y-3 border border-[var(--border-subtle)]">
                         {item.remediation && (
                           <div className="space-y-1">
-                            <span className="font-mono text-[12px] uppercase text-[var(--text-muted)]">
+                            <span className="font-mono text-[13px] uppercase text-[var(--text-muted)]">
                               Remediación sugerida
                             </span>
                             <p className="text-[14px] text-[var(--text-primary)]">{item.remediation}</p>
@@ -288,7 +649,7 @@ export default function SeguridadLegalClient() {
                         )}
                         {item.resolution_note && (
                           <div className="space-y-1">
-                            <span className="font-mono text-[12px] uppercase text-[var(--text-muted)]">
+                            <span className="font-mono text-[13px] uppercase text-[var(--text-muted)]">
                               Nota de resolución
                             </span>
                             <p className="text-[14px] text-[var(--status-amber)]">{item.resolution_note}</p>
@@ -296,7 +657,7 @@ export default function SeguridadLegalClient() {
                         )}
                         {item.details && (
                           <div className="space-y-1">
-                            <span className="font-mono text-[12px] uppercase text-[var(--text-muted)]">
+                            <span className="font-mono text-[13px] uppercase text-[var(--text-muted)]">
                               Detalles técnicos
                             </span>
                             <pre className="text-[12px] font-mono overflow-x-auto p-3 rounded-[var(--r-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
@@ -312,7 +673,7 @@ export default function SeguridadLegalClient() {
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => submitAction(item.id, 'resolve')}
-                                className="btn-primary min-h-[38px] px-3 text-[13px]"
+                                className="btn-primary min-h-[44px] px-3 text-[13px] cursor-pointer disabled:opacity-50"
                               >
                                 ✓ Marcar resuelto
                               </button>
@@ -323,7 +684,7 @@ export default function SeguridadLegalClient() {
                                   setNoteModal({ id: item.id, action: 'accept_risk' });
                                   setNoteInput('');
                                 }}
-                                className="btn-secondary min-h-[38px] px-3 text-[13px]"
+                                className="btn-secondary min-h-[44px] px-3 text-[13px] cursor-pointer disabled:opacity-50"
                               >
                                 ⚠ Riesgo aceptado
                               </button>
@@ -334,7 +695,7 @@ export default function SeguridadLegalClient() {
                                   setNoteModal({ id: item.id, action: 'false_positive' });
                                   setNoteInput('');
                                 }}
-                                className="btn-secondary min-h-[38px] px-3 text-[13px]"
+                                className="btn-secondary min-h-[44px] px-3 text-[13px] cursor-pointer disabled:opacity-50"
                               >
                                 ✕ Falso positivo
                               </button>
@@ -344,7 +705,7 @@ export default function SeguridadLegalClient() {
                               type="button"
                               disabled={isBusy}
                               onClick={() => submitAction(item.id, 'reopen')}
-                              className="btn-secondary min-h-[38px] px-3 text-[13px]"
+                              className="btn-secondary min-h-[44px] px-3 text-[13px] cursor-pointer disabled:opacity-50"
                             >
                               ↺ Reabrir hallazgo
                             </button>
@@ -371,14 +732,17 @@ export default function SeguridadLegalClient() {
                                 type="button"
                                 disabled={isBusy || noteInput.trim().length < 5}
                                 onClick={() => submitAction(item.id, noteModal.action, noteInput.trim())}
-                                className="btn-primary min-h-[36px] px-3 text-[13px]"
+                                className="btn-primary min-h-[44px] px-3 text-[13px] cursor-pointer disabled:opacity-50"
                               >
                                 Confirmar
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setNoteModal(null)}
-                                className="btn-secondary min-h-[36px] px-3 text-[13px]"
+                                onClick={() => {
+                                  setNoteModal(null);
+                                  setNoteInput('');
+                                }}
+                                className="btn-secondary min-h-[44px] px-3 text-[13px] cursor-pointer"
                               >
                                 Cancelar
                               </button>
@@ -390,6 +754,32 @@ export default function SeguridadLegalClient() {
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {totalPages > 1 && (
+            <div className="p-4 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3 text-[13px] font-mono">
+              <span>
+                Página {page} de {totalPages} ({totalFindings} hallazgos)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={page <= 1 || loading}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="btn-secondary min-h-[44px] px-3 text-[13px] cursor-pointer disabled:opacity-40"
+                >
+                  ← Anterior
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= totalPages || loading}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="btn-secondary min-h-[44px] px-3 text-[13px] cursor-pointer disabled:opacity-40"
+                >
+                  Siguiente →
+                </button>
+              </div>
             </div>
           )}
         </section>

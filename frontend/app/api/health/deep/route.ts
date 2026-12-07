@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import pool from '@/lib/db';
 import { isLegalConfigComplete } from '@/lib/legalConfig';
+import { adminActionLimiter, execLocalRedisCommands, getClientIp } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,15 @@ function safeCompareSecret(provided: string, expected: string): boolean {
 }
 
 export async function GET(request: NextRequest) {
-  const expectedSecret = process.env.HEALTH_CHECK_SECRET || (process.env.NODE_ENV === 'production' ? '' : process.env.CRON_SECRET) || '';
+  const ipLimit = await adminActionLimiter.limitKeyAsync(`health_deep:${getClientIp(request)}`);
+  if (!ipLimit.success) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+  }
+
+  const expectedSecret =
+    process.env.HEALTH_CHECK_SECRET ||
+    (process.env.NODE_ENV === 'production' ? '' : process.env.CRON_SECRET) ||
+    '';
   if (!expectedSecret) {
     return NextResponse.json({ error: 'Health check secret not configured' }, { status: 503 });
   }
@@ -27,8 +36,10 @@ export async function GET(request: NextRequest) {
   }
 
   const startedAt = Date.now();
-  const client = await pool.connect();
+  let client: Awaited<ReturnType<typeof pool.connect>> | null = null;
+
   try {
+    client = await pool.connect();
     await client.query('SELECT 1');
     const dbLatencyMs = Date.now() - startedAt;
 
@@ -43,6 +54,18 @@ export async function GET(request: NextRequest) {
     const ageHours = latestJobAt ? (Date.now() - latestJobAt.getTime()) / (1000 * 60 * 60) : null;
     const isFresh = ageHours !== null && ageHours <= maxAgeHours;
 
+    // Comprobar conectividad de Redis si está configurado
+    let redisOk = true;
+    const redisUrl = process.env.REDIS_URL;
+    if (redisUrl) {
+      try {
+        const [pong] = await execLocalRedisCommands(redisUrl, [['PING']]);
+        redisOk = String(pong || '').toUpperCase() === 'PONG';
+      } catch {
+        redisOk = false;
+      }
+    }
+
     // SEC-062: Verificación de coherencia de entorno Stripe
     const stripeKey = process.env.STRIPE_SECRET_KEY || '';
     const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
@@ -52,17 +75,31 @@ export async function GET(request: NextRequest) {
       Boolean(stripeKey && stripeWebhookSecret && stripeWebhookSecret.startsWith('whsec_')) &&
       (!isProd || stripeKey.startsWith('sk_live_'));
 
+    const b2bTaxConfigOk =
+      !isProd ||
+      process.env.STRIPE_AUTOMATIC_TAX === 'true' ||
+      Boolean((process.env.STRIPE_B2B_TAX_RATE_ID || '').trim());
+
     const legalConfigOk = isLegalConfigComplete();
-    const healthy = dbLatencyMs < 2000 && activeJobs > 0 && isFresh && stripeConfigOk;
+    const healthy =
+      dbLatencyMs < 2000 &&
+      activeJobs > 0 &&
+      isFresh &&
+      stripeConfigOk &&
+      b2bTaxConfigOk &&
+      redisOk &&
+      legalConfigOk;
 
     return NextResponse.json(
       {
         status: healthy ? 'ok' : 'degraded',
         db_latency_ms: dbLatencyMs,
+        redis_ok: redisOk,
         active_jobs: activeJobs,
         latest_job_at: latestJobAt ? latestJobAt.toISOString() : null,
         freshness_hours: ageHours !== null ? Number(ageHours.toFixed(2)) : null,
         stripe_config_ok: stripeConfigOk,
+        b2b_tax_config_ok: b2bTaxConfigOk,
         legal_config_ok: legalConfigOk,
         timestamp: new Date().toISOString(),
       },
@@ -90,6 +127,6 @@ export async function GET(request: NextRequest) {
       }
     );
   } finally {
-    client.release();
+    client?.release();
   }
 }

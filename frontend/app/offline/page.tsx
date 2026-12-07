@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { SAVED_JOBS_CACHE_KEY } from '@/lib/savedJobsStorage';
 
 interface CachedJob {
   id: string;
@@ -16,7 +17,7 @@ export default function OfflinePage() {
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem('portal_saved_jobs_cache');
+      const raw = localStorage.getItem(SAVED_JOBS_CACHE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
@@ -32,7 +33,7 @@ export default function OfflinePage() {
     <main className="min-h-[calc(100dvh-var(--nav-total))] bg-[var(--bg-canvas)] text-[var(--text-primary)] py-12 px-4 sm:px-6">
       <div className="max-w-xl mx-auto ledger-card p-6 sm:p-8 space-y-6">
         <div className="space-y-2">
-          <span className="inline-block font-mono text-[12px] uppercase tracking-wider px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)]">
+          <span className="inline-block font-mono text-[13px] uppercase tracking-wider px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)]">
             Modo sin conexión
           </span>
           <h1 className="text-2xl font-semibold tracking-tight">

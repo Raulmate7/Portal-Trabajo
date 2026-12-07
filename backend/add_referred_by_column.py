@@ -1,3 +1,4 @@
+"""[DEPRECATED] BACK-042: Migración DDL sustituida por backend/consolidate_production_schema.py (se conserva para tests unitarios)."""
 import os
 import psycopg2
 from dotenv import load_dotenv

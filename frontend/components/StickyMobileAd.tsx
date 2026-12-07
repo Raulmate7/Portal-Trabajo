@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import AdBanner from './AdBanner';
 
-const EXCLUDED_PREFIXES = ['/publicar-oferta', '/precios', '/publicidad', '/comparar-ofertas'];
+const EXCLUDED_PREFIXES = ['/publicar-oferta', '/precios', '/publicidad', '/comparar-ofertas', '/job'];
 
 export default function StickyMobileAd() {
   const [isVisible, setIsVisible] = useState(false);

@@ -1,9 +1,9 @@
 import crypto from 'crypto';
 import pool from '@/lib/db';
+import { execLocalRedisCommands } from './rate-limit';
 
 const MAGIC_LINK_TTL_MS = 30 * 60 * 1000; // 30 minutos (SEC-022)
 const revokedMagicTokens = new Map<string, number>();
-let magicTokenTableReady = false;
 
 function cleanupRevokedMagicTokens() {
   const now = Date.now();
@@ -23,19 +23,8 @@ function cleanupRevokedMagicTokens() {
 }
 
 async function ensureMagicTokenTable(): Promise<void> {
-  if (magicTokenTableReady) return;
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS revoked_magic_tokens (
-        jti VARCHAR(64) PRIMARY KEY,
-        expires_at BIGINT NOT NULL,
-        INDEX idx_revoked_magic_exp (expires_at)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
-    magicTokenTableReady = true;
-  } catch {
-    // Fallback silencioso si no hay BD disponible en tiempo de build
-  }
+  // CAND-029: La tabla revoked_magic_tokens se garantiza en backend/consolidate_production_schema.py
+  return;
 }
 
 function getMagicLinkSecret(): string | null {
@@ -64,11 +53,21 @@ export async function revokeSecureToken(token: string, ttlMs: number = MAGIC_LIN
     cleanupRevokedMagicTokens();
   }
 
+  const ttlSec = Math.max(1, Math.ceil(ttlMs / 1000));
+  const localRedisUrl = process.env.REDIS_URL;
+  if (localRedisUrl) {
+    try {
+      await execLocalRedisCommands(localRedisUrl, [
+        ['SET', `magic_revoked:${jti}`, '1', 'EX', String(ttlSec)],
+      ]);
+    } catch {}
+  }
+
   const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
   const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (redisUrl && redisToken) {
     try {
-      await fetch(`${redisUrl}/set/magic_revoked:${encodeURIComponent(jti)}/1/EX/${Math.ceil(ttlMs / 1000)}`, {
+      await fetch(`${redisUrl}/set/magic_revoked:${encodeURIComponent(jti)}/1/EX/${ttlSec}`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${redisToken}` },
         cache: 'no-store',
@@ -105,6 +104,17 @@ export async function isTokenRevokedAsync(token: string): Promise<boolean> {
   if (revokedMagicTokens.has(jti)) return true;
 
   const now = Date.now();
+  const localRedisUrl = process.env.REDIS_URL;
+  if (localRedisUrl) {
+    try {
+      const [val] = await execLocalRedisCommands(localRedisUrl, [['GET', `magic_revoked:${jti}`]]);
+      if (val) {
+        revokedMagicTokens.set(jti, now + MAGIC_LINK_TTL_MS);
+        return true;
+      }
+    } catch {}
+  }
+
   const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
   const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (redisUrl && redisToken) {
@@ -177,6 +187,17 @@ export async function verifySecureToken(email: string, token: string): Promise<b
     return false;
   }
 
+  const localRedisUrl = process.env.REDIS_URL;
+  if (localRedisUrl) {
+    try {
+      const [val] = await execLocalRedisCommands(localRedisUrl, [['GET', `magic_revoked:${jti}`]]);
+      if (val) {
+        revokedMagicTokens.set(jti, now + MAGIC_LINK_TTL_MS);
+        return false;
+      }
+    } catch {}
+  }
+
   const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
   const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (redisUrl && redisToken) {
@@ -210,6 +231,36 @@ export async function verifySecureToken(email: string, token: string): Promise<b
   return true;
 }
 
+/**
+ * CAND-029: Consumo atómico de un solo uso para evitar carreras TOCTOU entre validación y revocación.
+ */
+export async function consumeSecureToken(
+  email: string,
+  token: string,
+  ttlMs: number = MAGIC_LINK_TTL_MS
+): Promise<boolean> {
+  const valid = await verifySecureToken(email, token);
+  if (!valid) return false;
+
+  const jti = extractMagicJti(token);
+  const ttlSec = Math.max(1, Math.ceil(ttlMs / 1000));
+  const localRedisUrl = process.env.REDIS_URL;
+  if (localRedisUrl) {
+    try {
+      const [claimed] = await execLocalRedisCommands(localRedisUrl, [
+        ['SET', `magic_revoked:${jti}`, '1', 'EX', String(ttlSec), 'NX'],
+      ]);
+      if (claimed !== 'OK') {
+        revokedMagicTokens.set(jti, Date.now() + ttlMs);
+        return false;
+      }
+    } catch {}
+  }
+
+  await revokeSecureToken(token, ttlMs);
+  return true;
+}
+
 export async function validateCandidateToken(email: string, token: string) {
   if (!email || !token) return { success: false };
   const cleanEmail = email.trim().toLowerCase();
@@ -220,11 +271,17 @@ export async function validateCandidateToken(email: string, token: string) {
 
   const client = await pool.connect();
   try {
-    const res = await client.query('SELECT email FROM subscribers WHERE email = $1 LIMIT 1', [cleanEmail]);
+    const res = await client.query(
+      "SELECT email, is_active, status FROM subscribers WHERE email = $1 AND is_active = TRUE AND (status IS NULL OR status != 'erased') LIMIT 1",
+      [cleanEmail]
+    );
     if (res.rows && res.rows.length > 0) {
       return { success: true };
     }
-    return { success: false, message: 'No estás registrado como suscriptor.' };
+    return {
+      success: false,
+      message: 'Tu suscripción no está activa o fue dada de baja. Suscríbete de nuevo o crea una cuenta.',
+    };
   } catch {
     return { success: false };
   } finally {

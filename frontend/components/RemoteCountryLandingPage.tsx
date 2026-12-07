@@ -94,14 +94,15 @@ export async function generateRemoteCountryMetadata(
   const stats = await getRemoteCountryStats(sqlFilter, sqlParams);
 
   const title = isEnglish
-    ? `Remote IT Jobs in ${countryNameEn}${isPaged ? ` - Page ${page}` : ''} [2026] | IT Job Portal`
-    : `Trabajo Remoto IT en ${countryName}${isPaged ? ` - Página ${page}` : ''} [2026] | Portal Trabajo`;
+    ? { absolute: `Remote IT Jobs in ${countryNameEn}${isPaged ? ` - Page ${page}` : ''} [2026] | IT Job Portal` }
+    : `Trabajo Remoto IT en ${countryName}${isPaged ? ` - Página ${page}` : ''} [2026]`;
 
   const description = isEnglish
     ? `Find active remote jobs for candidates residing in Spain or worldwide working for companies in ${countryNameEn}. Browse ${stats.total} listings.`
     : `Encuentra ofertas de empleo 100% remoto para trabajar en empresas de ${countryName}. Trabaja desde España para el extranjero. ${stats.total} vacantes.`;
 
-  const canonicalUrl = `${BASE_URL}/trabajo-remoto-${countryKey}`;
+  const basePath = `${BASE_URL}/trabajo-remoto-${countryKey}`;
+  const canonicalUrl = isEnglish ? `${basePath}?lang=en` : basePath;
 
   const metadata: Metadata = {
     title,
@@ -113,13 +114,13 @@ export async function generateRemoteCountryMetadata(
     alternates: {
       canonical: canonicalUrl,
       languages: {
-        'es-ES': `${BASE_URL}/trabajo-remoto-${countryKey}`,
-        'en': `${BASE_URL}/trabajo-remoto-${countryKey}?lang=en`,
-        'x-default': `${BASE_URL}/trabajo-remoto-${countryKey}`,
+        'es-ES': basePath,
+        'en': `${basePath}?lang=en`,
+        'x-default': basePath,
       }
     },
     openGraph: {
-      title,
+      title: typeof title === 'string' ? title : title.absolute,
       description,
       url: canonicalUrl,
     }
@@ -168,7 +169,7 @@ export default async function RemoteCountryLandingPage({
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
               {isEnglish ? 'INTERNATIONAL REMOTE WORK' : 'TELETRABAJO INTERNACIONAL'}
             </span>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               {isEnglish ? `Remote tech jobs in ${countryNameEn}` : `Trabajo remoto IT en ${countryName}`}
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">

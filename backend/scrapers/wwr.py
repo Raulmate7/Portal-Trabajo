@@ -1,7 +1,9 @@
+import re
 import time
 import defusedxml.ElementTree as ET
+from logic.classifier import is_eligible_eu_location, is_it_job
 from logic.ssrf import safe_http_get
-from logic.tdm import is_scraping_allowed, truncate_snippet
+from logic.tdm import DEFAULT_USER_AGENT, is_scraping_allowed, truncate_snippet
 
 
 def get_wwr_jobs():
@@ -64,10 +66,25 @@ def get_wwr_jobs():
                 if not job_title or not url_source:
                     continue
 
+                region_el = item.find('region')
+                raw_region = (region_el.text or '').strip() if region_el is not None else ''
+                if not raw_region:
+                    reg_match = re.search(
+                        r"(?:Location|Region|Restricted to|Headquarters)\s*:\s*([^<\n]{2,80})",
+                        description_html,
+                        re.IGNORECASE,
+                    )
+                    if reg_match:
+                        raw_region = reg_match.group(1).strip()
+
+                loc_display = raw_region or 'Remoto (Mundial)'
+                if not is_eligible_eu_location(loc_display, job_title, description_html) or not is_it_job(job_title, description_html):
+                    continue
+
                 jobs.append({
                     'title': job_title,
                     'company': company,
-                    'location': 'Remoto (Mundial)',
+                    'location': loc_display,
                     'salary': 'Ver en oferta',
                     'description_snippet': description_snippet,
                     'url_source': url_source,  # clave unificada

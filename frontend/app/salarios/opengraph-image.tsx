@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
+import { computeSalaryStatsSummary } from '@/lib/salary';
 
 export const alt = 'Calculadora de Salarios IT';
 export const size = {
@@ -13,37 +14,18 @@ export const revalidate = 86400; // Cache 24 horas (CDN)
 async function getAverageITSalary() {
   const client = await pool.connect();
   try {
-    const res = await client.query("SELECT salary FROM jobs WHERE is_active = TRUE AND salary IS NOT NULL AND salary != 'Consultar'");
-    const jobs = res.rows;
-    
-    let countWithSalary = 0;
-    let sumSalary = 0;
-
-    for (const job of jobs) {
-      const cleanStr = job.salary.replace(/\./g, '').replace(/\s/g, '');
-      const numbers = cleanStr.match(/\d+/g);
-      if (numbers && numbers.length > 0) {
-        const parsedNums = numbers.map((n: string) => parseInt(n));
-        let val = 0;
-        if (parsedNums.length >= 2) {
-          val = (parsedNums[0] + parsedNums[1]) / 2;
-        } else {
-          val = parsedNums[0];
-        }
-
-        if (val > 0 && val < 5000) {
-          val = val * 12;
-        }
-
-        if (val >= 12000 && val <= 150000) {
-          sumSalary += val;
-          countWithSalary++;
-        }
-      }
-    }
-
-    const averageSalary = countWithSalary > 0 ? Math.round(sumSalary / countWithSalary) : 38500;
-    return { averageSalary, totalCount: countWithSalary };
+    const res = await client.query(
+      `SELECT salary, salary_min, salary_max, salary_currency
+       FROM jobs
+       WHERE is_active = TRUE
+         AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+         AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))`
+    );
+    const summary = computeSalaryStatsSummary(res.rows, { minEur: 12000, maxEur: 180000 });
+    return {
+      averageSalary: summary.average ?? 38500,
+      totalCount: summary.count,
+    };
   } catch (error) {
     console.error("Error calculating average salary for OG:", error);
     return { averageSalary: 38500, totalCount: 0 };

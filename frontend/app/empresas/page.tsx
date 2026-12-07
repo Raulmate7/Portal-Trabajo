@@ -6,17 +6,18 @@ import SubscribeForm from "@/components/SubscribeForm";
 import { Metadata } from "next";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { slugify } from "@/lib/slug";
+import { extractAnnualSalaryEur } from "@/lib/salary";
 
 export const revalidate = 1800; // Cache 30 min — el directorio de empresas no cambia con alta frecuencia
 
 export const metadata: Metadata = {
-  title: 'Directorio de Empresas IT en España | Portal Trabajo',
+  title: 'Directorio de Empresas IT en España',
   description: 'Explora las principales empresas que contratan programadores y profesionales de informática en España. Compara salarios medios y porcentaje de trabajo remoto.',
   alternates: {
     canonical: '/empresas',
   },
   openGraph: {
-    title: 'Directorio de Empresas IT en España | Portal Trabajo',
+    title: 'Directorio de Empresas IT en España',
     description: 'Explora las principales empresas que contratan programadores y profesionales de informática en España.',
     url: `${BASE_URL}/empresas`,
     images: [
@@ -30,7 +31,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Directorio de Empresas IT en España | Portal Trabajo',
+    title: 'Directorio de Empresas IT en España',
     description: 'Explora las principales empresas que contratan programadores en España.',
     images: [`${BASE_URL}/og-image.png`],
   },
@@ -51,87 +52,72 @@ interface CompanyItem {
   remoteRatio: number;
 }
 
-function parseCompanyStats(salaries: (string | null)[], locations: (string | null)[]) {
-  let countWithSalary = 0;
-  let sumSalary = 0;
-  let remoteCount = 0;
-
-  for (const loc of locations) {
-    if (loc) {
-      const text = loc.toLowerCase();
-      if (text.includes('remoto') || text.includes('teletrabajo') || text.includes('remote')) {
-        remoteCount++;
-      }
-    }
-  }
-
-  for (const salary of salaries) {
-    if (salary) {
-      const cleanStr = salary.replace(/\./g, '').replace(/\s/g, '');
-      const numbers = cleanStr.match(/\d+/g);
-      if (numbers && numbers.length > 0) {
-        const parsedNums = numbers.map((n: string) => parseInt(n));
-        let val = 0;
-        if (parsedNums.length >= 2) {
-          val = (parsedNums[0] + parsedNums[1]) / 2;
-        } else {
-          val = parsedNums[0];
-        }
-
-        if (val > 0 && val < 5000) {
-          val = val * 12; // mensual a anual
-        }
-
-        if (val >= 12000 && val <= 150000) {
-          sumSalary += val;
-          countWithSalary++;
-        }
-      }
-    }
-  }
-
-  const averageSalary = countWithSalary > 0 ? Math.round(sumSalary / countWithSalary) : null;
-  const remoteRatio = locations.length > 0 ? Math.round((remoteCount / locations.length) * 100) : 0;
-
-  return {
-    averageSalary,
-    remoteRatio,
-  };
-}
-
 async function getCompanies(): Promise<CompanyItem[]> {
   const client = await pool.connect();
   try {
     const sql = `
       SELECT 
         company,
-        COUNT(*) as job_count,
-        GROUP_CONCAT(salary SEPARATOR '||') as salaries,
-        GROUP_CONCAT(location SEPARATOR '||') as locations
+        salary,
+        salary_min,
+        salary_max,
+        salary_currency,
+        location,
+        work_mode
       FROM jobs 
-      WHERE is_active = TRUE AND company IS NOT NULL AND company != 'Desconocida' AND company != ''
-      GROUP BY company
-      ORDER BY job_count DESC
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND company IS NOT NULL
+        AND LOWER(TRIM(company)) NOT IN ('desconocida', 'startup', 'confidencial', 'confidential', 'n/a', 'unknown', 'empresa', '')
+      ORDER BY created_at DESC
     `;
     const res = await client.query(sql);
-    
-    return res.rows.map((row: any) => {
-      const salariesArr = Array.isArray(row.salaries) 
-        ? row.salaries 
-        : (typeof row.salaries === 'string' ? row.salaries.split('||') : []);
-      const locationsArr = Array.isArray(row.locations) 
-        ? row.locations 
-        : (typeof row.locations === 'string' ? row.locations.split('||') : []);
 
-      const { averageSalary, remoteRatio } = parseCompanyStats(salariesArr, locationsArr);
-      return {
-        name: row.company,
-        slug: slugify(row.company),
-        jobCount: Number(row.job_count),
-        averageSalary,
-        remoteRatio
-      };
-    });
+    const byCompany = new Map<string, {
+      name: string;
+      jobCount: number;
+      sumSalary: number;
+      countWithSalary: number;
+      remoteCount: number;
+    }>();
+
+    for (const row of res.rows) {
+      const name = String(row.company || '').trim();
+      if (!name) continue;
+      let entry = byCompany.get(name);
+      if (!entry) {
+        entry = { name, jobCount: 0, sumSalary: 0, countWithSalary: 0, remoteCount: 0 };
+        byCompany.set(name, entry);
+      }
+      entry.jobCount++;
+      const locText = `${row.location || ''} ${row.work_mode || ''}`.toLowerCase();
+      if (locText.includes('remoto') || locText.includes('teletrabajo') || locText.includes('remote')) {
+        entry.remoteCount++;
+      }
+      const eur = extractAnnualSalaryEur(
+        {
+          salary: row.salary,
+          salary_min: row.salary_min,
+          salary_max: row.salary_max,
+          salary_currency: row.salary_currency,
+        },
+        { minEur: 12000, maxEur: 180000 }
+      );
+      if (eur !== null) {
+        entry.sumSalary += eur;
+        entry.countWithSalary++;
+      }
+    }
+
+    return Array.from(byCompany.values())
+      .sort((a, b) => b.jobCount - a.jobCount)
+      .map((entry) => ({
+        name: entry.name,
+        slug: slugify(entry.name),
+        jobCount: entry.jobCount,
+        averageSalary: entry.countWithSalary > 0 ? Math.round(entry.sumSalary / entry.countWithSalary) : null,
+        remoteRatio: entry.jobCount > 0 ? Math.round((entry.remoteCount / entry.jobCount) * 100) : 0,
+      }));
   } catch (error) {
     console.error("Error al obtener las empresas:", error);
     return [];
@@ -148,17 +134,6 @@ export default async function EmpresasDirectoryPage() {
     { label: 'Empresas' }
   ];
 
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href ? `${BASE_URL}${item.href}` : undefined
-    }))
-  };
-  
   const itemListJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'ItemList',
@@ -174,11 +149,7 @@ export default async function EmpresasDirectoryPage() {
   };
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-7xl">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} 
-      />
+    <main className="container mx-auto px-4 pt-[calc(var(--nav)+24px)] pb-12 max-w-7xl">
       <script 
         type="application/ld+json" 
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 
@@ -191,7 +162,7 @@ export default async function EmpresasDirectoryPage() {
         <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
           DIRECTORIO DE RECLUTADORES IT · ESPAÑA 2026
         </span>
-        <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+        <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
           Descubre dónde trabajar en tecnología
         </h1>
         <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0 max-w-3xl">
@@ -279,6 +250,6 @@ export default async function EmpresasDirectoryPage() {
           <AdBanner variant="sidebar" />
         </aside>
       </div>
-    </div>
+    </main>
   );
 }

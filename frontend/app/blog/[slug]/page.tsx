@@ -32,15 +32,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 
   return {
-    title: `${post.title} | Blog Portal Empleo`,
+    title: `${post.title} — Blog`,
     description: post.excerpt,
     alternates: {
       canonical: `${BASE_URL}/blog/${resolvedParams.slug}`,
-      languages: {
-        'es-ES': `${BASE_URL}/blog/${resolvedParams.slug}`,
-        'en': `${BASE_URL}/blog/${resolvedParams.slug}?lang=en`,
-        'x-default': `${BASE_URL}/blog/${resolvedParams.slug}`,
-      }
     },
     robots: {
       index: true,
@@ -96,10 +91,10 @@ async function getRelatedJobs(slug: string) {
       queryWord = 'java';
     }
     
-    let sql = "SELECT id, title, company, location FROM jobs";
+    let sql = "SELECT id, title, title_es, company, location FROM jobs WHERE is_active = TRUE";
     const params = [];
     if (queryWord) {
-      sql += " WHERE title ILIKE $1";
+      sql += " AND title ILIKE $1";
       params.push(`%${queryWord}%`);
     }
     sql += " ORDER BY created_at DESC LIMIT 3";
@@ -392,7 +387,7 @@ export default async function BlogPostPage({ params }: Props) {
                       Actualizado: {new Date(post.updatedAt).toLocaleDateString('es-ES', { year: 'numeric', month: 'long', day: 'numeric' })}
                     </time>
                   )}
-                  <span>Por Raúl M.</span>
+                  <span>Por {post.author || 'Equipo Portal Empleo'}</span>
                 </div>
               </header>
 

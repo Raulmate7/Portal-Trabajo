@@ -48,9 +48,9 @@ export async function GET() {
     // 3. Construir nodos con Open Graph específico por oferta
     const urlNodes = jobs.map((job: any) => {
       const jobSlug = getJobSlug(job);
-      const jobUrl = `${BASE_URL}/job/${jobSlug}`;
-      const imageUrl = `${BASE_URL}/job/${jobSlug}/opengraph-image`;
-      const titleText = escapeXml(`${job.title} en ${job.company}`);
+      const jobUrl = escapeXml(`${BASE_URL}/job/${jobSlug}`);
+      const imageUrl = escapeXml(`${BASE_URL}/job/${jobSlug}/opengraph-image`);
+      const titleText = escapeXml(`${job.title_es || job.title} en ${job.company}`);
 
       return `
   <url>
@@ -65,8 +65,8 @@ export async function GET() {
     // 4. Construir nodos para tecnologías populares
     const TECNOLOGIAS = ['react', 'node', 'python', 'java', 'typescript', 'aws', 'docker', 'flutter', 'csharp', 'php', 'sql'];
     const sectorNodes = TECNOLOGIAS.map((tech) => {
-      const sectorUrl = `${BASE_URL}/trabajos/${tech}`;
-      const imageUrl = `${BASE_URL}/trabajos/${tech}/opengraph-image`;
+      const sectorUrl = escapeXml(`${BASE_URL}/trabajos/${tech}`);
+      const imageUrl = escapeXml(`${BASE_URL}/trabajos/${tech}/opengraph-image`);
       const titleText = escapeXml(`Empleo de ${tech.toUpperCase()}`);
 
       return `
@@ -82,8 +82,9 @@ export async function GET() {
     // 5. Construir nodos para empresas
     const companyNodes = companies.map((c: any) => {
       const companySlug = slugify(c.company);
-      const companyUrl = `${BASE_URL}/empresas/${companySlug}`;
-      const imageUrl = `${BASE_URL}/empresas/${companySlug}/opengraph-image`;
+      if (!companySlug) return '';
+      const companyUrl = escapeXml(`${BASE_URL}/empresas/${companySlug}`);
+      const imageUrl = escapeXml(`${BASE_URL}/empresas/${companySlug}/opengraph-image`);
       const titleText = escapeXml(`Ofertas de empleo de tecnología en ${c.company}`);
 
       return `
@@ -98,8 +99,8 @@ export async function GET() {
 
     // 6. Construir nodos para posts del blog
     const blogNodes = BLOG_POSTS.map((post) => {
-      const blogUrl = `${BASE_URL}/blog/${post.slug}`;
-      const imageUrl = `${BASE_URL}/blog/${post.slug}/opengraph-image`;
+      const blogUrl = escapeXml(`${BASE_URL}/blog/${post.slug}`);
+      const imageUrl = escapeXml(`${BASE_URL}/blog/${post.slug}/opengraph-image`);
       const titleText = escapeXml(post.title);
 
       return `
@@ -115,9 +116,9 @@ export async function GET() {
     // 7. Construir nodos para entrevistas
     const interviewNodes = INTERVIEW_TECHS.map((t) => `
   <url>
-    <loc>${BASE_URL}/entrevistas/${t.slug}</loc>
+    <loc>${escapeXml(`${BASE_URL}/entrevistas/${t.slug}`)}</loc>
     <image:image>
-      <image:loc>${BASE_URL}/entrevistas/${t.slug}/opengraph-image</image:loc>
+      <image:loc>${escapeXml(`${BASE_URL}/entrevistas/${t.slug}/opengraph-image`)}</image:loc>
       <image:title>${escapeXml(`Preguntas de Entrevista ${t.name}`)}</image:title>
     </image:image>
   </url>`).join('');
@@ -126,9 +127,9 @@ export async function GET() {
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
-    <loc>${BASE_URL}</loc>
+    <loc>${escapeXml(BASE_URL)}</loc>
     <image:image>
-      <image:loc>${BASE_URL}/og-image.png</image:loc>
+      <image:loc>${escapeXml(`${BASE_URL}/og-image.png`)}</image:loc>
       <image:title>Portal Trabajo IT — Ofertas de Empleo Tecnológico</image:title>
     </image:image>
   </url>${sectorNodes}${urlNodes}${companyNodes}${blogNodes}${interviewNodes}

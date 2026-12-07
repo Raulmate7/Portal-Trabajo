@@ -89,7 +89,12 @@ class TestFreeLLMRouter(unittest.TestCase):
         self.assertEqual(wrapped.count("</untrusted_input>"), 1)
 
     def test_failover_and_budget_enforcement(self):
-        cursor = FakeCursor(fetchone_queue=[(100, 100, 100000, 0), (100, 10, 100000, 0)])
+        # 1a llamada Groq: INSERT IGNORE (rowcount=1), UPDATE atómico bloqueado (rowcount=0), SELECT budget -> agotado, SELECT dedup -> None, INSERT agent_events (rowcount=1)
+        # 2a llamada Gemini: INSERT IGNORE (rowcount=1), UPDATE atómico ok (rowcount=1), _record_tokens (rowcount=1)
+        cursor = FakeCursor(
+            fetchone_queue=[(100, 100, 100000, 0), None],
+            rowcount_queue=[1, 0, 1, 1, 1, 1, 1],
+        )
         conn = FakeConnection(cursor)
         router = FreeLLMRouter(conn=conn, agent_key="enricher")
 
@@ -123,7 +128,7 @@ class TestFreeLLMRouter(unittest.TestCase):
              patch("google.genai.Client", return_value=fake_client) as mock_ctor:
             outcome = router.decide("Oferta Senior Python Madrid 60k", {"is_legit": {"type": "noul", "instructions": "Real?"}})
 
-        mock_ctor.assert_called_once_with(api_key="AIzaTest", http_options={"api_version": "v1beta"})
+        mock_ctor.assert_called_once_with(api_key="AIzaTest", http_options={"api_version": "v1beta", "timeout": 45000})
         self.assertIsNotNone(outcome)
         self.assertEqual(outcome.answers["is_legit"]["noul"], 0.92)
         self.assertEqual(outcome.meta.tokens_out, 0)
@@ -138,8 +143,8 @@ class TestPhase3Agents(unittest.TestCase):
 
     def test_enricher_deterministic_and_llm_batch_of_5(self):
         rows = [
-            ("j1", "Senior Python Developer", "Acme", "Madrid", "55000-65000€", None, None, "Otros", None, None, None, None, None, "Python FastAPI Django remote friendly"),
-            ("j2", "Staff Cloud Engineer", "Beta", "Remoto", None, None, None, "Otros", None, None, None, None, None, "Kubernetes AWS infrastructure"),
+            ("j1", "Senior Python Developer", "Acme", "Madrid", "55000-65000€", None, None, None, "Otros", None, None, None, None, None, None, "Python FastAPI Django remote friendly"),
+            ("j2", "Staff Cloud Engineer", "Beta", "Remoto", None, None, None, None, "Otros", None, None, None, None, None, None, "Kubernetes AWS infrastructure"),
         ]
         cursor = FakeCursor(fetchall_queue=[rows])
         conn = FakeConnection(cursor)
@@ -156,7 +161,8 @@ class TestPhase3Agents(unittest.TestCase):
         with patch("agents.enricher.build_agent_database_url", return_value="mysql://u:p@127.0.0.1/db"), \
              patch("agents.llm_router.FreeLLMRouter.generate_structured", return_value=(llm_resp, SimpleNamespace(provider="groq", model="llama-3.3-70b-versatile", tokens_in=200, tokens_out=80))), \
              patch("agents.enricher.build_seo_metrics.build_metrics", return_value=None) as mock_metrics, \
-             patch("agents.enricher.trigger_internal_revalidate", return_value=True) as mock_rev:
+             patch("agents.enricher.trigger_internal_revalidate", return_value=True) as mock_rev, \
+             patch("agents.enricher.subprocess.Popen") as mock_popen:
             res = agent.execute(ctx)
 
         self.assertEqual(res.status, "success")
@@ -208,7 +214,7 @@ class TestPhase3Agents(unittest.TestCase):
                 [(55, "news_post", "tendencias-python-2026", "Python en España", "Resumen editorial", long_article, 0)],  # draft
                 [("python",), ("react",)],  # active_sector_slugs
                 [("otra-guia", "Guía totalmente distinta de Java")],  # existing blog_posts
-                [("job-free-1", "Trabaja en cripto VIP", "Anon", "3000€", "https://bit.ly/fake", "Escribe a telegram vip")],  # pending_ai job
+                [("job-free-1", "Trabaja en cripto VIP", "Anon", "Remoto", "3000€", "https://bit.ly/fake", "Escribe a telegram vip")],  # pending_ai job
             ]
         )
         conn = FakeConnection(cursor)

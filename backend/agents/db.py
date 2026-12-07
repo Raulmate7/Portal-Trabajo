@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any, Optional
 import pymysql
@@ -73,10 +74,13 @@ def _extract_event_scope(details: Optional[dict[str, Any]]) -> Optional[str]:
     """Identifica el elemento concreto asociado a un evento revisable para evitar duplicados."""
     if not isinstance(details, dict):
         return None
+    finding_id = details.get("finding_id")
+    if finding_id is not None and str(finding_id).strip():
+        return f"finding:{str(finding_id).strip()}"
     job_id = details.get("job_id")
     if job_id is not None and str(job_id).strip():
         return f"job:{str(job_id).strip()}"
-    target = details.get("source") or details.get("component")
+    target = details.get("target") or details.get("source") or details.get("component")
     if target is not None and str(target).strip():
         return f"target:{str(target).strip()}"
     return None
@@ -126,7 +130,11 @@ def resolve_pending_agent_events(
                 det = json.loads(raw_det) if isinstance(raw_det, str) else dict(raw_det)
             except Exception:
                 det = {}
-        if target_name is not None and (det.get("source") == target_name or det.get("component") == target_name):
+        if target_name is not None and (
+            det.get("target") == target_name
+            or det.get("source") == target_name
+            or det.get("component") == target_name
+        ):
             matched_ids.append(int(ev_id))
         elif job_id is not None and str(det.get("job_id") or "") == str(job_id):
             matched_ids.append(int(ev_id))
@@ -170,8 +178,10 @@ def cleanup_resolved_telegram_messages(conn: Any, event_ids: list[int] | tuple[i
             return 0
 
         token = get_telegram_token()
+        if not token:
+            return 0
         deleted = 0
-        for chat_id, raw_msg_id in refs:
+        for idx, (chat_id, raw_msg_id) in enumerate(refs):
             if not chat_id or raw_msg_id is None:
                 continue
             msg_id = int(raw_msg_id)
@@ -192,9 +202,12 @@ def cleanup_resolved_telegram_messages(conn: Any, event_ids: list[int] | tuple[i
             if still_pending > 0:
                 continue
 
-            if token:
-                delete_telegram_admin_message(token, str(chat_id), msg_id)
-                deleted += 1
+            if idx > 0:
+                time.sleep(0.05)
+            deleted_ok = delete_telegram_admin_message(token, str(chat_id), msg_id)
+            if not deleted_ok:
+                continue
+            deleted += 1
 
             with conn.cursor() as cur:
                 cur.execute(
@@ -221,7 +234,7 @@ def record_agent_event(
     run_id: Optional[int] = None,
     requires_human_review: bool = False,
     telegram_delivery: str = "not_needed",
-) -> None:
+) -> Optional[int]:
     """Registra un evento operativo en agent_events sin PII ni duplicados pendientes en la bandeja."""
     safe_event_type = event_type[:80]
     if requires_human_review:
@@ -249,7 +262,7 @@ def record_agent_event(
                 except Exception:
                     ex_det = None
             if new_scope is None or _extract_event_scope(ex_det) == new_scope:
-                return
+                return None
 
     details_json = json.dumps(details, ensure_ascii=False, default=str) if details is not None else None
     review_status = "pending" if requires_human_review else "not_needed"
@@ -273,3 +286,5 @@ def record_agent_event(
                 telegram_delivery,
             ),
         )
+        last_id = getattr(cur, "lastrowid", None)
+        return int(last_id) if last_id else 1

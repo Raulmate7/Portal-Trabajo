@@ -16,7 +16,6 @@ from agents.maintainer import (
     _consume_autofix_budget,
     _has_pending_autofix_event,
     _is_safe_scraper_relpath,
-    _rollback_failed_mode_b_if_needed,
     _validate_patched_python,
     detect_failing_scrapers,
     execute_mode_a_postmortem,
@@ -182,30 +181,15 @@ class TestPhase4Maintainer(unittest.TestCase):
                 self.assertTrue(Path(info_pass["candidate_path"]).is_file())
                 self.assertTrue(any(p and "mode_b_proposal_ready" in p for _, p in cursor.executed))
 
-    def test_mode_b_auto_rollback_reverts_when_source_stays_broken(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            fake_backend = tmp_path / "backend"
-            (fake_backend / "scrapers").mkdir(parents=True)
-            scraper_file = fake_backend / "scrapers" / "himalayas.py"
-            scraper_file.write_text("# patched bad code\n", encoding="utf-8")
-            forensics_dir = tmp_path / "forensics"
-            forensics_dir.mkdir(parents=True)
-            backup_file = forensics_dir / "backup_himalayas.py"
-            valid_backup = "def get_himalayas_jobs():\n    return []\n"
-            backup_file.write_text(valid_backup, encoding="utf-8")
+    def test_mode_b_rollback_removed_and_service_readonly_code(self):
+        import agents.maintainer as maintainer_mod
 
-            det = json.dumps({"source": "Himalayas", "rel_path": "scrapers/himalayas.py", "backup_path": str(backup_file)})
-            cursor = FakeCursor(fetchall_queue=[[(77, det)]])
-            conn = FakeConnection(cursor)
-
-            with patch.dict(os.environ, {"PORTAL_RUNTIME_DIR": str(tmp)}), \
-                 patch("agents.maintainer.BACKEND_DIR", fake_backend):
-                rolled = _rollback_failed_mode_b_if_needed(conn, {"Himalayas"})
-
-            self.assertEqual(rolled, ["Himalayas"])
-            self.assertEqual(scraper_file.read_text(encoding="utf-8"), valid_backup)
-            self.assertTrue(any(p and "mode_b_auto_rollback" in p for _, p in cursor.executed))
+        self.assertFalse(hasattr(maintainer_mod, "_rollback_failed_mode_b_if_needed"))
+        repo_root = Path(__file__).resolve().parents[2]
+        svc = (repo_root / "scripts" / "systemd" / "portal-agents.service").read_text(encoding="utf-8")
+        rw_lines = [ln for ln in svc.splitlines() if ln.startswith("ReadWritePaths=")]
+        self.assertTrue(rw_lines)
+        self.assertNotIn("/var/www/proyecto_empleo/backend", rw_lines[0])
 
     def test_mode_a_creates_postmortem_and_opens_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -278,7 +262,6 @@ class TestPhase4Maintainer(unittest.TestCase):
         self.assertTrue(_has_pending_autofix_event(conn, "WeWorkRemotely"))
 
         with patch("agents.maintainer.detect_failing_scrapers", return_value=[("WeWorkRemotely", "0_items_returned")]), \
-             patch("agents.maintainer._rollback_failed_mode_b_if_needed", return_value=[]), \
              patch("agents.maintainer._has_pending_autofix_event", return_value=True), \
              patch("agents.maintainer.execute_mode_b_for_scraper") as mock_b, \
              patch("agents.maintainer.execute_mode_a_postmortem") as mock_a:

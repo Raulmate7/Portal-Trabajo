@@ -1,7 +1,6 @@
 import { Metadata } from "next";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import Link from "next/link";
-import pool from "@/lib/db";
 import SearchFilters from "./components/SearchFilters";
 import AdBanner from "@/components/AdBanner";
 import SubscribeForm from "@/components/SubscribeForm";
@@ -10,7 +9,6 @@ import JobCard from "@/components/JobCard";
 import { getBreakUiJobs, normalizeBreakUiDataset } from "@/lib/breakUiFixtures";
 import PushSubscribe from "@/components/PushSubscribe";
 import { Suspense } from "react";
-import { headers } from "next/headers";
 import { getJobs, getFeaturedJobs, getJobsCount, getFilteredJobsCount, getJobOfTheDay, getTrendingTech } from "@/lib/jobs";
 import LoadMoreJobs from "@/components/LoadMoreJobs";
 import { RecentlyViewedList } from "@/components/RecentlyViewed";
@@ -31,37 +29,32 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const resolvedParams = await searchParams;
   const q = typeof resolvedParams.q === 'string' ? resolvedParams.q.trim() : '';
   const loc = typeof resolvedParams.location === 'string' ? resolvedParams.location.trim() : '';
-  const page = typeof resolvedParams.page === 'string' ? parseInt(resolvedParams.page, 10) : 1;
-  const isPaged = !isNaN(page) && page > 1;
+  const minSalaryStr = typeof resolvedParams.min_salary === 'string' ? resolvedParams.min_salary : '';
+  const minSalary = minSalaryStr ? parseInt(minSalaryStr, 10) : undefined;
+  const modality = typeof resolvedParams.modality === 'string' ? resolvedParams.modality : undefined;
+  const dateRange = typeof resolvedParams.date_range === 'string' ? resolvedParams.date_range : undefined;
+  const experience = typeof resolvedParams.experience === 'string' ? resolvedParams.experience : undefined;
+  const withSalary = resolvedParams.with_salary === '1';
+  const sort = resolvedParams.sort === 'salary' ? 'salary' : 'recent';
+  const rawPage = typeof resolvedParams.page === 'string' ? parseInt(resolvedParams.page, 10) : 1;
+  const page = !isNaN(rawPage) && rawPage >= 1 ? rawPage : 1;
+  const isPaged = page > 1;
   const lang = resolvedParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
-  let totalJobs = 0;
-  if (!q && !loc) {
-    totalJobs = await getJobsCount();
-  } else {
-    const client = await pool.connect();
-    try {
-      let countSql = "SELECT COUNT(*) FROM jobs WHERE is_active = TRUE AND (is_featured = FALSE OR is_featured IS NULL)";
-      const countParams: any[] = [];
-      let paramIdx = 1;
-      if (q) {
-        countSql += ` AND (title LIKE $${paramIdx} OR company LIKE $${paramIdx} OR description_snippet LIKE $${paramIdx})`;
-        countParams.push(`%${q}%`);
-        paramIdx++;
-      }
-      if (loc) {
-        countSql += ` AND location LIKE $${paramIdx}`;
-        countParams.push(`%${loc}%`);
-      }
-      const countRes = await client.query(countSql, countParams);
-      totalJobs = parseInt(countRes.rows[0].count || '0', 10);
-    } catch {
-      totalJobs = 500;
-    } finally {
-      client.release();
-    }
-  }
+  const hasFilters = Boolean(q || loc || minSalary || modality || dateRange || experience || withSalary || sort !== 'recent');
+  const totalJobs = hasFilters
+    ? await getFilteredJobsCount({
+        query: q,
+        location: loc,
+        minSalary,
+        withSalary,
+        sort,
+        modality,
+        dateRange,
+        experience,
+      })
+    : await getJobsCount();
 
   const limit = 20;
   const hasNextPage = page * limit < totalJobs;
@@ -90,26 +83,21 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     'teletrabajo': 'remoto',
   };
 
-  const queryParam = isEnglish ? '&lang=en' : '';
-  let canonicalUrl = `${BASE_URL}/`;
+  let canonicalUrl = isEnglish ? `${BASE_URL}/en` : `${BASE_URL}/`;
 
   if (q || loc) {
     const techSlug = KNOWN_TECH_SLUGS[q.toLowerCase().trim()];
     const citySlug = KNOWN_CITY_SLUGS[loc.toLowerCase().trim()];
 
     if (techSlug) {
-      // La búsqueda coincide con una tecnología conocida: apuntar a la página programática canónica
-      let sectorSlug = '';
-      if (citySlug) {
-        sectorSlug = citySlug === 'remoto'
+      const sectorSlug = citySlug
+        ? citySlug === 'remoto'
           ? `${techSlug}-remoto`
-          : `${techSlug}-en-${citySlug}`;
-      } else {
-        sectorSlug = techSlug;
-      }
-      
-      canonicalUrl = isEnglish 
-        ? `${BASE_URL}/en/trabajos/${sectorSlug}` 
+          : `${techSlug}-en-${citySlug}`
+        : techSlug;
+
+      canonicalUrl = isEnglish
+        ? `${BASE_URL}/en/trabajos/${sectorSlug}`
         : `${BASE_URL}/trabajos/${sectorSlug}`;
 
       metadata.alternates = {
@@ -123,10 +111,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
           'application/rss+xml': `${BASE_URL}/feed.xml`,
         },
       };
-      return metadata;
     } else {
-      // Búsqueda libre sin tecnología conocida: canonical apunta a la home para no desperdiciar crawl budget
-      // y se marca la página como no indexable para evitar que Google indexe queries basura/spam.
       canonicalUrl = isEnglish ? `${BASE_URL}/?lang=en` : `${BASE_URL}/`;
       metadata.alternates = {
         canonical: canonicalUrl,
@@ -140,50 +125,36 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
         },
       };
       metadata.robots = { index: false, follow: true };
-      return metadata;
     }
-  } else if (isEnglish) {
-    canonicalUrl = `${BASE_URL}/en`;
+  } else {
+    canonicalUrl = isPaged
+      ? isEnglish
+        ? `${BASE_URL}/en?page=${page}`
+        : `${BASE_URL}/?page=${page}`
+      : isEnglish
+      ? `${BASE_URL}/en`
+      : `${BASE_URL}/`;
+
+    metadata.alternates = {
+      canonical: canonicalUrl,
+      languages: {
+        'es-ES': `${BASE_URL}/`,
+        'en': `${BASE_URL}/en`,
+        'x-default': `${BASE_URL}/`,
+      },
+      types: {
+        'application/rss+xml': `${BASE_URL}/feed.xml`,
+      },
+    };
   }
 
-  const baseLangUrl = `${BASE_URL}/`;
-
-  const metadataAlternates: any = {
-    canonical: canonicalUrl,
-    languages: {
-      'es-ES': baseLangUrl,
-      'en': `${BASE_URL}/en`,
-      'x-default': baseLangUrl,
-    },
-    types: {
-      'application/rss+xml': `${BASE_URL}/feed.xml`,
-    },
-  };
-
-  metadata.alternates = metadataAlternates;
-
-  if (!q && !loc) {
-    if (isPaged) {
-      metadata.title = isEnglish ? `Page ${page} | IT Job Portal` : `Página ${page} | Portal Trabajo IT`;
-      metadata.alternates = {
-        canonical: isEnglish ? `${BASE_URL}/en?page=${page}` : `${BASE_URL}/?page=${page}`,
-        languages: {
-          'es-ES': `${BASE_URL}/`,
-          'en': `${BASE_URL}/en`,
-          'x-default': `${BASE_URL}/`,
-        },
-        types: {
-          'application/rss+xml': `${BASE_URL}/feed.xml`,
-        },
-      };
-      return metadata;
-    }
+  if (!hasFilters && !isPaged) {
     return metadata;
   }
 
-  let titleText = isEnglish ? 'Job Offers' : 'Ofertas de Empleo';
+  let titleText = isEnglish ? 'IT Job Offers' : 'Ofertas de Empleo IT';
   if (q) {
-    titleText += isEnglish ? ` for ${q}` : ` de ${q}`;
+    titleText = isEnglish ? `Job Offers for ${q}` : `Ofertas de Empleo de ${q}`;
   }
   if (loc) {
     const formattedLoc = loc.charAt(0).toUpperCase() + loc.slice(1);
@@ -193,20 +164,22 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     titleText += isEnglish ? ` - Page ${page}` : ` - Página ${page}`;
   }
 
+  const countPrefix = totalJobs > 0 ? `${totalJobs} ` : '';
   const descText = isEnglish
-    ? `Find the best IT job offers and vacancies ${q ? `for ${q}` : ''} ${loc ? `in ${loc}` : ''} in Spain updated today.${isPaged ? ` (Page ${page})` : ''}`
-    : `Encuentra las mejores ofertas de trabajo y vacantes${q ? ` de ${q}` : ''}${loc ? ` en ${loc}` : ''} en España actualizadas hoy.${isPaged ? ` (Página ${page})` : ''}`;
+    ? `Explore ${countPrefix}IT job offers and vacancies${q ? ` for ${q}` : ''}${loc ? ` in ${loc}` : ''} in Spain updated today.${isPaged ? ` (Page ${page}${hasNextPage ? ', more available' : ''})` : ''}`
+    : `Explora ${countPrefix}ofertas de empleo tecnológico${q ? ` de ${q}` : ''}${loc ? ` en ${loc}` : ''} en España actualizadas hoy.${isPaged ? ` (Página ${page}${hasNextPage ? ', con más resultados' : ''})` : ''}`;
 
-  metadata.title = isEnglish ? `${titleText} | IT Job Portal` : `${titleText} | Portal Trabajo IT`;
+  const ogTitle = isEnglish ? `${titleText} | IT Job Portal` : titleText;
+  metadata.title = isEnglish ? { absolute: ogTitle } : titleText;
   metadata.description = descText;
   metadata.openGraph = {
-    title: isEnglish ? `${titleText} | IT Job Portal` : `${titleText} | Portal Trabajo IT`,
+    title: ogTitle,
     description: descText,
     url: canonicalUrl,
   };
   metadata.twitter = {
     card: 'summary_large_image',
-    title: isEnglish ? `${titleText} | IT Job Portal` : `${titleText} | Portal Trabajo IT`,
+    title: ogTitle,
     description: descText,
   };
 
@@ -231,15 +204,8 @@ export default async function Home({ searchParams }: Props) {
 
   const page = typeof resolvedParams.page === 'string' ? parseInt(resolvedParams.page, 10) : 1;
   const validPage = isNaN(page) || page < 1 ? 1 : page;
-  const reqHeaders = await headers();
-  const nonce = reqHeaders.get('x-nonce') || undefined;
-  let lang: 'es' | 'en' = resolvedParams.lang === 'en' ? 'en' : resolvedParams.lang === 'es' ? 'es' : 'es';
-  if (resolvedParams.lang !== 'en' && resolvedParams.lang !== 'es') {
-    const acceptLang = (reqHeaders.get('accept-language') || '').toLowerCase();
-    if (acceptLang.split(',')[0]?.trim().startsWith('en')) {
-      lang = 'en';
-    }
-  }
+  // CAT-007: Derivar lang sin headers() para preservar ISR revalidate=300 real y coherencia con generateMetadata
+  const lang: 'es' | 'en' = resolvedParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
   const filters = {
@@ -361,17 +327,14 @@ export default async function Home({ searchParams }: Props) {
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <script
-        nonce={nonce}
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(websiteJsonLd) }}
       />
       <script
-        nonce={nonce}
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(organizationJsonLd) }}
       />
       <script
-        nonce={nonce}
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }}
       />
@@ -393,7 +356,7 @@ export default async function Home({ searchParams }: Props) {
                   </div>
                 )}
 
-                <h1 className="text-[var(--t-h1)] font-medium leading-[1.02] tracking-[var(--display-tracking-xl)] text-[var(--text-primary)] m-0">
+                <h1 className="text-[length:var(--t-h1)] font-medium leading-[1.02] tracking-[var(--display-tracking-xl)] text-[var(--text-primary)] m-0">
                   {isEnglish ? (
                     <>
                       Tech jobs
@@ -413,7 +376,7 @@ export default async function Home({ searchParams }: Props) {
                   )}
                 </h1>
 
-                <p className="text-[var(--t-lead)] text-[var(--text-secondary)] leading-[1.55] max-w-[40ch] m-0">
+                <p className="text-[length:var(--t-lead)] text-[var(--text-secondary)] leading-[1.55] max-w-[40ch] m-0">
                   {isEnglish
                     ? 'Engineering roles updated every six hours with verified tech stack, work modality and compensation percentile.'
                     : 'Vacantes de ingeniería actualizadas cada seis horas con stack real, modalidad y percentil retributivo.'}
@@ -460,7 +423,7 @@ export default async function Home({ searchParams }: Props) {
                         <Link
                           key={chip.label}
                           href={chip.href}
-                          className="font-mono text-[13px] font-medium px-2.5 min-h-[36px] inline-flex items-center rounded-[var(--r-sm)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:border-[var(--border-accent)] hover:text-[var(--accent-primary)] transition-colors"
+                          className="font-mono text-[13px] font-medium px-3 min-h-[44px] inline-flex items-center rounded-[var(--r-sm)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:border-[var(--border-accent)] hover:text-[var(--accent-primary)] transition-colors"
                         >
                           {chip.label}
                         </Link>
@@ -475,6 +438,7 @@ export default async function Home({ searchParams }: Props) {
                       const previewUrl = previewJob.id ? `/job/${previewSlug}${queryParam}` : previewJob.url_source || '#explorador';
                       const previewTitle = isEnglish ? previewJob.title : (previewJob.title_es || previewJob.title);
                       const { text: previewSalary, isKnown } = formatSalaryEur(previewJob, { isEnglish });
+                      const isPreviewFeatured = Boolean(previewJob.is_featured);
 
                       return (
                         <Link
@@ -482,12 +446,12 @@ export default async function Home({ searchParams }: Props) {
                           href={previewUrl}
                           className="group relative flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-3.5 px-2 hover:bg-[var(--bg-canvas)] rounded-[var(--r-sm)] transition-colors"
                         >
-                          {previewJob.is_featured && (
+                          {isPreviewFeatured && (
                             <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-[var(--status-amber)]" />
                           )}
-                          <div className={`min-w-0 flex-1 ${previewJob.is_featured ? 'pl-2.5' : ''}`}>
+                          <div className={`min-w-0 flex-1 ${isPreviewFeatured ? 'pl-2.5' : ''}`}>
                             <div className="flex items-center gap-2">
-                              {previewJob.is_featured && (
+                              {isPreviewFeatured && (
                                 <span className="font-mono text-[13px] font-medium text-[var(--status-amber)] shrink-0">
                                   {isEnglish ? 'Featured' : 'Destacada'} ·
                                 </span>
@@ -561,7 +525,7 @@ export default async function Home({ searchParams }: Props) {
                 <p className="font-mono text-[13px] text-[var(--text-muted)] mb-1">
                   {isEnglish ? 'Active job search' : 'Explorador operativo de vacantes'}
                 </p>
-                <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+                <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
                   {q
                     ? (isEnglish ? `Roles for ${q}` : `Ofertas de ${q}`)
                     : loc
@@ -585,7 +549,7 @@ export default async function Home({ searchParams }: Props) {
         <div className="wrap space-y-6">
           {!hasSearchOrPage && (
             <div className="max-w-3xl">
-              <h2 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+              <h2 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
                 {isEnglish ? 'Active roles in Spain. ' : 'Vacantes activas en España. '}
                 <span className="text-[var(--text-muted)]">
                   {isEnglish ? 'Filter by stack and salary.' : 'Filtra por tecnología y sueldo.'}
@@ -742,20 +706,33 @@ export default async function Home({ searchParams }: Props) {
         </div>
       </section>
 
-      {/* Paginación HTML progresiva para rastreadores y navegación sin JS (SEO-042) */}
-      {totalJobs > validPage * 20 && (
-        <nav aria-label={isEnglish ? 'Pagination' : 'Paginación'} className="sr-only">
-          <Link href={`/?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}`}>
-            {isEnglish ? `Next page (${validPage + 1})` : `Página siguiente (${validPage + 1})`}
-          </Link>
-        </nav>
-      )}
+      {/* Paginación HTML progresiva para rastreadores y navegación sin JS (SEO-042 / CAT-009) */}
+      {filteredCount > validPage * 20 && (() => {
+        const nextNavParams = new URLSearchParams();
+        if (q) nextNavParams.set('q', q);
+        if (loc) nextNavParams.set('location', loc);
+        if (minSalary) nextNavParams.set('min_salary', String(minSalary));
+        if (modality) nextNavParams.set('modality', modality);
+        if (dateRange) nextNavParams.set('date_range', dateRange);
+        if (experience) nextNavParams.set('experience', experience);
+        if (withSalary) nextNavParams.set('with_salary', '1');
+        if (sort && sort !== 'recent') nextNavParams.set('sort', sort);
+        if (isEnglish) nextNavParams.set('lang', 'en');
+        nextNavParams.set('page', String(validPage + 1));
+        return (
+          <nav aria-label={isEnglish ? 'Pagination' : 'Paginación'} className="sr-only">
+            <Link href={`/?${nextNavParams.toString()}`}>
+              {isEnglish ? `Next page (${validPage + 1})` : `Página siguiente (${validPage + 1})`}
+            </Link>
+          </nav>
+        );
+      })()}
 
       {/* PANTALLA 3 — INTELIGENCIA SALARIAL Y MAPA DE STACKS (suelo --bg-canvas) */}
       <section className="bg-[var(--bg-canvas)] py-[var(--padb)] border-t border-[var(--border-subtle)]">
         <div className="wrap space-y-10">
           <div className="max-w-3xl">
-            <h2 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h2 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               {isEnglish ? 'Salary transparency by stack. ' : 'Transparencia salarial por stack. '}
               <span className="text-[var(--text-muted)]">
                 {isEnglish ? 'Real percentiles in Spain.' : 'Percentiles reales en España.'}
@@ -792,7 +769,7 @@ export default async function Home({ searchParams }: Props) {
                   <Link
                     key={tech.slug}
                     href={`/trabajos/${tech.slug}${queryParam}`}
-                    className="font-mono text-[13px] font-medium min-h-[36px] inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-accent)] transition-colors"
+                    className="font-mono text-[13px] font-medium min-h-[44px] inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-accent)] transition-colors"
                   >
                     {tech.label}
                   </Link>
@@ -860,7 +837,7 @@ export default async function Home({ searchParams }: Props) {
       <section className="bg-[var(--bg-surface)] py-[var(--padb)] border-t border-[var(--border-subtle)]">
         <div className="wrap space-y-12">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <h2 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h2 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               {isEnglish ? 'Career guides & methodology. ' : 'Guías de carrera y metodología. '}
               <span className="text-[var(--text-muted)]">
                 {isEnglish ? 'Indexing criteria.' : 'Criterios de indexación.'}
@@ -901,7 +878,7 @@ export default async function Home({ searchParams }: Props) {
 
           {/* FAQ abiertas sin acordeón (JSON-LD FAQPage intacto) */}
           <div className="border-t border-[var(--border-subtle)] pt-10 space-y-6">
-            <h3 className="text-[var(--t-h3)] font-medium tracking-[-0.025em] text-[var(--text-primary)] m-0">
+            <h3 className="text-[length:var(--t-h3)] font-medium tracking-[-0.025em] text-[var(--text-primary)] m-0">
               {isEnglish ? 'Frequently asked questions' : 'Preguntas frecuentes'}
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

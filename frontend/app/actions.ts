@@ -4,7 +4,7 @@ import pool from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import crypto from 'crypto';
-import { encryptReferralCode } from '@/lib/referral';
+import { encryptReferralCode, resolveReferrerEmailFromCookie } from '@/lib/referral';
 import { isSafePublicUrl } from '@/lib/urlSafety';
 import { isSafePublicUrlWithDns } from '@/lib/urlSafetyServer';
 import { hashClientIp } from '@/lib/ipHash';
@@ -12,6 +12,7 @@ import { RateLimiter, pickClientIpFromHeaders } from '@/lib/rate-limit';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 import { getCurrentUser } from '@/lib/userAuth';
 import { createDoubleOptInToken } from '@/lib/doiToken';
+import { generateReportToken } from '@/lib/reportToken';
 import { sendTransactionalEmail } from '@/lib/emailSender';
 import {
   clearRecruiterSessionCookie,
@@ -19,11 +20,13 @@ import {
   setRecruiterSessionCookie,
 } from '@/lib/recruiterSession';
 import {
+  consumeSecureToken,
   generateSecureToken,
   revokeSecureToken,
   validateCandidateToken,
   verifySecureToken,
 } from '@/lib/magicTokens';
+import { getCurrentMagicSessionEmail } from '@/lib/magicSessionCookie';
 import {
   resolveTelegramAdminDestination,
   sendTelegramAdminMessage,
@@ -184,9 +187,12 @@ export async function getReferralLink(email: string, token?: string): Promise<st
   }
 
   const sessionUser = await getCurrentUser().catch(() => null);
+  const magicEmail = await getCurrentMagicSessionEmail().catch(() => null);
   const cookieAuthorized = Boolean(sessionUser && sessionUser.email.trim().toLowerCase() === cleanEmail);
-  const tokenAuthorized = !cookieAuthorized && token ? await verifySecureToken(cleanEmail, token) : false;
-  if (!cookieAuthorized && !tokenAuthorized) {
+  const magicCookieAuthorized = Boolean(magicEmail && magicEmail === cleanEmail);
+  const tokenAuthorized =
+    !cookieAuthorized && !magicCookieAuthorized && token ? await verifySecureToken(cleanEmail, token) : false;
+  if (!cookieAuthorized && !magicCookieAuthorized && !tokenAuthorized) {
     return '';
   }
 
@@ -213,9 +219,12 @@ export async function subscribeUser(formData: FormData) {
     return { message: 'Debes aceptar la Política de Privacidad para suscribirte.', success: false };
   }
   
-  // Vector 10: Leer cookie referrer_email segura httpOnly como fallback si no viene en el formulario
+  // Vector 10 & CAND-030: Leer cookie referrer_email cifrada httpOnly como fallback si no viene en el formulario
   const cookieStore = await cookies();
-  const cookieReferrer = cookieStore.get('referrer_email')?.value || null;
+  const cookieReferrer = resolveReferrerEmailFromCookie(
+    cookieStore.get('referrer_email')?.value,
+    email
+  );
   const rawReferredBy = (formData.get('referred_by') as string || '').trim().toLowerCase();
   const candidateReferrer = (rawReferredBy || cookieReferrer || '').trim().toLowerCase();
   // SEC-056: Prevenir auto-referido (referrer_email !== email)
@@ -293,6 +302,19 @@ export async function subscribeUser(formData: FormData) {
       [email, techKeywords, locationPref, frequency, referredBy, initialActive, initialStatus, jsonVal, consentIpHash, consentPolicyVersion, marketingAccepted]
     );
 
+    if (initialActive && referredBy) {
+      try {
+        const countRes = await client.query(
+          'SELECT COUNT(*) AS total FROM subscribers WHERE referred_by = $1',
+          [referredBy]
+        );
+        await client.query(
+          'UPDATE subscribers SET referrals_count = $1 WHERE email = $2',
+          [Number(countRes.rows?.[0]?.total || 0), referredBy]
+        );
+      } catch {}
+    }
+
     try {
       await client.query(
         'INSERT INTO consent_audit_log (email_hash, action, policy_version, marketing_accepted, ip_hash, created_at) VALUES ($1, $2, $3, $4, $5, NOW())',
@@ -300,16 +322,40 @@ export async function subscribeUser(formData: FormData) {
       );
     } catch {}
 
+    const isFreeMarketReport = techKeywords === 'reporte_mercado_2026';
+    const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
+
     if (requireDoubleOptIn && optInToken) {
-      const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
-      const confirmUrl = `${baseUrl}/api/subscribe/confirm?email=${encodeURIComponent(email)}&token=${encodeURIComponent(optInToken)}`;
+      const reportQuery = isFreeMarketReport ? '&report=free' : '';
+      const confirmUrl = `${baseUrl}/api/subscribe/confirm?email=${encodeURIComponent(email)}&token=${encodeURIComponent(optInToken)}${reportQuery}`;
       await sendTransactionalEmail({
         to: [email],
         from: process.env.EMAIL_FROM || process.env.RESEND_FROM_EMAIL || 'Portal Trabajo IT <no-reply@portalempleoit.com>',
-        subject: 'Confirma tu suscripción a las alertas de Portal Trabajo IT',
+        subject: isFreeMarketReport
+          ? 'Confirma tu correo para descargar el Informe de Mercado IT 2026'
+          : 'Confirma tu suscripción a las alertas de Portal Trabajo IT',
         context: 'action_subscribe_doi',
-        html: `<p>Haz clic en el siguiente enlace para confirmar tu correo y activar tus alertas de empleo:</p><p><a href="${confirmUrl}">Confirmar mi suscripción</a></p>`,
+        html: isFreeMarketReport
+          ? `<p>Haz clic en el siguiente enlace para confirmar tu correo y descargar inmediatamente tu resumen ejecutivo en PDF del Informe de Mercado IT 2026:</p><p><a href="${confirmUrl}">Confirmar y descargar informe</a></p>`
+          : `<p>Haz clic en el siguiente enlace para confirmar tu correo y activar tus alertas de empleo:</p><p><a href="${confirmUrl}">Confirmar mi suscripción</a></p>`,
       });
+    } else if (isFreeMarketReport) {
+      const summaryToken = generateReportToken(email, 'summary', `free_${emailHash.slice(0, 16)}`);
+      const downloadPath = `/api/checkout/report/download?token=${encodeURIComponent(summaryToken)}`;
+      await sendTransactionalEmail({
+        to: [email],
+        from: process.env.EMAIL_FROM || process.env.RESEND_FROM_EMAIL || 'Portal Trabajo IT <no-reply@portalempleoit.com>',
+        subject: 'Tu Informe Resumido de Mercado IT 2026 (PDF) — Portal Trabajo IT',
+        context: 'action_free_report',
+        html: `<p>Aquí tienes tu enlace personal de descarga del Informe Resumido de Mercado IT 2026 (PDF):</p><p><a href="${baseUrl}${downloadPath}">Descargar Informe Resumido PDF →</a></p>`,
+      }).catch(() => {});
+      const safeRevalidatePath = pathname && /^\/[a-zA-Z0-9/_-]{0,180}$/.test(pathname) ? pathname : '/';
+      revalidatePath(safeRevalidatePath);
+      return {
+        message: 'Suscrito con éxito. Revisa tu bandeja de entrada o descarga el resumen directamente.',
+        success: true,
+        downloadUrl: downloadPath,
+      };
     }
 
     const safeRevalidatePath = pathname && /^\/[a-zA-Z0-9/_-]{0,180}$/.test(pathname) ? pathname : '/';
@@ -465,17 +511,32 @@ export async function submitPremiumLead(formData: FormData) {
   }
 }
 
+const ALLOWED_JOB_CATEGORIES = [
+  'Backend',
+  'Frontend',
+  'Fullstack',
+  'Cloud & DevOps',
+  'Data & AI',
+  'Mobile',
+  'Ciberseguridad',
+  'QA',
+  'Otros',
+] as const;
+
 const sponsoredJobSchema = z.object({
   company_name: z.string().trim().min(2, 'El nombre de la empresa debe tener al menos 2 caracteres.').max(120, 'El nombre de la empresa excede el máximo de 120 caracteres.'),
   company_email: z.string().trim().toLowerCase().email('El email de empresa no tiene un formato válido.').max(150, 'El email excede el máximo de 150 caracteres.'),
   company_phone: z.string().trim().max(30, 'El teléfono excede el máximo de 30 caracteres.').nullable(),
-  job_title: z.string().trim().min(3, 'El título del puesto debe tener al menos 3 caracteres.').max(150, 'El título del puesto excede el máximo de 150 caracteres.'),
+  company_nif: z.string().trim().max(64, 'El NIF/CIF excede el máximo de 64 caracteres.').optional().nullable(),
+  company_fiscal_address: z.string().trim().max(300, 'El domicilio fiscal excede el máximo de 300 caracteres.').optional().nullable(),
+  job_title: z.string().trim().min(5, 'El título del puesto debe tener al menos 5 caracteres.').max(150, 'El título del puesto excede el máximo de 150 caracteres.'),
   job_location: z.string().trim().min(2, 'La ubicación debe tener al menos 2 caracteres.').max(120, 'La ubicación excede el máximo de 120 caracteres.'),
   job_salary: z.string().trim().min(3, 'Debes indicar la banda salarial o retribución inicial (Directiva UE 2023/970).').max(80, 'El salario excede el máximo de 80 caracteres.'),
   salary_min: z.coerce.number().int().min(0).max(1000000).optional().nullable(),
   salary_max: z.coerce.number().int().min(0).max(1000000).optional().nullable(),
-  job_description: z.string().trim().min(20, 'La descripción de la oferta debe tener al menos 20 caracteres.').max(15000, 'La descripción excede el máximo de 15.000 caracteres.'),
+  job_description: z.string().trim().min(50, 'La descripción de la oferta debe tener al menos 50 caracteres.').max(15000, 'La descripción excede el máximo de 15.000 caracteres.'),
   job_url: z.string().trim().max(500, 'La URL de la oferta excede el máximo de 500 caracteres.'),
+  category: z.enum(ALLOWED_JOB_CATEGORIES).optional().default('Otros'),
   plan: z.enum(['basico', 'destacado_basico', 'destacado_pro', 'destacado_enterprise'], {
     message: 'El plan seleccionado no es válido.',
   }),
@@ -499,12 +560,17 @@ export async function submitSponsoredJob(formData: FormData) {
   }
 
   const rawPhone = (formData.get('company_phone') as string | null)?.trim() || null;
+  const rawNif = (formData.get('company_nif') as string | null)?.trim() || null;
+  const rawFiscalAddress = (formData.get('company_fiscal_address') as string | null)?.trim() || null;
   const rawSalary = (formData.get('job_salary') as string | null)?.trim() || null;
+  const rawCategory = (formData.get('category') as string | null)?.trim() || 'Otros';
 
   const parsed = sponsoredJobSchema.safeParse({
     company_name: String(formData.get('company_name') ?? ''),
     company_email: String(formData.get('company_email') ?? ''),
     company_phone: rawPhone,
+    company_nif: rawNif,
+    company_fiscal_address: rawFiscalAddress,
     job_title: String(formData.get('job_title') ?? ''),
     job_location: String(formData.get('job_location') ?? ''),
     job_salary: rawSalary,
@@ -512,6 +578,7 @@ export async function submitSponsoredJob(formData: FormData) {
     salary_max: formData.get('salary_max') ? Number(formData.get('salary_max')) : null,
     job_description: String(formData.get('job_description') ?? ''),
     job_url: String(formData.get('job_url') ?? ''),
+    category: (ALLOWED_JOB_CATEGORIES as readonly string[]).includes(rawCategory) ? rawCategory : 'Otros',
     plan: String(formData.get('plan') ?? ''),
   });
 
@@ -524,11 +591,14 @@ export async function submitSponsoredJob(formData: FormData) {
     company_name,
     company_email,
     company_phone,
+    company_nif,
+    company_fiscal_address,
     job_title,
     job_location,
     job_salary,
     job_description,
     job_url: cleanJobUrl,
+    category,
     plan,
   } = parsed.data;
 
@@ -573,12 +643,14 @@ export async function submitSponsoredJob(formData: FormData) {
 
     try {
       await client.query(
-        `INSERT INTO sponsored_jobs (company_name, company_email, company_phone, job_title, job_location, job_salary, job_description, job_url, plan, status, job_id, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())`,
+        `INSERT INTO sponsored_jobs (company_name, company_email, company_phone, company_nif, company_fiscal_address, job_title, job_location, job_salary, job_description, job_url, plan, status, job_id, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())`,
         [
           company_name,
           company_email,
           company_phone,
+          company_nif || null,
+          company_fiscal_address || null,
           job_title,
           job_location,
           job_salary,
@@ -617,17 +689,18 @@ export async function submitSponsoredJob(formData: FormData) {
     // (previene inyecciones masivas de ofertas de phishing, spam o estafas en portada y sitemaps)
     if (plan === 'basico' && linkedJobId) {
       await client.query(
-        `INSERT INTO jobs (id, title, company, location, salary, description_snippet, url_source, category, is_active, is_featured, plan, moderation_status, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, FALSE, 'basico', 'pending_ai', NOW())`,
+        `INSERT INTO jobs (id, title, company, company_email, location, salary, description_snippet, url_source, category, is_active, is_featured, plan, moderation_status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, FALSE, 'basico', 'pending_ai', NOW())`,
         [
           linkedJobId,
           job_title,
           company_name,
+          company_email,
           job_location || 'Remoto',
           job_salary || 'Consultar',
           job_description || '',
           cleanJobUrl,
-          'Otros'
+          category || 'Otros'
         ]
       );
     }
@@ -710,17 +783,77 @@ export async function reactToJob(jobId: string, reactionType: 'like' | 'dislike'
 
   // Rate limiting anti-spam por IP + oferta (SEC-026)
   const clientIp = await getActionClientIp();
-  if (!(await checkRateLimit(`reaction_${clientIp}_${jobId}_${reactionType}`, 2000))) {
+  if (!(await checkRateLimit(`reaction_${clientIp}_${jobId}`, 1000))) {
     return { success: false, error: 'Demasiadas solicitudes. Espera un momento.' };
   }
 
+  const sessionUser = await getCurrentUser().catch(() => null);
+  const ipHash = hashClientIp(clientIp);
+
   const client = await pool.connect();
   try {
-    await client.query(
-      "INSERT INTO job_reactions (job_id, reaction_type, created_at) VALUES ($1, $2, NOW())",
-      [jobId, reactionType]
+    // CAND-019: Verificar que la oferta exista antes de registrar reacción
+    const jobRes = await client.query('SELECT id FROM jobs WHERE id = $1 LIMIT 1', [jobId]);
+    if (!jobRes.rows || jobRes.rows.length === 0) {
+      return { success: false, error: 'La oferta no existe o ha caducado.' };
+    }
+
+    let nextUserReaction: 'like' | 'dislike' | null = reactionType;
+
+    if (sessionUser) {
+      const existing = await client.query(
+        'SELECT id, reaction_type FROM job_reactions WHERE job_id = $1 AND user_id = $2 LIMIT 1',
+        [jobId, sessionUser.id]
+      );
+      if (existing.rows && existing.rows.length > 0) {
+        const prev = existing.rows[0];
+        if (prev.reaction_type === reactionType) {
+          await client.query('DELETE FROM job_reactions WHERE id = $1', [prev.id]);
+          nextUserReaction = null;
+        } else {
+          await client.query('UPDATE job_reactions SET reaction_type = $1 WHERE id = $2', [reactionType, prev.id]);
+        }
+      } else {
+        await client.query(
+          'INSERT INTO job_reactions (job_id, reaction_type, user_id, client_ip_hash, created_at) VALUES ($1, $2, $3, $4, NOW())',
+          [jobId, reactionType, sessionUser.id, ipHash]
+        );
+      }
+    } else {
+      const existing = await client.query(
+        'SELECT id, reaction_type FROM job_reactions WHERE job_id = $1 AND client_ip_hash = $2 AND user_id IS NULL LIMIT 1',
+        [jobId, ipHash]
+      );
+      if (existing.rows && existing.rows.length > 0) {
+        const prev = existing.rows[0];
+        if (prev.reaction_type === reactionType) {
+          await client.query('DELETE FROM job_reactions WHERE id = $1', [prev.id]);
+          nextUserReaction = null;
+        } else {
+          await client.query('UPDATE job_reactions SET reaction_type = $1 WHERE id = $2', [reactionType, prev.id]);
+        }
+      } else {
+        await client.query(
+          'INSERT INTO job_reactions (job_id, reaction_type, client_ip_hash, created_at) VALUES ($1, $2, $3, NOW())',
+          [jobId, reactionType, ipHash]
+        );
+      }
+    }
+
+    const counts = await client.query(
+      `SELECT
+         SUM(CASE WHEN reaction_type = 'like' THEN 1 ELSE 0 END) AS likes,
+         SUM(CASE WHEN reaction_type = 'dislike' THEN 1 ELSE 0 END) AS dislikes
+       FROM job_reactions WHERE job_id = $1`,
+      [jobId]
     );
-    return { success: true };
+    const row = counts.rows?.[0];
+    return {
+      success: true,
+      userReaction: nextUserReaction,
+      likes: parseInt(row?.likes || '0', 10),
+      dislikes: parseInt(row?.dislikes || '0', 10),
+    };
   } catch (error: any) {
     console.error("Error guardando reacción:", error);
     return { success: false, error: 'Error interno al registrar la reacción.' };
@@ -766,8 +899,15 @@ export async function getReferralStats(email: string, token?: string) {
     return { count: 0, success: false, authenticated: false };
   }
 
-  // Si no se proporciona token válido, no exponemos las métricas reales para prevenir enumeración
-  const isAuthenticated = token ? await verifySecureToken(cleanEmail, token) : false;
+  // CAND-031 / CAND-023: Permitir sesión autenticada (user_session), cookie HttpOnly mágica o enlace mágico firmado
+  const sessionUser = await getCurrentUser().catch(() => null);
+  const magicEmail = await getCurrentMagicSessionEmail().catch(() => null);
+  const cookieAuthenticated = Boolean(sessionUser && sessionUser.email.trim().toLowerCase() === cleanEmail);
+  const magicCookieAuthenticated = Boolean(magicEmail && magicEmail === cleanEmail);
+  const isAuthenticated =
+    cookieAuthenticated ||
+    magicCookieAuthenticated ||
+    (token ? await verifySecureToken(cleanEmail, token) : false);
   if (!isAuthenticated) {
     return { count: 0, success: true, authenticated: false };
   }
@@ -981,9 +1121,12 @@ export async function generateRecruiterLoginLink(email: string, turnstileToken?:
 
   const client = await pool.connect();
   try {
-    // SEC-2026-030: Solo emitir enlaces B2B si existen ofertas aprobadas del reclutador
+    // B2B-012: Emitir magic link a reclutadores con solicitudes pendientes/aprobadas, ofertas vinculadas o afiliados B2B
     const checkSponsored = await client.query(
-      "SELECT COUNT(*) as count FROM sponsored_jobs WHERE company_email = $1 AND status = 'aprobado'",
+      `SELECT (
+         (SELECT COUNT(*) FROM sponsored_jobs WHERE LOWER(company_email) = $1 AND status IN ('aprobado', 'pendiente')) +
+         (SELECT COUNT(*) FROM recruiter_affiliates WHERE LOWER(recruiter_email) = $1)
+       ) AS count`,
       [cleanEmail]
     );
 
@@ -1054,8 +1197,8 @@ export async function getRecruiterJobs(email?: string, token?: string) {
     let jobsList: any[] = [];
     try {
       const jobsQuery = `
-        SELECT DISTINCT j.id, j.title, j.company, j.created_at, j.is_active,
-          COALESCE(j.views_count, 0) AS impressions_count,
+        SELECT DISTINCT j.id, j.title, j.title_es, j.company, j.location, j.plan, j.is_featured, j.featured_expires_at, j.created_at, j.is_active,
+          COALESCE(j.impressions_count, 0) AS impressions_count,
           COALESCE(j.clicks_count, 0) AS clicks_count
         FROM jobs j
         INNER JOIN sponsored_jobs s
@@ -1068,7 +1211,7 @@ export async function getRecruiterJobs(email?: string, token?: string) {
       jobsList = jRes.rows || [];
     } catch {
       const fallbackQuery = `
-        SELECT DISTINCT j.id, j.title, j.company, j.created_at, j.is_active,
+        SELECT DISTINCT j.id, j.title, j.company, j.location, j.plan, j.is_featured, j.created_at, j.is_active,
           0 AS impressions_count, 0 AS clicks_count
         FROM jobs j
         INNER JOIN sponsored_jobs s ON j.url_source = s.job_url
@@ -1110,8 +1253,13 @@ export async function getRecruiterAffiliateSession() {
       return { authenticated: true as const, email: authedEmail, code: null, referrals: [] };
     }
     const statsRes = await client.query(
-      'SELECT referred_company_name, commission_paid, created_at FROM recruiter_affiliates WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL',
+      'SELECT referred_company_name, plan, commission_cents, commission_paid, created_at FROM recruiter_affiliates WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL ORDER BY created_at DESC',
       [authedEmail]
+    ).catch(async () =>
+      client.query(
+        'SELECT referred_company_name, commission_paid, created_at FROM recruiter_affiliates WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL',
+        [authedEmail]
+      )
     );
     return {
       authenticated: true as const,
@@ -1191,10 +1339,14 @@ export async function registerRecruiterAffiliate(email: string, token?: string, 
 
     if (checkRes.rows && checkRes.rows.length > 0) {
       const code = checkRes.rows[0].affiliate_code;
-      // Obtener estadísticas de referidos para el usuario verificado
       const statsRes = await client.query(
-        "SELECT referred_company_name, commission_paid, created_at FROM recruiter_affiliates WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL",
+        "SELECT referred_company_name, plan, commission_cents, commission_paid, created_at FROM recruiter_affiliates WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL ORDER BY created_at DESC",
         [cleanEmail]
+      ).catch(async () =>
+        client.query(
+          "SELECT referred_company_name, commission_paid, created_at FROM recruiter_affiliates WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL",
+          [cleanEmail]
+        )
       );
       const referrals = statsRes.rows || [];
 
@@ -1206,21 +1358,39 @@ export async function registerRecruiterAffiliate(email: string, token?: string, 
       };
     }
 
-    // 2. Si no existe, crear un nuevo código criptográficamente seguro de afiliado
+    // 2. Si no existe, crear un nuevo código criptográficamente seguro de afiliado (idempotente ante concurrencia B2B-015)
     const randomSuffix = crypto.randomBytes(4).toString('hex').toUpperCase();
     const newCode = `RECR-${randomSuffix}`;
 
-    await client.query(
-      "INSERT INTO recruiter_affiliates (recruiter_email, affiliate_code) VALUES ($1, $2)",
-      [cleanEmail, newCode]
-    );
-
-    return {
-      success: true,
-      code: newCode,
-      referrals: [],
-      authenticated: true,
-    };
+    try {
+      await client.query(
+        "INSERT INTO recruiter_affiliates (recruiter_email, affiliate_code) VALUES ($1, $2)",
+        [cleanEmail, newCode]
+      );
+      return {
+        success: true,
+        code: newCode,
+        referrals: [],
+        authenticated: true,
+      };
+    } catch (insErr: any) {
+      const errMsg = (insErr?.message || '').toLowerCase();
+      if (errMsg.includes('duplicate') || errMsg.includes('1062') || errMsg.includes('er_dup_entry')) {
+        const retryRes = await client.query(
+          "SELECT affiliate_code FROM recruiter_affiliates WHERE recruiter_email = $1 LIMIT 1",
+          [cleanEmail]
+        );
+        if (retryRes.rows?.[0]?.affiliate_code) {
+          return {
+            success: true,
+            code: String(retryRes.rows[0].affiliate_code),
+            referrals: [],
+            authenticated: true,
+          };
+        }
+      }
+      throw insErr;
+    }
 
   } catch (error) {
     console.error("Error en registerRecruiterAffiliate:", error);
@@ -1268,12 +1438,29 @@ export async function updateSubscriberPreferences(
     return { success: false, error: 'Petición rechazada por política de seguridad de origen (CSRF).' };
   }
 
-  const validation = await validateCandidateToken(email, token);
-  if (!validation.success) return { success: false, error: 'No autorizado' };
-  
-  // Rotación de token en cada actualización para prevenir reutilización
-  await revokeSecureToken(token);
-  const nextSessionToken = generateSecureToken(email);
+  const cleanEmail = email.trim().toLowerCase();
+  const magicEmail = await getCurrentMagicSessionEmail().catch(() => null);
+  let nextSessionToken: string | undefined;
+  if (magicEmail && magicEmail === cleanEmail) {
+    const checkClient = await pool.connect();
+    try {
+      const subRes = await checkClient.query(
+        "SELECT 1 FROM subscribers WHERE email = $1 AND is_active = TRUE AND (status IS NULL OR status != 'erased') LIMIT 1",
+        [cleanEmail]
+      );
+      if (!subRes.rows || subRes.rows.length === 0) {
+        return { success: false, error: 'Tu suscripción no está activa o fue dada de baja.' };
+      }
+    } finally {
+      checkClient.release();
+    }
+  } else {
+    const validation = await validateCandidateToken(cleanEmail, token);
+    if (!validation.success) return { success: false, error: 'No autorizado' };
+    const consumed = await consumeSecureToken(cleanEmail, token);
+    if (!consumed) return { success: false, error: 'No autorizado' };
+    nextSessionToken = generateSecureToken(cleanEmail);
+  }
   
   // Validación y cotas estrictas de longitud de parámetros
   const cleanTech = (techKeywords || '').slice(0, 500);

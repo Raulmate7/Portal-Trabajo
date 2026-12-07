@@ -15,13 +15,20 @@ export default function ContentMetricsTracker({ slug }: ContentMetricsTrackerPro
     try {
       const key = `metric:viewed:${slug}`;
       if (!sessionStorage.getItem(key)) {
-        sessionStorage.setItem(key, '1');
         fetch('/api/metrics/content', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ slug, event: 'view' }),
           keepalive: true,
-        }).catch(() => {});
+        })
+          .then((res) => {
+            if (res.ok) {
+              try {
+                sessionStorage.setItem(key, '1');
+              } catch {}
+            }
+          })
+          .catch(() => {});
       }
     } catch {
       // sessionStorage no disponible o bloqueado
@@ -34,28 +41,44 @@ export default function ContentMetricsTracker({ slug }: ContentMetricsTrackerPro
       if (
         href.startsWith('/job/') ||
         href.startsWith('/trabajos/') ||
+        href.startsWith('/en/trabajos/') ||
+        href.startsWith('/trabajo-') ||
+        href.startsWith('/empleo-tech/') ||
         href.startsWith('/salarios')
       ) {
+        let clickKey = '';
         try {
-          const clickKey = `metric:cta:${slug}:${href}`;
+          clickKey = `metric:cta:${slug}:${href}`;
           if (sessionStorage.getItem(clickKey)) return;
-          sessionStorage.setItem(clickKey, '1');
         } catch {
           // sessionStorage no disponible
         }
         const payload = JSON.stringify({ slug, event: 'cta_click' });
         if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-          navigator.sendBeacon(
+          const sent = navigator.sendBeacon(
             '/api/metrics/content',
             new Blob([payload], { type: 'application/json' })
           );
+          if (sent && clickKey) {
+            try {
+              sessionStorage.setItem(clickKey, '1');
+            } catch {}
+          }
         } else {
           fetch('/api/metrics/content', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: payload,
             keepalive: true,
-          }).catch(() => {});
+          })
+            .then((res) => {
+              if (res.ok && clickKey) {
+                try {
+                  sessionStorage.setItem(clickKey, '1');
+                } catch {}
+              }
+            })
+            .catch(() => {});
         }
       }
     };

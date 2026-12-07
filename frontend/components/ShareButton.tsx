@@ -1,11 +1,47 @@
-"use client"; // Esto es obligatorio para botones interactivos
+'use client';
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 
-export default function ShareButton({ title, company }: { title: string, company: string }) {
+export default function ShareButton({ title, company }: { title: string; company: string }) {
   const [copied, setCopied] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [showPopup, setShowPopup] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (showPopup) {
+      wasOpenRef.current = true;
+      window.requestAnimationFrame(() => {
+        const focusable = dialogRef.current?.querySelector<HTMLElement>(
+          'a[href], button:not([disabled])'
+        );
+        focusable?.focus();
+      });
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      triggerRef.current?.focus();
+    }
+
+    if (!showPopup) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowPopup(false);
+    };
+    const handlePointerDown = (e: PointerEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+        setShowPopup(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
+  }, [showPopup]);
 
   const handleShare = async () => {
     // Si es un móvil, abrimos el menú nativo de compartir
@@ -18,7 +54,7 @@ export default function ShareButton({ title, company }: { title: string, company
         });
         setUnlocked(true);
         setShowPopup(true);
-      } catch (err) {
+      } catch {
         // Si el usuario cancela, no pasa nada
       }
     } else {
@@ -30,15 +66,18 @@ export default function ShareButton({ title, company }: { title: string, company
         setShowPopup(true);
         setTimeout(() => setCopied(false), 2000);
       } catch (err) {
-        console.error("Error al copiar", err);
+        console.error('Error al copiar', err);
       }
     }
   };
 
   return (
-    <div className="relative inline-block text-right">
+    <div ref={wrapperRef} className="relative inline-block text-right">
       <button
+        ref={triggerRef}
+        type="button"
         onClick={handleShare}
+        aria-expanded={unlocked && showPopup}
         className={`ui-btn-press min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-[var(--r-md)] font-medium transition-colors duration-150 cursor-pointer text-[14px] border ${
           copied
             ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/30'
@@ -63,8 +102,15 @@ export default function ShareButton({ title, company }: { title: string, company
       </button>
 
       {unlocked && showPopup && (
-        <div className="absolute right-0 mt-2 z-50 w-80 sm:w-96 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--r-lg)] p-5 shadow-[var(--shadow-overlay)] text-left">
+        <div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Recurso desbloqueado"
+          className="absolute right-0 mt-2 z-50 w-80 sm:w-96 max-w-[calc(100vw-2rem)] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--r-lg)] p-5 shadow-[var(--shadow-overlay)] text-left"
+        >
           <button
+            type="button"
             onClick={() => setShowPopup(false)}
             className="absolute top-2 right-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] w-11 h-11 flex items-center justify-center rounded-[var(--r-md)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
             title="Cerrar"
@@ -95,21 +141,17 @@ export default function ShareButton({ title, company }: { title: string, company
             </div>
             <div className="min-w-0">
               <p className="text-[14px] font-medium text-[var(--text-primary)] truncate m-0">Plantilla CV IT</p>
-              <p className="text-[13px] font-mono text-[var(--text-muted)] m-0">Google Docs · Editable</p>
+              <p className="text-[13px] font-mono text-[var(--text-muted)] m-0">Formato ATS · Editable</p>
             </div>
           </div>
 
-          <a
-            href="https://docs.google.com/document/d/1v3H3X3Q5m_88n-s4Y23V8k4Y23V/copy"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-primary w-full text-[14px]"
+          <Link
+            href="/recursos/plantillas-cv"
+            onClick={() => setShowPopup(false)}
+            className="btn-primary w-full min-h-[44px] flex items-center justify-center gap-2 text-[14px]"
           >
-            <span>Crear copia en Google Docs</span>
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-            </svg>
-          </a>
+            <span>Abrir Plantilla CV Técnico →</span>
+          </Link>
         </div>
       )}
     </div>

@@ -4,12 +4,14 @@ from scraper_infoempleo import scrape_stratos
 
 class TestStratosScraper(unittest.TestCase):
 
-    @patch('requests.get')
+    @patch('scraper_infoempleo.ScraperHttpClient.get')
+    @patch('scraper_infoempleo.is_scraping_allowed', return_value=True)
     @patch('psycopg2.connect')
-    def test_scrape_stratos(self, mock_db_connect, mock_get):
+    def test_scrape_stratos(self, mock_db_connect, _mock_tdm, mock_get):
         # Mock HTML response from Stratos
         mock_response = MagicMock()
         mock_response.status_code = 200
+        mock_response.headers = {}
         mock_response.text = """
         <table>
             <tr>
@@ -32,21 +34,24 @@ class TestStratosScraper(unittest.TestCase):
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
         
-        # Simular que las ofertas no están duplicadas (cur.fetchone devuelve None)
-        mock_cursor.fetchone.return_value = None
+        mock_cursor.fetchall.return_value = []
         mock_conn.cursor.return_value = mock_cursor
         mock_db_connect.return_value = mock_conn
 
         with patch('scraper_infoempleo.print') as mock_print:
-            scrape_stratos()
+            report = scrape_stratos()
             
             # Verificar que se encontraron 2 ofertas
             mock_print.assert_any_call("🔍 Stratos: Encontradas 2 ofertas.")
             # Verificar que se insertaron 2 nuevas
             mock_print.assert_any_call("✅ Stratos: Guardadas 2 nuevas.")
 
-        # Verificar llamadas a execute del cursor
-        self.assertEqual(mock_cursor.execute.call_count, 4) # 2 verificaciones de duplicado + 2 inserciones
+        self.assertEqual(report["count"], 2)
+        self.assertEqual(report["saved"], 2)
+        self.assertEqual(report["status"], "ok")
+        self.assertIsNone(report["error"])
+        insert_calls = [c for c in mock_cursor.execute.call_args_list if "INSERT INTO jobs" in c[0][0]]
+        self.assertEqual(len(insert_calls), 2)
 
 if __name__ == '__main__':
     unittest.main()

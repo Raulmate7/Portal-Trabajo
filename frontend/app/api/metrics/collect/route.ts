@@ -92,7 +92,7 @@ export async function POST(request: NextRequest) {
   const trustedDevice = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_trusted_device');
   if (
     (adminSession && (await verifyAdminSessionTokenAsync(adminSession))) ||
-    (trustedDevice && (await verifyAdminTrustedDeviceTokenAsync(trustedDevice)))
+    (trustedDevice && (await verifyAdminTrustedDeviceTokenAsync(trustedDevice, ua)))
   ) {
     return NextResponse.json({ ok: true, ignored: 'admin' });
   }

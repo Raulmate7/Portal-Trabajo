@@ -10,14 +10,47 @@ export default function WelcomeToast() {
   useEffect(() => {
     setMounted(true);
     const isFirstVisit = !localStorage.getItem('has_visited_before');
+    if (!isFirstVisit) return;
 
-    if (isFirstVisit) {
-      const timer = setTimeout(() => {
+    let timerReady = false;
+    const tryShow = () => {
+      if (!timerReady) return;
+      const bannerOpen = document.documentElement.dataset.cookieBannerOpen === '1';
+      const hasConsentChoice = Boolean(localStorage.getItem('cookies_consent'));
+      if (!bannerOpen && hasConsentChoice) {
         setShow(true);
-      }, 3000);
-      return () => clearTimeout(timer);
-    }
+      }
+    };
+
+    const timer = setTimeout(() => {
+      timerReady = true;
+      tryShow();
+    }, 3000);
+
+    const onBannerVisibility = (event: Event) => {
+      const customEvent = event as CustomEvent<{ visible?: boolean }>;
+      if (customEvent.detail?.visible === false) {
+        tryShow();
+      }
+    };
+
+    window.addEventListener('cookie_banner_visibility', onBannerVisibility);
+    window.addEventListener('cookie_consent_updated', tryShow);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('cookie_banner_visibility', onBannerVisibility);
+      window.removeEventListener('cookie_consent_updated', tryShow);
+    };
   }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.welcomeToastOpen = show ? '1' : '0';
+    window.dispatchEvent(new CustomEvent('welcome_toast_visibility', { detail: { visible: show } }));
+    return () => {
+      document.documentElement.dataset.welcomeToastOpen = '0';
+    };
+  }, [show]);
 
   const handleClose = () => {
     setShow(false);
@@ -28,7 +61,8 @@ export default function WelcomeToast() {
 
   return (
     <div
-      className="fixed bottom-6 left-4 sm:left-6 z-[85] max-w-sm w-[calc(100%-32px)] bg-[var(--bg-surface)] border border-[var(--border-strong)] border-l-[3px] border-l-[var(--accent-primary)] rounded-[var(--r-lg)] p-5 shadow-[var(--shadow-overlay)]"
+      className="fixed left-4 sm:left-6 z-[85] max-w-sm w-[calc(100%-32px)] bg-[var(--bg-surface)] border border-[var(--border-strong)] border-l-[3px] border-l-[var(--accent-primary)] rounded-[var(--r-lg)] p-5 shadow-[var(--shadow-overlay)]"
+      style={{ bottom: 'calc(1.5rem + var(--safe-bottom, 0px) + var(--bottom-sticky-offset, 0px))' }}
       role="region"
       aria-label="Guía rápida de bienvenida"
     >

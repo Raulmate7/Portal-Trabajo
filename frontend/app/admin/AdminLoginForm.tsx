@@ -18,6 +18,7 @@ export default function AdminLoginForm() {
   const [trustDevice, setTrustDevice] = useState(true);
   const [requiresTurnstile, setRequiresTurnstile] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -67,9 +68,13 @@ export default function AdminLoginForm() {
 
       if (data.requiresTurnstile || !res.ok) {
         setRequiresTurnstile(true);
+        setTurnstileToken('');
+        setTurnstileResetKey((k) => k + 1);
       }
       setError(data.error || 'Acceso denegado.');
     } catch {
+      setTurnstileToken('');
+      setTurnstileResetKey((k) => k + 1);
       setError('Error de comunicación con el servidor.');
     } finally {
       setLoading(false);
@@ -194,14 +199,18 @@ export default function AdminLoginForm() {
                   aria-pressed={showPassword}
                   aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-[var(--r-sm)] cursor-pointer"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[44px] px-2.5 text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-[var(--r-sm)] cursor-pointer"
                 >
                   {showPassword ? 'Ocultar' : 'Ver'}
                 </button>
               </div>
             </div>
             {requiresTurnstile && (
-              <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
+              <TurnstileWidget
+                onTokenChange={setTurnstileToken}
+                resetKey={turnstileResetKey}
+                className="flex justify-center"
+              />
             )}
 
             <button
@@ -276,10 +285,6 @@ export default function AdminLoginForm() {
                 </p>
               </div>
             </div>
-
-            {requiresTurnstile && (
-              <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
-            )}
 
             <button
               type="submit"

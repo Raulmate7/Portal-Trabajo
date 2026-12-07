@@ -258,7 +258,7 @@ export async function POST(request: NextRequest) {
   }
 
   const trustedCookie = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_trusted_device');
-  if (await verifyAdminTrustedDeviceTokenAsync(trustedCookie)) {
+  if (await verifyAdminTrustedDeviceTokenAsync(trustedCookie, userAgent)) {
     await adminAuthLimiter.resetAsync(clientIp);
     await recordAdminAuditLog({
       eventType: 'admin_login_success',

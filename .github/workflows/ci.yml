@@ -39,9 +39,9 @@ jobs:
         working-directory: frontend
         run: npx tsc --noEmit
 
-      - name: Run Admin 2FA, Metrics and Security unit tests
+      - name: Run Admin 2FA, Metrics, Affiliates and Security unit tests
         working-directory: frontend
-        run: npm run test:2fa && npm run test:metrics && npm run test:security && npm run test:security-legal
+        run: npm run test:2fa && npm run test:metrics && npm run test:affiliates && npm run test:security && npm run test:security-legal
 
       - name: Next.js build
         working-directory: frontend
@@ -74,6 +74,7 @@ jobs:
       - name: Run backend contract & schema tests
         run: |
           PYTHONPATH=backend python -m pytest \
+            backend/tests/test_core.py \
             backend/tests/test_phase1_infrastructure.py \
             backend/tests/test_phase2_agents.py \
             backend/tests/test_phase3_intelligence.py \
@@ -81,7 +82,12 @@ jobs:
             backend/tests/test_phase5_prep_metrics.py \
             backend/tests/test_migrations.py \
             backend/tests/test_job_spider.py \
+            backend/tests/test_scrapers.py \
+            backend/tests/test_stratos.py \
             backend/tests/test_social_bots.py \
             backend/tests/test_telegram_bot.py \
             backend/tests/test_maint_inspector.py \
-            backend/tests/test_security_legal_agents.py -v
+            backend/tests/test_security_high.py \
+            backend/tests/test_security_legal_agents.py \
+            backend/tests/test_security_medium_batch4.py \
+            backend/tests/test_translation_and_salary.py -v

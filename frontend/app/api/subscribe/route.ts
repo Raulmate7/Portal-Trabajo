@@ -89,11 +89,11 @@ export async function POST(request: NextRequest) {
       }
 
       const checkRes = await client.query(
-        "SELECT id FROM subscribers WHERE email = $1 LIMIT 1",
+        "SELECT id, is_active, status FROM subscribers WHERE email = $1 LIMIT 1",
         [email]
       );
-
-      if (checkRes.rows && checkRes.rows.length > 0) {
+      const existingSub = checkRes.rows?.[0];
+      if (existingSub && existingSub.is_active && existingSub.status === 'active') {
         return NextResponse.json({
           success: true,
           message: 'Recordatorio registrado correctamente.'
@@ -111,22 +111,54 @@ export async function POST(request: NextRequest) {
       const initialActive = !requireDoubleOptIn;
       const initialStatus = requireDoubleOptIn ? 'pending_confirmation' : 'active';
 
-      try {
-        await client.query(
-          `INSERT INTO subscribers (email, tech_keywords, location_pref, frequency, source, is_active, status, created_at, consent_timestamp, consent_ip_hash, consent_policy_version, marketing_accepted, consent_alerts_at, consent_marketing_at)
-           VALUES ($1, $2, 'Remoto/España', $3, $4, $5, $6, NOW(), NOW(), $7, $8, $9, NOW(), ${marketingAccepted ? 'NOW()' : 'NULL'})`,
-          [email, techKeywords, frequency, source, initialActive, initialStatus, consentIpHash, consentPolicyVersion, marketingAccepted]
-        );
-      } catch (insertErr: any) {
-        const msg = (insertErr?.message || '').toLowerCase();
-        if (msg.includes('unknown column') || msg.includes('er_bad_field_error')) {
+      if (existingSub) {
+        try {
           await client.query(
-            `INSERT INTO subscribers (email, tech_keywords, location_pref, frequency, created_at)
-             VALUES ($1, $2, 'Remoto/España', $3, NOW())`,
-            [email, techKeywords, frequency]
+            `UPDATE subscribers
+             SET tech_keywords = COALESCE(NULLIF(tech_keywords, ''), $2),
+                 frequency = COALESCE(NULLIF(frequency, ''), $3),
+                 source = $4,
+                 is_active = $5,
+                 status = $6,
+                 unsubscribed_at = NULL,
+                 consent_timestamp = NOW(),
+                 consent_ip_hash = $7,
+                 consent_policy_version = $8,
+                 marketing_accepted = COALESCE(marketing_accepted, FALSE) OR $9,
+                 consent_alerts_at = NOW(),
+                 consent_marketing_at = CASE WHEN $9 THEN NOW() ELSE consent_marketing_at END
+             WHERE id = $1`,
+            [existingSub.id, techKeywords, frequency, source, initialActive, initialStatus, consentIpHash, consentPolicyVersion, marketingAccepted]
           );
-        } else {
-          throw insertErr;
+        } catch (updErr: any) {
+          const msg = (updErr?.message || '').toLowerCase();
+          if (msg.includes('unknown column') || msg.includes('er_bad_field_error')) {
+            await client.query(
+              `UPDATE subscribers SET is_active = $2, status = $3 WHERE id = $1`,
+              [existingSub.id, initialActive, initialStatus]
+            );
+          } else {
+            throw updErr;
+          }
+        }
+      } else {
+        try {
+          await client.query(
+            `INSERT INTO subscribers (email, tech_keywords, location_pref, frequency, source, is_active, status, created_at, consent_timestamp, consent_ip_hash, consent_policy_version, marketing_accepted, consent_alerts_at, consent_marketing_at)
+             VALUES ($1, $2, 'Remoto/España', $3, $4, $5, $6, NOW(), NOW(), $7, $8, $9, NOW(), ${marketingAccepted ? 'NOW()' : 'NULL'})`,
+            [email, techKeywords, frequency, source, initialActive, initialStatus, consentIpHash, consentPolicyVersion, marketingAccepted]
+          );
+        } catch (insertErr: any) {
+          const msg = (insertErr?.message || '').toLowerCase();
+          if (msg.includes('unknown column') || msg.includes('er_bad_field_error')) {
+            await client.query(
+              `INSERT INTO subscribers (email, tech_keywords, location_pref, frequency, created_at)
+               VALUES ($1, $2, 'Remoto/España', $3, NOW())`,
+              [email, techKeywords, frequency]
+            );
+          } else {
+            throw insertErr;
+          }
         }
       }
 
@@ -140,13 +172,22 @@ export async function POST(request: NextRequest) {
       if (requireDoubleOptIn && optInToken) {
         const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
         const confirmUrl = `${baseUrl}/api/subscribe/confirm?email=${encodeURIComponent(email)}&token=${encodeURIComponent(optInToken)}`;
-        await sendTransactionalEmail({
+        const mailRes = await sendTransactionalEmail({
           to: email,
           from: process.env.EMAIL_FROM || 'Portal Trabajo IT <no-reply@portalempleoit.com>',
           subject: 'Confirma tu suscripción a Portal Trabajo IT',
           context: 'api_subscribe_doi',
           html: `<p>Hola, pulsa en el siguiente enlace para confirmar tu correo y activar tus alertas: <a href="${confirmUrl}">Confirmar suscripción</a></p>`,
         });
+        if (!mailRes.sent) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: 'No se pudo enviar el correo de confirmación en este momento. Inténtalo de nuevo más tarde.',
+            },
+            { status: 503 }
+          );
+        }
       }
 
       return NextResponse.json({

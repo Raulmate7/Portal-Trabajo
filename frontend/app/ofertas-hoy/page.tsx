@@ -74,7 +74,7 @@ export default async function JobsTodayPage({ searchParams }: Props) {
               <span className="w-2 h-2 rounded-full bg-[var(--status-emerald)]" aria-hidden="true" />
               {isEnglish ? 'New openings today' : 'Vacantes nuevas de hoy'}
             </span>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               {isEnglish ? 'Tech jobs posted today' : 'Ofertas de empleo IT publicadas hoy'}
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">

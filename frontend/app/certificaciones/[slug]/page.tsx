@@ -7,7 +7,8 @@ import SubscribeForm from '@/components/SubscribeForm';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import pool from '@/lib/db';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { getJobSlug } from '@/lib/slug';
 
 export const revalidate = 86400; // 24h
 
@@ -18,7 +19,15 @@ type Props = {
 async function getRelatedJobs(techKey: string) {
   const client = await pool.connect();
   try {
-    const sql = `SELECT id, title, company, location, salary FROM jobs WHERE is_active = TRUE AND (title ILIKE $1 OR description_snippet ILIKE $1) ORDER BY created_at DESC LIMIT 3`;
+    const sql = `
+      SELECT id, title, title_es, company, location, salary
+      FROM jobs
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND (title ILIKE $1 OR description_snippet ILIKE $1)
+      ORDER BY created_at DESC
+      LIMIT 3
+    `;
     const res = await client.query(sql, [`%${techKey}%`]);
     return res.rows;
   } catch (error) {
@@ -96,46 +105,31 @@ export default async function CertificationDetailPage({ params }: Props) {
     <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(courseJsonLd) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: safeJsonLdString({
-            '@context': 'https://schema.org',
-            '@type': 'BreadcrumbList',
-            itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'Inicio', item: BASE_URL },
-              { '@type': 'ListItem', position: 2, name: 'Certificaciones IT', item: `${BASE_URL}/certificaciones` },
-              { '@type': 'ListItem', position: 3, name: cert.title, item: `${BASE_URL}/certificaciones/${cert.slug}` },
-            ],
-          }),
-        }}
-      />
 
       {/* Header */}
-      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
-        <div className="wrap">
-          <span className="inline-flex items-center bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[var(--status-emerald)] font-mono text-[13px] font-medium px-3 py-1 rounded-[var(--r-sm)] mb-4 uppercase tracking-wider">
-            {cert.provider} · {cert.category}
-          </span>
-          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
-            {cert.title}
-          </h1>
-          <p className="text-[var(--text-secondary)] text-[16px] leading-relaxed max-w-2xl">
-            {cert.description}
-          </p>
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Certificaciones IT', href: '/certificaciones' },
+            { label: cert.title }
+          ]} />
+          <div>
+            <span className="inline-flex items-center bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[var(--status-emerald)] font-mono text-[13px] font-medium px-3 py-1 rounded-[var(--r-sm)] mb-4 uppercase tracking-wider">
+              {cert.provider} · {cert.category}
+            </span>
+            <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
+              {cert.title}
+            </h1>
+            <p className="text-[var(--text-secondary)] text-[16px] leading-relaxed max-w-2xl">
+              {cert.description}
+            </p>
+          </div>
         </div>
       </header>
 
-      <div className="wrap pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Certificaciones IT', href: '/certificaciones' },
-          { label: cert.title }
-        ]} />
-      </div>
-
       <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        
+
         {/* Main Column */}
         <div className="lg:col-span-8 space-y-6">
           <AdBanner variant="inline" />
@@ -214,10 +208,10 @@ export default async function CertificationDetailPage({ params }: Props) {
             <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed mb-4">
               Prepara este examen de certificación oficial con cursos prácticos y simulacros de test en Udemy.
             </p>
-            <a 
+            <a
               href={`https://trk.udemy.com/9VMAEj?ulp=https%3A%2F%2Fwww.udemy.com%2Fcourses%2Fsearch%2F%3Fq%3D${encodeURIComponent(cert.udemySearchQuery)}`}
-              target="_blank" 
-              rel="noopener noreferrer sponsored" 
+              target="_blank"
+              rel="noopener noreferrer sponsored"
               className="btn-secondary min-h-[44px] inline-flex items-center px-5 text-[14px] font-medium"
             >
               Ver Cursos de Preparación en Udemy &rarr;
@@ -238,8 +232,8 @@ export default async function CertificationDetailPage({ params }: Props) {
               <div className="space-y-2.5">
                 {relatedJobs.map((j: any) => (
                   <div key={j.id} className="text-[13px] p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
-                    <Link href={`/job/${j.id}`} className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline block leading-snug">
-                      {j.title}
+                    <Link href={`/job/${getJobSlug(j)}`} className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline block leading-snug">
+                      {j.title_es || j.title}
                     </Link>
                     <span className="text-[var(--text-secondary)] mt-1 block">{j.company} · {j.location}</span>
                   </div>

@@ -1,13 +1,14 @@
 import scrapy
 from datetime import datetime
 from logic.ssrf import is_safe_public_url
+from logic.tdm import DEFAULT_USER_AGENT, has_html_tdm_reservation, truncate_snippet
 
 class JobSpider(scrapy.Spider):
     name = "job_spider"
     allowed_domains = ["tecnoempleo.com"]
     
     custom_settings = {
-        'USER_AGENT': 'PortalTrabajoITBot/1.0 (+https://portalempleoit.com/bot; bot@portalempleoit.com)',
+        'USER_AGENT': DEFAULT_USER_AGENT,
         'ROBOTSTXT_OBEY': True,
         'DOWNLOAD_DELAY': 3,
         'DOWNLOAD_MAXSIZE': 5 * 1024 * 1024,
@@ -28,6 +29,15 @@ class JobSpider(scrapy.Spider):
             yield scrapy.Request(url=url, callback=self.parse)
 
     def parse(self, response):
+        # BACK-032: comprobar cabeceras TDM-Reservation / X-Robots-Tag y meta HTML
+        raw_tdm = response.headers.get(b'TDM-Reservation', b'') or b''
+        tdm_hdr = raw_tdm.decode('utf-8', errors='ignore').strip().lower() if isinstance(raw_tdm, bytes) else str(raw_tdm).strip().lower()
+        raw_xrobots = response.headers.get(b'X-Robots-Tag', b'') or b''
+        xrobots_hdr = raw_xrobots.decode('utf-8', errors='ignore').strip().lower() if isinstance(raw_xrobots, bytes) else str(raw_xrobots).strip().lower()
+        if tdm_hdr == '1' or any(flag in xrobots_hdr for flag in ('noindex', 'noai', 'noimageai')) or has_html_tdm_reservation(response.text):
+            self.logger.warning(f"⛔ TecnoEmpleo restringe TDM/indexación en {response.url}. Abortando.")
+            return
+
         # Buscamos las cajas de las ofertas
         enlaces_ofertas = response.css('h3 a') or response.css('h4 a')
         if not enlaces_ofertas:
@@ -36,19 +46,25 @@ class JobSpider(scrapy.Spider):
             self.logger.warning(f"⚠️ Alerta DOM (FUNC-020): 0 ofertas detectadas en {response.url} (HTTP {response.status})")
 
         for link in enlaces_ofertas:
-            title = link.css('::text').get()
-            relative_url = link.css('::attr(href)').get()
-            
+            raw_title = link.css('::text').get() or ''
+            title = raw_title.strip()
+            relative_url = (link.css('::attr(href)').get() or '').strip()
+
             if not title or not relative_url or len(title) < 5:
                 continue
-            
+
             full_url = response.urljoin(relative_url)
             if not is_safe_public_url(full_url, resolve_dns=False):
                 continue
-            container = link.xpath('..//..') 
+
+            container = link.xpath('ancestor::div[contains(@class, "p-") or contains(@class, "border")][1]') or link.xpath('..//..')
 
             # --- MEJORA: DETECCIÓN DE UBICACIÓN ---
             company = container.css('a.text-primary::text').get() or "Empresa IT"
+            salary_text = " ".join(t.strip() for t in container.css('span::text').getall() if '€' in t or 'bruto' in t.lower())
+            salary_val = salary_text.strip()[:80] if salary_text.strip() else "Consultar"
+            snippet_raw = " ".join(container.css('p::text, div.d-none::text').getall())
+            snippet_val = truncate_snippet(snippet_raw, 200) if snippet_raw.strip() else f"Oferta en TecnoEmpleo: {title}"
             
             # Intento 1: Span a la derecha (diseño escritorio)
             location = container.css('span.float-end::text').get()
@@ -99,11 +115,11 @@ class JobSpider(scrapy.Spider):
             # --------------------------------------
 
             yield {
-                'title': title.strip(),
+                'title': title,
                 'company': company.strip(),
                 'location': location.strip(),
-                'salary': "Consultar",
-                'description_snippet': "Oferta de TecnoEmpleo",
+                'salary': salary_val,
+                'description_snippet': snippet_val,
                 'url_source': full_url,
                 'sector_slug': 'informatica-tecnologia',
                 'created_at': datetime.now().isoformat()

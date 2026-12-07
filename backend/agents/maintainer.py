@@ -12,7 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
@@ -278,7 +278,7 @@ def _consume_autofix_budget(conn: Any, component: str) -> bool:
     """Limita estrictamente a 2 intentos de diagnóstico/reparación por componente y día."""
     if conn is None:
         return True
-    today = date.today().isoformat()
+    today = datetime.now(MADRID_TZ).date().isoformat()
     safe_comp = re.sub(r"[^a-zA-Z0-9_.-]", "_", component.lower())[:50]
     scope_key = f"autofix:{safe_comp}"[:80]
     with conn.cursor() as cur:
@@ -312,6 +312,9 @@ def _consume_autofix_budget(conn: Any, component: str) -> bool:
     return True
 
 
+MONITORED_SCRAPER_SOURCES: tuple[str, ...] = tuple(SCRAPER_SOURCE_MAP.keys()) + ("Stratos", "Tecnoempleo")
+
+
 def detect_failing_scrapers(conn: Any) -> list[tuple[str, str]]:
     """Detecta scrapers con 0 ofertas o error en las 2 últimas ejecuciones consecutivas de scout."""
     with conn.cursor() as cur:
@@ -339,7 +342,7 @@ def detect_failing_scrapers(conn: Any) -> list[tuple[str, str]]:
             return []
 
     failing: list[tuple[str, str]] = []
-    for source_name in SCRAPER_SOURCE_MAP:
+    for source_name in MONITORED_SCRAPER_SOURCES:
         bad_streak = True
         last_reason = "0_items_2x"
         for m in parsed_runs:
@@ -491,77 +494,6 @@ def run_sandbox_dryrun_and_tests(rel_path: str, fn_name: str, patched_code: str)
         return True, proc_dry.stdout.strip()
 
 
-def _rollback_failed_mode_b_if_needed(conn: Any, failing_sources: set[str]) -> list[str]:
-    """Revierte automáticamente un parche Modo B aplicado hoy si el scraper volvió a fallar."""
-    rolled_back: list[str] = []
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT id, details_json
-            FROM agent_events
-            WHERE agent_key = 'watchdog_maintainer'
-              AND event_type = 'mode_b_applied'
-              AND created_at >= NOW() - INTERVAL 12 HOUR
-            ORDER BY id DESC
-            LIMIT 10
-            """
-        )
-        applied_rows = cur.fetchall()
-
-    for ev_id, raw_det in applied_rows:
-        if not raw_det:
-            continue
-        try:
-            det = json.loads(raw_det) if isinstance(raw_det, str) else dict(raw_det)
-        except Exception:
-            continue
-        source_name = str(det.get("source") or "")
-        raw_backup = str(det.get("backup_path") or "").strip()
-        target_rel = str(det.get("rel_path") or "")
-        if not source_name or source_name not in failing_sources or det.get("rolled_back") or not raw_backup:
-            continue
-        spec = SCRAPER_SOURCE_MAP.get(source_name)
-        if not spec or not _is_safe_scraper_relpath(target_rel):
-            continue
-
-        backup_file = Path(raw_backup)
-        forensics_root = _forensics_dir().resolve()
-        try:
-            resolved_backup = backup_file.resolve(strict=True)
-            in_forensics = resolved_backup.is_relative_to(forensics_root)
-        except Exception:
-            in_forensics = False
-
-        if backup_file.is_symlink() or not in_forensics or not resolved_backup.is_file():
-            continue
-
-        restored_code = resolved_backup.read_text(encoding="utf-8")
-        valid_ast, _ = _validate_patched_python(restored_code, spec[1])
-        if not valid_ast:
-            continue
-
-        dest = (BACKEND_DIR / target_rel).resolve()
-        if not dest.is_relative_to((BACKEND_DIR / "scrapers").resolve()):
-            continue
-
-        dest.write_text(restored_code, encoding="utf-8")
-        det["rolled_back"] = True
-        with conn.cursor() as cur:
-            cur.execute("UPDATE agent_events SET details_json = %s WHERE id = %s", (json.dumps(det), ev_id))
-        record_agent_event(
-            conn,
-            "watchdog_maintainer",
-            "warn",
-            "mode_b_auto_rollback",
-            f"Auto-rollback Modo B ejecutado sobre {target_rel} tras persistir fallo en {source_name}",
-            details={"source": source_name, "rel_path": target_rel},
-            requires_human_review=True,
-            telegram_delivery="queued_window",
-        )
-        rolled_back.append(source_name)
-    return rolled_back
-
-
 def execute_mode_b_for_scraper(
     conn: Any,
     source_name: str,
@@ -641,6 +573,8 @@ def execute_mode_b_for_scraper(
             f"**Dry-run:** `{detail}`\n\n"
             "⚠️ Requiere revisión y merge manual antes de aplicarse en producción."
         ),
+        conn=conn,
+        component=source_name,
     )
 
     record_agent_event(
@@ -672,6 +606,24 @@ def execute_mode_b_for_scraper(
     }
 
 
+def _log_autofix_pr_error(conn: Any, component: str, branch_name: str, reason: str) -> None:
+    safe_reason = redact_secrets(reason or "")[:300]
+    print(f"⚠️ [_open_github_autofix_pr] ({component} / {branch_name}): {safe_reason}", file=sys.stderr)
+    if conn is not None:
+        try:
+            record_agent_event(
+                conn,
+                "watchdog_maintainer",
+                "warn",
+                "autofix_pr_failed",
+                f"No se pudo abrir PR autofix para {component}: {safe_reason[:120]}",
+                details={"component": component, "branch": branch_name, "reason": safe_reason},
+                telegram_delivery="not_needed",
+            )
+        except Exception:
+            pass
+
+
 def _open_github_autofix_pr(
     branch_name: str,
     pm_rel_path: str,
@@ -679,10 +631,14 @@ def _open_github_autofix_pr(
     title: str,
     body: str,
     mutate: Optional[Callable[[Path], list[str]]] = None,
+    *,
+    conn: Any = None,
+    component: str = "autofix",
 ) -> Optional[str]:
     """Crea una rama autofix/* en worktree temporal y abre PR usando extraheader en memoria sin credenciales en argv o disco."""
     pat = (os.getenv("GITHUB_AUTOFIX_PAT") or os.getenv("GITHUB_TOKEN") or "").strip()
     if not pat:
+        _log_autofix_pr_error(conn, component, branch_name, "GITHUB_AUTOFIX_PAT/GITHUB_TOKEN no configurado")
         return None
 
     import base64
@@ -708,6 +664,7 @@ def _open_github_autofix_pr(
             check=False,
         )
         if res_clone.returncode != 0:
+            _log_autofix_pr_error(conn, component, branch_name, f"git clone rc={res_clone.returncode}: {res_clone.stderr}")
             return None
 
         subprocess.run(["git", "checkout", "-b", branch_name], cwd=str(tmp_repo), env=git_env, check=False, capture_output=True)
@@ -717,6 +674,7 @@ def _open_github_autofix_pr(
         if mutate is not None:
             changed_files = mutate(tmp_repo)
             if not changed_files:
+                _log_autofix_pr_error(conn, component, branch_name, "mutate() no produjo ficheros modificados")
                 return None
             files_to_add = [str(Path(f)) for f in changed_files]
             commit_msg = f"fix(autofix): {title[:60]}"
@@ -737,6 +695,7 @@ def _open_github_autofix_pr(
             check=False,
         )
         if res_commit.returncode != 0:
+            _log_autofix_pr_error(conn, component, branch_name, f"git commit rc={res_commit.returncode}: {res_commit.stderr or res_commit.stdout}")
             return None
 
         res_push = subprocess.run(
@@ -749,21 +708,26 @@ def _open_github_autofix_pr(
             check=False,
         )
         if res_push.returncode != 0:
+            _log_autofix_pr_error(conn, component, branch_name, f"git push rc={res_push.returncode}: {res_push.stderr or res_push.stdout}")
             return None
 
     pr_title = title[:120] if title.startswith("[") else f"[AutoFix Mode A] {title[:90]}"
-    pr_resp = httpx.post(
-        f"https://api.github.com/repos/{repo_slug}/pulls",
-        headers={
-            "Authorization": f"Bearer {pat}",
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
-        json={"title": pr_title, "head": branch_name, "base": "main", "body": body},
-        timeout=20.0,
-    )
-    if pr_resp.status_code in (200, 201):
-        return str(pr_resp.json().get("html_url") or "")
+    try:
+        pr_resp = httpx.post(
+            f"https://api.github.com/repos/{repo_slug}/pulls",
+            headers={
+                "Authorization": f"Bearer {pat}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+            json={"title": pr_title, "head": branch_name, "base": "main", "body": body},
+            timeout=20.0,
+        )
+        if pr_resp.status_code in (200, 201):
+            return str(pr_resp.json().get("html_url") or "")
+        _log_autofix_pr_error(conn, component, branch_name, f"GitHub PR API HTTP {pr_resp.status_code}: {pr_resp.text[:200]}")
+    except Exception as exc:
+        _log_autofix_pr_error(conn, component, branch_name, f"GitHub PR API exception: {exc}")
     return None
 
 
@@ -776,7 +740,7 @@ def execute_mode_a_postmortem(
 ) -> dict[str, Any]:
     """Genera borrador de post-mortem en runtime y abre PR en GitHub cuando GITHUB_AUTOFIX_PAT existe."""
     now_madrid = datetime.now(MADRID_TZ)
-    date_tag = now_madrid.strftime("%Y-%m-%d")
+    date_tag = now_madrid.strftime("%Y%m%d-%H%M")
     safe_comp = re.sub(r"[^a-zA-Z0-9_-]", "-", component.lower()).strip("-") or "sistema"
     branch_name = f"autofix/{date_tag}-{safe_comp}"[:60]
 
@@ -827,6 +791,8 @@ def execute_mode_a_postmortem(
             pm_content=pm_md,
             title=f"{component}: {symptom[:60]}",
             body=f"Generado automáticamente por `watchdog_maintainer` (Modo A).\n\nPara revisar localmente:\n```bash\ngh pr checkout {branch_name}\n```\n\n{pm_md}",
+            conn=conn,
+            component=component,
         )
 
     record_agent_event(
@@ -888,20 +854,10 @@ def run_maintenance_cycle(conn: Any, trigger_type: str = "schedule", source_filt
     summary: dict[str, Any] = {"mode_b_fixed": [], "mode_b_rolled_back": [], "mode_a_created": []}
 
     failing_scrapers = detect_failing_scrapers(conn)
-    if source_filter and source_filter in SCRAPER_SOURCE_MAP and not any(s == source_filter for s, _ in failing_scrapers):
+    if source_filter and source_filter in MONITORED_SCRAPER_SOURCES and not any(s == source_filter for s, _ in failing_scrapers):
         failing_scrapers.append((source_filter, f"simulated_check:{source_filter}"))
 
-    failing_names = {s for s, _ in failing_scrapers}
-    summary["mode_b_rolled_back"] = _rollback_failed_mode_b_if_needed(conn, failing_names)
-
     for source_name, reason in failing_scrapers:
-        if source_name in summary["mode_b_rolled_back"]:
-            if _consume_autofix_budget(conn, f"mode_a_{source_name}"):
-                summary["mode_a_created"].append(
-                    execute_mode_a_postmortem(conn, source_name, f"Auto-rollback tras fallo persistente: {reason}", dry_run_only=dry_run_only)
-                )
-            continue
-
         if not dry_run_only and _has_pending_autofix_event(conn, source_name):
             continue
 

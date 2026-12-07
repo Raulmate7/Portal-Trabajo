@@ -107,8 +107,12 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const isEnglish = lang === 'en';
 
   const title = isEnglish
+    ? 'Frequently Asked Questions (FAQ)'
+    : 'Preguntas Frecuentes (FAQ)';
+
+  const ogTitle = isEnglish
     ? 'Frequently Asked Questions (FAQ) | IT Job Portal'
-    : 'Preguntas Frecuentes (FAQ) | Portal Trabajo IT';
+    : 'Preguntas Frecuentes (FAQ)';
 
   const description = isEnglish
     ? 'Everything you need to know about the IT Job Portal, tech vacancies in Spain, salaries, and how to make the most of the search engine.'
@@ -116,7 +120,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 
   const queryParam = isEnglish ? '?lang=en' : '';
   return {
-    title,
+    title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     alternates: {
       canonical: `${BASE_URL}/faq${queryParam}`,
@@ -127,7 +131,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       }
     },
     openGraph: {
-      title,
+      title: ogTitle,
       description,
       url: `${BASE_URL}/faq${queryParam}`,
       siteName: 'Portal Trabajo IT',

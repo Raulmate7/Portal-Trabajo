@@ -79,6 +79,12 @@ export async function POST(request: NextRequest) {
         const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
         const expiresAt = Date.now() + 30 * 60 * 1000; // 30 minutos
 
+        // CAND-026: Invalidar tokens previos no utilizados antes de emitir uno nuevo
+        await client.query(
+          'UPDATE user_password_resets SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL',
+          [userId]
+        );
+
         await client.query(
           `INSERT INTO user_password_resets (token_hash, user_id, expires_at, created_at)
            VALUES ($1, $2, $3, NOW())`,
@@ -88,7 +94,7 @@ export async function POST(request: NextRequest) {
         const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
         const resetUrl = `${baseUrl}/recuperar-password?token=${encodeURIComponent(rawToken)}`;
 
-        await sendTransactionalEmail({
+        const emailRes = await sendTransactionalEmail({
           to: cleanEmail,
           from: process.env.EMAIL_FROM || 'Portal Trabajo IT <no-reply@portalempleoit.com>',
           subject: 'Restablecer contraseña — Portal Trabajo IT',
@@ -111,6 +117,17 @@ export async function POST(request: NextRequest) {
             </div>
           `,
         });
+
+        if (!emailRes.sent) {
+          console.error('CRITICAL: Fallo enviando correo de recuperación de contraseña');
+          return NextResponse.json(
+            {
+              success: false,
+              error: 'El servicio de envío de correos no está disponible temporalmente. Inténtalo de nuevo en unos minutos.',
+            },
+            { status: 503 }
+          );
+        }
       }
 
       await enforceConstantMinLatency(startedAt);

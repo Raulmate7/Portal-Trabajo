@@ -6,7 +6,7 @@ import AdBanner from "@/components/AdBanner";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import Link from "next/link";
 import { Metadata } from "next";
-import { BASE_URL , safeJsonLdString } from "@/lib/constants";
+import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { getJobSlug } from "@/lib/slug";
 
 export const revalidate = 3600; // Cache de 1 hora
@@ -51,7 +51,7 @@ async function getInternationalJobs(): Promise<Job[]> {
     if (jobs.length < 12) {
       const needed = 30 - jobs.length;
       const excludeIds = jobs.map((j: any) => j.id);
-      
+
       let fallbackSql = `
         SELECT id, title, title_es, company, location, url_source, description_snippet, category, created_at, salary 
         FROM jobs 
@@ -60,7 +60,7 @@ async function getInternationalJobs(): Promise<Job[]> {
       `;
       const fallbackParams = [];
       if (excludeIds.length > 0) {
-        fallbackSql += ` AND id NOT IN (${excludeIds.map((_: any, i: number) => `$${i+1}`).join(',')})`;
+        fallbackSql += ` AND id NOT IN (${excludeIds.map((_: any, i: number) => `$${i + 1}`).join(',')})`;
         fallbackParams.push(...excludeIds);
       }
       fallbackSql += ` ORDER BY created_at DESC LIMIT $${fallbackParams.length + 1}`;
@@ -99,7 +99,7 @@ export async function generateMetadata(): Promise<Metadata> {
       url: canonicalUrl,
       images: [
         {
-          url: `${BASE_URL}/images/og-international.png`,
+          url: `${BASE_URL}/og-image.png`,
           width: 1200,
           height: 630,
           alt: "Trabajo internacional desde España",
@@ -110,6 +110,7 @@ export async function generateMetadata(): Promise<Metadata> {
       card: 'summary_large_image',
       title,
       description,
+      images: [`${BASE_URL}/og-image.png`],
     }
   };
 }
@@ -122,17 +123,6 @@ export default async function EmpresasInternacionalesPage() {
     { label: 'Trabajos', href: '/trabajos/informatica-tecnologia' },
     { label: 'Empresas Internacionales' }
   ];
-
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href ? `${BASE_URL}${item.href}` : undefined
-    }))
-  };
 
   const faqItems = [
     {
@@ -182,17 +172,13 @@ export default async function EmpresasInternacionalesPage() {
 
   return (
     <div className="container mx-auto px-4 py-8">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }}
       />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 
-      />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }}
       />
 
       <Breadcrumbs items={breadcrumbItems} />
@@ -202,7 +188,7 @@ export default async function EmpresasInternacionalesPage() {
         <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
           REMOTO GLOBAL · EMPRESAS INTERNACIONALES
         </span>
-        <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+        <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
           Trabajar para empresas internacionales desde España
         </h1>
         <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0 max-w-3xl">

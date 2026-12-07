@@ -155,6 +155,98 @@ export const QUIZZES: Record<string, TechQuiz> = {
         explanation: 'useReducer es ideal cuando la lógica del estado es compleja o cuando el siguiente estado depende del anterior.'
       }
     ]
+  },
+  'sql': {
+    slug: 'sql',
+    name: 'Test de Nivel SQL y Bases de Datos',
+    emoji: '🗄️',
+    description: 'Evalúa tu dominio de índices, JOINs, transacciones ACID, normalización y optimización de consultas.',
+    timeMinutes: 5,
+    jobsSlug: 'sql',
+    salariesSlug: 'sql',
+    questions: [
+      {
+        id: 1,
+        question: '¿Qué devuelve un LEFT JOIN cuando no hay coincidencia en la tabla derecha?',
+        options: ['Omite la fila izquierda', 'Devuelve la fila izquierda con NULL en las columnas derechas', 'Lanza un error SQLSTATE', 'Duplica las filas coincidentes'],
+        correctAnswer: 1,
+        explanation: 'LEFT JOIN preserva todas las filas de la tabla izquierda rellenando con NULL las columnas de la tabla derecha si no existe emparejamiento.'
+      },
+      {
+        id: 2,
+        question: '¿Cuál es la diferencia entre WHERE y HAVING?',
+        options: ['Son idénticos', 'WHERE filtra filas antes de agrupar; HAVING filtra grupos tras GROUP BY', 'HAVING es más rápido en columnas sin índice', 'WHERE solo acepta enteros'],
+        correctAnswer: 1,
+        explanation: 'WHERE actúa sobre filas individuales antes de GROUP BY; HAVING permite filtrar sobre funciones agregadas como COUNT(*) o AVG().'
+      },
+      {
+        id: 3,
+        question: '¿Qué propiedad ACID garantiza que una transacción se ejecute entera o no surta efecto?',
+        options: ['Consistencia', 'Aislamiento', 'Atomicidad', 'Durabilidad'],
+        correctAnswer: 2,
+        explanation: 'La atomicidad (all-or-nothing) asegura que ante un fallo se reviertan todos los cambios parciales mediante ROLLBACK.'
+      },
+      {
+        id: 4,
+        question: '¿Para qué sirve un índice compuesto (a, b) en MySQL/PostgreSQL?',
+        options: ['Acelera búsquedas por b sin filtrar a', 'Acelera filtros por (a) o por (a, b) respetando el prefijo izquierdo', 'Evita la creación de claves foráneas', 'Comprime automáticamente columnas TEXT'],
+        correctAnswer: 1,
+        explanation: 'Los índices B-Tree compuestos siguen la regla del prefijo izquierdo: optimizan consultas sobre `a` y sobre `a AND b`, pero normalmente no sobre `b` en solitario.'
+      },
+      {
+        id: 5,
+        question: '¿Qué sentencia ayuda a inspeccionar el plan de ejecución real de una consulta lenta?',
+        options: ['SHOW TABLES', 'EXPLAIN / EXPLAIN ANALYZE', 'DESCRIBE', 'TRUNCATE'],
+        correctAnswer: 1,
+        explanation: 'EXPLAIN (y EXPLAIN ANALYZE) muestra qué índices se usan, si hay full table scans y el coste estimado de cada paso.'
+      }
+    ]
+  },
+  'aws': {
+    slug: 'aws',
+    name: 'Test de Nivel AWS & Cloud Architecture',
+    emoji: '☁️',
+    description: 'Pon a prueba tus conocimientos en IAM, VPC, EC2, S3, Lambda, alta disponibilidad y costes en AWS.',
+    timeMinutes: 5,
+    jobsSlug: 'aws',
+    salariesSlug: 'aws',
+    questions: [
+      {
+        id: 1,
+        question: '¿Qué principio de seguridad debe guiar siempre los permisos en AWS IAM?',
+        options: ['Permisos de administrador por defecto', 'Principio de mínimo privilegio', 'Compartir root access keys entre el equipo', 'Usar políticas wildcard `*` en producción'],
+        correctAnswer: 1,
+        explanation: 'El principio de mínimo privilegio concede únicamente los permisos estrictamente necesarios para cada rol o servicio.'
+      },
+      {
+        id: 2,
+        question: '¿Para qué se utilizan las subredes privadas en una VPC?',
+        options: ['Exponer directamente servidores web sin firewall', 'Aislar bases de datos y backends sin IP pública directa desde Internet', 'Reducir el coste de S3', 'Sustituir los Security Groups'],
+        correctAnswer: 1,
+        explanation: 'Las subredes privadas no tienen ruta directa hacia un Internet Gateway, protegiendo capas internas como RDS o workers.'
+      },
+      {
+        id: 3,
+        question: '¿Qué diferencia clave hay entre Security Groups y Network ACLs (NACL)?',
+        options: ['Los Security Groups son stateful y actúan a nivel de instancia; las NACL son stateless a nivel de subred', 'Ambos son stateless', 'Las NACL permiten reglas Allow/Deny por puerto pero los Security Groups no', 'Son nombres distintos para el mismo recurso'],
+        correctAnswer: 0,
+        explanation: 'Los Security Groups son stateful (permiten automáticamente el tráfico de respuesta) y evalúan reglas Allow; las NACLs son stateless y operan a nivel de subred.'
+      },
+      {
+        id: 4,
+        question: '¿Qué servicio de AWS es ideal para ejecutar código serverless orientado a eventos sin gestionar servidores?',
+        options: ['Amazon EC2', 'AWS Lambda', 'Amazon EBS', 'Amazon RDS'],
+        correctAnswer: 1,
+        explanation: 'AWS Lambda ejecuta funciones bajo demanda escalando automáticamente y facturando únicamente por el tiempo de cómputo consumido.'
+      },
+      {
+        id: 5,
+        question: '¿Cómo se garantiza alta disponibilidad de una base de datos en Amazon RDS frente a caída de zona?',
+        options: ['Activando Read Replicas en la misma AZ', 'Activando Multi-AZ con conmutación por error automática síncrona', 'Aumentando el volumen EBS manualmente', 'Usando instancias Spot'],
+        correctAnswer: 1,
+        explanation: 'RDS Multi-AZ mantiene una réplica en espera síncrona en otra Availability Zone con failover automático.'
+      }
+    ]
   }
 };
 

@@ -37,7 +37,7 @@ export async function GET(request: Request) {
 
   const client = await pool.connect();
   try {
-    let sql = "SELECT id, title, company, location, description_snippet, created_at, salary FROM jobs WHERE is_active = TRUE";
+    let sql = "SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, created_at, salary, salary_min, salary_max, salary_currency FROM jobs WHERE is_active = TRUE";
     const params: any[] = [];
     let paramIndex = 1;
 
@@ -79,14 +79,24 @@ export async function GET(request: Request) {
     if (location) selfUrl.searchParams.set('location', location);
 
     const feedItems = jobs.map((job: any) => {
-      const salaryText = job.salary && job.salary !== 'Consultar' ? ` | 💰 ${job.salary}` : '';
-      const desc = job.description_snippet
-        ? job.description_snippet.replace(/\[Fuente:.*?\]/, '').trim()
+      let salaryText = '';
+      if (job.salary_min || job.salary_max) {
+        const cur = job.salary_currency || 'EUR';
+        const formatted = job.salary_min && job.salary_max && job.salary_min !== job.salary_max
+          ? `${Math.round(Number(job.salary_min)).toLocaleString('es-ES')} - ${Math.round(Number(job.salary_max)).toLocaleString('es-ES')} ${cur}`
+          : `${Math.round(Number(job.salary_min || job.salary_max)).toLocaleString('es-ES')} ${cur}`;
+        salaryText = ` | 💰 ${formatted}`;
+      } else if (job.salary && job.salary !== 'Consultar') {
+        salaryText = ` | 💰 ${job.salary}`;
+      }
+      const rawDesc = job.description_snippet_es || job.description_snippet || '';
+      const desc = rawDesc
+        ? rawDesc.replace(/\[Fuente:.*?\]/, '').trim()
         : 'Ver detalles de la oferta de empleo en Portal Trabajo IT.';
 
       // Enriquecer la descripción
       const fullDescription = `📍 ${job.location || 'Remoto'} · ${desc}`;
-      const safeTitle = `${job.title || 'Oferta'} — ${job.company || 'Empresa'}${salaryText}`;
+      const safeTitle = `${job.title_es || job.title || 'Oferta'} — ${job.company || 'Empresa'}${salaryText}`;
       const itemDate = new Date(job.created_at);
       const pubDate = !isNaN(itemDate.getTime()) ? itemDate.toUTCString() : new Date().toUTCString();
 

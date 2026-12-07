@@ -17,7 +17,7 @@ export default function BotPage() {
   ];
 
   return (
-    <div className="wrap py-8 max-w-4xl">
+    <main className="wrap py-8 max-w-4xl">
       <Breadcrumbs items={breadcrumbItems} />
 
       <div className="mb-6 mt-4">
@@ -90,7 +90,7 @@ export default function BotPage() {
           </p>
         </section>
       </div>
-    </div>
+    </main>
   );
 }
 

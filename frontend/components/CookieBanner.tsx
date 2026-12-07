@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
@@ -8,6 +8,7 @@ interface CookiePreferences {
   essential: boolean;
   analytics: boolean;
   advertising: boolean;
+  notifications: boolean;
   updatedAt?: number;
 }
 
@@ -24,6 +25,25 @@ const BANNER_COPY = {
     reject: 'Rechazar no esenciales',
     configure: 'Configurar',
     accept: 'Aceptar todas',
+    configTitle: 'Panel de configuración de preferencias de cookies',
+    configDesc: 'Gestiona el uso de cookies y almacenamiento según tus preferencias. Las técnicas son imprescindibles.',
+    backBtn: '✕ Volver',
+    backAria: 'Cerrar panel de configuración',
+    essentialTitle: 'Técnicas y Necesarias',
+    essentialBadge: 'Obligatorias',
+    essentialDesc: 'Permiten la navegación segura, autenticación básica y guardar tus preferencias de consentimiento.',
+    analyticsTitle: 'Analítica y Rendimiento',
+    analyticsAria: 'Activar cookies de analítica y rendimiento',
+    analyticsDesc: 'Miden el número de visitas, páginas populares y tiempos de carga para optimizar la experiencia (Google Analytics).',
+    advertisingTitle: 'Publicidad Contextual',
+    advertisingAria: 'Activar cookies de publicidad contextual',
+    advertisingDesc: 'Permiten financiar el portal gratuito mostrando anuncios relevantes mediante Google AdSense.',
+    notificationsTitle: 'Notificaciones Push',
+    notificationsAria: 'Activar SDK de notificaciones push (OneSignal)',
+    notificationsDesc: 'Habilita avisos voluntarios de nuevas vacantes en tu navegador mediante OneSignal (requiere permiso del navegador).',
+    rejectAll: 'Rechazar todas',
+    saveCustom: 'Guardar mi selección',
+    acceptAll: 'Aceptar todas',
   },
   en: {
     title: 'Privacy and cookie preferences',
@@ -35,6 +55,25 @@ const BANNER_COPY = {
     reject: 'Reject non-essential',
     configure: 'Settings',
     accept: 'Accept all',
+    configTitle: 'Cookie and privacy preference settings',
+    configDesc: 'Manage optional storage and cookies by category. Technical cookies are strictly necessary.',
+    backBtn: '✕ Back',
+    backAria: 'Close settings panel',
+    essentialTitle: 'Strictly Necessary',
+    essentialBadge: 'Required',
+    essentialDesc: 'Enable secure navigation, session authentication, and saving your consent choices.',
+    analyticsTitle: 'Analytics & Performance',
+    analyticsAria: 'Enable analytics and performance cookies',
+    analyticsDesc: 'Measure page visits, popular routes, and load performance to improve the platform (Google Analytics).',
+    advertisingTitle: 'Contextual Advertising',
+    advertisingAria: 'Enable contextual advertising cookies',
+    advertisingDesc: 'Help keep the job board free by displaying relevant listings and ads via Google AdSense.',
+    notificationsTitle: 'Push Notifications',
+    notificationsAria: 'Enable push notifications SDK (OneSignal)',
+    notificationsDesc: 'Allow optional browser job alerts via OneSignal (only active if browser permission is granted).',
+    rejectAll: 'Reject all',
+    saveCustom: 'Save selection',
+    acceptAll: 'Accept all',
   },
   ca: {
     title: 'Preferències de privacitat i cookies',
@@ -46,6 +85,25 @@ const BANNER_COPY = {
     reject: 'Rebutjar no essencials',
     configure: 'Configurar',
     accept: 'Acceptar totes',
+    configTitle: 'Tauler de configuració de preferències de cookies',
+    configDesc: 'Gestiona l’ús de cookies segons les teves preferències. Les tècniques són imprescindibles.',
+    backBtn: '✕ Tornar',
+    backAria: 'Tancar tauler de configuració',
+    essentialTitle: 'Tècniques i Necessàries',
+    essentialBadge: 'Obligatòries',
+    essentialDesc: 'Permeten la navegació segura, l’autenticació bàsica i desar les preferències de consentiment.',
+    analyticsTitle: 'Analítica i Rendiment',
+    analyticsAria: 'Activar cookies d’analítica i rendiment',
+    analyticsDesc: 'Mesuren visites, rutes populars i temps de càrrega per optimitzar l’experiència (Google Analytics).',
+    advertisingTitle: 'Publicitat Contextual',
+    advertisingAria: 'Activar cookies de publicitat contextual',
+    advertisingDesc: 'Permeten finançar el portal gratuït mostrant anuncis rellevants mitjançant Google AdSense.',
+    notificationsTitle: 'Notificacions Push',
+    notificationsAria: 'Activar SDK de notificacions push (OneSignal)',
+    notificationsDesc: 'Habilita avisos voluntaris de noves vacants al navegador amb OneSignal (requereix permís del navegador).',
+    rejectAll: 'Rebutjar totes',
+    saveCustom: 'Desar la meva selecció',
+    acceptAll: 'Acceptar totes',
   },
   eu: {
     title: 'Pribatutasun eta cookie hobespenak',
@@ -57,6 +115,25 @@ const BANNER_COPY = {
     reject: 'Ez-funtsezkoak baztertu',
     configure: 'Konfiguratu',
     accept: 'Guztiak onartu',
+    configTitle: 'Cookieen eta pribatutasunaren ezarpenak',
+    configDesc: 'Kudeatu aukerako cookieak kategoriaren arabera. Cookie teknikoak ezinbestekoak dira.',
+    backBtn: '✕ Itzuli',
+    backAria: 'Itxi ezarpen panela',
+    essentialTitle: 'Teknikoak eta Beharrezkoak',
+    essentialBadge: 'Beharrezkoak',
+    essentialDesc: 'Nabigazio segurua, oinarrizko autentifikazioa eta zure baimen hobespenak gordetzea ahalbidetzen dute.',
+    analyticsTitle: 'Analitika eta Errendimendua',
+    analyticsAria: 'Aktibatu analitika eta errendimendu cookieak',
+    analyticsDesc: 'Bisitak, orri nagusiak eta karga-denborak neurtzen dituzte esperientzia hobetzeko (Google Analytics).',
+    advertisingTitle: 'Publizitate Testuingurukoa',
+    advertisingAria: 'Aktibatu publizitate testuinguruko cookieak',
+    advertisingDesc: 'Doako ataria finantzatzen dute iragarki egokiak erakutsiz Google AdSense bidez.',
+    notificationsTitle: 'Push Jakinarazpenak',
+    notificationsAria: 'Aktibatu push jakinarazpenen SDKa (OneSignal)',
+    notificationsDesc: 'Nabigatzailean lan-eskaintza berrien borondatezko abisuak gaitzen ditu OneSignal bidez.',
+    rejectAll: 'Guztiak baztertu',
+    saveCustom: 'Gorde hautaketa',
+    acceptAll: 'Guztiak onartu',
   },
 } as const;
 
@@ -73,10 +150,13 @@ export default function CookieBanner() {
 
   const [show, setShow] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const prevFocusedRef = useRef<HTMLElement | null>(null);
   const [preferences, setPreferences] = useState<CookiePreferences>({
     essential: true,
     analytics: false,
     advertising: false,
+    notifications: false,
   });
 
   const updateGtagConsent = (analytics: boolean, ads: boolean) => {
@@ -111,6 +191,7 @@ export default function CookieBanner() {
       localStorage.removeItem('affiliate_cta_variant');
       localStorage.removeItem('newsletter_cta_variant');
       localStorage.removeItem('user_streak');
+      localStorage.removeItem('portal_streak_data');
       const keysToRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
@@ -134,7 +215,7 @@ export default function CookieBanner() {
     } catch {}
 
     try {
-      const cookiesToPurge = ['_ga', '_gid', '_gat', '__gads', '__gpi', '_gcl_au', '_fbp', '__os_', 'onesignal'];
+      const cookiesToPurge = ['_ga', '_gid', '_gat', '__gads', '__gpi', '_gcl_au', '_fbp', '__os_', 'onesignal', 'portal_streak_sig'];
       const currentCookies = document.cookie.split(';');
       const hostname = window.location.hostname;
       const domainParts = hostname.split('.');
@@ -161,7 +242,7 @@ export default function CookieBanner() {
       try {
         const parsed = JSON.parse(savedConsent);
         const updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0;
-        if (updatedAt > 0 && Date.now() - updatedAt > CONSENT_MAX_AGE_MS) {
+        if (!updatedAt || Date.now() - updatedAt > CONSENT_MAX_AGE_MS) {
           localStorage.removeItem('cookies_consent');
           updateGtagConsent(false, false);
           setShow(true);
@@ -170,7 +251,8 @@ export default function CookieBanner() {
             essential: true,
             analytics: parsed.analytics === true,
             advertising: parsed.advertising === true,
-            updatedAt: updatedAt || Date.now(),
+            notifications: parsed.notifications === true,
+            updatedAt,
           };
           setPreferences(prefs);
           updateGtagConsent(prefs.analytics, prefs.advertising);
@@ -178,14 +260,14 @@ export default function CookieBanner() {
         }
       } catch {
         localStorage.removeItem('cookies_consent');
-        const failClosed: CookiePreferences = { essential: true, analytics: false, advertising: false };
+        const failClosed: CookiePreferences = { essential: true, analytics: false, advertising: false, notifications: false };
         setPreferences(failClosed);
         updateGtagConsent(false, false);
         notifyConsentUpdate(failClosed);
         setShow(true);
       }
     } else {
-      const defaultPrefs: CookiePreferences = { essential: true, analytics: false, advertising: false };
+      const defaultPrefs: CookiePreferences = { essential: true, analytics: false, advertising: false, notifications: false };
       updateGtagConsent(false, false);
       notifyConsentUpdate(defaultPrefs);
       setShow(true);
@@ -197,13 +279,65 @@ export default function CookieBanner() {
     };
 
     window.addEventListener('open_cookie_preferences', handleOpenPreferences);
+    const handleEscConfig = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowConfig(false);
+      }
+    };
+    window.addEventListener('keydown', handleEscConfig);
     return () => {
       window.removeEventListener('open_cookie_preferences', handleOpenPreferences);
+      window.removeEventListener('keydown', handleEscConfig);
     };
   }, []);
 
+  useEffect(() => {
+    if (!show || !showConfig) {
+      if (prevFocusedRef.current && typeof prevFocusedRef.current.focus === 'function') {
+        prevFocusedRef.current.focus();
+        prevFocusedRef.current = null;
+      }
+      return;
+    }
+
+    prevFocusedRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const container = dialogRef.current;
+    const focusTimer = window.requestAnimationFrame(() => {
+      const firstFocusable = container?.querySelector<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      firstFocusable?.focus();
+    });
+
+    const handleTrap = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !container) return;
+      const focusables = Array.from<HTMLElement>(
+        container.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el: HTMLElement) => el.offsetParent !== null);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', handleTrap);
+    return () => {
+      window.cancelAnimationFrame(focusTimer);
+      document.removeEventListener('keydown', handleTrap);
+    };
+  }, [show, showConfig]);
+
   const handleAcceptAll = () => {
-    const allConsents: CookiePreferences = { essential: true, analytics: true, advertising: true, updatedAt: Date.now() };
+    const allConsents: CookiePreferences = { essential: true, analytics: true, advertising: true, notifications: true, updatedAt: Date.now() };
     localStorage.setItem('cookies_consent', JSON.stringify(allConsents));
     setPreferences(allConsents);
     updateGtagConsent(true, true);
@@ -213,7 +347,7 @@ export default function CookieBanner() {
   };
 
   const handleRejectAll = () => {
-    const onlyEssential: CookiePreferences = { essential: true, analytics: false, advertising: false, updatedAt: Date.now() };
+    const onlyEssential: CookiePreferences = { essential: true, analytics: false, advertising: false, notifications: false, updatedAt: Date.now() };
     localStorage.setItem('cookies_consent', JSON.stringify(onlyEssential));
     purgeNonEssentialStorage();
     setPreferences(onlyEssential);
@@ -228,10 +362,11 @@ export default function CookieBanner() {
       essential: true,
       analytics: preferences.analytics,
       advertising: preferences.advertising,
+      notifications: preferences.notifications,
       updatedAt: Date.now(),
     };
     localStorage.setItem('cookies_consent', JSON.stringify(customConsents));
-    if (!preferences.analytics || !preferences.advertising) {
+    if (!preferences.analytics || !preferences.advertising || !preferences.notifications) {
       purgeNonEssentialStorage();
     }
     updateGtagConsent(preferences.analytics, preferences.advertising);
@@ -244,7 +379,9 @@ export default function CookieBanner() {
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
+      aria-modal={showConfig || undefined}
       aria-labelledby="cookie-banner-title"
       aria-describedby="cookie-banner-desc"
       className="fixed bottom-0 inset-x-0 bg-[var(--p-inv-bg)] text-[var(--p-inv-ink)] py-5 z-50 border-t border-white/15 shadow-[var(--shadow-overlay)] pb-[calc(20px+env(safe-area-inset-bottom))]"
@@ -297,70 +434,89 @@ export default function CookieBanner() {
             <div className="flex justify-between items-start gap-4 border-b border-white/12 pb-3">
               <div>
                 <h3 className="text-[16px] font-medium text-[var(--p-inv-ink)]">
-                  Panel de configuración de preferencias de cookies
+                  {copy.configTitle}
                 </h3>
                 <p className="text-[13px] text-[var(--p-inv-muted)] mt-0.5">
-                  Gestiona el uso de cookies según tus preferencias. Las cookies técnicas son imprescindibles.
+                  {copy.configDesc}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowConfig(false)}
                 className="min-h-[44px] px-3 rounded-[var(--r-md)] text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] hover:bg-white/10 text-[14px] font-medium cursor-pointer shrink-0"
-                aria-label="Cerrar panel de configuración"
+                aria-label={copy.backAria}
               >
-                ✕ Volver
+                {copy.backBtn}
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="p-4 bg-[var(--p-inv-surface)] rounded-[var(--r-md)] border border-white/12">
                 <div className="flex justify-between items-center mb-1.5">
-                  <span className="text-[14px] font-medium text-[var(--p-inv-ink)]">Técnicas y Necesarias</span>
+                  <span className="text-[14px] font-medium text-[var(--p-inv-ink)]">{copy.essentialTitle}</span>
                   <span className="font-mono text-[13px] text-[#34d399] font-medium">
-                    Obligatorias
+                    {copy.essentialBadge}
                   </span>
                 </div>
                 <p className="text-[13px] text-[var(--p-inv-muted)] leading-snug">
-                  Permiten la navegación segura, autenticación básica y guardar tus preferencias de consentimiento.
+                  {copy.essentialDesc}
                 </p>
               </div>
 
               <div className="p-4 bg-[var(--p-inv-surface)] rounded-[var(--r-md)] border border-white/12">
                 <div className="flex justify-between items-center mb-1.5">
-                  <span className="text-[14px] font-medium text-[var(--p-inv-ink)]">Analítica y Rendimiento</span>
+                  <span className="text-[14px] font-medium text-[var(--p-inv-ink)]">{copy.analyticsTitle}</span>
                   <label className="relative inline-flex items-center min-h-[44px] min-w-[44px] justify-end cursor-pointer">
                     <input
                       type="checkbox"
                       checked={preferences.analytics}
                       onChange={(e) => setPreferences({ ...preferences, analytics: e.target.checked })}
                       className="sr-only peer"
-                      aria-label="Activar cookies de analítica y rendimiento"
+                      aria-label={copy.analyticsAria}
                     />
                     <div className="w-10 h-5 bg-white/20 rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[14px] after:right-[22px] peer-checked:after:right-[22px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-transform peer-checked:bg-[var(--p-action)]" />
                   </label>
                 </div>
                 <p className="text-[13px] text-[var(--p-inv-muted)] leading-snug">
-                  Miden el número de visitas, páginas populares y tiempos de carga para optimizar la experiencia (Google Analytics).
+                  {copy.analyticsDesc}
                 </p>
               </div>
 
               <div className="p-4 bg-[var(--p-inv-surface)] rounded-[var(--r-md)] border border-white/12">
                 <div className="flex justify-between items-center mb-1.5">
-                  <span className="text-[14px] font-medium text-[var(--p-inv-ink)]">Publicidad Contextual</span>
+                  <span className="text-[14px] font-medium text-[var(--p-inv-ink)]">{copy.advertisingTitle}</span>
                   <label className="relative inline-flex items-center min-h-[44px] min-w-[44px] justify-end cursor-pointer">
                     <input
                       type="checkbox"
                       checked={preferences.advertising}
                       onChange={(e) => setPreferences({ ...preferences, advertising: e.target.checked })}
                       className="sr-only peer"
-                      aria-label="Activar cookies de publicidad contextual"
+                      aria-label={copy.advertisingAria}
                     />
                     <div className="w-10 h-5 bg-white/20 rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[14px] after:right-[22px] peer-checked:after:right-[22px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-transform peer-checked:bg-[var(--p-action)]" />
                   </label>
                 </div>
                 <p className="text-[13px] text-[var(--p-inv-muted)] leading-snug">
-                  Permiten financiar el portal gratuito mostrando anuncios relevantes mediante Google AdSense.
+                  {copy.advertisingDesc}
+                </p>
+              </div>
+
+              <div className="p-4 bg-[var(--p-inv-surface)] rounded-[var(--r-md)] border border-white/12">
+                <div className="flex justify-between items-center mb-1.5">
+                  <span className="text-[14px] font-medium text-[var(--p-inv-ink)]">{copy.notificationsTitle}</span>
+                  <label className="relative inline-flex items-center min-h-[44px] min-w-[44px] justify-end cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={preferences.notifications}
+                      onChange={(e) => setPreferences({ ...preferences, notifications: e.target.checked })}
+                      className="sr-only peer"
+                      aria-label={copy.notificationsAria}
+                    />
+                    <div className="w-10 h-5 bg-white/20 rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[14px] after:right-[22px] peer-checked:after:right-[22px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-transform peer-checked:bg-[var(--p-action)]" />
+                  </label>
+                </div>
+                <p className="text-[13px] text-[var(--p-inv-muted)] leading-snug">
+                  {copy.notificationsDesc}
                 </p>
               </div>
             </div>
@@ -371,21 +527,21 @@ export default function CookieBanner() {
                 onClick={handleRejectAll}
                 className="min-h-[44px] px-4 rounded-[var(--r-btn)] bg-[var(--p-inv-surface)] hover:bg-white/10 text-[var(--p-inv-ink)] border border-white/20 text-[14px] font-medium cursor-pointer"
               >
-                Rechazar todas
+                {copy.rejectAll}
               </button>
               <button
                 type="button"
                 onClick={handleSaveCustom}
                 className="min-h-[44px] px-4 rounded-[var(--r-btn)] bg-white/15 hover:bg-white/25 text-[var(--p-inv-ink)] text-[14px] font-medium cursor-pointer"
               >
-                Guardar mi selección
+                {copy.saveCustom}
               </button>
               <button
                 type="button"
                 onClick={handleAcceptAll}
                 className="btn-primary !text-[14px]"
               >
-                Aceptar todas
+                {copy.acceptAll}
               </button>
             </div>
           </div>

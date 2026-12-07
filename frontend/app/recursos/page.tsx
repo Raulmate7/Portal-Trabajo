@@ -2,6 +2,7 @@ import React from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
+import Breadcrumbs from '@/components/Breadcrumbs';
 import { getAmazonBookUrl, getCourseraUrl } from '@/lib/affiliates';
 import { BASE_URL } from '@/lib/constants';
 
@@ -17,15 +18,15 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const isEnglish = lang === 'en';
 
   const title = isEnglish 
-    ? 'Developer Resources & Tech Tools | IT Job Portal' 
-    : 'Recursos para Programadores y Herramientas Tech | Portal Trabajo IT';
+    ? 'Developer Resources & Tech Tools' 
+    : 'Recursos para Programadores y Herramientas Tech';
   
   const description = isEnglish
     ? 'Curated list of the best development tools, online courses, hosting services, and resume templates for software engineers.'
     : 'Lista seleccionada de los mejores cursos de programación, IDEs, hosting, libros de arquitectura y herramientas de CV para informáticos.';
 
   return {
-    title,
+    title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     alternates: {
       canonical: `${BASE_URL}/recursos`,
@@ -115,7 +116,7 @@ export default async function RecursosPage({ searchParams }: Props) {
           name: 'Visual Studio Code',
           desc: isEnglish ? 'The most popular free open-source code editor. Highly extensible and lightweight.' : 'El editor gratuito de código abierto más popular del mundo. Extremadamente extensible y ligero.',
           tag: 'Microsoft',
-          cta: isEnglish ? 'Download VS Code' : 'Download Editor',
+          cta: isEnglish ? 'Download VS Code' : 'Descargar Editor',
           href: 'https://code.visualstudio.com/',
           featured: false,
         }
@@ -176,19 +177,25 @@ export default async function RecursosPage({ searchParams }: Props) {
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       {/* Hero */}
-      <div className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] py-12 px-4">
-        <div className="wrap">
-          <span className="inline-flex items-center px-3 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] font-medium text-[var(--accent-primary)] uppercase tracking-[0.04em] mb-4">
-            Stacks, Hosting, Formación y Herramientas
-          </span>
-          <h1 className="text-3xl md:text-4xl font-medium mb-3 tracking-[-0.025em] leading-tight text-[var(--text-primary)]">
-            {isEnglish ? 'Developer Tools & Resources' : 'Recursos y Herramientas Tech'}
-          </h1>
-          <p className="text-[var(--text-secondary)] text-[17px] max-w-2xl leading-[1.6]">
-            {isEnglish 
-              ? 'Our curated selection of the best tools, hosting services, tech books and certifications to boost your developer career.'
-              : 'Nuestra selección recomendada de herramientas, servidores, libros y cursos estrella para potenciar tu carrera y destacar en procesos de selección.'}
-          </p>
+      <div className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-12 px-4">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
+            { label: isEnglish ? 'Resources' : 'Recursos' }
+          ]} />
+          <div>
+            <span className="inline-flex items-center px-3 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] font-medium text-[var(--accent-primary)] uppercase tracking-[0.04em] mb-4">
+              Stacks, Hosting, Formación y Herramientas
+            </span>
+            <h1 className="text-3xl md:text-4xl font-medium mb-3 tracking-[-0.025em] leading-tight text-[var(--text-primary)]">
+              {isEnglish ? 'Developer Tools & Resources' : 'Recursos y Herramientas Tech'}
+            </h1>
+            <p className="text-[var(--text-secondary)] text-[17px] max-w-2xl leading-[1.6]">
+              {isEnglish 
+                ? 'Our curated selection of the best tools, hosting services, tech books and certifications to boost your developer career.'
+                : 'Nuestra selección recomendada de herramientas, servidores, libros y cursos estrella para potenciar tu carrera y destacar en procesos de selección.'}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -241,18 +248,31 @@ export default async function RecursosPage({ searchParams }: Props) {
                     </div>
 
                     <div className="pt-6">
-                      <a 
-                        href={item.href}
-                        target="_blank"
-                        rel="noopener noreferrer sponsored"
-                        className={`w-full min-h-[44px] flex items-center justify-center px-4 rounded-lg text-[14px] font-medium transition-colors ${
-                          item.featured
-                            ? 'btn-primary'
-                            : 'btn-secondary'
-                        }`}
-                      >
-                        {item.cta}
-                      </a>
+                      {item.href.startsWith('http') ? (
+                        <a 
+                          href={item.href}
+                          target="_blank"
+                          rel="noopener noreferrer sponsored"
+                          className={`w-full min-h-[44px] flex items-center justify-center px-4 rounded-lg text-[14px] font-medium transition-colors ${
+                            item.featured
+                              ? 'btn-primary'
+                              : 'btn-secondary'
+                          }`}
+                        >
+                          {item.cta}
+                        </a>
+                      ) : (
+                        <Link
+                          href={item.href}
+                          className={`w-full min-h-[44px] flex items-center justify-center px-4 rounded-lg text-[14px] font-medium transition-colors ${
+                            item.featured
+                              ? 'btn-primary'
+                              : 'btn-secondary'
+                          }`}
+                        >
+                          {item.cta}
+                        </Link>
+                      )}
                     </div>
                   </div>
                 ))}

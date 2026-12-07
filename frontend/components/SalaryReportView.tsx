@@ -106,7 +106,7 @@ export default function SalaryReportView({
                   : 'ESTIMACIÓN DE MERCADO'}
               </span>
             </div>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               {title}
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
@@ -125,11 +125,11 @@ export default function SalaryReportView({
                 <span className="block font-mono text-[13px] text-[var(--text-muted)] mb-1">
                   Sueldo medio bruto anual
                 </span>
-                <p className="font-mono tabular-nums text-[var(--t-stat)] font-medium text-[var(--text-primary)] leading-none m-0">
+                <p className="font-mono tabular-nums text-[length:var(--t-stat)] font-medium text-[var(--text-primary)] leading-none m-0">
                   {formatEur(avg)}
                 </p>
                 <span className="block font-mono text-[13px] text-[var(--text-secondary)] mt-2">
-                  {sampleNote || `Calculado sobre ${totalCount} vacantes analizadas`}
+                  {sampleNote || (totalCount > 0 ? `Calculado sobre ${totalCount} vacantes analizadas` : 'Estimación orientativa del mercado IT español (sin muestra suficiente en las últimas vacantes)')}
                 </span>
               </div>
               <div className="sm:text-right">

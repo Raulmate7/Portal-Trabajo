@@ -77,15 +77,27 @@ def build_track_open_url(
 
 def replace_placeholder_tracking_links(html_str: str, base_url: str, email: str, campaign: str) -> str:
     """Convierte placeholders ##EMAIL##/##CAMPAIGN## en enlaces opacos firmados con HMAC."""
-    pattern = re.compile(
-        re.escape(base_url) + r"/api/track-click\?email=##EMAIL##&campaign=##CAMPAIGN##&redirect=([^\"'\s<>]+)"
+    click_pattern = re.compile(
+        r"(?:"
+        + re.escape(base_url)
+        + r")?/api/track-click\?email=##EMAIL##&campaign=##CAMPAIGN##&redirect=([^\"'\s<>]+)"
+    )
+    open_pattern = re.compile(
+        r"(?:"
+        + re.escape(base_url)
+        + r")?/api/track-open\?email=##EMAIL##&campaign=##CAMPAIGN##"
     )
 
-    def _repl(match: re.Match) -> str:
+    def _repl_click(match: re.Match) -> str:
         redirect_url = urllib.parse.unquote(match.group(1))
         return build_track_click_url(base_url, email, campaign, redirect_url)
 
-    updated = pattern.sub(_repl, html_str)
-    return updated.replace("##EMAIL##", urllib.parse.quote(email.strip().lower(), safe="")).replace(
+    def _repl_open(_match: re.Match) -> str:
+        return build_track_open_url(base_url, email, campaign)
+
+    updated = click_pattern.sub(_repl_click, html_str)
+    updated = open_pattern.sub(_repl_open, updated)
+    # Fail-closed: nunca emitir el email PII en claro fuera de enlaces firmados con HMAC
+    return updated.replace("##EMAIL##", "").replace(
         "##CAMPAIGN##", urllib.parse.quote(campaign.strip(), safe="")
     )

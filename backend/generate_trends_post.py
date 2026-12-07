@@ -101,7 +101,7 @@ def generate_trends_post():
     
     slug_date = now.strftime('%Y-%m-%d')
     slug = f"tendencias-empleo-tech-espana-{slug_date}"
-    title = f"Tendencias de Empleo Tech en España: Análisis de Mercado [{slug_date}]"
+    title = f"Tendencias de Empleo Tech en España: Análisis de Mercado ({mes_str} {now.year})"
     
     excerpt = f"Análisis semanal del mercado laboral tecnológico en España. Descubre cuáles son las tecnologías en auge, los perfiles más demandados y las estadísticas de vacantes de la semana."
 
@@ -148,30 +148,34 @@ Si buscas estabilidad y una probabilidad de contratación alta debido a un gran 
 
 """
 
+    top_volume_name = top_volume[0]['name'] if top_volume else 'desarrollo de software'
+    top_growth_name = top_growth[0]['name'] if top_growth else 'Cloud y Datos'
+
     content += f"""
 ---
 
 ## 💡 Recomendaciones de Carrera
 Basándonos en las cifras reales de reclutamiento de esta semana, te sugerimos los siguientes pasos prácticos para impulsar tu perfil técnico:
 
-1. **Especialización:** Si dominas **{top_volume[0]['name']}**, te encuentras en la categoría de mayor volumen. Optimiza tu perfil técnico y destaca tus habilidades en metodologías de entrega continua para destacar.
-2. **Tecnologías Emergentes:** El crecimiento de **{top_growth[0]['name']}** indica que las startups y las consultoras de desarrollo ágil están aumentando presupuestos en este stack. Considera realizar certificaciones oficiales.
+1. **Especialización:** Si dominas **{top_volume_name}**, te encuentras en la categoría de mayor volumen. Optimiza tu perfil técnico y destaca tus habilidades en metodologías de entrega continua para destacar.
+2. **Tecnologías Emergentes:** El crecimiento de **{top_growth_name}** indica que las startups y las consultoras de desarrollo ágil están aumentando presupuestos en este stack. Considera realizar certificaciones oficiales.
 3. **Optimización Salarial:** Recuerda que puedes contrastar tu retribución esperada utilizando nuestra [Calculadora de Salarios IT](/salarios), segmentada de forma interactiva por stack técnico y nivel de experiencia en España.
 
 *Los datos de este informe de tendencias se calculan de manera automatizada a partir de vacantes agregadas de fuentes públicas de empleo en España.*
 """
 
-    # 6. Insertar/Actualizar en la BD
+    # 6. Insertar/Actualizar en la BD con post_type explícito ('trends', BACK-030)
     try:
         cur.execute("""
-            INSERT INTO blog_posts (slug, title, excerpt, content, date, author, is_evergreen)
-            VALUES (%s, %s, %s, %s, %s, %s, 0)
+            INSERT INTO blog_posts (slug, title, excerpt, content, date, author, is_evergreen, post_type)
+            VALUES (%s, %s, %s, %s, %s, %s, 0, 'trends')
             ON DUPLICATE KEY UPDATE
                 title = VALUES(title),
                 excerpt = VALUES(excerpt),
                 content = VALUES(content),
                 date = VALUES(date),
-                author = VALUES(author)
+                author = VALUES(author),
+                post_type = VALUES(post_type)
         """, (slug, title, excerpt, content, now.strftime('%Y-%m-%d'), 'Sistema de Tendencias IT'))
         conn.commit()
         print(f"🎉 Artículo de tendencias publicado con éxito en la BD con slug: {slug}")

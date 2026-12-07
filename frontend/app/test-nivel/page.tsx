@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     canonical: `${BASE_URL}/test-nivel`,
   },
   openGraph: {
-    title: 'Tests de Nivel Técnicos IT [2026] | Portal Trabajo IT',
+    title: 'Tests de Nivel Técnicos IT [2026]',
     description: 'Evalúa tus conocimientos técnicos con quizzes interactivos rápidos.',
     url: `${BASE_URL}/test-nivel`,
   }
@@ -26,26 +26,25 @@ export default function TestNivelIndexPage() {
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
       {/* Operate Header */}
-      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
-        <div className="wrap">
-          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
-            Evaluación Técnica Interactiva
-          </span>
-          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] tracking-tight leading-tight mb-3">
-            Tests de Nivel de Programación
-          </h1>
-          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
-            Responde 5 preguntas clave en menos de 5 minutos y descubre si tu perfil encaja con ofertas Junior, Mid o Senior.
-          </p>
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Tests de Nivel' }
+          ]} />
+          <div>
+            <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+              Evaluación Técnica Interactiva
+            </span>
+            <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] tracking-tight leading-tight mb-3">
+              Tests de Nivel de Programación
+            </h1>
+            <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
+              Responde 5 preguntas clave en menos de 5 minutos y descubre si tu perfil encaja con ofertas Junior, Mid o Senior.
+            </p>
+          </div>
         </div>
       </header>
-
-      <div className="wrap pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Tests de Nivel' }
-        ]} />
-      </div>
 
       <div className="wrap py-8 space-y-10">
         <AdBanner variant="inline" />

@@ -8,11 +8,14 @@ import time
 import traceback
 import uuid
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import datetime
 from typing import Any, Optional
+from zoneinfo import ZoneInfo
 
 from agents.db import get_agents_db_connection, record_agent_event, resolve_pending_agent_events
 from logic.privacy import redact_secrets
+
+MADRID_TZ = ZoneInfo("Europe/Madrid")
 
 
 CIRCUIT_BREAKER_THRESHOLD = 3
@@ -106,8 +109,8 @@ class BaseAgentRunner:
                     print(f"🛑 Agente '{self.agent_key}' pausado por circuit breaker. Omitido en horario.")
                     return 0
 
-                # Verificar presupuesto diario anti-bucle en agent_daily_budgets
-                today = date.today().isoformat()
+                # Verificar presupuesto diario anti-bucle en agent_daily_budgets (zona Europe/Madrid)
+                today = datetime.now(MADRID_TZ).date().isoformat()
                 scope_key = f"agent:{self.agent_key}"
                 cur.execute(
                     """
@@ -222,6 +225,7 @@ class BaseAgentRunner:
                 safe_trace = redact_secrets(traceback.format_exc())[-4000:]
                 safe_msg = redact_secrets(str(exc))[:500]
                 duration_ms = int((time.monotonic() - started) * 1000)
+                conn = self._ensure_conn(conn)
                 self._finalize_failure(
                     conn=conn,
                     run_id=run_id,
@@ -234,6 +238,7 @@ class BaseAgentRunner:
                 return 1
 
             duration_ms = int((time.monotonic() - started) * 1000)
+            conn = self._ensure_conn(conn)
             if result.status == "error":
                 self._finalize_failure(
                     conn=conn,
@@ -316,6 +321,21 @@ class BaseAgentRunner:
             except Exception:
                 pass
 
+    @staticmethod
+    def _ensure_conn(conn: Any) -> Any:
+        """Reconecta si la sesión MySQL caducó durante una ejecución prolongada."""
+        if conn is not None:
+            ping_fn = getattr(conn, "ping", None)
+            if callable(ping_fn):
+                try:
+                    ping_fn(reconnect=True)
+                    return conn
+                except Exception:
+                    pass
+            else:
+                return conn
+        return get_agents_db_connection(autocommit=True)
+
     def _finalize_failure(
         self,
         conn: Any,
@@ -327,6 +347,7 @@ class BaseAgentRunner:
         error_trace: str,
         result: Optional[AgentRunResult] = None,
     ) -> None:
+        conn = self._ensure_conn(conn)
         new_failures = prev_failures + 1
         tripped = new_failures >= CIRCUIT_BREAKER_THRESHOLD
         next_status = "paused" if tripped else "error"

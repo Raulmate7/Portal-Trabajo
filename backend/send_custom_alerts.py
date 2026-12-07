@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 from logic.slug import get_job_slug
 from logic.privacy import mask_email
 from logic.legal import get_legal_footer_identity
+from logic.email_transport import EmailTransportClient
 from logic.tracking import build_track_click_url
 
 load_dotenv()
@@ -36,23 +37,26 @@ def get_jobs_for_subscriber(cur, keywords, operator, location_pref: str, hours: 
     """Busca ofertas en la BD que coincidan con los filtros del suscriptor."""
     params = []
     sql = """
-        SELECT id, title, company, location, url_source, salary, category
+        SELECT id, title, company, location, url_source, salary, category, title_es
         FROM jobs
         WHERE created_at > %s AND is_active = TRUE
     """
     params.append(datetime.now() - timedelta(hours=hours))
 
-    # Filtro de tecnología (busca en el título)
-    if keywords:
+    # Filtro de tecnología (busca en el título; 'todas'/'all'/'cualquiera' equivalen a sin filtro)
+    wildcard_values = {"todas", "all", "cualquiera"}
+    clean_keywords = [kw.strip() for kw in (keywords or []) if kw and kw.strip().lower() not in wildcard_values]
+    if clean_keywords:
         op = " AND " if operator.upper() == "AND" else " OR "
-        keyword_conditions = op.join([f"title ILIKE %s" for _ in keywords])
+        keyword_conditions = op.join(["title ILIKE %s" for _ in clean_keywords])
         sql += f" AND ({keyword_conditions})"
-        params.extend([f"%{kw}%" for kw in keywords])
+        params.extend([f"%{kw}%" for kw in clean_keywords])
 
     # Filtro de ubicación
-    if location_pref and location_pref.strip():
+    clean_loc = (location_pref or "").strip()
+    if clean_loc and clean_loc.lower() not in wildcard_values:
         sql += " AND location ILIKE %s"
-        params.append(f"%{location_pref.strip()}%")
+        params.append(f"%{clean_loc}%")
 
     sql += " ORDER BY created_at DESC LIMIT 8"
     cur.execute(sql, params)
@@ -66,12 +70,13 @@ def build_job_html(jobs, subscriber_email):
 
     html = ""
     for job in jobs:
-        job_id, title, company, location, url_source, salary, category = job
-        safe_title = html_escape.escape(str(title or ''))
+        job_id, title, company, location, url_source, salary, category, title_es = job
+        display_title = title_es or title
+        safe_title = html_escape.escape(str(display_title or ''))
         safe_company = html_escape.escape(str(company or ''))
         safe_location = html_escape.escape(str(location or ''))
         category = category or 'Otros'
-        original_job_link = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company)}?utm_source=alert&utm_medium=email&utm_campaign=custom_alert&utm_term={urllib.parse.quote(category)}&utm_content={job_id}"
+        original_job_link = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company, title_es=title_es)}?utm_source=alert&utm_medium=email&utm_campaign=custom_alert&utm_term={urllib.parse.quote(category)}&utm_content={job_id}"
         job_link = build_track_click_url(BASE_URL, subscriber_email, "custom_alert", original_job_link)
         safe_salary = html_escape.escape(str(salary)) if salary and salary not in ("Consultar", None) else ""
         salary_text = f"💰 {safe_salary}" if safe_salary else ""
@@ -185,44 +190,31 @@ def send_custom_alerts():
           )
           AND NOT EXISTS (
             SELECT 1 FROM users u
-            WHERE u.email = subscribers.email
+            WHERE u.id = subscribers.user_id
               AND u.email_notifications_enabled = FALSE
           )
           AND (
-            (frequency = 'daily' AND (last_sent_at IS NULL OR last_sent_at < NOW() - INTERVAL '23 hours'))
+            (frequency = 'daily' AND (alert_last_sent_at IS NULL OR alert_last_sent_at < DATE_SUB(NOW(), INTERVAL 23 HOUR)))
             OR
-            (frequency = 'weekly' AND (last_sent_at IS NULL OR last_sent_at < NOW() - INTERVAL '6 days'))
+            (frequency = 'weekly' AND (alert_last_sent_at IS NULL OR alert_last_sent_at < DATE_SUB(NOW(), INTERVAL 6 DAY)))
           )
     """)
     subscribers = cur.fetchall()
 
     if not subscribers:
-        print("💤 No hay suscriptores registrados.")
+        print("💤 No hay suscriptores pendientes de alerta personalizada.")
         conn.close()
         return
 
     print(f"👥 Procesando {len(subscribers)} suscriptores...")
 
-    # 3. Iniciar sesión SMTP
-    if not EMAIL_USER or not EMAIL_PASSWORD:
-        print("❌ Error: EMAIL_USER o EMAIL_PASSWORD no configurados en .env")
-        conn.close()
-        return
-
+    # 3. Inicializar transporte unificado (Resend + fallback SMTP por micro-lotes)
+    transport = EmailTransportClient(batch_size=50, conn=conn, cur=cur)
     try:
-        import ssl
-        ssl_ctx = ssl.create_default_context()
-        smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com")
-        smtp_port = int(os.getenv("SMTP_PORT", "587"))
-        if smtp_port == 465:
-            server = smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=30, context=ssl_ctx)
-        else:
-            server = smtplib.SMTP(smtp_host, smtp_port, timeout=30)
-            server.starttls(context=ssl_ctx)
-        server.login(EMAIL_USER, EMAIL_PASSWORD)
-        print(f"✅ Login en SMTP ({smtp_host}:{smtp_port}) correcto.")
+        transport.ensure_ready()
+        print("✅ Transporte de correo inicializado correctamente.")
     except Exception as e:
-        print(f"❌ Error de login SMTP: {e}")
+        print(f"❌ Error de configuración de correo: {e}")
         conn.close()
         return
 
@@ -275,34 +267,30 @@ def send_custom_alerts():
             subject = f"⚡ {job_count} nueva{'s' if job_count != 1 else ''} oferta{'s' if job_count != 1 else ''} de empleo IT para ti"
             unsubscribe_link = generate_unsubscribe_link(email)
 
-            from logic.legal import sanitize_header
-            msg = MIMEMultipart()
-            msg['From'] = f"Portal Trabajo IT <{EMAIL_USER}>"
-            msg['To'] = email
-            msg['Subject'] = sanitize_header(subject)
-            # Cabeceras obligatorias RFC 8058 / Google & Yahoo One-Click Unsubscribe (HTTPS + mailto)
-            msg['List-Unsubscribe'] = f"<{unsubscribe_link}>, <mailto:contacto@portalempleoit.com?subject=unsubscribe>"
-            msg['List-Unsubscribe-Post'] = "List-Unsubscribe=One-Click"
-            msg.attach(MIMEText(html_body, 'html'))
+            delivered = transport.send(
+                to_email=email,
+                subject=subject,
+                html_body=html_body,
+                unsubscribe_url=unsubscribe_link,
+            )
 
-            server.send_message(msg)
-            
-            # Actualizar last_sent_at
-            cur.execute("""
-                UPDATE subscribers
-                SET last_sent_at = %s
-                WHERE email = %s
-            """, (datetime.now(), email))
-            conn.commit()
-            
-            success_count += 1
-            print(f"  ✅ Enviado a: {mask_email(email)} ({job_count} ofertas)")
+            if delivered:
+                cur.execute("""
+                    UPDATE subscribers
+                    SET alert_last_sent_at = NOW(), last_sent_at = NOW()
+                    WHERE email = %s
+                """, (email,))
+                conn.commit()
+                success_count += 1
+                print(f"  ✅ Enviado a: {mask_email(email)} ({job_count} ofertas)")
+            else:
+                error_count += 1
 
         except Exception as e:
             error_count += 1
             print(f"  ⚠️ Error enviando a {mask_email(email)}: {e}")
 
-    server.quit()
+    transport.close()
     conn.close()
     print(f"\n🎉 Alertas completadas: {success_count} enviados, {skip_count} sin novedades, {error_count} errores.")
 

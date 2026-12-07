@@ -222,7 +222,7 @@ class SecThreatwatchAgent(SecLegalAgent):
     def _list_repo_files(self) -> list[Path]:
         if (REPO_DIR / ".git").exists():
             res = subprocess.run(
-                ["git", "-C", str(REPO_DIR), "ls-files"],
+                ["git", "-C", str(REPO_DIR), "-c", f"safe.directory={REPO_DIR}", "ls-files"],
                 capture_output=True,
                 text=True,
                 timeout=20,
@@ -271,22 +271,47 @@ class SecThreatwatchAgent(SecLegalAgent):
 
         if (REPO_DIR / ".git").exists():
             diff_res = subprocess.run(
-                ["git", "-C", str(REPO_DIR), "log", "-p", "--since=48.hours", "--no-color"],
+                [
+                    "git",
+                    "-C",
+                    str(REPO_DIR),
+                    "-c",
+                    f"safe.directory={REPO_DIR}",
+                    "log",
+                    "-p",
+                    "--since=48.hours",
+                    "--no-color",
+                    "--",
+                    ".",
+                    ":(exclude)frontend/package-lock.json",
+                ],
                 capture_output=True,
                 text=True,
                 timeout=25,
                 check=False,
             )
-            if diff_res.returncode == 0 and diff_res.stdout:
+            if diff_res.returncode != 0:
+                findings.append(
+                    Finding(
+                        check_id="git_log_scan_failed",
+                        target="git_log_48h",
+                        severity="warn",
+                        complexity="low",
+                        title=f"No se pudo inspeccionar historial git 48h (exit={diff_res.returncode})",
+                        details={"stderr": (diff_res.stderr or "")[:200]},
+                        remediation="Verificar permisos / safe.directory de git en el servidor.",
+                    )
+                )
+            elif diff_res.stdout:
                 added_lines = [
                     ln[1:]
-                    for ln in diff_res.stdout[:204_800].splitlines()
+                    for ln in diff_res.stdout.splitlines()
                     if ln.startswith("+") and not ln.startswith("+++")
                 ]
                 if added_lines:
                     findings.extend(scan_text_for_secrets("git_log_48h", "\n".join(added_lines)))
 
-        return findings, {"repo_secret_leak", "repo_tracked_env"}
+        return findings, {"repo_secret_leak", "repo_tracked_env", "git_log_scan_failed"}
 
     def _check_auth_bruteforce(self, context: AgentContext) -> tuple[list[Finding], set[str]]:
         findings: list[Finding] = []

@@ -53,6 +53,15 @@ export async function POST(request: Request) {
       productDesc = 'Datos históricos completos, segmentación tecnológica específica de tu competencia e informes de contratación en España (+21% IVA aplicable).';
     }
 
+    const b2bTaxRateId = (process.env.STRIPE_B2B_TAX_RATE_ID || '').trim();
+    if (selectedType === 'enterprise' && process.env.NODE_ENV === 'production' && process.env.STRIPE_AUTOMATIC_TAX !== 'true' && !b2bTaxRateId) {
+      console.error('[TAX] Configuración fiscal B2B incompleta para informe Enterprise.');
+      return NextResponse.json(
+        { error: 'Pasarela B2B temporalmente indisponible por configuración fiscal pendiente.' },
+        { status: 503 }
+      );
+    }
+
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
       customer_email: cleanEmail,
@@ -72,6 +81,7 @@ export async function POST(request: Request) {
             unit_amount: unitAmount,
           },
           quantity: 1,
+          ...(selectedType === 'enterprise' && process.env.STRIPE_AUTOMATIC_TAX !== 'true' && b2bTaxRateId ? { tax_rates: [b2bTaxRateId] } : {}),
         },
       ],
       mode: 'payment',

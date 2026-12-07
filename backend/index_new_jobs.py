@@ -70,6 +70,15 @@ def index_new_jobs():
             seen_urls.add(u)
             indexnow_urls.append(u)
 
+    _CATEGORY_SLUG_MAP = {
+        "Backend": "backend",
+        "Frontend": "frontend",
+        "Data & AI": "data",
+        "Cloud & DevOps": "cloud",
+        "Mobile": "mobile",
+        "Otros": "informatica-tecnologia",
+    }
+
     # Pre-construir URLs para IndexNow (ofertas + hubs afectados + tendencias/news)
     for job in jobs:
         job_id, title, title_es, location, company, category = job
@@ -77,7 +86,8 @@ def index_new_jobs():
         if company:
             _add_indexnow(f"{frontend_url}/empresas/{slugify(company)}")
         if category:
-            _add_indexnow(f"{frontend_url}/empleos/{slugify(category)}")
+            cat_slug = _CATEGORY_SLUG_MAP.get(category) or slugify(category)
+            _add_indexnow(f"{frontend_url}/trabajos/{cat_slug}")
 
     _add_indexnow(f"{frontend_url}/tendencias")
     _add_indexnow(f"{frontend_url}/sitemap-news.xml")

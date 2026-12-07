@@ -1,21 +1,20 @@
 import React from 'react';
-import pool from "@/lib/db";
-import AdBanner from "@/components/AdBanner";
-import StickyDesktopAd from "@/components/StickyDesktopAd";
-import Breadcrumbs from "@/components/Breadcrumbs";
-import Link from "next/link";
-import { Metadata } from "next";
-import { BASE_URL } from "@/lib/constants";
-import CompareClientHelper from './CompareClientHelper';
+import pool from '@/lib/db';
+import AdBanner from '@/components/AdBanner';
+import StickyDesktopAd from '@/components/StickyDesktopAd';
+import Breadcrumbs from '@/components/Breadcrumbs';
+import { Metadata } from 'next';
+import { BASE_URL } from '@/lib/constants';
+import CompareClientHelper, { CompareJob } from './CompareClientHelper';
 
-export const revalidate = 3600; // Cache de 1 hora — los datos de comparación son estables
+export const dynamic = 'force-dynamic';
 
 type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
 
-export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
-  const title = 'Comparador de Ofertas de Empleo IT | Portal Trabajo IT';
+export async function generateMetadata(): Promise<Metadata> {
+  const title = 'Comparador de Ofertas de Empleo IT';
   const description = 'Compara características clave de múltiples ofertas de empleo tecnológico en España lado a lado de forma interactiva.';
 
   return {
@@ -23,35 +22,40 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     description,
     alternates: {
       canonical: `${BASE_URL}/comparar-ofertas`,
-    }
+    },
   };
 }
 
 export default async function CompararOfertasPage({ searchParams }: Props) {
   const resolvedSearchParams = await searchParams;
-  const idsParam = resolvedSearchParams.ids as string || '';
+  const idsParam = typeof resolvedSearchParams.ids === 'string' ? resolvedSearchParams.ids : '';
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
   const queryParam = isEnglish ? '?lang=en' : '';
 
   const idList = idsParam
-    ? idsParam.split(',').map(id => id.trim()).filter(Boolean)
+    ? idsParam
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean)
+        .slice(0, 3)
     : [];
 
-  let jobs: any[] = [];
-  
+  let jobs: CompareJob[] = [];
+
   if (idList.length > 0) {
     try {
       const placeholders = idList.map((_, i) => `$${i + 1}`).join(',');
       const res = await pool.query(
-        `SELECT id, title, company, location, salary, description_snippet, category, created_at 
-         FROM jobs 
+        `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency,
+                description_snippet, description_snippet_es, category, created_at, is_active
+         FROM jobs
          WHERE id IN (${placeholders})`,
         idList
       );
-      jobs = res.rows || [];
+      jobs = (res.rows || []) as CompareJob[];
     } catch (e) {
-      console.error("Error retrieving compared jobs:", e);
+      console.error('Error retrieving compared jobs:', e);
     }
   }
 
@@ -68,7 +72,7 @@ export default async function CompararOfertasPage({ searchParams }: Props) {
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
               EVALUACIÓN LADO A LADO
             </span>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               Comparador de ofertas de empleo
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
@@ -81,23 +85,9 @@ export default async function CompararOfertasPage({ searchParams }: Props) {
       <div className="wrap py-8 space-y-8">
         <AdBanner variant="inline" />
 
-        {jobs.length === 0 ? (
-          <div className="ledger-card p-12 text-center max-w-xl mx-auto space-y-4">
-            <h2 className="text-[20px] font-medium text-[var(--text-primary)] m-0">Tu comparador está vacío</h2>
-            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed m-0">
-              Explora las ofertas de empleo en el buscador y pulsa el botón de comparar en cualquier tarjeta para añadirla aquí (hasta 3 ofertas).
-            </p>
-            <div className="pt-2">
-              <Link href="/trabajos/informatica-tecnologia" className="btn-primary text-[14px]">
-                Buscar ofertas de empleo →
-              </Link>
-            </div>
-          </div>
-        ) : (
-          <div className="ledger-card p-6 overflow-hidden">
-            <CompareClientHelper jobs={jobs} queryParam={queryParam} />
-          </div>
-        )}
+        <div className="ledger-card p-6 overflow-hidden">
+          <CompareClientHelper jobs={jobs} queryParam={queryParam} />
+        </div>
 
         <AdBanner variant="multiplex" />
       </div>

@@ -130,7 +130,14 @@ export default async function RootLayout({
   const currentPathname = reqHeaders.get("x-pathname") || "";
   const isAdminPath = currentPathname.startsWith("/admin");
   const acceptLang = (reqHeaders.get("accept-language") || "").toLowerCase();
-  const systemLang: "es" | "en" = acceptLang.split(",")[0]?.trim().startsWith("en") ? "en" : "es";
+  const localeFromPath: "es" | "en" | "ca" | "eu" | null = currentPathname === "/en" || currentPathname.startsWith("/en/")
+    ? "en"
+    : currentPathname === "/ca" || currentPathname.startsWith("/ca/")
+      ? "ca"
+      : currentPathname === "/eu" || currentPathname.startsWith("/eu/")
+        ? "eu"
+        : null;
+  const systemLang: "es" | "en" | "ca" | "eu" = localeFromPath ?? (acceptLang.split(",")[0]?.trim().startsWith("en") ? "en" : "es");
   const adsenseClientId = process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || "";
   const onesignalAppId = process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID || "";
   const gaMeasurementId = process.env.NEXT_PUBLIC_GA_ID || "";
@@ -145,13 +152,8 @@ export default async function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable}`}
     >
       <head>
-        <meta name="impact-site-verification" content="2348664d-36c1-45a5-8a74-a2dd472c4343" />
         <meta name="page-type" content="portal" />
         <meta name="site-kind" content="software" />
-        {/* Preconexión y dns-prefetch respetuosos con privacidad (solo fuentes tipográficas estables) */}
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link rel="dns-prefetch" href="https://fonts.googleapis.com" />
 
         {/* Google Consent Mode v2 por defecto denegado (omitido en /admin/* por SEC-2026-050) */}
         {!isAdminPath && (
@@ -252,7 +254,7 @@ export default async function RootLayout({
                     if (saved) {
                       var parsed = JSON.parse(saved);
                       var maxAgeMs = 365 * 24 * 60 * 60 * 1000;
-                      if (!parsed || typeof parsed !== 'object' || (parsed.updatedAt && (Date.now() - parsed.updatedAt > maxAgeMs))) {
+                      if (!parsed || typeof parsed !== 'object' || typeof parsed.updatedAt !== 'number' || parsed.updatedAt <= 0 || (Date.now() - parsed.updatedAt > maxAgeMs)) {
                         return { analytics: false, advertising: false, notifications: false };
                       }
                       return {
@@ -364,8 +366,8 @@ export default async function RootLayout({
                   setTimeout(loadAdSense, 2000);
                 }
 
-                // Carga de OneSignal: solo si existe consentimiento explícito en cookies_consent Y permiso en el navegador (LEG-023)
-                if ((consent.notifications || consent.analytics) && typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+                // Carga de OneSignal: solo si existe consentimiento explícito para notificaciones Y permiso en el navegador (ADM-025)
+                if (consent.notifications && typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
                   setTimeout(loadOneSignal, 2000);
                 }
 
@@ -378,20 +380,20 @@ export default async function RootLayout({
                     if (event.detail.advertising) {
                       loadAdSense();
                     }
-                    if ((event.detail.notifications || event.detail.analytics) && typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+                    if (event.detail.notifications && typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
                       loadOneSignal();
                     }
                   }
                 });
               })();
             `
-          }}
-        />
+            }}
+          />
         )}
       </head>
       <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased min-h-dvh flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-[var(--accent-tint)] selection:text-[var(--accent-primary)] transition-colors duration-200`}>
         <Suspense fallback={<div className="fixed top-0 inset-x-0 z-40 h-[var(--nav-total)] pt-[var(--safe-top)] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]" />}>
-          <Header defaultLang={systemLang} />
+          <Header defaultLang={systemLang === "en" ? "en" : "es"} />
         </Suspense>
         <div id="top" className="flex-grow pt-[var(--nav-total)]">
           {children}

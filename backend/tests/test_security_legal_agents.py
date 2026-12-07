@@ -362,8 +362,8 @@ class TestSecurityLegalAgents(unittest.TestCase):
         self.assertGreaterEqual(len(non_none), 8)
         for q in non_none:
             self.assertTrue(q.startswith("SELECT COUNT(*) FROM "))
-        # La primera tarea es INSERT INTO email_tracking_daily -> debe omitirse
-        self.assertIsNone(converted[0])
+        # Sentencias no-DELETE (ej. INSERT/UPDATE) deben omitirse
+        self.assertIsNone(delete_sql_to_count_sql("INSERT INTO email_tracking_daily (day) VALUES (CURDATE())"))
 
     def test_ss_parsing(self):
         sample_ss = (

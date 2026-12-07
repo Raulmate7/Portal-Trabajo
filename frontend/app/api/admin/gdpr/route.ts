@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import pool from '@/lib/db';
 import { requireAdminSession, recordAdminAuditLog } from '@/lib/adminAuth';
 import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
@@ -92,14 +93,35 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, error: 'reportId inválido.' }, { status: 400 });
       }
 
-      if (decision === 'resolved_hidden') {
-        const repRes = await client.query('SELECT review_id FROM review_reports WHERE id = $1 LIMIT 1', [reportId]);
-        const reviewId = repRes.rows?.[0]?.review_id;
-        if (reviewId) {
-          await client.query('UPDATE company_reviews SET is_hidden = TRUE WHERE id = $1', [reviewId]).catch(() => {});
-        }
+      const repRes = await client.query(
+        'SELECT review_id, company_slug FROM review_reports WHERE id = $1 LIMIT 1',
+        [reportId]
+      );
+      if (!repRes.rows || repRes.rows.length === 0) {
+        return NextResponse.json({ success: false, error: 'Reporte no encontrado.' }, { status: 404 });
       }
-      await client.query('UPDATE review_reports SET status = $1 WHERE id = $2', [decision, reportId]).catch(() => {});
+
+      const reviewId = repRes.rows[0]?.review_id;
+      const companySlug = String(repRes.rows[0]?.company_slug || '').trim();
+
+      if (decision === 'resolved_hidden' && reviewId) {
+        await client.query('UPDATE company_reviews SET is_hidden = TRUE WHERE id = $1', [reviewId]);
+      }
+      await client.query('UPDATE review_reports SET status = $1 WHERE id = $2', [decision, reportId]);
+
+      if (companySlug) {
+        revalidatePath(`/empresas/${companySlug}`);
+        revalidatePath('/empresas');
+        revalidatePath('/ranking-empresas-it');
+      }
+
+      await recordAdminAuditLog({
+        eventType: 'gdpr_report_resolved',
+        clientIp: getClientIp(request),
+        userAgent: request.headers.get('user-agent'),
+        success: true,
+        details: `Reporte #${reportId} resuelto (${decision})`,
+      });
 
       return NextResponse.json({ success: true, status: decision });
     }

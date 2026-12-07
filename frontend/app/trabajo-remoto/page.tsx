@@ -5,7 +5,7 @@ import PushSubscribe from "@/components/PushSubscribe";
 import AdBanner from "@/components/AdBanner";
 import Link from "next/link";
 import { Metadata } from "next";
-import { BASE_URL , safeJsonLdString } from "@/lib/constants";
+import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +46,7 @@ async function getRemoteStats() {
       WHERE is_active = TRUE 
         AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%')
     `);
-    
+
     // Calcular salario medio en remoto
     const salaryRes = await client.query(`
       SELECT AVG((salary_min + salary_max) / 2) as avg_sal
@@ -58,7 +58,7 @@ async function getRemoteStats() {
         AND salary_min >= 15000
         AND salary_max <= 150000
     `);
-    
+
     const count = parseInt(totalRes.rows[0]?.count || '0', 10);
     const avgSalary = salaryRes.rows[0]?.avg_sal ? Math.round(parseFloat(salaryRes.rows[0].avg_sal)) : null;
 
@@ -84,7 +84,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const hasNextPage = page * 30 < stats.total;
 
   const metadata: Metadata = {
-    title: `Trabajo Remoto IT y Programación en España${isPaged ? ` - Página ${page}` : ''} [2026] | Portal Trabajo IT`,
+    title: `Trabajo Remoto IT y Programación en España${isPaged ? ` - Página ${page}` : ''} [2026]`,
     description: `Encuentra las mejores ofertas de empleo 100% remoto para desarrolladores y profesionales tech. Trabaja desde casa en React, Python, Java, DevOps y más.${isPaged ? ` (Página ${page})` : ''}`,
     alternates: {
       canonical: `${BASE_URL}/trabajo-remoto`,
@@ -170,13 +170,13 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
     <div className="min-h-screen bg-gray-50 font-sans">
       {prevUrl && <link rel="prev" href={prevUrl} />}
       {nextUrl && <link rel="next" href={nextUrl} />}
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(howToJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(howToJsonLd) }}
       />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }}
       />
 
       {/* Operate Header */}
@@ -287,13 +287,13 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
       {/* Main Content Layout */}
       <div className="wrap py-8 border-t border-[var(--border-subtle)]">
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-          
+
           {/* Resultados de Ofertas */}
           <div className="lg:col-span-3 space-y-4">
             <h3 className="text-xl font-medium text-[var(--text-primary)] mb-6">
               Ofertas de Teletrabajo IT Recientes
             </h3>
-            
+
             {jobs && jobs.length > 0 ? (
               <>
                 <div className="space-y-4">
@@ -342,10 +342,10 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
           <aside className="lg:col-span-1 space-y-6">
             {/* Formulario de Suscripción preconfigurado con Remoto */}
             <SubscribeForm location="Remoto" defaultLocation="remoto" />
-            
+
             {/* Push Notifications */}
             <PushSubscribe />
-            
+
             <div className="lg:sticky lg:top-24">
               {/* Banner de afiliado / cursos */}
               <AdBanner variant="sidebar" />

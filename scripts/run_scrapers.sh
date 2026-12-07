@@ -1,17 +1,23 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # ==============================================================================
-# SCRIPT DE RECOLECCIÓN DIARIA DE EMPLEO (PORTAL TRABAJO IT)
+# SCRIPT MANUAL DE RECOLECCIÓN DE EMPLEO (PORTAL TRABAJO IT)
+# Nota: En producción, portal-agents.service ejecuta `scout` automáticamente.
+# Este wrapper delega en el mismo agente aislado con credenciales portal_agents.
 # ==============================================================================
-set -e
+set -euo pipefail
 
 DIR="/var/www/proyecto_empleo/backend"
 cd "$DIR"
 
+if [ -r /etc/proyecto_empleo/agents_db.env ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . /etc/proyecto_empleo/agents_db.env
+  set +a
+fi
+
 echo "=========================================================="
-echo "🕒 [$(date)] Iniciando ejecución de scrapers..."
-
-# Ejecutar el agregador principal
-./venv/bin/python3 run_all.py
-
-echo "✅ [$(date)] Proceso de agregación finalizado con éxito."
+echo "🕒 [$(date)] Lanzando agente scout vía agents.cli..."
+./venv/bin/python3 -m agents.cli --run scout --trigger manual_admin
+echo "✅ [$(date)] Agente scout finalizado con éxito."
 echo "=========================================================="

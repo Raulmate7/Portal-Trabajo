@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { revalidatePath, revalidateTag } from 'next/cache';
 import pool from '@/lib/db';
 import { verifyAdminSessionTokenAsync, recordAdminAuditLog } from '@/lib/adminAuth';
+import { moderateAdminJob } from '@/lib/adminJobModeration';
 import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import { cleanupResolvedTelegramMessages } from '@/lib/telegramAdmin';
@@ -113,72 +113,21 @@ export async function POST(req: NextRequest) {
         if (!/^[a-zA-Z0-9_-]{1,255}$/.test(jobId)) {
           return NextResponse.json({ error: 'jobId inválido' }, { status: 400 });
         }
-        if (action === 'approve_job') {
-          const upd = await client.query(
-            `UPDATE jobs
-             SET is_active = TRUE,
-                 moderation_status = 'manual_approved',
-                 moderation_notes = 'Aprobada desde /admin/oficina'
-             WHERE id = $1 AND moderation_status IN ('pending_ai', 'flagged_ai')`,
-            [jobId]
-          );
-          if (!upd.rowCount || upd.rowCount < 1) {
-            return NextResponse.json({ error: 'La oferta no existe o ya fue moderada.' }, { status: 409 });
-          }
-          const evIdsRes = await client.query(
-            `SELECT id FROM agent_events
-             WHERE event_type = 'offer_flagged_ai' AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = $1`,
-            [jobId]
-          );
-          const evIds = (evIdsRes.rows || []).map((r: Record<string, unknown>) => Number(r.id)).filter(Boolean);
-          await client.query(
-            `UPDATE agent_events SET review_status = 'approved'
-             WHERE event_type = 'offer_flagged_ai' AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = $1`,
-            [jobId]
-          );
-          await cleanupResolvedTelegramMessages(client, evIds);
-          revalidatePath('/');
-          revalidatePath('/trabajos/informatica-tecnologia');
-          revalidatePath('/sitemaps/jobs-today.xml');
-          try {
-            revalidateTag('jobs:list');
-          } catch {}
-        } else {
-          const upd = await client.query(
-            `UPDATE jobs
-             SET is_active = FALSE,
-                 moderation_status = 'manual_rejected',
-                 moderation_notes = 'Descartada desde /admin/oficina'
-             WHERE id = $1 AND moderation_status IN ('pending_ai', 'flagged_ai')`,
-            [jobId]
-          );
-          if (!upd.rowCount || upd.rowCount < 1) {
-            return NextResponse.json({ error: 'La oferta no existe o ya fue moderada.' }, { status: 409 });
-          }
-          const evIdsRes = await client.query(
-            `SELECT id FROM agent_events
-             WHERE event_type = 'offer_flagged_ai' AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = $1`,
-            [jobId]
-          );
-          const evIds = (evIdsRes.rows || []).map((r: Record<string, unknown>) => Number(r.id)).filter(Boolean);
-          await client.query(
-            `UPDATE agent_events SET review_status = 'rejected'
-             WHERE event_type = 'offer_flagged_ai' AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.job_id')) = $1`,
-            [jobId]
-          );
-          await cleanupResolvedTelegramMessages(client, evIds);
-        }
-        await recordAdminAuditLog({
-          eventType: action === 'approve_job' ? 'job_approved' : 'job_rejected',
-          clientIp: ip,
+        const modAction = action === 'approve_job' ? 'approve' : 'reject';
+        const outcome = await moderateAdminJob({
+          client,
+          jobId,
+          action: modAction,
+          moderationNote: modAction === 'approve' ? 'Aprobada desde /admin/oficina' : 'Descartada desde /admin/oficina',
+          allowAnyStatus: false,
+          ip,
           userAgent: req.headers.get('user-agent'),
-          success: true,
-          details: `oficina ${action} job_id=${jobId}`,
+          auditPrefix: 'oficina',
         });
-        return NextResponse.json({
-          ok: true,
-          message: action === 'approve_job' ? 'Oferta aprobada y publicada.' : 'Oferta descartada.',
-        });
+        if (!outcome.ok) {
+          return NextResponse.json({ error: outcome.error }, { status: outcome.status });
+        }
+        return NextResponse.json({ ok: true, message: outcome.message });
       }
 
       if (action === 'resolve_event') {

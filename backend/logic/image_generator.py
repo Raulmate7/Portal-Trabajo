@@ -1,5 +1,6 @@
 import os
 from PIL import Image, ImageDraw, ImageFont
+from logic.runtime_paths import get_runtime_dir
 
 def draw_gradient(draw, width, height, color1, color2):
     """Dibuja un gradiente vertical de color1 a color2."""
@@ -37,10 +38,15 @@ def wrap_text(text, font, max_width):
         
     return lines
 
-def generate_job_card(title, company, location, salary=None, output_path="card.jpg"):
+def generate_job_card(title, company, location, salary=None, output_path=None):
     """
-    Genera una imagen de tarjeta de oferta de 1200x630 píxeles.
+    Genera una imagen de tarjeta de oferta de 1200x630 píxeles en runtime dir si no se especifica ruta absoluta.
     """
+    if not output_path:
+        output_path = os.path.join(get_runtime_dir("cards"), "card.jpg")
+    elif not os.path.isabs(output_path) and os.path.dirname(output_path) == "":
+        output_path = os.path.join(get_runtime_dir("cards"), output_path)
+    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     width, height = 1200, 630
     
     # 1. Crear lienzo de imagen base (RGB)
@@ -131,7 +137,7 @@ def generate_job_card(title, company, location, salary=None, output_path="card.j
     draw.rounded_rectangle([btn_x1, btn_y1, btn_x2, btn_y2], radius=8, fill=(79, 70, 229)) # Indigo-600
     
     # Texto del botón
-    btn_text = "Postularse en portalempleoit.es"
+    btn_text = "Postularse en portalempleoit.com"
     # Centrar texto en el botón
     bbox_btn = font_footer.getbbox(btn_text)
     btn_w = bbox_btn[2] - bbox_btn[0]
@@ -144,13 +150,14 @@ def generate_job_card(title, company, location, salary=None, output_path="card.j
     # 10. Guardar la imagen
     img.save(output_path, "JPEG", quality=85, optimize=True)
     print(f"📸 Tarjeta generada con éxito y guardada en {output_path}")
+    return output_path
 
 if __name__ == "__main__":
-    # Test rápido de generación
+    # Test rápido de generación en directorio runtime (fuera del árbol Git)
     generate_job_card(
         title="Senior React Developer (Teletrabajo 100%) con inglés fluido",
         company="Stark Industries Europe",
         location="Remoto (España)",
         salary="45.000€ - 55.000€ brutos/año",
-        output_path="test_card.png"
+        output_path=os.path.join(get_runtime_dir("cards"), "test_card.jpg"),
     )

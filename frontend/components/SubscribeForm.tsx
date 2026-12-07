@@ -71,20 +71,6 @@ export default function SubscribeForm({
     }
   }, []);
 
-
-  useEffect(() => {
-    if (typeof document !== 'undefined') {
-      const cookies = document.cookie.split(';');
-      const refCookie = cookies.find(c => c.trim().startsWith('referrer_email='));
-      if (refCookie) {
-        const val = refCookie.split('=')[1];
-        if (val) {
-          setReferredBy(decodeURIComponent(val));
-        }
-      }
-    }
-  }, []);
-
   async function handleSubmit(formData: FormData) {
     setStatus('loading');
     formData.append('pathname', pathname);
@@ -147,12 +133,12 @@ export default function SubscribeForm({
         <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)] shrink-0" aria-hidden="true" />
         <h3 className="font-semibold text-sm tracking-tight text-[var(--text-primary)]">{displayTitle}</h3>
       </div>
-      <p className="text-[var(--text-secondary)] text-xs mb-3 leading-relaxed">
+      <p className="text-[var(--text-secondary)] text-[13px] mb-3 leading-relaxed">
         {displaySubtitle}
       </p>
 
       {status === 'success' ? (
-        <div className="bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 p-2.5 rounded-lg text-xs text-center font-medium">
+        <div className="bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 p-2.5 rounded-lg text-[13px] text-center font-medium">
           {message}
         </div>
       ) : (
@@ -201,7 +187,7 @@ export default function SubscribeForm({
                             : [...prev, tech.value]
                         );
                       }}
-                      className={`font-mono text-[13px] px-2.5 py-1.5 min-h-[36px] rounded-[var(--r-sm)] border font-medium transition-colors cursor-pointer ${
+                      className={`font-mono text-[13px] px-3 py-1.5 min-h-[44px] rounded-[var(--r-sm)] border font-medium transition-colors cursor-pointer inline-flex items-center ${
                         selectedTech.includes(tech.value)
                           ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
                           : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--text-muted)]'
@@ -214,18 +200,24 @@ export default function SubscribeForm({
               </div>
 
               {/* Filtro remoto */}
-              <div className="flex items-center gap-2.5 min-h-[44px]">
+              <div className="flex items-center gap-1 min-h-[44px]">
                 <button
                   type="button"
+                  role="switch"
+                  aria-checked={remoteOnly}
                   onClick={() => setRemoteOnly(!remoteOnly)}
                   id="remote-toggle"
-                  className={`w-9 h-5 rounded-full border transition-colors relative cursor-pointer ${
-                    remoteOnly ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)]' : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
-                  }`}
+                  className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] -ml-1 cursor-pointer"
                 >
-                  <span className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-xs transition-all ${remoteOnly ? 'left-4' : 'left-0.5'}`} />
+                  <span
+                    className={`w-9 h-5 rounded-full border transition-colors relative block ${
+                      remoteOnly ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)]' : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    <span className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-xs transition-all ${remoteOnly ? 'left-4' : 'left-0.5'}`} />
+                  </span>
                 </button>
-                <label htmlFor="remote-toggle" className="text-[13px] text-[var(--text-secondary)] cursor-pointer">Solo remoto</label>
+                <label htmlFor="remote-toggle" className="text-[13px] text-[var(--text-secondary)] cursor-pointer py-2">Solo remoto</label>
               </div>
 
               {/* Lógica de filtrado */}
@@ -237,7 +229,7 @@ export default function SubscribeForm({
                       key={op}
                       type="button"
                       onClick={() => setOperator(op as 'OR' | 'AND')}
-                      className={`flex-1 min-h-[40px] text-[13px] rounded-[var(--r-sm)] border font-medium transition-colors cursor-pointer ${
+                      className={`flex-1 min-h-[44px] text-[13px] rounded-[var(--r-sm)] border font-medium transition-colors cursor-pointer ${
                         operator === op
                           ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
                           : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--text-muted)]'
@@ -258,7 +250,7 @@ export default function SubscribeForm({
                       key={f}
                       type="button"
                       onClick={() => setFrequency(f as 'daily' | 'weekly')}
-                      className={`flex-1 min-h-[40px] text-[13px] rounded-[var(--r-sm)] border font-medium transition-colors cursor-pointer ${
+                      className={`flex-1 min-h-[44px] text-[13px] rounded-[var(--r-sm)] border font-medium transition-colors cursor-pointer ${
                         frequency === f
                           ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
                           : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--text-muted)]'
@@ -289,7 +281,7 @@ export default function SubscribeForm({
           </button>
 
           {status === 'error' && (
-            <p className="text-rose-500 text-xs text-center mt-1">{message}</p>
+            <p className="text-rose-500 text-[13px] text-center mt-1">{message}</p>
           )}
         </form>
       )}

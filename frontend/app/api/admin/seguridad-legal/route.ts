@@ -4,6 +4,7 @@ import pool from '@/lib/db';
 import { verifyAdminSessionTokenAsync } from '@/lib/adminAuth';
 import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
+import { escapeLikePattern } from '@/lib/sqlUtils';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,24 +31,82 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
+    const sp = req.nextUrl.searchParams;
+    const q = (sp.get('q') || '').trim().slice(0, 100);
+    const domain = sp.get('domain') || 'all';
+    const status = sp.get('status') || 'all';
+    const severity = sp.get('severity') || 'all';
+    const agent = sp.get('agent') || 'all';
+    const page = Math.max(1, parseInt(sp.get('page') || '1', 10) || 1);
+    const limit = Math.min(200, Math.max(10, parseInt(sp.get('limit') || '100', 10) || 100));
+    const offset = (page - 1) * limit;
+
+    const whereParts: string[] = [];
+    const params: any[] = [];
+    let idx = 1;
+
+    if (domain === 'security' || domain === 'legal') {
+      whereParts.push(`domain = $${idx++}`);
+      params.push(domain);
+    }
+    if (['open', 'resolved', 'accepted_risk', 'false_positive'].includes(status)) {
+      whereParts.push(`status = $${idx++}`);
+      params.push(status);
+    }
+    if (['critical', 'high', 'medium', 'low', 'info'].includes(severity)) {
+      whereParts.push(`severity = $${idx++}`);
+      params.push(severity);
+    }
+    if (agent !== 'all' && agent.length <= 50) {
+      whereParts.push(`agent_key = $${idx++}`);
+      params.push(agent);
+    }
+    if (q) {
+      const pattern = `%${escapeLikePattern(q)}%`;
+      whereParts.push(
+        `(LOWER(title) LIKE LOWER($${idx}) ESCAPE '\\\\' OR LOWER(target) LIKE LOWER($${idx + 1}) ESCAPE '\\\\' OR LOWER(check_id) LIKE LOWER($${idx + 2}) ESCAPE '\\\\')`
+      );
+      params.push(pattern, pattern, pattern);
+      idx += 3;
+    }
+
+    const whereSql = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
+
     const client = await pool.connect();
     try {
-      const [rowsRes, countsRes] = await Promise.all([
+      const [rowsRes, totalRes, countsRes, reportsRes] = await Promise.all([
         client.query(
           `SELECT id, fingerprint, agent_key, domain, check_id, target, severity, complexity,
                   status, title, details_json, remediation, occurrences, first_seen_at,
                   last_seen_at, resolved_at, resolution_note
            FROM security_legal_findings
+           ${whereSql}
            ORDER BY FIELD(severity, 'critical', 'high', 'medium', 'low', 'info'), last_seen_at DESC
-           LIMIT 500`
+           LIMIT $${idx} OFFSET $${idx + 1}`,
+          [...params, limit, offset]
         ),
+        client.query(`SELECT COUNT(*) AS cnt FROM security_legal_findings ${whereSql}`, params),
         client.query(
           `SELECT severity, COUNT(*) AS cnt
            FROM security_legal_findings
            WHERE status = 'open'
            GROUP BY severity`
         ),
+        client
+          .query(
+            `SELECT rr.id, rr.review_id, rr.company_slug, rr.reason, rr.status, rr.created_at,
+                    cr.rating, cr.review_text, cr.role
+             FROM review_reports rr
+             LEFT JOIN company_reviews cr ON cr.id = rr.review_id
+             WHERE rr.status = 'pendiente_moderacion'
+             ORDER BY rr.created_at DESC
+             LIMIT 50`
+          )
+          .catch(() => ({ rows: [] as any[] })),
       ]);
+
+      const total = Number(totalRes.rows?.[0]?.cnt || 0);
+      const totalPages = Math.max(1, Math.ceil(total / limit));
 
       const openCounts: Record<string, number> = {
         critical: 0,
@@ -83,10 +142,26 @@ export async function GET(req: NextRequest) {
         resolution_note: r.resolution_note ? String(r.resolution_note) : null,
       }));
 
+      const pendingReviewReports = (reportsRes.rows || []).map((r: any) => ({
+        id: Number(r.id),
+        review_id: r.review_id ? Number(r.review_id) : null,
+        company_slug: String(r.company_slug || ''),
+        reason: String(r.reason || ''),
+        status: String(r.status || ''),
+        created_at: r.created_at,
+        rating: r.rating != null ? Number(r.rating) : null,
+        review_text: r.review_text ? String(r.review_text) : null,
+        role: r.role ? String(r.role) : null,
+      }));
+
       return NextResponse.json({
         timestamp: new Date().toISOString(),
         openCounts,
         findings,
+        total,
+        page,
+        totalPages,
+        pendingReviewReports,
       });
     } finally {
       client.release();

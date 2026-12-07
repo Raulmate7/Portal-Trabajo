@@ -3,8 +3,10 @@ import AdBanner from '@/components/AdBanner';
 import Link from 'next/link';
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { COMPARE_LABELS as labelMap, COMPARE_CITY_KEYS as CITY_KEYS, ALL_COMPARE_SLUGS } from '@/lib/comparar';
+import { KNOWN_SECTOR_SLUGS } from '@/lib/sectorParser';
+import { extractAnnualSalaryEur } from '@/lib/salary';
 
 export const revalidate = 86400; // Cache 24h (ISR)
 
@@ -19,10 +21,13 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const parts = slug.split('-vs-');
-  if (parts.length !== 2) {
-    return { title: 'Comparativa de Tecnologías | Portal Trabajo IT' };
+  if (parts.length !== 2 || !labelMap[parts[0]] || !labelMap[parts[1]]) {
+    return {
+      title: 'Comparativa no encontrada',
+      robots: { index: false, follow: false },
+    };
   }
-  
+
   const tech1 = labelMap[parts[0]] || (parts[0].charAt(0).toUpperCase() + parts[0].slice(1));
   const tech2 = labelMap[parts[1]] || (parts[1].charAt(0).toUpperCase() + parts[1].slice(1));
 
@@ -61,71 +66,74 @@ async function getTechStats(techKey: string) {
   const isCity = CITY_KEYS.has(techKey);
   const client = await pool.connect();
   try {
-    const filterCondition = isCity
-      ? `(location LIKE $1 OR title LIKE $2 OR description_snippet LIKE $2)`
-      : `(title LIKE $1 OR description_snippet LIKE $2)`;
-      
-    const searchPattern = `%${techName}%`;
+    const modFilter = `(moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))`;
+    let filterCondition = '';
+    let filterParams: string[] = [];
+
+    if (isCity) {
+      filterCondition = `(location ILIKE $1 OR title ILIKE $2 OR description_snippet ILIKE $2)`;
+      filterParams = [`%${techName}%`, `%${techName}%`];
+    } else if (techKey === 'go') {
+      filterCondition = `(title REGEXP $1 OR description_snippet REGEXP $2)`;
+      filterParams = ['(^|[^a-zA-Z0-9])(go|golang)([^a-zA-Z0-9]|$)', '(^|[^a-zA-Z0-9])(go|golang)([^a-zA-Z0-9]|$)'];
+    } else if (techKey === 'java') {
+      filterCondition = `(title REGEXP $1 OR description_snippet REGEXP $2)`;
+      filterParams = ['(^|[^a-zA-Z0-9])java([^a-zA-Z0-9]|$)', '(^|[^a-zA-Z0-9])java([^a-zA-Z0-9]|$)'];
+    } else {
+      filterCondition = `(title ILIKE $1 OR description_snippet ILIKE $2)`;
+      filterParams = [`%${techName}%`, `%${techName}%`];
+    }
 
     // 1. Total active jobs
     const countRes = await client.query(
-      `SELECT COUNT(*) as count FROM jobs WHERE is_active = TRUE AND ${filterCondition}`,
-      [searchPattern, searchPattern]
+      `SELECT COUNT(*) as count FROM jobs WHERE is_active = TRUE AND ${modFilter} AND ${filterCondition}`,
+      filterParams
     );
     const count = parseInt(countRes.rows[0]?.count || '0', 10);
 
     // 2. Remote count
     const remoteRes = await client.query(
       `SELECT COUNT(*) as count FROM jobs 
-       WHERE is_active = TRUE 
+       WHERE is_active = TRUE
+         AND ${modFilter}
          AND ${filterCondition}
-         AND (location LIKE '%remoto%' OR location LIKE '%teletrabajo%' OR location LIKE '%remote%')`,
-      [searchPattern, searchPattern]
+         AND (location ILIKE '%remoto%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%remote%')`,
+      filterParams
     );
     const remoteCount = parseInt(remoteRes.rows[0]?.count || '0', 10);
     const remotePct = count > 0 ? Math.round((remoteCount / count) * 100) : 0;
 
     // 3. Average salary (fetch jobs with salary)
     const salaryRes = await client.query(
-      `SELECT salary FROM jobs 
-       WHERE is_active = TRUE 
+      `SELECT salary, salary_min, salary_max, salary_currency FROM jobs 
+       WHERE is_active = TRUE
+         AND ${modFilter}
          AND ${filterCondition}
-         AND salary IS NOT NULL AND salary != 'Consultar' AND salary != ''
+         AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
        LIMIT 150`,
-      [searchPattern, searchPattern]
+      filterParams
     );
-    
+
     const salaries: number[] = [];
     for (const row of salaryRes.rows) {
-      const salaryStr = (row.salary || '').toString();
-      const cleanStr = salaryStr.replace(/\./g, '').replace(/,/g, '.').replace(/\s/g, '');
-      const numbers = cleanStr.match(/\d+(\.\d+)?/g);
-      if (!numbers || numbers.length === 0) continue;
-      const parsedNums = numbers.map((n: string) => parseFloat(n)).filter((n: number) => !isNaN(n));
-      let val = 0;
-      if (parsedNums.length >= 2) {
-        val = (parsedNums[0] + parsedNums[1]) / 2;
-      } else if (parsedNums.length === 1) {
-        val = parsedNums[0];
-      }
-      if (val > 0 && val < 5000) val = val * 12;
-      if (val >= 15000 && val <= 150000) {
-        salaries.push(val);
-      }
+      const eur = extractAnnualSalaryEur(row, { minEur: 15000, maxEur: 180000 });
+      if (eur !== null) salaries.push(eur);
     }
-    
-    const averageSalary = salaries.length >= 3 
-      ? Math.round(salaries.reduce((sum, val) => sum + val, 0) / salaries.length) 
+
+    const averageSalary = salaries.length >= 3
+      ? Math.round(salaries.reduce((sum, val) => sum + val, 0) / salaries.length)
       : null;
 
     // 4. Highlighted companies
     const companiesRes = await client.query(
       `SELECT DISTINCT company FROM jobs 
-       WHERE is_active = TRUE 
+       WHERE is_active = TRUE
+         AND ${modFilter}
          AND ${filterCondition}
-         AND company IS NOT NULL AND company != 'Desconocida'
+         AND company IS NOT NULL
+         AND LOWER(TRIM(company)) NOT IN ('desconocida', 'startup', 'confidencial', 'confidential', 'n/a', 'unknown', 'empresa', '')
        LIMIT 4`,
-      [searchPattern, searchPattern]
+      filterParams
     );
     const companies = companiesRes.rows.map((row: any) => row.company);
 
@@ -140,14 +148,13 @@ async function getTechStats(techKey: string) {
 
   } catch (error) {
     console.error(`Error in getTechStats for ${techName}:`, error);
-    // Fallback baseline values in case of DB connection issues
     return {
       name: techName,
       key: techKey,
-      count: 150 + (techKey.charCodeAt(0) % 5) * 100,
-      remotePct: 35 + (techKey.charCodeAt(1) % 4) * 10,
-      averageSalary: 38000 + (techKey.charCodeAt(0) % 6) * 4000,
-      companies: ['Softtek', 'Indra', 'Capgemini']
+      count: 0,
+      remotePct: 0,
+      averageSalary: null,
+      companies: []
     };
   } finally {
     client.release();
@@ -157,8 +164,8 @@ async function getTechStats(techKey: string) {
 export default async function ComparisonPage({ params }: Props) {
   const { slug } = await params;
   const parts = slug.split('-vs-');
-  
-  if (parts.length !== 2) {
+
+  if (parts.length !== 2 || !labelMap[parts[0]] || !labelMap[parts[1]]) {
     notFound();
   }
 
@@ -176,16 +183,13 @@ export default async function ComparisonPage({ params }: Props) {
   const demandWinner = stats1.count > stats2.count ? name1 : name2;
   const remoteWinner = stats1.remotePct > stats2.remotePct ? name1 : name2;
 
-  // Textos editoriales dinámicos
-  const editorialIntro = `Analizamos a fondo las diferencias y similitudes en el mercado laboral entre **${name1}** y **${name2}** para ayudarte a decidir cuál de estas tecnologías aprender o en cuál especializarte en España en 2026.`;
-  
-  const salaryCompText = stats1.averageSalary && stats2.averageSalary
-    ? `En cuanto a salarios, **${salaryWinner}** lidera la remuneración promedio en nuestra base de datos. ${name1} ofrece un salario medio de **${stats1.averageSalary.toLocaleString('es-ES')}€**, mientras que ${name2} se sitúa en los **${stats2.averageSalary.toLocaleString('es-ES')}€** brutos anuales.`
-    : `Los datos salariales recopilados indican que ambas tecnologías ofrecen horquillas atractivas, habitualmente situadas por encima de los 35.000€ brutos anuales para perfiles con experiencia intermedia.`;
-
-  const demandCompText = `En términos de volumen de vacantes activas en España, la tecnología con mayor demanda es **${demandWinner}** con **${(demandWinner === name1 ? stats1.count : stats2.count).toLocaleString('es-ES')} ofertas activas**, frente a las **${(demandWinner === name1 ? stats2.count : stats1.count).toLocaleString('es-ES')} ofertas** de su rival.`;
-
-  const remoteCompText = `Si buscas flexibilidad de localización, **${remoteWinner}** destaca con una tasa de teletrabajo de **${(remoteWinner === name1 ? stats1.remotePct : stats2.remotePct)}%**, superando a ${remoteWinner === name1 ? name2 : name1} que ofrece un **${(remoteWinner === name1 ? stats2.remotePct : stats1.remotePct)}%** de puestos no presenciales.`;
+  const getJobsHref = (key: string) => {
+    if (key === 'remoto') return '/trabajos/informatica-tecnologia-remoto';
+    if (CITY_KEYS.has(key)) return `/trabajos/informatica-tecnologia-en-${key}`;
+    if (key === 'net') return '/trabajos/csharp';
+    if (KNOWN_SECTOR_SLUGS.has(key)) return `/trabajos/${key}`;
+    return `/?q=${encodeURIComponent(labelMap[key] || key)}`;
+  };
 
   const faqSchema = {
     '@context': 'https://schema.org',
@@ -234,7 +238,7 @@ export default async function ComparisonPage({ params }: Props) {
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
               COMPARATIVA TÉCNICA · ESPAÑA 2026
             </span>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               {name1} vs {name2}
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
@@ -423,9 +427,31 @@ export default async function ComparisonPage({ params }: Props) {
               Informe de comparación
             </h3>
             <div className="measure text-[15px] text-[var(--text-secondary)] leading-relaxed space-y-4">
-              <p className="m-0" dangerouslySetInnerHTML={{ __html: editorialIntro }} />
-              <p className="m-0">{demandCompText} {salaryCompText}</p>
-              <p className="m-0">{remoteCompText}</p>
+              <p className="m-0">
+                Analizamos a fondo las diferencias y similitudes en el mercado laboral entre{' '}
+                <strong className="font-medium text-[var(--text-primary)]">{name1}</strong> y{' '}
+                <strong className="font-medium text-[var(--text-primary)]">{name2}</strong> para ayudarte a decidir cuál de estas opciones encaja mejor con tu perfil en España en 2026.
+              </p>
+              <p className="m-0">
+                En términos de volumen de vacantes activas en España, la opción con mayor demanda es{' '}
+                <strong className="font-medium text-[var(--text-primary)]">{demandWinner}</strong> con{' '}
+                <strong className="font-medium text-[var(--text-primary)]">{(demandWinner === name1 ? stats1.count : stats2.count).toLocaleString('es-ES')} ofertas activas</strong>, frente a las{' '}
+                <strong className="font-medium text-[var(--text-primary)]">{(demandWinner === name1 ? stats2.count : stats1.count).toLocaleString('es-ES')} ofertas</strong> de su alternativa.{' '}
+                {stats1.averageSalary && stats2.averageSalary ? (
+                  <>
+                    En cuanto a salarios, <strong className="font-medium text-[var(--text-primary)]">{salaryWinner}</strong> lidera la remuneración promedio en nuestra base de datos:{' '}
+                    {name1} ofrece un salario medio de <strong className="font-medium text-[var(--text-primary)]">{stats1.averageSalary.toLocaleString('es-ES')}€</strong>, mientras que {name2} se sitúa en los{' '}
+                    <strong className="font-medium text-[var(--text-primary)]">{stats2.averageSalary.toLocaleString('es-ES')}€</strong> brutos anuales.
+                  </>
+                ) : (
+                  'Los datos salariales recopilados indican que ambas opciones ofrecen horquillas competitivas para perfiles con experiencia intermedia.'
+                )}
+              </p>
+              <p className="m-0">
+                Si buscas flexibilidad de localización, <strong className="font-medium text-[var(--text-primary)]">{remoteWinner}</strong> destaca con una tasa de teletrabajo del{' '}
+                <strong className="font-medium text-[var(--text-primary)]">{remoteWinner === name1 ? stats1.remotePct : stats2.remotePct}%</strong>, frente al{' '}
+                <strong className="font-medium text-[var(--text-primary)]">{remoteWinner === name1 ? stats2.remotePct : stats1.remotePct}%</strong> de puestos remotos en {remoteWinner === name1 ? name2 : name1}.
+              </p>
               <p className="m-0">
                 Si estás evaluando cambiar de rumbo profesional o negociar una subida salarial, consulta estadísticas por percentiles en la{' '}
                 <Link href="/salarios" className="text-[var(--accent-primary)] font-medium hover:underline">
@@ -445,10 +471,10 @@ export default async function ComparisonPage({ params }: Props) {
             </p>
 
             <div className="space-y-2.5">
-              <Link href={`/trabajos/${techKey1}`} className="btn-primary w-full text-[14px]">
+              <Link href={getJobsHref(techKey1)} className="btn-primary w-full text-[14px]">
                 Ofertas de {name1} →
               </Link>
-              <Link href={`/trabajos/${techKey2}`} className="btn-secondary w-full text-[14px]">
+              <Link href={getJobsHref(techKey2)} className="btn-secondary w-full text-[14px]">
                 Ofertas de {name2} →
               </Link>
             </div>

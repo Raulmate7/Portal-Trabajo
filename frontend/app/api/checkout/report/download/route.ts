@@ -4,6 +4,8 @@ import { calculateSalaryStats, TECH_DETAILS, DISPLAY_CITIES } from '@/lib/salari
 import pool from '@/lib/db';
 import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
 import { buildSimplePdfBuffer } from '@/lib/pdfGenerator';
+import { escapeCsvCell } from '@/lib/paymentsLedger';
+import { extractAnnualSalaryEur } from '@/lib/salary';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,56 +53,75 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // SEC-032: Incremento atómico condicional en una sola sentencia para cerrar TOCTOU (máximo 5 descargas por compra)
-  const client = await pool.connect();
+  // B2B-025: Solo verificar cuota disponible primero; incrementar únicamente tras compilar el archivo
+  const checkClient = await pool.connect();
   try {
-    let counted = false;
-    try {
-      const insertRes = await client.query(
-        "INSERT INTO report_downloads (session_id, email, plan, download_count, max_downloads, last_downloaded_at) VALUES ($1, $2, $3, 1, 5, NOW())",
-        [verified.sessionId, verified.email || '', verified.plan || 'full']
-      );
-      counted = insertRes.rowCount === 1;
-    } catch (insertErr: any) {
-      const errMsg = (insertErr?.message || '').toLowerCase();
-      const isDuplicate =
-        errMsg.includes('duplicate') ||
-        errMsg.includes('1062') ||
-        errMsg.includes('er_dup_entry') ||
-        errMsg.includes('unique');
-      if (!isDuplicate) {
-        throw insertErr;
-      }
-    }
-
-    if (!counted) {
-      const updateRes = await client.query(
-        "UPDATE report_downloads SET download_count = download_count + 1, last_downloaded_at = NOW() WHERE session_id = $1 AND download_count < COALESCE(max_downloads, 5)",
-        [verified.sessionId]
-      );
-      if (updateRes.rowCount !== 1) {
+    const quotaRes = await checkClient.query(
+      'SELECT download_count, COALESCE(max_downloads, 5) AS max_downloads FROM report_downloads WHERE session_id = $1 LIMIT 1',
+      [verified.sessionId]
+    );
+    if (quotaRes.rows && quotaRes.rows.length > 0) {
+      const curCount = Number(quotaRes.rows[0].download_count || 0);
+      const maxDl = Number(quotaRes.rows[0].max_downloads || 5);
+      if (curCount >= maxDl) {
         return NextResponse.json(
-          { error: 'Has alcanzado el límite máximo de descargas (5 descargas) para esta compra. Contacta con soporte si requieres un duplicado adicional.' },
+          { error: 'Has alcanzado el límite máximo de descargas (5 descargas) o esta compra fue revocada. Contacta con soporte si requieres ayuda.' },
           { status: 403 }
         );
       }
     }
   } catch (dbErr) {
-    console.error('Error controlando cuota de descargas del informe:', dbErr);
+    console.error('Error consultando cuota de descargas del informe:', dbErr);
     return NextResponse.json(
       { error: 'No se pudo verificar la licencia de descarga en base de datos.' },
       { status: 500 }
     );
   } finally {
-    client.release();
+    checkClient.release();
+  }
+
+  async function consumeDownloadQuotaOnce() {
+    const updClient = await pool.connect();
+    try {
+      let counted = false;
+      try {
+        const insertRes = await updClient.query(
+          "INSERT INTO report_downloads (session_id, email, plan, download_count, max_downloads, last_downloaded_at) VALUES ($1, $2, $3, 1, 5, NOW())",
+          [verified.sessionId, verified.email || '', verified.plan || 'full']
+        );
+        counted = insertRes.rowCount === 1;
+      } catch (insertErr: any) {
+        const errMsg = (insertErr?.message || '').toLowerCase();
+        const isDuplicate =
+          errMsg.includes('duplicate') ||
+          errMsg.includes('1062') ||
+          errMsg.includes('er_dup_entry') ||
+          errMsg.includes('unique');
+        if (!isDuplicate) throw insertErr;
+      }
+
+      if (!counted) {
+        const updateRes = await updClient.query(
+          "UPDATE report_downloads SET download_count = download_count + 1, last_downloaded_at = NOW() WHERE session_id = $1 AND download_count < COALESCE(max_downloads, 5)",
+          [verified.sessionId]
+        );
+        if (updateRes.rowCount !== 1) {
+          return false;
+        }
+      }
+      return true;
+    } finally {
+      updClient.release();
+    }
   }
 
   try {
     const isEnterprise = verified.plan === 'enterprise';
+    const isSummary = verified.plan === 'summary';
     const stats = await getOrComputeSalaryStats();
 
     const reportData = {
-      titulo: `Informe de Mercado IT España 2026 — ${isEnterprise ? 'Edición Enterprise / Empresas' : 'Edición Completa'}`,
+      titulo: `Informe de Mercado IT España 2026 — ${isEnterprise ? 'Edición Enterprise / Empresas' : isSummary ? 'Resumen Ejecutivo' : 'Edición Completa'}`,
       licencia: {
         titular: verified.email,
         tipo_plan: verified.plan,
@@ -123,10 +144,87 @@ export async function GET(request: NextRequest) {
       aviso_confidencialidad: 'Este informe es para uso exclusivo del titular registrado y no puede ser redistribuido públicamente sin autorización previa.'
     };
 
-    const requestedFormat = searchParams.get('format');
-    if (requestedFormat === 'json') {
+    const requestedFormat = (searchParams.get('format') || '').toLowerCase();
+
+    // B2B-024: Exportador CSV histórico de últimos 12 meses para edición Enterprise
+    if (requestedFormat === 'csv' && isEnterprise) {
+      const histClient = await pool.connect();
+      let histRows: any[] = [];
+      try {
+        const histRes = await histClient.query(
+          `SELECT id, title_es, title, company, location, work_mode, category, salary, salary_min, salary_max, salary_currency, created_at, is_active, expired_at
+           FROM jobs
+           WHERE (is_active = TRUE OR expired_at >= DATE_SUB(NOW(), INTERVAL 12 MONTH) OR created_at >= DATE_SUB(NOW(), INTERVAL 12 MONTH))
+             AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+             AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
+           ORDER BY created_at DESC
+           LIMIT 5000`
+        );
+        histRows = histRes.rows || [];
+      } finally {
+        histClient.release();
+      }
+
+      const csvHeader = [
+        'job_id',
+        'titulo',
+        'empresa',
+        'ubicacion',
+        'modalidad',
+        'categoria',
+        'salario_publicado',
+        'salario_anual_eur_estimado',
+        'divisa',
+        'fecha_publicacion',
+        'estado',
+      ].join(',');
+
+      const csvLines = histRows.map((row) => {
+        const estEur = extractAnnualSalaryEur(row, { minEur: 8000, maxEur: 300000 });
+        return [
+          escapeCsvCell(row.id),
+          escapeCsvCell(row.title_es || row.title || ''),
+          escapeCsvCell(row.company || ''),
+          escapeCsvCell(row.location || ''),
+          escapeCsvCell(row.work_mode || ''),
+          escapeCsvCell(row.category || ''),
+          escapeCsvCell(row.salary || ''),
+          escapeCsvCell(estEur ?? ''),
+          escapeCsvCell(row.salary_currency || 'EUR'),
+          escapeCsvCell(row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : ''),
+          escapeCsvCell(row.is_active ? 'activa' : 'archivada'),
+        ].join(',');
+      });
+
+      const csvContent = `\uFEFF${csvHeader}\n${csvLines.join('\n')}`;
+      if (!(await consumeDownloadQuotaOnce())) {
+        return NextResponse.json(
+          { error: 'Has alcanzado el límite máximo de descargas (5 descargas) para esta compra.' },
+          { status: 403 }
+        );
+      }
+
+      return new NextResponse(csvContent, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="dataset_salarios_it_12m_${verified.sessionId.slice(-8)}.csv"`,
+          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
+
+    if (requestedFormat === 'json' && !isSummary) {
       const jsonFilename = `informe_mercado_it_2026_${verified.plan}.json`;
-      return new NextResponse(JSON.stringify(reportData, null, 2), {
+      const payload = JSON.stringify(reportData, null, 2);
+      if (!(await consumeDownloadQuotaOnce())) {
+        return NextResponse.json(
+          { error: 'Has alcanzado el límite máximo de descargas (5 descargas) para esta compra.' },
+          { status: 403 }
+        );
+      }
+      return new NextResponse(payload, {
         status: 200,
         headers: {
           'Content-Type': 'application/json; charset=utf-8',
@@ -138,10 +236,29 @@ export async function GET(request: NextRequest) {
     }
 
     const extraLines: string[] = [];
-    if (verified.plan === 'enterprise' || verified.plan === 'pro') {
+    if (!isSummary) {
+      const citySlugs = Object.keys(DISPLAY_CITIES).slice(0, 7);
+      const cityStats = await Promise.all(
+        citySlugs.map(async (cSlug) => {
+          const cs = await calculateSalaryStats('', cSlug, '');
+          return `${DISPLAY_CITIES[cSlug].label}: Mediana ${cs.median ?? cs.average ?? 'N/D'} EUR | Media ${cs.average ?? 'N/D'} EUR (muestra: ${cs.count})`;
+        })
+      );
       extraLines.push('------------------------------------------------------------------------');
-      extraLines.push(`DESGLOSE AMPLIADO (${verified.plan.toUpperCase()})`);
-      const topTechs = Object.keys(TECH_DETAILS).slice(0, verified.plan === 'enterprise' ? 20 : 10);
+      extraLines.push('DESGLOSE SALARIAL POR CIUDADES PRINCIPALES (ESPANA)');
+      extraLines.push(...cityStats);
+      extraLines.push('------------------------------------------------------------------------');
+      extraLines.push('TABLAS DE NEGOCIACION LABORAL Y CONTRATACION');
+      extraLines.push(`- Junior (P25): ${reportData.resumen_ejecutivo.percentil_25} EUR | Posiciones 0-2 anos y onboarding`);
+      extraLines.push(`- Mid-Level (P50): ${reportData.resumen_ejecutivo.mediana_salarial_general} EUR | Referencia competitiva estandar`);
+      extraLines.push(`- Senior (P75): ${reportData.resumen_ejecutivo.percentil_75} EUR | Perfiles autonomos / arquitectura`);
+      extraLines.push('- Recomendacion: incluir banda transparente en oferta reduce tiempo de contratacion y cumple Directiva UE 2023/970.');
+    }
+
+    if (verified.plan === 'enterprise' || verified.plan === 'pro' || verified.plan === 'full') {
+      extraLines.push('------------------------------------------------------------------------');
+      extraLines.push(`DESGLOSE POR TECNOLOGIA (${verified.plan.toUpperCase()})`);
+      const topTechs = Object.keys(TECH_DETAILS).slice(0, verified.plan === 'enterprise' ? 20 : 12);
       const topStats = await Promise.all(
         topTechs.map(async (tech) => {
           const s = await calculateSalaryStats(tech, '', '');
@@ -162,14 +279,18 @@ export async function GET(request: NextRequest) {
       `Percentil 25 (P25): ${reportData.resumen_ejecutivo.percentil_25} EUR`,
       `Percentil 75 (P75): ${reportData.resumen_ejecutivo.percentil_75} EUR`,
       `Rango observado: ${reportData.resumen_ejecutivo.salario_minimo_registrado} - ${reportData.resumen_ejecutivo.salario_maximo_registrado} EUR`,
-      '------------------------------------------------------------------------',
-      `Tecnologías incluidas: ${Object.keys(TECH_DETAILS).join(', ')}`,
-      `Ciudades analizadas: ${Object.keys(DISPLAY_CITIES).join(', ')}`,
       ...extraLines,
       '------------------------------------------------------------------------',
       reportData.aviso_confidencialidad,
     ]);
     const pdfFilename = `informe_mercado_it_2026_${verified.plan}.pdf`;
+
+    if (!(await consumeDownloadQuotaOnce())) {
+      return NextResponse.json(
+        { error: 'Has alcanzado el límite máximo de descargas (5 descargas) para esta compra.' },
+        { status: 403 }
+      );
+    }
 
     return new NextResponse(new Uint8Array(pdfBuffer), {
       status: 200,

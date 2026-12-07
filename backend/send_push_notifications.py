@@ -9,12 +9,12 @@ Mejoras (Cat. 5.1):
 """
 
 import os
-import tempfile
 import requests
 import psycopg2
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
 from logic.social_sanitize import notify_admin_auth_error
+from logic.runtime_paths import get_runtime_dir
 
 load_dotenv()
 
@@ -43,13 +43,23 @@ def send_push_notification():
         print("⚠️ Alerta: ONESIGNAL_REST_API_KEY tiene longitud inválida (<20). Abortando envío.")
         return
 
-    # SEC-061: Lock idempotente por fecha para evitar campañas push duplicadas en re-ejecuciones del mismo día
-    today_tag = datetime.now().strftime("%Y%m%d")
-    lock_path = os.path.join(tempfile.gettempdir(), f"portal_onesignal_push_{today_tag}.lock")
+    # SEC-061 / BACK-036: Lock con cooldown por horas en PORTAL_RUNTIME_DIR
+    cooldown_hours = max(1.0, float(os.getenv("ONESIGNAL_COOLDOWN_HOURS", "6")))
+    lock_path = os.path.join(get_runtime_dir("locks"), "onesignal_push_last.lock")
     if app_id and api_key and os.path.exists(lock_path):
-        print(f"⏭️ Campaña push de hoy ({today_tag}) ya ejecutada ({lock_path}). Omitiendo para evitar duplicados.")
-        print("===============================================")
-        return
+        try:
+            with open(lock_path, "r", encoding="utf-8") as lf:
+                last_iso = lf.read().strip()
+            last_dt = datetime.fromisoformat(last_iso)
+            elapsed_hours = (datetime.now() - last_dt).total_seconds() / 3600.0
+            if elapsed_hours < cooldown_hours:
+                print(
+                    f"⏭️ Campaña push en cooldown ({elapsed_hours:.1f}h < {cooldown_hours:.0f}h). Omitiendo para evitar fatiga."
+                )
+                print("===============================================")
+                return
+        except Exception:
+            pass
 
     # Conectar a BD
     try:
@@ -153,7 +163,10 @@ def send_push_notification():
 
         try:
             response = requests.post(onesignal_url, json=payload, headers=headers, timeout=15)
-            result = response.json()
+            try:
+                result = response.json()
+            except ValueError:
+                result = {"raw_text": (response.text or "")[:200]}
             if response.status_code == 200 and not result.get("errors"):
                 print(f"  ✅ [{notif['segment']}] Notificación push enviada. ID: {result.get('id')}")
                 try:

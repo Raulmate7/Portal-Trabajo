@@ -87,9 +87,14 @@ export function classifyRouteGroup(rawPath: string): {
   routeGroup: string;
   entitySlug: string | null;
 } {
-  const path = normalizeMetricsPath(rawPath).toLowerCase();
+  const rawNormalized = normalizeMetricsPath(rawPath).toLowerCase();
+  if (rawNormalized === '/' || rawNormalized === '/en' || rawNormalized === '/ca' || rawNormalized === '/eu') {
+    return { routeGroup: 'home', entitySlug: null };
+  }
 
-  if (path === '/' || path === '/en') {
+  const path = rawNormalized.replace(/^\/(en|ca|eu)(?=\/|$)/, '') || '/';
+
+  if (path === '/') {
     return { routeGroup: 'home', entitySlug: null };
   }
   if (path.startsWith('/job/') || path.startsWith('/ofertas/')) {

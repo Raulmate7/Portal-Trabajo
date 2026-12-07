@@ -1,6 +1,6 @@
 import os
 import re
-import urllib.parse
+from urllib.parse import urlparse
 import psycopg2
 from dotenv import load_dotenv
 
@@ -12,7 +12,7 @@ from scrapers.remoteok import get_remoteok_jobs
 from scrapers.workingnomads import get_workingnomads_jobs
 from scrapers.himalayas import get_himalayas_jobs
 from scrapers.pythonorg import get_pythonorg_jobs
-from logic.classifier import classify_job
+from logic.classifier import classify_job, is_eligible_eu_location, is_it_job
 from logic.dedup import compute_dedup_hash, token_jaccard_similarity
 from logic.job_identity import new_job_id, infer_work_mode
 from logic.translator import translate_text
@@ -60,11 +60,23 @@ def save_jobs(jobs, source_name):
         sector_id = None
 
     new_count = 0
+    safe_host_cache: dict[str, bool] = {}
     for job in jobs:
         # Fix #3: ahora todos los scrapers usan 'url_source' como clave
         url_source = str(job.get('url_source', '')).strip()
-        if not url_source or not is_safe_scraper_url(url_source):
-            continue  # Oferta sin URL válida o insegura, se descarta
+        if not url_source:
+            continue
+        parsed_u = urlparse(url_source)
+        host_key = f"{parsed_u.scheme}://{parsed_u.netloc}".lower()
+        if parsed_u.netloc and host_key in safe_host_cache:
+            if not safe_host_cache[host_key]:
+                continue
+        else:
+            ok_url = is_safe_scraper_url(url_source)
+            if parsed_u.netloc and parsed_u.scheme in ('http', 'https'):
+                safe_host_cache[host_key] = ok_url
+            if not ok_url:
+                continue  # Oferta sin URL válida o insegura, se descarta
 
         # Verificar duplicado por URL
         cursor.execute("SELECT id FROM jobs WHERE url_source = %s", (url_source,))
@@ -84,13 +96,14 @@ def save_jobs(jobs, source_name):
                 cursor.execute("""
                     SELECT id FROM jobs 
                     WHERE (dedup_hash = %s OR (title = %s AND company = %s))
-                      AND created_at > NOW() - INTERVAL '14 days'
+                      AND created_at > NOW() - INTERVAL 14 DAY
                 """, (dedup_hash, title, company))
-            except Exception:
+            except Exception as exc_dedup:
                 conn.rollback()
+                print(f"⚠️ Error comprobando duplicado 14d ({company}): {exc_dedup}")
                 cursor.execute("""
                     SELECT id FROM jobs 
-                    WHERE title = %s AND company = %s AND created_at > NOW() - INTERVAL '7 days'
+                    WHERE title = %s AND company = %s AND created_at > NOW() - INTERVAL 7 DAY
                 """, (title, company))
             if cursor.fetchone():
                 continue
@@ -98,40 +111,25 @@ def save_jobs(jobs, source_name):
             try:
                 cursor.execute("""
                     SELECT title FROM jobs
-                    WHERE company = %s AND work_mode = %s AND created_at > NOW() - INTERVAL '14 days'
+                    WHERE company = %s AND work_mode = %s AND created_at > NOW() - INTERVAL 14 DAY
                     LIMIT 10
                 """, (company, work_mode or ''))
                 if any(token_jaccard_similarity(title, row[0]) >= 0.85 for row in cursor.fetchall()):
                     continue
-            except Exception:
-                pass
+            except Exception as exc_jac:
+                conn.rollback()
+                print(f"⚠️ Error en etapa difusa Jaccard ({company}): {exc_jac}")
 
         desc_snippet = job.get('description_snippet', '')
-        
-        # Paso 24: Filtro de Relevancia Geográfica Internacional
+        if not is_it_job(title, desc_snippet):
+            print(f"🚫 Oferta descartada por filtro IT (BACK-001/002): '{title}' ({source_name})")
+            continue
+
+        # Paso 24: Filtro de Relevancia Geográfica Internacional (título, ubicación y snippet)
         is_intl = source_name.lower() in ['weworkremotely', 'remotive', 'himalayas', 'python.org', 'workingnomads', 'remoteok']
-        if is_intl:
-            desc_lower = (desc_snippet or "").lower()
-            title_lower = (title or "").lower()
-            lockout_phrases = [
-                "us only", "us-only", "us resident", "u.s. resident", "united states resident", 
-                "must be authorized to work in the us", "must be authorized to work in the u.s.",
-                "authorized to work in the us", "authorized to work in the u.s.", 
-                "legal authorization to work in the us", "legal authorization to work in the u.s.",
-                "eligible to work in the us", "eligible to work in the u.s.",
-                "us citizen", "citizenship: us", "north america only", "canada only", 
-                "us/canada only", "us / canada only", "authorized to work in the united states"
-            ]
-            
-            has_lockout = False
-            for phrase in lockout_phrases:
-                if phrase in desc_lower or phrase in title_lower:
-                    has_lockout = True
-                    break
-                    
-            if has_lockout:
-                print(f"🚫 Oferta descartada por exclusión geográfica internacional: '{title}' de '{company}' ({source_name})")
-                continue
+        if is_intl and not is_eligible_eu_location(location, title, desc_snippet):
+            print(f"🚫 Oferta descartada por exclusión geográfica internacional: '{title}' [{location}] ({source_name})")
+            continue
 
         category = classify_job(title, desc_snippet)
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import sys
+import time
 from typing import Any
 
 import requests
@@ -76,6 +78,35 @@ def resolve_admin_destination(
     return dm_id, None
 
 
+def split_telegram_html_chunks(text_html: str, max_len: int = 3800) -> list[str]:
+    """Divide mensajes HTML por saltos de línea sin cortar etiquetas ni superar max_len."""
+    raw = str(text_html or "")
+    if len(raw) <= max_len:
+        return [raw] if raw else []
+    chunks: list[str] = []
+    current_lines: list[str] = []
+    current_len = 0
+    for line in raw.splitlines():
+        if len(line) > max_len:
+            if current_lines:
+                chunks.append("\n".join(current_lines))
+                current_lines = []
+                current_len = 0
+            chunks.append(line[:max_len])
+            continue
+        added = len(line) + (1 if current_lines else 0)
+        if current_len + added > max_len and current_lines:
+            chunks.append("\n".join(current_lines))
+            current_lines = [line]
+            current_len = len(line)
+        else:
+            current_lines.append(line)
+            current_len += added
+    if current_lines:
+        chunks.append("\n".join(current_lines))
+    return chunks
+
+
 def send_telegram_admin_message_with_id(
     token: str,
     chat_id: str,
@@ -102,23 +133,34 @@ def send_telegram_admin_message_with_id(
     if message_thread_id is not None:
         payload["message_thread_id"] = int(message_thread_id)
 
-    try:
-        resp = requests.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json=payload,
-            timeout=timeout,
-        )
-        if resp.status_code != 200:
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    for attempt in range(2):
+        try:
+            resp = requests.post(url, json=payload, timeout=timeout)
+            if resp.status_code == 429 and attempt == 0:
+                try:
+                    retry_after = float((resp.json().get("parameters") or {}).get("retry_after") or 1.5)
+                except Exception:
+                    retry_after = 1.5
+                time.sleep(max(0.2, min(retry_after, 5.0)))
+                continue
+            if resp.status_code != 200:
+                safe_err = redact_secrets(f"Telegram sendMessage HTTP {resp.status_code}: {resp.text[:180]}")
+                print(f"⚠️ {safe_err}", file=sys.stderr)
+                return False, None
+            data = resp.json()
+            if not bool(data.get("ok")):
+                safe_desc = redact_secrets(str(data.get("description") or "unknown"))[:180]
+                print(f"⚠️ Telegram sendMessage API error: {safe_desc}", file=sys.stderr)
+                return False, None
+            raw_msg_id = (data.get("result") or {}).get("message_id")
+            msg_id = int(raw_msg_id) if raw_msg_id is not None else None
+            return True, msg_id
+        except Exception as exc:
+            safe_exc = redact_secrets(str(exc))[:180]
+            print(f"⚠️ Telegram sendMessage exception: {safe_exc}", file=sys.stderr)
             return False, None
-        data = resp.json()
-        if not bool(data.get("ok")):
-            return False, None
-        raw_msg_id = (data.get("result") or {}).get("message_id")
-        msg_id = int(raw_msg_id) if raw_msg_id is not None else None
-        return True, msg_id
-    except Exception as exc:
-        _ = redact_secrets(str(exc))
-        return False, None
+    return False, None
 
 
 def send_telegram_admin_message(
@@ -156,16 +198,30 @@ def delete_telegram_admin_message(
     clean_chat = str(chat_id or "").strip()
     if not clean_token or not clean_chat or not message_id:
         return False
-    try:
-        resp = requests.post(
-            f"https://api.telegram.org/bot{clean_token}/deleteMessage",
-            json={"chat_id": clean_chat, "message_id": int(message_id)},
-            timeout=timeout,
-        )
-        return resp.status_code == 200 and bool(resp.json().get("ok"))
-    except Exception as exc:
-        _ = redact_secrets(str(exc))
-        return False
+    url = f"https://api.telegram.org/bot{clean_token}/deleteMessage"
+    for attempt in range(2):
+        try:
+            resp = requests.post(
+                url,
+                json={"chat_id": clean_chat, "message_id": int(message_id)},
+                timeout=timeout,
+            )
+            if resp.status_code == 429 and attempt == 0:
+                try:
+                    retry_after = float((resp.json().get("parameters") or {}).get("retry_after") or 1.5)
+                except Exception:
+                    retry_after = 1.5
+                time.sleep(max(0.2, min(retry_after, 5.0)))
+                continue
+            if resp.status_code == 200 and bool(resp.json().get("ok")):
+                return True
+            if resp.status_code == 400 and "message to delete not found" in resp.text.lower():
+                return True
+            return False
+        except Exception as exc:
+            _ = redact_secrets(str(exc))
+            return False
+    return False
 
 
 def notify_telegram_topic(

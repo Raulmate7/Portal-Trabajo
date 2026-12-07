@@ -68,7 +68,6 @@ TECH_PATTERNS = {
 COMPILED_TECHS = {k: re.compile(v, re.IGNORECASE) for k, v in TECH_PATTERNS.items()}
 
 CITY_PATTERNS = [
-    ("remoto", re.compile(r"\b(?:remoto|teletrabajo|remote|worldwide)\b", re.IGNORECASE)),
     ("madrid", re.compile(r"\bmadrid\b", re.IGNORECASE)),
     ("barcelona", re.compile(r"\b(?:barcelona|bcn)\b", re.IGNORECASE)),
     ("valencia", re.compile(r"\bvalencia\b", re.IGNORECASE)),
@@ -89,6 +88,7 @@ CITY_PATTERNS = [
     ("las-palmas", re.compile(r"\blas\s+palmas\b", re.IGNORECASE)),
     ("oviedo", re.compile(r"\boviedo\b", re.IGNORECASE)),
     ("gijon", re.compile(r"\bgij[oó]n\b", re.IGNORECASE)),
+    ("remoto", re.compile(r"\b(?:remoto|teletrabajo|remote|worldwide)\b", re.IGNORECASE)),
 ]
 
 FX_TO_EUR = {"EUR": 1.0, "USD": 0.92, "GBP": 1.17}
@@ -193,7 +193,9 @@ def build_metrics():
                salary_currency, work_mode, is_active, created_at, LEFT(description_snippet, 400),
                normalized_city, seniority_level
         FROM jobs
-        WHERE created_at >= %s OR is_active = TRUE
+        WHERE (created_at >= %s OR is_active = TRUE)
+          AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('flagged_ai', 'manual_rejected', 'pending_ai')
+        ORDER BY created_at DESC
     """, (cutoff_180d,))
     rows = cur.fetchall()
 
@@ -267,12 +269,14 @@ def build_metrics():
                 add_to_bucket(f"salarios:{tech}:{city}", "salary", tech, city, None)
                 add_to_bucket(f"salarios:{tech}:{city}:{seniority}", "salary", tech, city, seniority)
 
-    # Backfill ligero de columnas normalizadas en jobs
+    # Backfill completo por lotes de columnas normalizadas en jobs (BACK-017)
     if backfill_updates:
-        cur.executemany(
-            "UPDATE jobs SET normalized_city = COALESCE(normalized_city, %s), seniority_level = COALESCE(seniority_level, %s), skills_json = COALESCE(skills_json, %s) WHERE id = %s",
-            backfill_updates[:2000],
-        )
+        for i in range(0, len(backfill_updates), 500):
+            chunk = backfill_updates[i : i + 500]
+            cur.executemany(
+                "UPDATE jobs SET normalized_city = COALESCE(normalized_city, %s), seniority_level = COALESCE(seniority_level, %s), skills_json = COALESCE(skills_json, %s) WHERE id = %s",
+                chunk,
+            )
 
     upsert_rows = []
     for slug, b in buckets.items():

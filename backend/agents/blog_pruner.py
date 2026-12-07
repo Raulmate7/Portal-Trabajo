@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from datetime import datetime, timedelta
@@ -168,26 +169,38 @@ class BlogPrunerAgent(BaseAgentRunner):
                                        %s, 'rewrite_requested'
                                 FROM blog_posts WHERE slug = %s LIMIT 1
                                 """,
-                                (f"Refresco solicitado por blog_pruner: {imp} impresiones, CTR {ctr:.2f}%, pos {pos}", s_slug),
+                                (
+                                    json.dumps(
+                                        {
+                                            "requested_by": "blog_pruner",
+                                            "impressions": imp,
+                                            "ctr_pct": round(ctr, 2),
+                                            "avg_position": pos,
+                                        },
+                                        ensure_ascii=False,
+                                    ),
+                                    s_slug,
+                                ),
                             )
                             refreshed_requested += cur.rowcount or 0
                 continue
 
             # Contenido maduro (>60d noticias) con 0 impresiones en Google y 0 lecturas/clics propios
             if eff_type == "news" and views == 0 and ctas == 0:
+                route_prefix = "noticias" if s_slug.startswith("tendencias-") else "blog"
                 with conn.cursor() as cur:
                     cur.execute(
                         """
                         INSERT IGNORE INTO blog_tombstones (
                             slug, route_prefix, http_action, redirect_to, pruned_reason, pruned_stage
-                        ) VALUES (%s, 'noticias', '410', NULL, 'news_60d_zero_impressions_zero_views', 1)
+                        ) VALUES (%s, %s, '410', NULL, 'news_60d_zero_impressions_zero_views', 1)
                         """,
-                        (s_slug,),
+                        (s_slug, route_prefix),
                     )
                     cur.execute("DELETE FROM blog_posts WHERE slug = %s", (s_slug,))
                     if cur.rowcount:
                         pruned_410 += 1
-                        revalidate_paths.extend([f"/noticias/{s_slug}", "/noticias", "/sitemaps/editorial.xml"])
+                        revalidate_paths.extend([f"/{route_prefix}/{s_slug}", "/noticias", "/blog", "/sitemaps/editorial.xml"])
                 continue
 
             non_protected_candidates.append(
@@ -256,11 +269,12 @@ class BlogPrunerAgent(BaseAgentRunner):
         if revalidate_paths:
             revalidated = trigger_internal_revalidate(list(dict.fromkeys(revalidate_paths)))
 
+        items_failed = 0 if gsc_synced else 1
         return AgentRunResult(
-            status="success",
+            status="partial" if items_failed else "success",
             items_processed=len(posts),
-            items_succeeded=len(posts) - pruned_410 - merged_301 + pruned_410 + merged_301,
-            items_failed=0,
+            items_succeeded=len(posts),
+            items_failed=items_failed,
             metrics={
                 "gsc_synced": gsc_synced,
                 "total_gsc_clicks_28d": total_gsc_clicks,

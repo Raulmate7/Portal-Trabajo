@@ -64,6 +64,7 @@ class SecLegalAgent(BaseAgentRunner):
                 for f in findings:
                     sink.report(f)
                 ran_check_ids.update(completed_ids)
+                ran_check_ids.add(f"check_error:{group_id}"[:80])
                 succeeded_groups += 1
             except Exception as exc:
                 failed_groups += 1

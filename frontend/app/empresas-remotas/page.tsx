@@ -6,6 +6,7 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import { slugify } from '@/lib/slug';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
+import { extractAnnualSalaryEur } from '@/lib/salary';
 
 export const revalidate = 3600; // ISR cada 1 hora
 
@@ -48,11 +49,12 @@ async function getRemoteCompanies(): Promise<RemoteCompany[]> {
   const client = await pool.connect();
   try {
     const res = await client.query(`
-      SELECT company, title, description_snippet, salary 
+      SELECT company, title, description_snippet, salary, salary_min, salary_max, salary_currency 
       FROM jobs 
-      WHERE is_active = TRUE 
-        AND company IS NOT NULL 
-        AND company != 'Desconocida'
+      WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+        AND company IS NOT NULL
+        AND LOWER(TRIM(company)) NOT IN ('desconocida', 'startup', 'confidencial', 'confidential', 'n/a', 'unknown', 'empresa', '')
         AND (location LIKE '%remoto%' OR location LIKE '%teletrabajo%' OR location LIKE '%remote%')
     `);
 
@@ -66,22 +68,9 @@ async function getRemoteCompanies(): Promise<RemoteCompany[]> {
       companyData[company].count++;
       companyData[company].textConcat += ` ${row.title} ${row.description_snippet || ''}`;
 
-      if (row.salary) {
-        const cleanStr = row.salary.replace(/\./g, '').replace(/,/g, '.').replace(/\s/g, '');
-        const numbers = cleanStr.match(/\d+(\.\d+)?/g);
-        if (numbers && numbers.length > 0) {
-          const parsedNums = numbers.map((n: string) => parseFloat(n)).filter((n: number) => !isNaN(n));
-          let val = 0;
-          if (parsedNums.length >= 2) {
-            val = (parsedNums[0] + parsedNums[1]) / 2;
-          } else if (parsedNums.length === 1) {
-            val = parsedNums[0];
-          }
-          if (val > 0 && val < 5000) val = val * 12;
-          if (val >= 15000 && val <= 150000) {
-            companyData[company].salaries.push(val);
-          }
-        }
+      const eur = extractAnnualSalaryEur(row, { minEur: 15000, maxEur: 180000 });
+      if (eur !== null) {
+        companyData[company].salaries.push(eur);
       }
     }
 
@@ -185,7 +174,7 @@ export default async function RemoteCompaniesPage() {
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
               100% TELETRABAJO &amp; REMOTO
             </span>
-            <h1 className="text-[var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
+            <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               Empresas que contratan en remoto
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">

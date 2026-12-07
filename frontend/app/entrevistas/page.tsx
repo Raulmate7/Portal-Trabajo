@@ -2,6 +2,7 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { INTERVIEW_TECHS } from '@/lib/entrevistas';
 import AdBanner from '@/components/AdBanner';
+import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 
 export const metadata: Metadata = {
@@ -47,32 +48,25 @@ export default function EntrevistasPage() {
   return (
     <main className="min-h-screen bg-gray-50">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(jsonLd) }} />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: safeJsonLdString({
-            '@context': 'https://schema.org',
-            '@type': 'BreadcrumbList',
-            itemListElement: [
-              { '@type': 'ListItem', position: 1, name: 'Inicio', item: BASE_URL },
-              { '@type': 'ListItem', position: 2, name: 'Entrevistas Técnicas', item: `${BASE_URL}/entrevistas` },
-            ],
-          }),
-        }}
-      />
 
       {/* Header */}
-      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
-        <div className="wrap">
-          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
-            Preparación de Entrevistas Técnicas · {totalQuestions}+ preguntas con respuesta
-          </span>
-          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
-            Preguntas de Entrevista Técnica IT [2026]
-          </h1>
-          <p className="text-[var(--text-secondary)] text-[16px] max-w-2xl leading-relaxed">
-            El banco de preguntas más completo para preparar entrevistas de programación en España. Seleccionadas de procesos reales en empresas como Spotify, Cabify, Glovo, Banco Santander e Inditex.
-          </p>
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
+        <div className="wrap space-y-4">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Entrevistas Técnicas' }
+          ]} />
+          <div>
+            <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+              Preparación de Entrevistas Técnicas · {totalQuestions}+ preguntas con respuesta
+            </span>
+            <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] mb-3 tracking-tight leading-tight">
+              Preguntas de Entrevista Técnica IT [2026]
+            </h1>
+            <p className="text-[var(--text-secondary)] text-[16px] max-w-2xl leading-relaxed">
+              El banco de preguntas más completo para preparar entrevistas de programación en España. Seleccionadas de procesos reales en empresas como Spotify, Cabify, Glovo, Banco Santander e Inditex.
+            </p>
+          </div>
         </div>
       </header>
 

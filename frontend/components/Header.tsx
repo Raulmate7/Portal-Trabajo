@@ -4,6 +4,9 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
+import { getSharedAuthState, resetSharedAuthState } from '@/lib/clientAuthState';
+import { readLocalSavedJobs } from '@/lib/savedJobsStorage';
+import { buildAuthHref, isAuthFlowPath } from '@/lib/urlSafety';
 
 const UserStreak = dynamic(() => import('./UserStreak'), {
   ssr: false,
@@ -38,37 +41,53 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
     emailNotificationsEnabled: boolean;
   } | null>(null);
   const [showAdminShortcut, setShowAdminShortcut] = useState(false);
+  const [savedCount, setSavedCount] = useState(0);
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const loadAuthState = useCallback(async () => {
+  const loadAuthState = useCallback(async (force = false) => {
     try {
-      const res = await fetch('/api/auth/me', { cache: 'no-store' });
-      const data = await res.json();
-      setShowAdminShortcut(Boolean(data?.showAdminShortcut));
-      if (data?.authenticated && data?.user) {
+      const state = await getSharedAuthState(force);
+      setShowAdminShortcut(state.showAdminShortcut);
+      const localCount = readLocalSavedJobs().length;
+      if (state.authenticated && state.user) {
         setAuthUser({
-          email: data.user.email,
-          fullName: data.user.fullName || null,
-          emailNotificationsEnabled: Boolean(data.user.emailNotificationsEnabled),
+          email: state.user.email,
+          fullName: state.user.fullName || null,
+          emailNotificationsEnabled: Boolean(state.user.emailNotificationsEnabled),
         });
+        setSavedCount(Math.max(state.savedJobIds.size, localCount));
       } else {
         setAuthUser(null);
+        setSavedCount(localCount);
       }
     } catch {
       setAuthUser(null);
       setShowAdminShortcut(false);
+      setSavedCount(readLocalSavedJobs().length);
     }
   }, []);
 
   useEffect(() => {
     loadAuthState();
-    const handleAuthChange = () => loadAuthState();
+    const handleAuthChange = () => {
+      resetSharedAuthState();
+      loadAuthState(true);
+    };
+    const handleSavedChange = () => {
+      loadAuthState(false);
+    };
     window.addEventListener('auth_state_changed', handleAuthChange);
-    return () => window.removeEventListener('auth_state_changed', handleAuthChange);
+    window.addEventListener('saved_jobs_changed', handleSavedChange);
+    window.addEventListener('storage', handleSavedChange);
+    return () => {
+      window.removeEventListener('auth_state_changed', handleAuthChange);
+      window.removeEventListener('saved_jobs_changed', handleSavedChange);
+      window.removeEventListener('storage', handleSavedChange);
+    };
   }, [loadAuthState]);
 
   useEffect(() => {
@@ -125,7 +144,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
 
   const handleQuickSearch = () => {
     const input = document.querySelector<HTMLInputElement>(
-      'input[name="q"], input[type="search"], #search-q'
+      'input[name="q"], input[type="search"], #search-q, #search-tech-input'
     );
     if (input) {
       input.focus();
@@ -147,6 +166,12 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
 
   const queryParam = paramLang === 'en' ? '?lang=en' : '';
   const isHome = pathname === '/' || pathname === '/en';
+  const currentSearchStr = searchParams?.toString() || '';
+  const currentRelUrl = currentSearchStr ? `${pathname}?${currentSearchStr}` : pathname;
+  const loginHref = buildAuthHref('/login', {
+    lang,
+    next: isAuthFlowPath(pathname) ? searchParams?.get('next') : currentRelUrl,
+  });
 
   const navLinks = [
     {
@@ -319,15 +344,18 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
             </button>
           )}
 
-          {authUser && (
-            <Link
-              href={`/ofertas-guardadas${queryParam}`}
-              aria-label={isEnglish ? 'Saved jobs' : 'Ofertas guardadas'}
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[14px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap"
-            >
-              <span>{isEnglish ? 'Saved' : 'Guardadas'}</span>
-            </Link>
-          )}
+          <Link
+            href={`/ofertas-guardadas${queryParam}`}
+            aria-label={isEnglish ? 'Saved jobs' : 'Ofertas guardadas'}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[14px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap"
+          >
+            <span>{isEnglish ? 'Saved' : 'Guardadas'}</span>
+            {savedCount > 0 && (
+              <span className="font-mono tabular-nums text-[13px] px-1.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)]">
+                {savedCount}
+              </span>
+            )}
+          </Link>
 
           <UserStreak lang={lang} />
 
@@ -424,7 +452,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
             </div>
           ) : (
             <Link
-              href={`/login${queryParam}`}
+              href={loginHref}
               className="inline-flex items-center min-h-[44px] px-3 text-[15px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap"
             >
               {isEnglish ? 'Sign in' : 'Acceder'}
@@ -451,17 +479,20 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
               🛡️
             </a>
           )}
-          {authUser && (
-            <Link
-              href={`/ofertas-guardadas${queryParam}`}
-              aria-label={isEnglish ? 'Saved jobs' : 'Ofertas guardadas'}
-              className="sm:hidden w-11 h-11 flex items-center justify-center rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
-              </svg>
-            </Link>
-          )}
+          <Link
+            href={`/ofertas-guardadas${queryParam}`}
+            aria-label={isEnglish ? 'Saved jobs' : 'Ofertas guardadas'}
+            className="sm:hidden relative w-11 h-11 flex items-center justify-center rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+            </svg>
+            {savedCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[20px] h-[20px] px-1 rounded-full bg-[var(--accent-primary)] text-white font-mono text-[13px] flex items-center justify-center tabular-nums">
+                {savedCount > 99 ? '99+' : savedCount}
+              </span>
+            )}
+          </Link>
 
           <div className="hidden sm:block">
             <UserStreak lang={lang} />
@@ -649,6 +680,19 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
                 <UserStreak lang={lang} />
               </div>
 
+              <Link
+                href={`/ofertas-guardadas${queryParam}`}
+                onClick={() => setIsOpen(false)}
+                className="btn-secondary w-full flex items-center justify-between"
+              >
+                <span>{isEnglish ? 'Saved jobs' : 'Ofertas guardadas'}</span>
+                {savedCount > 0 && (
+                  <span className="font-mono tabular-nums text-[13px] px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)]">
+                    {savedCount}
+                  </span>
+                )}
+              </Link>
+
               {authUser ? (
                 <div className="grid grid-cols-2 gap-2">
                   <Link
@@ -668,7 +712,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
                 </div>
               ) : (
                 <Link
-                  href={`/login${queryParam}`}
+                  href={loginHref}
                   onClick={() => setIsOpen(false)}
                   className="btn-secondary w-full"
                 >

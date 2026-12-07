@@ -11,7 +11,8 @@ from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from logic.slug import get_job_slug
 from logic.privacy import mask_email
-from logic.legal import build_unsubscribe_headers
+from logic.legal import build_unsubscribe_headers, get_legal_footer_identity
+from logic.email_transport import EmailTransportClient
 from logic.tracking import build_track_click_url, build_track_open_url
 
 load_dotenv()
@@ -31,10 +32,6 @@ def run_reactivation():
     print("===============================================")
     print("🔄 INICIANDO PROCESO DE REACTIVACIÓN DE SUSCRIPTORES")
 
-    if not EMAIL_USER or not EMAIL_PASSWORD:
-        print("❌ Error: EMAIL_USER o EMAIL_PASSWORD no configurados en .env")
-        return
-
     try:
         conn = psycopg2.connect(os.getenv("DATABASE_URL"))
         cur = conn.cursor()
@@ -52,12 +49,14 @@ def run_reactivation():
                 marketing_accepted = FALSE,
                 status = 'inactive_sunset'
             WHERE created_at < %s
-              AND last_sent_at < %s
+              AND COALESCE(last_sent_at, created_at) < %s
               AND COALESCE(is_premium, FALSE) = FALSE
               AND COALESCE(is_active, TRUE) = TRUE
               AND (last_activity_at IS NULL OR last_activity_at < %s)
-              AND email NOT IN (
-                  SELECT DISTINCT email FROM email_tracking WHERE opened_at > %s
+              AND NOT EXISTS (
+                  SELECT 1 FROM email_tracking et
+                  WHERE LOWER(et.email) = LOWER(subscribers.email)
+                    AND et.opened_at > %s
               )
         """, (limit_date_45, limit_date_45, limit_date_45, limit_date_45))
         sunset_count = cur.rowcount
@@ -67,7 +66,7 @@ def run_reactivation():
         print(f"⚠️ Error marcando inactivos: {e}")
         conn.rollback()
 
-    # 2. SELECCIONAR SUSCRIPTORES PARA REACTIVACIÓN (inactivos >= 30 días y sin aperturas en 30 días)
+    # 2. SELECCIONAR SUSCRIPTORES PARA REACTIVACIÓN (BACK-024: marketing_accepted=TRUE + control reactivation_stage)
     limit_date_30 = datetime.now() - timedelta(days=30)
 
     try:
@@ -75,24 +74,30 @@ def run_reactivation():
             SELECT email, tech_keywords FROM subscribers 
             WHERE (last_sent_at < %s OR (last_sent_at IS NULL AND created_at < %s))
               AND (onboarding_stage IS NULL OR onboarding_stage >= 2)
+              AND COALESCE(reactivation_stage, 0) < 2
+              AND (reactivation_last_sent_at IS NULL OR reactivation_last_sent_at < %s)
               AND email IS NOT NULL
               AND email NOT LIKE '%%@deleted.local'
               AND is_active = TRUE
               AND confirmed_at IS NOT NULL
+              AND COALESCE(marketing_accepted, FALSE) = TRUE
               AND (frequency IS NULL OR frequency != 'once')
+              AND (source IS NULL OR source NOT IN ('saved_jobs_reminder', 'streak_reminder'))
               AND NOT EXISTS (
                 SELECT 1 FROM email_suppression_list esl
                 WHERE esl.email_hash = SHA2(LOWER(TRIM(subscribers.email)), 256)
               )
               AND NOT EXISTS (
                 SELECT 1 FROM users u
-                WHERE u.email = subscribers.email
+                WHERE u.id = subscribers.user_id
                   AND u.email_notifications_enabled = FALSE
               )
-              AND email NOT IN (
-                  SELECT DISTINCT email FROM email_tracking WHERE opened_at > %s
+              AND NOT EXISTS (
+                  SELECT 1 FROM email_tracking et
+                  WHERE LOWER(et.email) = LOWER(subscribers.email)
+                    AND et.opened_at > %s
               )
-        """, (limit_date_30, limit_date_30, limit_date_30))
+        """, (limit_date_30, limit_date_30, limit_date_30, limit_date_30))
         pending_reactivation = cur.fetchall()
     except Exception as e:
         print(f"❌ Error consultando suscriptores para reactivación: {e}")
@@ -108,21 +113,13 @@ def run_reactivation():
 
     print(f"👥 Se encontraron {len(pending_reactivation)} suscriptores inactivos para reactivar.")
 
-    # 3. Conectar a SMTP
+    # 3. Inicializar transporte unificado (Resend + fallback SMTP por micro-lotes)
+    transport = EmailTransportClient(batch_size=50, conn=conn, cur=cur)
     try:
-        import ssl
-        ssl_ctx = ssl.create_default_context()
-        smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com")
-        smtp_port = int(os.getenv("SMTP_PORT", "587"))
-        if smtp_port == 465:
-            server = smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=30, context=ssl_ctx)
-        else:
-            server = smtplib.SMTP(smtp_host, smtp_port, timeout=30)
-            server.starttls(context=ssl_ctx)
-        server.login(EMAIL_USER, EMAIL_PASSWORD)
-        print(f"✅ Conectado a SMTP ({smtp_host}:{smtp_port}).")
+        transport.ensure_ready()
+        print("✅ Transporte de correo inicializado correctamente.")
     except Exception as e:
-        print(f"❌ Error SMTP: {e}")
+        print(f"❌ Error de configuración de correo: {e}")
         cur.close()
         conn.close()
         return
@@ -131,10 +128,11 @@ def run_reactivation():
     for (email, tech_keywords) in pending_reactivation:
         try:
             # Obtener 3 ofertas recomendadas recientes para la reactivación
+            wildcard_values = {"todas", "all", "cualquiera"}
             tech_keywords_str = tech_keywords or "programacion"
-            keywords = [k.strip() for k in tech_keywords_str.split(',') if k.strip()]
+            keywords = [k.strip() for k in tech_keywords_str.split(',') if k.strip() and k.strip().lower() not in wildcard_values]
             
-            sql = "SELECT id, title, company, location, salary, category FROM jobs WHERE is_active = TRUE"
+            sql = "SELECT id, title, company, location, salary, category, title_es FROM jobs WHERE is_active = TRUE"
             params = []
             if keywords:
                 keyword_conditions = " OR ".join([f"title ILIKE %s" for _ in keywords])
@@ -152,13 +150,14 @@ def run_reactivation():
             jobs_html = ""
             if jobs:
                 for job in jobs:
-                    job_id, title, company, location, salary, category = job
+                    job_id, title, company, location, salary, category, title_es = job
                     category = category or 'Otros'
-                    title_esc = html.escape(str(title or ''))
+                    display_title = title_es or title
+                    title_esc = html.escape(str(display_title or ''))
                     company_esc = html.escape(str(company or ''))
                     location_esc = html.escape(str(location or ''))
                     sal_text = f" | 💰 {html.escape(str(salary))}" if salary and salary not in ("Consultar", "") else ""
-                    original_link = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company)}?utm_source=reactivation&utm_medium=email&utm_campaign=reactivation_1&utm_term={urllib.parse.quote(category)}&utm_content={job_id}"
+                    original_link = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company, title_es=title_es)}?utm_source=reactivation&utm_medium=email&utm_campaign=reactivation_1&utm_term={urllib.parse.quote(category)}&utm_content={job_id}"
                     job_link = build_track_click_url(BASE_URL, email, "reactivation_email", original_link)
                     jobs_html += f"""
                     <div style="margin-bottom: 12px; padding: 12px; background: #fffbeb; border-left: 4px solid #d97706; border-radius: 4px;">
@@ -203,7 +202,7 @@ def run_reactivation():
                     </div>
                     <div style="background: #f9fafb; padding: 18px 16px; text-align: center; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; line-height: 1.5;">
                         <p style="margin: 0 0 4px 0;">
-                            <strong>Portal Trabajo IT</strong> · Alertas de empleo tech en España.<br>
+                            {get_legal_footer_identity()}<br>
                             Recibes este aviso porque solicitaste alertas de empleo en portalempleoit.com.
                         </p>
                         <p style="margin: 0;">
@@ -221,32 +220,29 @@ def run_reactivation():
             </html>
             """
             
-            msg = MIMEMultipart()
-            msg['From'] = f"Portal Trabajo IT <{EMAIL_USER}>"
-            msg['To'] = email
-            msg['Subject'] = "👋 ¿Sigues buscando trabajo IT? Nuevas ofertas disponibles"
-            msg['List-Unsubscribe'] = f"<mailto:contacto@portalempleoit.com?subject=unsubscribe>, <{unsubscribe_link}>"
-            msg['List-Unsubscribe-Post'] = "List-Unsubscribe=One-Click"
-            msg.attach(MIMEText(email_body, 'html'))
+            delivered = transport.send(
+                to_email=email,
+                subject="👋 ¿Sigues buscando trabajo IT? Nuevas ofertas disponibles",
+                html_body=email_body,
+                unsubscribe_url=unsubscribe_link,
+            )
             
-            server.send_message(msg)
-            
-            # Actualizar last_sent_at
-            cur.execute("""
-                UPDATE subscribers 
-                SET last_sent_at = %s 
-                WHERE email = %s
-            """, (datetime.now(), email))
-            conn.commit()
-            
-            sent_count += 1
-            print(f"  ✅ Reactivación enviada a: {mask_email(email)}")
+            if delivered:
+                cur.execute("""
+                    UPDATE subscribers 
+                    SET reactivation_stage = COALESCE(reactivation_stage, 0) + 1,
+                        reactivation_last_sent_at = NOW()
+                    WHERE email = %s
+                """, (email,))
+                conn.commit()
+                sent_count += 1
+                print(f"  ✅ Reactivación enviada a: {mask_email(email)}")
             
         except Exception as e:
             print(f"  ❌ Error enviando a {mask_email(email)}: {e}")
             conn.rollback()
 
-    server.quit()
+    transport.close()
     cur.close()
     conn.close()
     print(f"🎉 Proceso de reactivación terminado. {sent_count} emails enviados.")

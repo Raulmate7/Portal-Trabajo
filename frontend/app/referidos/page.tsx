@@ -1,16 +1,43 @@
-"use client";
+'use client';
 
-import { useState } from "react";
-import Link from "next/link";
-import { getReferralStats, getReferralLink } from "@/app/actions";
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { getReferralStats, getReferralLink } from '@/app/actions';
+import { getSharedAuthState } from '@/lib/clientAuthState';
 
 export default function ReferidosPage() {
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState<{ count: number; success: boolean; authenticated?: boolean } | null>(null);
-  const [referralLink, setReferralLink] = useState("");
+  const [referralLink, setReferralLink] = useState('');
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<'candidato' | 'reclutador'>('candidato');
+
+  // CAND-031: Precargar automáticamente si el usuario ya tiene sesión iniciada (user_session)
+  useEffect(() => {
+    let active = true;
+    getSharedAuthState().then(async (authState) => {
+      if (!active || !authState.authenticated || !authState.user?.email) return;
+      const userEmail = authState.user.email;
+      setEmail(userEmail);
+      setLoading(true);
+      try {
+        const [link, res] = await Promise.all([
+          getReferralLink(userEmail),
+          getReferralStats(userEmail),
+        ]);
+        if (!active) return;
+        if (link) setReferralLink(link);
+        setStats(res);
+      } catch {
+      } finally {
+        if (active) setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -21,21 +48,12 @@ export default function ReferidosPage() {
     setCopied(false);
 
     try {
-      // Si existe un token de sesión previa activa en la pestaña, enviarlo primero
-      let token = "";
-      try {
-        const saved = sessionStorage.getItem("candidate_session_token");
-        if (saved) token = saved;
-        localStorage.removeItem("candidate_session_token");
-      } catch {}
-
-      // Vector 8 & SEC-2026-032: Generación autenticada de enlace de referido cifrado en el servidor
-      const link = await getReferralLink(email.trim(), token);
+      const link = await getReferralLink(email.trim());
       if (link) {
         setReferralLink(link);
       }
 
-      const res = await getReferralStats(email.trim(), token);
+      const res = await getReferralStats(email.trim());
       setStats(res);
     } catch (err) {
       console.error(err);

@@ -46,7 +46,7 @@ status: activo
 - [[04_MEMORIA_OPERATIVA/post_mortems/_PLANTILLA_POSTMORTEM|Plantilla Post-Mortem]]
 
 ### 📚 Documentación Histórica y Legal Conservada
-- Auditoría integral (295 hallazgos): [00_INDICE_Y_RESUMEN_EJECUTIVO.md](file:///home/raul/proyecto_empleo/docs/auditoria/00_INDICE_Y_RESUMEN_EJECUTIVO.md)
+- Auditoría integral vigente (273 hallazgos): [00_INDICE_MAESTRO_AUDITORIA.md](file:///home/raul/proyecto_empleo/docs/auditoria_funcional/00_INDICE_MAESTRO_AUDITORIA.md)
 - Cumplimiento RGPD / RAT / EIPD: [RAT_EIPD_BRECHAS_RGPD.md](file:///home/raul/proyecto_empleo/docs/legal/RAT_EIPD_BRECHAS_RGPD.md)
 - Matriz de fuentes TDM / *Sui Generis*: [SOURCES_REGISTRY.md](file:///home/raul/proyecto_empleo/docs/legal/SOURCES_REGISTRY.md)
 - Plan maestro por fases: [plan_arquitectura.md](file:///home/raul/proyecto_empleo/plan_arquitectura.md)

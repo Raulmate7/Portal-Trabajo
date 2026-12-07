@@ -23,8 +23,10 @@ import ApplyButton from '@/components/ApplyButton';
 import CompanyLogo from '@/components/CompanyLogo';
 import CompareJobButton from '@/components/CompareJobButton';
 import SalaryPercentileBar from '@/components/SalaryPercentileBar';
-import { formatSalaryEur } from '@/lib/salary';
+import { extractAnnualSalaryEur, formatSalaryEur } from '@/lib/salary';
 import { TECH_DETAILS } from '@/lib/salarios';
+import { ALL_INTERVIEW_TECHS } from '@/lib/entrevistas';
+import { GLOSSARY_TERMS } from '@/lib/glosario';
 import Image from 'next/image';
 import { RecentlyViewedTracker } from '@/components/RecentlyViewed';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
@@ -208,14 +210,14 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const client = await pool.connect();
   try {
     const res = await client.query(
-      "SELECT id, title, company, location, salary, salary_min, salary_max, description_snippet, is_active, created_at, updated_at, title_es, description_snippet_es FROM jobs WHERE id = $1",
+      "SELECT id, title, company, location, salary, salary_min, salary_max, salary_currency, description_snippet, is_active, created_at, updated_at, title_es, description_snippet_es FROM jobs WHERE id = $1",
       [numericId]
     );
 
     const job = res.rows[0];
     if (!job) {
       return {
-        title: 'Oferta no encontrada | Portal Empleo IT',
+        title: 'Oferta no encontrada',
         robots: { index: false, follow: false }
       };
     }
@@ -241,15 +243,17 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
     const rawMin = job.salary_min ? Math.round(Number(job.salary_min)) : null;
     const rawMax = job.salary_max ? Math.round(Number(job.salary_max)) : null;
+    const curUpper = String(job.salary_currency || 'EUR').trim().toUpperCase();
+    const curSymbol = curUpper === 'USD' || curUpper === '$' ? '$' : curUpper === 'GBP' || curUpper === '£' ? '£' : '€';
     const formatK = (v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : `${v}`);
     let salaryShort = '';
     let salaryFull = '';
     if (rawMin && rawMax && rawMax > rawMin) {
-      salaryShort = `${formatK(rawMin)}-${formatK(rawMax)}€`;
-      salaryFull = `${rawMin.toLocaleString('es-ES')}€ - ${rawMax.toLocaleString('es-ES')}€/año`;
+      salaryShort = `${formatK(rawMin)}-${formatK(rawMax)}${curSymbol}`;
+      salaryFull = `${rawMin.toLocaleString('es-ES')}${curSymbol} - ${rawMax.toLocaleString('es-ES')}${curSymbol}/año`;
     } else if (rawMin && rawMin > 0) {
-      salaryShort = `${formatK(rawMin)}€`;
-      salaryFull = `${rawMin.toLocaleString('es-ES')}€/año`;
+      salaryShort = `${formatK(rawMin)}${curSymbol}`;
+      salaryFull = `${rawMin.toLocaleString('es-ES')}${curSymbol}/año`;
     } else if (job.salary && !/consultar|no especificado|a convenir|n\/a/i.test(String(job.salary))) {
       salaryShort = String(job.salary).trim().slice(0, 22);
       salaryFull = String(job.salary).trim();
@@ -290,7 +294,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       : `${BASE_URL}/job/${correctSlug}`;
 
     return {
-      title: isEnglish ? `${titulo} | IT Job Portal` : `${titulo} | Portal Empleo`,
+      title: isEnglish ? { absolute: `${titulo} | IT Job Portal` } : titulo,
       description: desc,
       alternates: {
         canonical: canonicalUrl,
@@ -356,7 +360,7 @@ async function getSimilarJobs(currentId: string, category: string | null, title:
   if (!process.env.DATABASE_URL && !process.env.DB_PROXY_URL && !process.env.MYSQL_USER) return [];
   const client = await pool.connect();
   try {
-    let sql = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, created_at";
+    let sql = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at";
     const params: (string | number)[] = [currentId];
     let paramIndex = 2;
 
@@ -555,8 +559,13 @@ export default async function JobPage({ params, searchParams }: Props) {
     const client = await pool.connect();
     try {
       const res = await client.query(
-        "SELECT AVG(rating) as avg_rating, COUNT(id) as total_reviews FROM company_reviews WHERE company_slug = $1",
+        "SELECT AVG(rating) as avg_rating, COUNT(id) as total_reviews FROM company_reviews WHERE company_slug = $1 AND (is_hidden IS NULL OR is_hidden = FALSE)",
         [companySlug]
+      ).catch(() =>
+        client.query(
+          "SELECT AVG(rating) as avg_rating, COUNT(id) as total_reviews FROM company_reviews WHERE company_slug = $1",
+          [companySlug]
+        )
       );
       if (res.rows[0] && res.rows[0].total_reviews > 0) {
         return {
@@ -597,7 +606,19 @@ export default async function JobPage({ params, searchParams }: Props) {
     fetchCompanyRecord(),
   ]);
 
-  const hasTranslation = !!job.title_es && !isEnglish;
+  const hasTitleTranslation = Boolean(
+    !isEnglish &&
+    job.title_es &&
+    job.title_es.trim() &&
+    job.title_es.trim() !== job.title.trim()
+  );
+  const hasBodyTranslation = Boolean(
+    !isEnglish &&
+    job.description_snippet_es &&
+    job.description_snippet_es.trim() &&
+    job.description_snippet_es.trim() !== (job.description_snippet || '').trim()
+  );
+  const hasTranslation = hasTitleTranslation || hasBodyTranslation;
   const displayTitle = isEnglish ? job.title : (job.title_es || job.title);
   const displayDesc = isEnglish ? job.description_snippet : (job.description_snippet_es || job.description_snippet);
 
@@ -622,7 +643,7 @@ export default async function JobPage({ params, searchParams }: Props) {
     ? `${sectorPrefix}/${rawLocationSectorSlug}`
     : null;
 
-  const textForInference = `${job.title} ${job.description_snippet || ''}`.toLowerCase();
+  const textForInference = `${job.title} ${job.location || ''} ${job.description_snippet || ''}`.toLowerCase();
   const isRemote = textForInference.includes('remoto') || textForInference.includes('teletrabajo') || textForInference.includes('remote');
   const employmentTypes = inferEmploymentTypes(textForInference);
   const relatedBlogPost = await getRelatedBlogPost(job.title, job.description_snippet || '', isRemote);
@@ -744,17 +765,6 @@ export default async function JobPage({ params, searchParams }: Props) {
     { label: displayTitle },
   ];
 
-  const breadcrumbJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: item.label,
-      item: item.href ? `${BASE_URL}${item.href}` : (isEnglish ? `${BASE_URL}/job/${correctSlug}?lang=en` : `${BASE_URL}/job/${correctSlug}`),
-    })),
-  };
-
   const faqJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
@@ -817,12 +827,9 @@ export default async function JobPage({ params, searchParams }: Props) {
   const benchmarkP50 = (detectedTec && TECH_DETAILS[detectedTec]?.baseAvg) || 42000;
   const benchmarkP25 = Math.round(benchmarkP50 * 0.72);
   const benchmarkP75 = Math.round(benchmarkP50 * 1.38);
-  const parsedMinSal = job.salary_min ? Number(job.salary_min) : null;
-  const parsedMaxSal = job.salary_max ? Number(job.salary_max) : null;
-  const jobMidSalary =
-    parsedMinSal && parsedMaxSal
-      ? Math.round((parsedMinSal + parsedMaxSal) / 2)
-      : parsedMinSal || parsedMaxSal || null;
+  const jobMidSalary = extractAnnualSalaryEur(job, { minEur: 8000, maxEur: 250000 });
+  const currencyUpper = String(job.salary_currency || '').trim().toUpperCase();
+  const isNonEurSalary = Boolean(currencyUpper && currencyUpper !== 'EUR' && currencyUpper !== '€');
 
   const modalityLabel = isEnglish
     ? isRemote
@@ -850,8 +857,9 @@ export default async function JobPage({ params, searchParams }: Props) {
       {shouldEmitJobPostingSchema && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(jsonLd) }} />
       )}
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(breadcrumbJsonLd) }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} />
+      {!isExpired && (
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} />
+      )}
       {videoJsonLd && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(videoJsonLd) }} />
       )}
@@ -919,10 +927,10 @@ export default async function JobPage({ params, searchParams }: Props) {
                             <span className="font-medium text-[var(--text-primary)]">{simJob.company}</span>
                             <span aria-hidden="true">·</span>
                             <span>{simJob.location}</span>
-                            {simJob.salary && simJob.salary !== 'Consultar' && (
+                            {formatSalaryEur(simJob).isKnown && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span className="font-mono tabular-nums text-[13px] text-[var(--status-emerald)]">{simJob.salary}</span>
+                                <span className="font-mono tabular-nums text-[13px] text-[var(--status-emerald)]">{formatSalaryEur(simJob).text}</span>
                               </>
                             )}
                           </p>
@@ -956,7 +964,7 @@ export default async function JobPage({ params, searchParams }: Props) {
                         Traducido
                       </span>
                     )}
-                    {job.is_featured && (
+                    {Boolean(job.is_featured) && (
                       <span className="inline-flex items-center font-mono text-[13px] bg-[var(--status-amber-tint)] text-[var(--status-amber)] px-2.5 py-0.5 rounded-[var(--r-sm)] border border-[var(--border-featured)] font-medium">
                         {isEnglish ? 'Featured' : 'Destacada'}
                       </span>
@@ -995,7 +1003,7 @@ export default async function JobPage({ params, searchParams }: Props) {
               </div>
 
               {/* Signature Move: Salary Context Bar */}
-              <div className="pt-5 border-t border-[var(--border-subtle)]">
+              <div className="pt-5 border-t border-[var(--border-subtle)] space-y-2">
                 <SalaryPercentileBar
                   p25={benchmarkP25}
                   p50={benchmarkP50}
@@ -1012,8 +1020,45 @@ export default async function JobPage({ params, searchParams }: Props) {
                   }
                   isEnglish={isEnglish}
                 />
+                {isNonEurSalary && jobMidSalary && (
+                  <p className="font-mono text-[13px] text-[var(--text-muted)] m-0">
+                    {isEnglish
+                      ? `Estimated conversion from ${currencyUpper}: ~${jobMidSalary.toLocaleString('en-US')} EUR/year against Spanish IT benchmarks.`
+                      : `Conversión orientativa desde ${currencyUpper}: ≈ ${jobMidSalary.toLocaleString('es-ES')} €/año sobre la referencia del mercado en España.`}
+                  </p>
+                )}
               </div>
             </header>
+
+            {/* UX-013: Acciones principales visibles antes de descripción y bloques patrocinados en móvil */}
+            <div className="lg:hidden ledger-card p-5 space-y-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div>
+                  <span className="block font-mono text-[13px] text-[var(--text-muted)]">
+                    {isEnglish ? 'Offered compensation' : 'Salario ofertado'}
+                  </span>
+                  <p
+                    className={`font-mono tabular-nums text-[19px] font-medium m-0 ${
+                      hasKnownSalary ? 'text-[var(--status-emerald)]' : 'text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {hasKnownSalary ? displaySalary : (isEnglish ? 'Negotiable with company' : 'Consultar con la empresa')}
+                  </p>
+                </div>
+                <span className="font-mono text-[13px] text-[var(--text-secondary)]">
+                  {modalityLabel}
+                </span>
+              </div>
+
+              <ApplyButton url={job.url_source} company={job.company} title={displayTitle} lang={lang} jobId={job.id} />
+
+              <div className="flex flex-wrap items-center gap-2">
+                <SaveJobButton job={job} variant="detail" />
+                <CompareJobButton job={job} />
+              </div>
+
+              <ReactionButton jobId={job.id} initialLikes={reactions.likes} initialDislikes={reactions.dislikes} />
+            </div>
 
             {/* Descripción técnica */}
             <article className="ledger-card p-6 md:p-8 space-y-6">
@@ -1021,7 +1066,7 @@ export default async function JobPage({ params, searchParams }: Props) {
                 {isEnglish ? 'Job description' : 'Descripción del puesto'}
               </h2>
 
-              <div className="measure text-[16px] leading-[1.65] text-[var(--text-secondary)]">
+              <div className="job-description measure text-[16px] leading-[1.65] text-[var(--text-secondary)]">
                 {displayDesc ? (
                   <p className="whitespace-pre-line m-0" dangerouslySetInnerHTML={{ __html: autoLinkDescription(displayDesc, isEnglish) }} />
                 ) : (
@@ -1029,7 +1074,7 @@ export default async function JobPage({ params, searchParams }: Props) {
                     {isEnglish ? 'View details on original website.' : 'Ver detalles en la web original.'}
                   </p>
                 )}
-                {hasTranslation && (
+                {hasBodyTranslation && (
                   <p className="text-[13px] text-[var(--text-muted)] mt-6 border-t border-[var(--border-subtle)] pt-3 flex flex-wrap items-center gap-2">
                     <span>Oferta traducida automáticamente al español.</span>
                     <a
@@ -1093,7 +1138,7 @@ export default async function JobPage({ params, searchParams }: Props) {
                   {job.company && job.company !== 'Desconocida' && (
                     <Link
                       href={`/empresas/${slugify(job.company)}${queryParam}`}
-                      className="min-h-[36px] inline-flex items-center px-3 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                      className="min-h-[44px] inline-flex items-center px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
                     >
                       {isEnglish ? `All ${job.company} jobs` : `Ofertas de ${job.company}`}
                     </Link>
@@ -1102,36 +1147,42 @@ export default async function JobPage({ params, searchParams }: Props) {
                     <>
                       <Link
                         href={sectorUrl!}
-                        className="min-h-[36px] inline-flex items-center px-3 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                        className="min-h-[44px] inline-flex items-center px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
                       >
                         {isEnglish ? `Jobs for ${tecLabel}` : `Ofertas de ${tecLabel}`}
                       </Link>
                       {sectorLocationUrl && (
                         <Link
                           href={sectorLocationUrl}
-                          className="min-h-[36px] inline-flex items-center px-3 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                          className="min-h-[44px] inline-flex items-center px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
                         >
                           {tecLabel} {isRemoteLoc ? (isEnglish ? 'remote' : 'en remoto') : (isEnglish ? `in ${job.location}` : `en ${job.location}`)}
                         </Link>
                       )}
-                      <Link
-                        href={`/salarios/${detectedTec}${queryParam}`}
-                        className="min-h-[36px] inline-flex items-center px-3 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
-                      >
-                        {isEnglish ? `${tecLabel} Salaries` : `Salarios de ${tecLabel}`}
-                      </Link>
-                      <Link
-                        href={`/entrevistas/${detectedTec}${queryParam}`}
-                        className="min-h-[36px] inline-flex items-center px-3 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
-                      >
-                        {isEnglish ? `${tecLabel} Interviews` : `Entrevistas ${tecLabel}`}
-                      </Link>
-                      <Link
-                        href={`/glosario/${detectedTec}${queryParam}`}
-                        className="min-h-[36px] inline-flex items-center px-3 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
-                      >
-                        {isEnglish ? `${tecLabel} Glossary` : `Glosario ${tecLabel}`}
-                      </Link>
+                      {Boolean(TECH_DETAILS[detectedTec]) && (
+                        <Link
+                          href={`/salarios/${detectedTec}${queryParam}`}
+                          className="min-h-[44px] inline-flex items-center px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                        >
+                          {isEnglish ? `${tecLabel} Salaries` : `Salarios de ${tecLabel}`}
+                        </Link>
+                      )}
+                      {ALL_INTERVIEW_TECHS.some((t) => t.slug === detectedTec) && (
+                        <Link
+                          href={`/entrevistas/${detectedTec}${queryParam}`}
+                          className="min-h-[44px] inline-flex items-center px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                        >
+                          {isEnglish ? `${tecLabel} Interviews` : `Entrevistas ${tecLabel}`}
+                        </Link>
+                      )}
+                      {GLOSSARY_TERMS.some((t) => t.slug === detectedTec) && (
+                        <Link
+                          href={`/glosario/${detectedTec}${queryParam}`}
+                          className="min-h-[44px] inline-flex items-center px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                        >
+                          {isEnglish ? `${tecLabel} Glossary` : `Glosario ${tecLabel}`}
+                        </Link>
+                      )}
                     </>
                   )}
                 </div>
@@ -1229,10 +1280,10 @@ export default async function JobPage({ params, searchParams }: Props) {
                             <span className="font-medium text-[var(--text-primary)]">{simJob.company}</span>
                             <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
                             <span>{simJob.location}</span>
-                            {simJob.salary && simJob.salary !== 'Consultar' && (
+                            {formatSalaryEur(simJob).isKnown && (
                               <>
                                 <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
-                                <span className="font-mono tabular-nums text-[13px] text-[var(--status-emerald)]">{simJob.salary}</span>
+                                <span className="font-mono tabular-nums text-[13px] text-[var(--status-emerald)]">{formatSalaryEur(simJob).text}</span>
                               </>
                             )}
                           </p>
@@ -1253,7 +1304,7 @@ export default async function JobPage({ params, searchParams }: Props) {
 
           {/* COL 9–12: Rail Sticky de Candidatura */}
           <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-[88px]">
-            <div className="ledger-card p-6 space-y-5">
+            <div className="hidden lg:block ledger-card p-6 space-y-5">
               <div>
                 <span className="block font-mono text-[13px] text-[var(--text-muted)] mb-1">
                   {isEnglish ? 'Offered compensation' : 'Salario ofertado'}
@@ -1265,6 +1316,11 @@ export default async function JobPage({ params, searchParams }: Props) {
                 >
                   {hasKnownSalary ? displaySalary : (isEnglish ? 'Negotiable with company' : 'Consultar con la empresa')}
                 </p>
+                {isNonEurSalary && jobMidSalary && (
+                  <p className="font-mono text-[13px] text-[var(--text-muted)] mt-1 mb-0">
+                    ≈ {jobMidSalary.toLocaleString(isEnglish ? 'en-US' : 'es-ES')} €/año ({currencyUpper})
+                  </p>
+                )}
               </div>
 
               <ApplyButton url={job.url_source} company={job.company} title={displayTitle} lang={lang} jobId={job.id} />
@@ -1367,7 +1423,8 @@ export default async function JobPage({ params, searchParams }: Props) {
       {/* Barra fija inferior en móvil (<640px) */}
       <nav
         aria-label={isEnglish ? 'Quick job actions' : 'Acciones rápidas de candidatura'}
-        className="fixed bottom-0 inset-x-0 z-40 sm:hidden bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] px-4 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] flex items-center gap-2.5 shadow-[var(--shadow-overlay)]"
+        className="fixed bottom-0 inset-x-0 z-[55] sm:hidden bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] px-4 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] flex items-center gap-2.5 shadow-[var(--shadow-overlay)]"
+        style={{ bottom: 'var(--bottom-sticky-offset, 0px)' }}
       >
         <div className="flex-1 min-w-0">
           <ApplyButton url={job.url_source} company={job.company} title={displayTitle} lang={lang} jobId={job.id} />

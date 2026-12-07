@@ -1,9 +1,13 @@
-"use client";
+'use client';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
 import { getJobSlug } from '@/lib/slug';
+import { getSharedAuthState, mutateCachedSavedJobId, resetSharedAuthState } from '@/lib/clientAuthState';
+import { readLocalSavedJobs, removeLocalSavedJob, syncLocalCandidateActionsToCloud } from '@/lib/savedJobsStorage';
+import { buildAuthHref } from '@/lib/urlSafety';
 
 interface SavedJobRow {
   job_id: string | number;
@@ -19,23 +23,111 @@ interface SavedJobRow {
 export default function OfertasGuardadasPage() {
   const [savedJobs, setSavedJobs] = useState<SavedJobRow[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const loadSavedJobs = useCallback(async () => {
+    setErrorMsg('');
+    const localItems = readLocalSavedJobs();
+
     try {
+      const authState = await getSharedAuthState();
+      if (!authState.authenticated) {
+        setIsAuthenticated(false);
+        const ids = localItems.map((j) => j.id);
+        let mapped: SavedJobRow[] = localItems.map((j) => ({
+          job_id: j.id,
+          title: j.title || 'Oferta IT guardada',
+          company: j.company || 'Empresa IT',
+          location: j.location || 'España',
+          salary: j.salary || null,
+          isExpired: false,
+        }));
+        if (ids.length > 0) {
+          try {
+            const metaRes = await fetch(`/api/jobs?ids=${encodeURIComponent(ids.join(','))}`, {
+              cache: 'no-store',
+            });
+            if (metaRes.ok) {
+              const metaList = await metaRes.json();
+              if (Array.isArray(metaList) && metaList.length > 0) {
+                const byId = new Map<string, any>();
+                for (const r of metaList) {
+                  byId.set(String(r.id), r);
+                }
+                mapped = localItems.map((item) => {
+                  const row = byId.get(item.id);
+                  if (!row) {
+                    return {
+                      job_id: item.id,
+                      title: item.title || 'Oferta IT guardada',
+                      company: item.company || 'Empresa IT',
+                      location: item.location || 'España',
+                      salary: item.salary || null,
+                      isExpired: false,
+                    };
+                  }
+                  return {
+                    job_id: row.id,
+                    title: row.title,
+                    title_es: row.title_es,
+                    company: row.company,
+                    location: row.location,
+                    salary: row.salary,
+                    isExpired: !row.is_active,
+                  };
+                });
+              }
+            }
+          } catch {}
+        }
+        setSavedJobs(mapped);
+        return;
+      }
+
+      setIsAuthenticated(true);
+      await syncLocalCandidateActionsToCloud();
+
       const res = await fetch('/api/auth/saved-jobs', { cache: 'no-store' });
       if (res.status === 401) {
+        resetSharedAuthState();
         setIsAuthenticated(false);
-        setSavedJobs([]);
         return;
+      }
+      if (!res.ok) {
+        throw new Error('cloud_load_failed');
       }
       const data = await res.json();
       if (data?.success && Array.isArray(data.savedJobs)) {
-        setIsAuthenticated(true);
-        setSavedJobs(data.savedJobs.filter((j: SavedJobRow) => j.title));
+        const validRows = data.savedJobs.filter((j: SavedJobRow) => j.title);
+        setSavedJobs(validRows);
+        try {
+          const { writeLocalSavedJobs } = await import('@/lib/savedJobsStorage');
+          writeLocalSavedJobs(
+            validRows.map((r: SavedJobRow) => ({
+              id: String(r.job_id),
+              title: r.title_es || r.title || 'Oferta IT',
+              company: r.company || 'Empresa IT',
+              location: r.location || 'España',
+              salary: r.salary || '',
+            }))
+          );
+        } catch {}
+      } else {
+        throw new Error('invalid_payload');
       }
     } catch {
-      setSavedJobs([]);
+      setErrorMsg('No pudimos cargar tus ofertas guardadas desde el servidor. Revisa tu conexión e inténtalo de nuevo.');
+      setSavedJobs(
+        localItems.map((j) => ({
+          job_id: j.id,
+          title: j.title || 'Oferta IT guardada',
+          company: j.company || 'Empresa IT',
+          location: j.location || 'España',
+          salary: j.salary || null,
+          isExpired: false,
+        }))
+      );
     } finally {
       setIsLoaded(true);
     }
@@ -43,29 +135,53 @@ export default function OfertasGuardadasPage() {
 
   useEffect(() => {
     loadSavedJobs();
+    const handleAuthRefresh = () => {
+      resetSharedAuthState();
+      loadSavedJobs();
+    };
     window.addEventListener('saved_jobs_changed', loadSavedJobs);
-    window.addEventListener('auth_state_changed', loadSavedJobs);
+    window.addEventListener('auth_state_changed', handleAuthRefresh);
+    window.addEventListener('storage', loadSavedJobs);
     return () => {
       window.removeEventListener('saved_jobs_changed', loadSavedJobs);
-      window.removeEventListener('auth_state_changed', loadSavedJobs);
+      window.removeEventListener('auth_state_changed', handleAuthRefresh);
+      window.removeEventListener('storage', loadSavedJobs);
     };
   }, [loadSavedJobs]);
 
   const handleRemove = async (jobId: string | number) => {
     const idStr = String(jobId);
+    const previousList = savedJobs;
+    setErrorMsg('');
     setSavedJobs((prev) => prev.filter((j) => String(j.job_id) !== idStr));
+
+    if (!isAuthenticated) {
+      removeLocalSavedJob(idStr);
+      return;
+    }
+
     try {
-      await fetch(`/api/auth/saved-jobs?jobId=${encodeURIComponent(idStr)}`, {
+      const res = await fetch(`/api/auth/saved-jobs?jobId=${encodeURIComponent(idStr)}`, {
         method: 'DELETE',
       });
-      window.dispatchEvent(new Event('saved_jobs_changed'));
-    } catch {}
+      if (!res.ok) {
+        throw new Error('delete_failed');
+      }
+      mutateCachedSavedJobId(idStr, false);
+      removeLocalSavedJob(idStr);
+    } catch {
+      // Revertir estado optimista si falla DELETE en nube (CAND-008)
+      setSavedJobs(previousList);
+      setErrorMsg('No se pudo quitar la oferta en este momento. Inténtalo de nuevo.');
+    }
   };
 
   const breadcrumbItems = [
     { label: 'Inicio', href: '/' },
     { label: 'Ofertas Guardadas' },
   ];
+
+  const loginSyncHref = buildAuthHref('/login', { next: '/ofertas-guardadas' });
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] py-8">
@@ -78,31 +194,52 @@ export default function OfertasGuardadasPage() {
               Mis Ofertas Guardadas
             </h1>
             <p className="text-[var(--text-secondary)] text-[14px] mt-1">
-              Vacantes de empleo IT sincronizadas con tu cuenta. Las ofertas expiradas se conservan 10 días extra antes de eliminarse.
+              {isAuthenticated
+                ? 'Vacantes de empleo IT sincronizadas con tu cuenta. Las ofertas expiradas se conservan 40 días extra antes de eliminarse.'
+                : 'Vacantes guardadas al instante en este navegador. Puedes sincronizarlas en la nube cuando quieras.'}
             </p>
           </div>
         </div>
+
+        {errorMsg && (
+          <div role="alert" className="mb-6 p-4 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[var(--status-danger)] text-[14px] flex flex-wrap items-center justify-between gap-3">
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              onClick={loadSavedJobs}
+              className="btn-secondary min-h-[44px] px-4 text-[13px] cursor-pointer"
+            >
+              Reintentar
+            </button>
+          </div>
+        )}
+
+        {isLoaded && !isAuthenticated && (
+          <div className="mb-6 ledger-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[var(--accent-tint)] border border-[var(--border-accent)]">
+            <div className="space-y-1">
+              <h2 className="text-[16px] font-medium text-[var(--text-primary)] m-0">
+                Sincroniza tus favoritas entre dispositivos
+              </h2>
+              <p className="text-[13px] text-[var(--text-secondary)] m-0">
+                Guárdalas en tu cuenta gratuita para no perderlas al cambiar de navegador y conservar acceso 40 días extra si caducan.
+              </p>
+            </div>
+            <Link
+              href={loginSyncHref}
+              className="btn-primary inline-flex items-center justify-center min-h-[44px] px-5 text-[14px] shrink-0"
+            >
+              Sincronizar con mi cuenta
+            </Link>
+          </div>
+        )}
 
         {!isLoaded ? (
           <div className="flex justify-center items-center py-20">
             <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[var(--accent-primary)]"></div>
           </div>
-        ) : !isAuthenticated ? (
-          <div className="ledger-card p-10 text-center max-w-xl mx-auto">
-            <h3 className="text-lg font-medium mb-2 text-[var(--text-primary)]">Inicia sesión para ver tus ofertas guardadas</h3>
-            <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed mb-6">
-              Únete o inicia sesión para guardar vacantes en la nube y conservar acceso 10 días extra si alguna expira.
-            </p>
-            <Link
-              href="/login"
-              className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px]"
-            >
-              Unirse / Iniciar sesión
-            </Link>
-          </div>
         ) : savedJobs.length === 0 ? (
           <div className="ledger-card p-10 text-center max-w-xl mx-auto">
-            <h3 className="text-lg font-medium mb-2 text-[var(--text-primary)]">No tienes ofertas guardadas</h3>
+            <h2 className="text-lg font-medium mb-2 text-[var(--text-primary)]">No tienes ofertas guardadas</h2>
             <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed mb-6">
               Navega por nuestro catálogo de empleo técnico, haz clic en la estrella de cualquier oferta de tu interés y aparecerá aquí automáticamente.
             </p>

@@ -85,7 +85,11 @@ export default function CompanyLogo({ company, size = 12 }: CompanyLogoProps) {
   if (nameLower.includes('.') && !nameLower.includes(' ') && DOMAIN_PATTERN.test(nameLower)) {
     logoUrl = `/api/company-logo?domain=${encodeURIComponent(nameLower)}`;
   } else {
-    const matchedKey = Object.keys(COMMON_DOMAINS).find((key) => nameLower.includes(key));
+    // CAT-016: Coincidencia por límite de palabra completo para evitar falsos positivos ('orange' en 'Orange County')
+    const matchedKey = Object.keys(COMMON_DOMAINS).find((key) => {
+      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(^|\\b|[^\\p{L}\\p{N}])${escaped}(?=\\b|[^\\p{L}\\p{N}]|$)`, 'iu').test(nameLower);
+    });
     if (matchedKey) {
       logoUrl = `/api/company-logo?domain=${encodeURIComponent(COMMON_DOMAINS[matchedKey])}`;
     }
@@ -96,7 +100,7 @@ export default function CompanyLogo({ company, size = 12 }: CompanyLogoProps) {
   const sizeConfig = SIZE_MAP[size] || { tailwind: 'w-12 h-12', px: 48 };
   const sizeClass = sizeConfig.tailwind;
   const containerStyle = { width: `${sizeConfig.px}px`, height: `${sizeConfig.px}px` };
-  const textClass = size >= 16 ? 'text-lg' : size >= 12 ? 'text-sm' : 'text-xs';
+  const textClass = size >= 16 ? 'text-lg' : size >= 12 ? 'text-sm' : 'text-[13px]';
 
   if (logoUrl && !imgFailed) {
     return (
