@@ -34,6 +34,11 @@ SCHEMA_CHECKS = [
     {
         "url": f"{BASE_URL}/entrevistas",
         "label": "Hub de Entrevistas",
+        "required_types": ["CollectionPage", "BreadcrumbList"],
+    },
+    {
+        "url": f"{BASE_URL}/entrevistas/react",
+        "label": "Entrevistas React (FAQPage)",
         "required_types": ["FAQPage"],
     },
     {
@@ -225,6 +230,7 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
     ok_count = 0
     warn_count = 0
     error_count = 0
+    warnings_detail: list[str] = []
 
     for check in SCHEMA_CHECKS:
         url = check["url"]
@@ -235,6 +241,7 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
         if html is None:
             print(f"   ❌ [{label}] No se pudo descargar: {url}")
             error_count += 1
+            warnings_detail.append(f"[{label}] HTTP error: {url}")
             continue
 
         schemas = extract_json_ld(html)
@@ -244,7 +251,9 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
 
         missing = required - found_types
         if missing:
-            print(f"   ⚠️  [{label}] Faltan schemas: {', '.join(missing)} → {url}")
+            msg = f"[{label}] faltan schemas {', '.join(sorted(missing))} en {url}"
+            print(f"   ⚠️  {msg}")
+            warnings_detail.append(msg)
             warn_count += 1
         else:
             found_str = ", ".join(sorted(found_types)) if found_types else "(ninguno)"
@@ -265,19 +274,21 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
         if index_xml:
             sitemap_shards = [
                 loc for loc in re.findall(r"<loc>([^<]+)</loc>", index_xml)
-                if "/sitemaps/jobs-active" in loc
+                if "/sitemaps/jobs-today" in loc or "/sitemaps/jobs-active" in loc
             ]
         if not sitemap_shards:
-            sitemap_shards = [f"{BASE_URL}/sitemaps/jobs-active/1"]
+            sitemap_shards = [f"{BASE_URL}/sitemaps/jobs-today.xml", f"{BASE_URL}/sitemaps/jobs-active/1.xml"]
 
-        for shard_url in sitemap_shards[:10]:
+        for shard_url in sitemap_shards[:12]:
             sm_xml = fetch_page_html(shard_url, timeout=15)
             if sm_xml:
                 sitemap_urls_count += len(re.findall(r"<loc>[^<]+</loc>", sm_xml))
         ratio = (sitemap_urls_count / total_active) if total_active else 1.0
         print(f"\n🗺️  Paridad BD vs Sitemaps de ofertas: {sitemap_urls_count} URLs / {total_active} activas ({ratio * 100:.1f}%)")
         if sitemap_urls_count == 0 or ratio < 0.75:
-            print("   ⚠️  ALERTA: Desfase significativo entre ofertas activas en BD y /sitemaps/jobs-active/*.")
+            msg = f"Desfase sitemaps ofertas ({sitemap_urls_count}/{total_active}, {ratio * 100:.1f}%)"
+            print(f"   ⚠️  ALERTA: {msg}.")
+            warnings_detail.append(msg)
             warn_count += 1
 
     if warn_count == 0 and error_count == 0:
@@ -288,9 +299,10 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
         if notify_telegram:
             from logic.telegram_admin import notify_telegram_topic
 
+            detail_suffix = f" ({'; '.join(warnings_detail[:3])})" if warnings_detail else ""
             ok_tg = notify_telegram_topic(
                 "seo",
-                f"⚠️ Alerta SEO Monitor ({BASE_URL}): {warn_count} advertencias, {error_count} errores en schemas/sitemaps.",
+                f"⚠️ Alerta SEO Monitor ({BASE_URL}): {warn_count} advertencias, {error_count} errores en schemas/sitemaps{detail_suffix}.",
                 parse_mode=None,
                 timeout=10,
             )
@@ -301,10 +313,11 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
         "ok_count": ok_count,
         "warn_count": warn_count,
         "error_count": error_count,
+        "warnings_detail": warnings_detail,
         "sitemap_urls_count": sitemap_urls_count,
         "total_active": total_active,
     }
 
 
 if __name__ == "__main__":
-    monitor_gsc_and_indexation()
+    monitor_gsc_and_indexation(notify_telegram="--no-telegram" not in sys.argv)

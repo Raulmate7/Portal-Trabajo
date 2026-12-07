@@ -284,6 +284,8 @@ class SecThreatwatchAgent(SecLegalAgent):
                     "--",
                     ".",
                     ":(exclude)frontend/package-lock.json",
+                    ":(exclude)backend/tests/",
+                    ":(exclude)frontend/tests/",
                 ],
                 capture_output=True,
                 text=True,
@@ -303,15 +305,30 @@ class SecThreatwatchAgent(SecLegalAgent):
                     )
                 )
             elif diff_res.stdout:
-                added_lines = [
-                    ln[1:]
-                    for ln in diff_res.stdout.splitlines()
-                    if ln.startswith("+") and not ln.startswith("+++")
-                ]
-                if added_lines:
-                    findings.extend(scan_text_for_secrets("git_log_48h", "\n".join(added_lines)))
+                findings.extend(self._scan_git_diff_added_lines(diff_res.stdout))
 
         return findings, {"repo_secret_leak", "repo_tracked_env", "git_log_scan_failed"}
+
+    def _scan_git_diff_added_lines(self, diff_stdout: str) -> list[Finding]:
+        """Agrupa líneas añadidas por archivo del diff para preservar ruta y evitar falsos positivos en tests."""
+        by_file: dict[str, list[str]] = {}
+        cur_file = "unknown"
+        for ln in (diff_stdout or "").splitlines():
+            if ln.startswith("+++ b/"):
+                cur_file = ln[6:].strip() or "unknown"
+                continue
+            if ln.startswith("+++ "):
+                continue
+            if ln.startswith("+"):
+                by_file.setdefault(cur_file, []).append(ln[1:])
+
+        findings: list[Finding] = []
+        for rel_file, added in by_file.items():
+            norm = rel_file.replace("\\", "/")
+            if "/tests/" in f"/{norm}" or norm.startswith("tests/"):
+                continue
+            findings.extend(scan_text_for_secrets(f"git_log_48h:{norm}", "\n".join(added)))
+        return findings
 
     def _check_auth_bruteforce(self, context: AgentContext) -> tuple[list[Finding], set[str]]:
         findings: list[Finding] = []

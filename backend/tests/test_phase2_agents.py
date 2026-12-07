@@ -439,6 +439,46 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         events = [p for sql, p in cursor.executed if "INSERT INTO agent_events" in sql]
         self.assertTrue(any(p and p[2] == "critical_p0" and p[3] == "portal_outage_p0" for p in events))
 
+    def test_watchdog_distinguishes_degraded_from_p0_and_retries_transient_blip(self):
+        cursor = FakeCursor()
+        conn = FakeConnection(cursor)
+        ctx = AgentContext(agent_key="watchdog_maintainer", trigger_type="schedule", run_id=18, conn=conn, config={})
+        agent = WatchdogAgent()
+
+        with patch.object(
+            agent,
+            "_check_local_web",
+            return_value={
+                "local_ok": True,
+                "deep_status": "degraded",
+                "deep_http_code": 503,
+                "db_latency_ms": 12,
+                "deep_checks": {"redis_ok": True, "b2b_tax_config_ok": False},
+            },
+        ), patch.object(agent, "_check_public_url", return_value=(True, 200)), \
+           patch.object(agent, "_check_redis", return_value=True), \
+           patch.object(agent, "_check_disk", return_value={"used_pct": 40.0, "free_gb": 50.0}), \
+           patch.object(agent, "_check_backups", return_value={"local_age_ok": True, "r2_26h_ok": True}), \
+           patch("agents.maintainer.detect_failing_scrapers", return_value=[]):
+            agent.execute(ctx)
+
+        events = [p for sql, p in cursor.executed if "INSERT INTO agent_events" in sql]
+        self.assertFalse(any(p and p[3] == "portal_outage_p0" for p in events))
+        degraded = [p for p in events if p and p[3] == "portal_health_degraded"]
+        self.assertEqual(len(degraded), 1)
+        self.assertEqual(degraded[0][2], "warn")
+        self.assertIn("b2b_tax_config_ok", degraded[0][4])
+
+        class _Resp:
+            def __init__(self, code):
+                self.status_code = code
+
+        with patch("agents.watchdog.requests.get", side_effect=[RuntimeError("restart"), _Resp(200)]), \
+             patch("agents.watchdog.time.sleep", return_value=None):
+            ok, code = agent._check_public_url(retries=2, retry_delay=0)
+        self.assertTrue(ok)
+        self.assertEqual(code, 200)
+
     def test_watchdog_check_backups_uses_status_file_when_dir_unreadable(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

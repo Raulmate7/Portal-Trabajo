@@ -524,6 +524,29 @@ class TestSecurityLegalAgents(unittest.TestCase):
             html_targets = [f.target for f in findings if f.check_id == "nextjs_dangerously_set_html"]
             self.assertEqual(html_targets, ["frontend/app/layout.tsx:2"])
 
+    def test_threatwatch_git_diff_ignores_test_files_and_keeps_prod_file_target(self):
+        from agents.sec_threatwatch import SecThreatwatchAgent
+
+        agent = SecThreatwatchAgent()
+        stripe_fake = "sk_live_" + "51AbCdEfGhIjKlMnOpQrStUvWxYz"
+        diff_text = (
+            "+++ b/backend/tests/test_security_high.py\n"
+            f"+key = '{stripe_fake}'\n"
+            "+++ b/backend/config_leak.py\n"
+            f"+PROD_KEY = '{stripe_fake}'\n"
+        )
+        findings = agent._scan_git_diff_added_lines(diff_text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("git_log_48h:backend/config_leak.py:", findings[0].target)
+        self.assertEqual(findings[0].severity, "critical")
+
+    def test_monitor_search_console_entrevistas_schema_contract(self):
+        import monitor_search_console as msc
+
+        by_url = {c["url"].replace(msc.BASE_URL, ""): set(c["required_types"]) for c in msc.SCHEMA_CHECKS}
+        self.assertEqual(by_url["/entrevistas"], {"CollectionPage", "BreadcrumbList"})
+        self.assertEqual(by_url["/entrevistas/react"], {"FAQPage"})
+
 
 if __name__ == "__main__":
     unittest.main()

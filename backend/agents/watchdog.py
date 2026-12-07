@@ -28,33 +28,59 @@ class WatchdogAgent(BaseAgentRunner):
     lock_ttl_seconds = 300
     default_max_runs_per_day = 120  # Cada 15 min = 96/día + manuales
 
-    def _check_local_web(self) -> dict[str, Any]:
+    def _check_local_web(self, retries: int = 2, retry_delay: float = 4.0) -> dict[str, Any]:
         health_url = os.getenv("LOCAL_HEALTH_URL", "http://127.0.0.1:3000/api/health")
         deep_url = os.getenv("LOCAL_DEEP_HEALTH_URL", "http://127.0.0.1:3000/api/health/deep")
         secret = os.getenv("HEALTH_CHECK_SECRET") or os.getenv("CRON_SECRET") or ""
 
         local_ok = False
+        last_local_err: str | None = None
+        for attempt in range(max(1, retries)):
+            try:
+                r = requests.get(health_url, timeout=5)
+                if r.status_code == 200:
+                    local_ok = True
+                    break
+                last_local_err = f"http_{r.status_code}"
+            except Exception as exc:
+                last_local_err = str(exc)[:150]
+            if attempt + 1 < retries:
+                time.sleep(retry_delay)
+
+        if not local_ok:
+            return {"local_ok": False, "error": last_local_err or "health_unreachable"}
+
         deep_status = "unknown"
         db_latency_ms = None
         active_jobs = None
-
-        try:
-            r = requests.get(health_url, timeout=5)
-            local_ok = r.status_code == 200
-        except Exception as exc:
-            return {"local_ok": False, "error": str(exc)[:150]}
-
+        deep_checks: dict[str, Any] = {}
         deep_http_code: int | None = None
         if secret:
-            try:
-                dr = requests.get(deep_url, headers={"x-health-secret": secret}, timeout=8)
-                deep_http_code = dr.status_code
-                payload = dr.json() if dr.content else {}
-                deep_status = payload.get("status", f"http_{dr.status_code}")
-                db_latency_ms = payload.get("db_latency_ms")
-                active_jobs = payload.get("active_jobs")
-            except Exception as exc:
-                deep_status = f"error:{str(exc)[:80]}"
+            for attempt in range(max(1, retries)):
+                try:
+                    dr = requests.get(deep_url, headers={"x-health-secret": secret}, timeout=8)
+                    deep_http_code = dr.status_code
+                    payload = dr.json() if dr.content else {}
+                    deep_status = str(payload.get("status") or f"http_{dr.status_code}")
+                    db_latency_ms = payload.get("db_latency_ms")
+                    active_jobs = payload.get("active_jobs")
+                    deep_checks = {
+                        k: payload.get(k)
+                        for k in (
+                            "redis_ok",
+                            "stripe_config_ok",
+                            "b2b_tax_config_ok",
+                            "legal_config_ok",
+                            "freshness_hours",
+                        )
+                        if k in payload
+                    }
+                    if deep_http_code < 500 or deep_status == "degraded":
+                        break
+                except Exception as exc:
+                    deep_status = f"error:{str(exc)[:80]}"
+                if attempt + 1 < retries:
+                    time.sleep(retry_delay)
         elif os.getenv("NODE_ENV", "").strip().lower() == "production":
             deep_status = "missing_secret"
 
@@ -64,15 +90,23 @@ class WatchdogAgent(BaseAgentRunner):
             "deep_http_code": deep_http_code,
             "db_latency_ms": db_latency_ms,
             "active_jobs": active_jobs,
+            "deep_checks": deep_checks,
         }
 
-    def _check_public_url(self) -> tuple[bool, int | str]:
+    def _check_public_url(self, retries: int = 2, retry_delay: float = 4.0) -> tuple[bool, int | str]:
         public_url = os.getenv("PUBLIC_HEALTH_URL", "https://portalempleoit.com/api/health")
-        try:
-            r = requests.get(public_url, timeout=10)
-            return r.status_code == 200, r.status_code
-        except Exception as exc:
-            return False, str(exc)[:120]
+        last_detail: int | str = "unreachable"
+        for attempt in range(max(1, retries)):
+            try:
+                r = requests.get(public_url, timeout=10)
+                if r.status_code == 200:
+                    return True, 200
+                last_detail = r.status_code
+            except Exception as exc:
+                last_detail = str(exc)[:120]
+            if attempt + 1 < retries:
+                time.sleep(retry_delay)
+        return False, last_detail
 
     def _check_redis(self) -> bool:
         try:
@@ -202,14 +236,14 @@ class WatchdogAgent(BaseAgentRunner):
         backup_info = self._check_backups()
         checks_done += 1
 
-        # P0: Caída web local, pública o /api/health/deep >= 500 (AGT-016)
+        # P0: Caída web local, pública o /api/health/deep en error real (distinguir 'degraded' de caída P0)
         deep_status_val = str(web_info.get("deep_status") or "")
         deep_code = web_info.get("deep_http_code")
         deep_failed = (
             deep_status_val == "error"
             or deep_status_val.startswith("error:")
             or deep_status_val == "missing_secret"
-            or (isinstance(deep_code, int) and deep_code >= 500)
+            or (isinstance(deep_code, int) and deep_code >= 500 and deep_status_val != "degraded")
         )
         if not web_info.get("local_ok") or not public_ok or deep_failed:
             checks_failed += 1
@@ -224,11 +258,37 @@ class WatchdogAgent(BaseAgentRunner):
                 requires_human_review=True,
                 telegram_delivery="queued_window",
             )
-        else:
+        elif deep_status_val == "degraded":
             resolve_pending_agent_events(
                 context.conn,
                 agent_key=self.agent_key,
                 event_types=("portal_outage_p0",),
+            )
+            checks_failed += 1
+            deep_checks = web_info.get("deep_checks") or {}
+            failed_flags = [
+                k for k in ("redis_ok", "stripe_config_ok", "b2b_tax_config_ok", "legal_config_ok")
+                if deep_checks.get(k) is False
+            ]
+            if isinstance(deep_checks.get("freshness_hours"), (int, float)) and deep_checks["freshness_hours"] > 48:
+                failed_flags.append(f"freshness_hours={deep_checks['freshness_hours']}")
+            flags_label = ", ".join(failed_flags) if failed_flags else "revisar /api/health/deep"
+            record_agent_event(
+                context.conn,
+                self.agent_key,
+                "warn",
+                "portal_health_degraded",
+                f"Salud degradada en /api/health/deep ({flags_label})",
+                details={"web": web_info, "failed_flags": failed_flags},
+                run_id=context.run_id,
+                requires_human_review=True,
+                telegram_delivery="queued_window",
+            )
+        else:
+            resolve_pending_agent_events(
+                context.conn,
+                agent_key=self.agent_key,
+                event_types=("portal_outage_p0", "portal_health_degraded"),
             )
 
         if not redis_ok:

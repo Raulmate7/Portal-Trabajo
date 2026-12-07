@@ -145,9 +145,9 @@ exit_code = run_cmd([python_bin, "index_new_jobs.py"])
 if exit_code != 0:
     print("⚠️ Advertencia: El script de indexación terminó con errores.")
 
-# 5.6 Auditoría de Indexación y Search Console
+# 5.6 Auditoría de Indexación y Search Console (sin duplicar alerta Telegram gestionada por watchdog_maintainer)
 print("\n[5.6/7] 🔍 Auditando salud de indexación (monitor_search_console.py)...")
-run_cmd([python_bin, "monitor_search_console.py"])
+run_cmd([python_bin, "monitor_search_console.py", "--no-telegram"])
 
 # 6. Desactivar y Desindexar ofertas expiradas (>45 días)
 print("\n[6/7] 🧹 Limpiando y desindexando ofertas expiradas (deactivate_expired_jobs.py)...")
