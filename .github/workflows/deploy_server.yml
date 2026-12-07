@@ -158,7 +158,7 @@ jobs:
           if systemctl list-unit-files portal-agents.service >/dev/null 2>&1 && systemctl is-enabled portal-agents.service >/dev/null 2>&1; then
             sudo /usr/bin/systemctl restart portal-agents.service
             sleep 3
-            if ! sudo /usr/bin/systemctl is-active --quiet portal-agents.service; then
+            if ! /usr/bin/systemctl is-active --quiet portal-agents.service; then
               echo "❌ portal-agents.service no quedó activo tras reiniciar."
               false
             fi
