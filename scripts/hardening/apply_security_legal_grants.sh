@@ -24,8 +24,8 @@ if ! "${MYSQL_CMD[@]}" -e "SELECT 1" >/dev/null 2>&1; then
 fi
 
 echo "== Aplicando privilegios mínimos para Oficina de Cumplimiento (portal_agents y portal_user) =="
-AGENTS_ACCOUNTS=$("${MYSQL_CMD[@]}" -N -B -e "SELECT CONCAT('\''', user, '\'''@'\''', host, '\''') FROM mysql.user WHERE user = 'portal_agents';" || true)
-WEB_ACCOUNTS=$("${MYSQL_CMD[@]}" -N -B -e "SELECT CONCAT('\''', user, '\'''@'\''', host, '\''') FROM mysql.user WHERE user = 'portal_user';" || true)
+AGENTS_ACCOUNTS=$("${MYSQL_CMD[@]}" -N -B -e "SELECT CONCAT(QUOTE(user), '@', QUOTE(host)) FROM mysql.user WHERE user = 'portal_agents';" || true)
+WEB_ACCOUNTS=$("${MYSQL_CMD[@]}" -N -B -e "SELECT CONCAT(QUOTE(user), '@', QUOTE(host)) FROM mysql.user WHERE user = 'portal_user';" || true)
 
 if [ -z "${AGENTS_ACCOUNTS}" ]; then
   echo "Aviso: no existen cuentas MySQL para portal_agents; omitiendo grants de agentes."
