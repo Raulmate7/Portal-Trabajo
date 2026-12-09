@@ -35,6 +35,8 @@ def index_new_jobs():
             SELECT id, title, title_es, location, company, category
             FROM jobs
             WHERE is_active = TRUE
+              AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Himalayas]%%'
+              AND COALESCE(url_source, '') NOT LIKE '%%himalayas.app%%'
               AND (
                 created_at > %s
                 OR (google_indexed_at IS NULL AND created_at > %s)

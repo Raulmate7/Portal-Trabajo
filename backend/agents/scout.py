@@ -190,7 +190,10 @@ class ScoutAgent(BaseAgentRunner):
                             """
                             SELECT COUNT(*) FROM jobs
                             WHERE created_at >= %s
-                              AND description_snippet LIKE '[Fuente: Tecnoempleo]%%'
+                              AND (
+                                description_snippet LIKE '[Fuente: Tecnoempleo]%%'
+                                OR url_source LIKE 'https://www.tecnoempleo.com/%%'
+                              )
                             """,
                             (run_started_at,),
                         )
@@ -262,7 +265,10 @@ class ScoutAgent(BaseAgentRunner):
             )
 
         for ok_source in sources_ok:
-            is_healthy_empty = source_statuses.get(ok_source) in ("ok_filtered_empty", "blocked_tdm")
+            is_healthy_empty = (
+                source_statuses.get(ok_source) in ("ok_filtered_empty", "blocked_tdm")
+                or int(source_raw_counts.get(ok_source) or 0) > 0
+            )
             if ok_source in source_counts and source_counts[ok_source] <= 0 and not is_healthy_empty:
                 continue
             resolve_pending_agent_events(

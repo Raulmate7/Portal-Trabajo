@@ -5,6 +5,7 @@ import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { getJobOfTheDay } from '@/lib/jobs';
 import { getJobSlug } from '@/lib/slug';
 import { buildJobPostingJsonLd } from '@/lib/schemas/jobPosting';
+import { isHimalayasJob } from '@/lib/sourcePolicy';
 import AdBanner from '@/components/AdBanner';
 import SubscribeForm from '@/components/SubscribeForm';
 import PushSubscribe from '@/components/PushSubscribe';
@@ -94,7 +95,7 @@ export default async function EmpleoDelDiaPage() {
     }
     : null;
 
-  const jsonLd = job
+  const jsonLd = job && !isHimalayasJob(job)
     ? buildJobPostingJsonLd({
       job,
       baseSalaryObj,

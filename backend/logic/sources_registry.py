@@ -24,6 +24,11 @@ SOURCES_REGISTRY: dict[str, dict[str, object]] = {
         "allow_full_description": False,
         "max_snippet_chars": 280,
         "require_rel_nofollow": True,
+        # API Terms Cláusula 113: sin redistribución a feeds de terceros ni datos estructurados JobPosting.
+        "require_source_mention": True,
+        "allow_jobposting_schema": False,
+        "allow_third_party_feeds": False,
+        "allow_indexing_api": False,
     },
     "workingnomads": {
         "name": "Working Nomads Public API",

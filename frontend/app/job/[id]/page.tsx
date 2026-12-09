@@ -32,6 +32,7 @@ import { RecentlyViewedTracker } from '@/components/RecentlyViewed';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import SafeHtml from '@/components/SafeHtml';
 import { buildJobPostingJsonLd, CompanySchemaRecord } from '@/lib/schemas/jobPosting';
+import { extractJobSource, shouldEmitJobPostingSchema } from '@/lib/sourcePolicy';
 
 export const revalidate = 3600; // Cache de 1 hora — las ofertas individuales no cambian con frecuencia; las nuevas se indexan vía Google Indexing API
 
@@ -409,12 +410,6 @@ async function getSimilarJobs(currentId: string, category: string | null, title:
   }
 }
 
-function extractSource(descriptionSnippet: string | null | undefined): string {
-  if (!descriptionSnippet) return 'Internet';
-  const match = descriptionSnippet.match(/^\[Fuente:\s*(.+?)\]/);
-  return match ? match[1] : 'Internet';
-}
-
 function parseSalarySchema(salaryStr: string | null | undefined): any {
   if (!salaryStr) return null;
   const trimmed = salaryStr.trim();
@@ -538,7 +533,7 @@ export default async function JobPage({ params, searchParams }: Props) {
   const isExpired = !job.is_active || isOld;
   const expiredAnchorMs = job.updated_at ? new Date(job.updated_at).getTime() : Date.now();
   const hoursSinceExpired = isExpired ? (Date.now() - expiredAnchorMs) / (1000 * 60 * 60) : 0;
-  const shouldEmitJobPostingSchema = !isExpired || hoursSinceExpired <= 48;
+  const shouldEmitJobPostingJsonLd = shouldEmitJobPostingSchema(job, { isExpired, hoursSinceExpired });
 
   const correctSlug = getJobSlug(job);
   const lang = resolvedSearchParams?.lang === 'en' ? 'en' : 'es';
@@ -624,7 +619,7 @@ export default async function JobPage({ params, searchParams }: Props) {
   const displayTitle = isEnglish ? job.title : (job.title_es || job.title);
   const displayDesc = isEnglish ? job.description_snippet : (job.description_snippet_es || job.description_snippet);
 
-  const sourceLabel = extractSource(job.description_snippet);
+  const sourceLabel = extractJobSource(job.description_snippet);
 
   const cleanLocation = job.location ? job.location.toLowerCase().trim() : '';
   const isRemoteLoc = cleanLocation.includes('remoto') || cleanLocation.includes('teletrabajo') || cleanLocation.includes('remote');
@@ -731,19 +726,21 @@ export default async function JobPage({ params, searchParams }: Props) {
       ? job.company
       : (sourceLabel && sourceLabel !== 'Internet' ? sourceLabel : 'Portal Trabajo IT'));
 
-  const jsonLd = buildJobPostingJsonLd({
-    job,
-    companyRecord,
-    companyRating,
-    baseSalaryObj,
-    employmentTypes,
-    tecLabel,
-    sourceLabel,
-    countryCode,
-    isWorldwide,
-    isEnglish,
-    validThroughDate,
-  });
+  const jsonLd = shouldEmitJobPostingJsonLd
+    ? buildJobPostingJsonLd({
+        job,
+        companyRecord,
+        companyRating,
+        baseSalaryObj,
+        employmentTypes,
+        tecLabel,
+        sourceLabel,
+        countryCode,
+        isWorldwide,
+        isEnglish,
+        validThroughDate,
+      })
+    : null;
 
   const canonicalCityHubs = new Set(['madrid', 'barcelona', 'valencia', 'malaga', 'sevilla', 'bilbao', 'zaragoza']);
   const primaryCityName = (job.location || (isEnglish ? 'Spain' : 'España')).split(',')[0].trim();
@@ -856,7 +853,7 @@ export default async function JobPage({ params, searchParams }: Props) {
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pt-[calc(var(--nav)+24px)] pb-24 sm:pb-[var(--padb)]">
       <RecentlyViewedTracker job={{ id: job.id, title: displayTitle, company: job.company, location: job.location, salary: job.salary }} />
-      {shouldEmitJobPostingSchema && (
+      {shouldEmitJobPostingJsonLd && jsonLd && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(jsonLd) }} />
       )}
       {!isExpired && (

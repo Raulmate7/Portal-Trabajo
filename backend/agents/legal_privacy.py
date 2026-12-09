@@ -33,6 +33,9 @@ IGNORED_DISCOVERY_DOMAINS = {
     "127.0.0.1",
     "github.com",
     "linkedin.com",
+    "t.me",
+    "wa.me",
+    "aepd.es",
     "tu-empresa.com",
     "creativecommons.org",
     "twitter.com",
@@ -133,7 +136,8 @@ def _extract_third_party_domains_from_frontend(frontend_dir: Path) -> set[str]:
                 continue
             for m in HTTPS_HOST_RE.finditer(line):
                 host = m.group(1).lower().strip(".")
-                if host in IGNORED_DISCOVERY_DOMAINS:
+                host_no_www = host[4:] if host.startswith("www.") else host
+                if host in IGNORED_DISCOVERY_DOMAINS or host_no_www in IGNORED_DISCOVERY_DOMAINS:
                     continue
                 if "portalempleoit" in host or host.endswith(".local"):
                     continue

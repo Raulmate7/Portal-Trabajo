@@ -60,6 +60,8 @@ class TestJobSpider(unittest.TestCase):
         self.assertEqual(results[0]['location'], 'Madrid, España')
         self.assertEqual(results[0]['url_source'], 'https://www.tecnoempleo.com/ofertas-trabajo/desarrollador-python/rf-123')
         self.assertEqual(results[0]['sector_slug'], 'informatica-tecnologia')
+        self.assertTrue(results[0]['description_snippet'].startswith('[Fuente: Tecnoempleo] '))
+        self.assertLessEqual(len(results[0]['description_snippet']), 240)
 
         # Segunda oferta (sin ubicación explícita -> fallback "España")
         self.assertEqual(results[1]['title'], 'React Developer')

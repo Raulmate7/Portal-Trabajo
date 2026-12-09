@@ -547,6 +547,42 @@ class TestSecurityLegalAgents(unittest.TestCase):
         self.assertEqual(by_url["/entrevistas"], {"CollectionPage", "BreadcrumbList"})
         self.assertEqual(by_url["/entrevistas/react"], {"FAQPage"})
 
+    def test_third_party_discovery_ignores_outbound_social_and_aepd_links(self):
+        import tempfile
+        from pathlib import Path
+        from agents.legal_privacy import _extract_third_party_domains_from_frontend
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fe = Path(tmpdir) / "frontend"
+            (fe / "app").mkdir(parents=True)
+            (fe / "components").mkdir(parents=True)
+            (fe / "app" / "page.tsx").write_text(
+                '<a href="https://t.me/PortalDeTrabajo">Telegram</a>\n'
+                '<a href="https://wa.me/?text=hola">WhatsApp</a>\n'
+                '<a href="https://www.aepd.es">AEPD</a>\n'
+                '<a href="https://www.linkedin.com/sharing/share-offsite/?url=x">LinkedIn</a>\n',
+                encoding="utf-8",
+            )
+            (fe / "components" / "Tracker.tsx").write_text(
+                'fetch("https://tracking.example-tracker.com/collect");\n',
+                encoding="utf-8",
+            )
+            domains = _extract_third_party_domains_from_frontend(fe)
+            self.assertEqual(domains, {"tracking.example-tracker.com"})
+
+    def test_himalayas_clause_113_compliance_contracts(self):
+        from pathlib import Path
+
+        repo_root = Path(__file__).resolve().parents[2]
+        policy = SOURCES_REGISTRY["himalayas"]
+        self.assertFalse(policy.get("allow_jobposting_schema", True))
+        self.assertFalse(policy.get("allow_third_party_feeds", True))
+        self.assertFalse(policy.get("allow_indexing_api", True))
+
+        idx_src = (repo_root / "backend" / "index_new_jobs.py").read_text(encoding="utf-8")
+        self.assertIn("[Fuente: Himalayas]", idx_src)
+        self.assertIn("himalayas.app", idx_src)
+
 
 if __name__ == "__main__":
     unittest.main()

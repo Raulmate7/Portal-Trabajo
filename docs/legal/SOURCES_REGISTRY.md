@@ -12,7 +12,7 @@
 |---|---|---|---|
 | `remotive` | Remotive Public API | API pública con atribución | 280 chars |
 | `remoteok` | Remote OK JSON Feed | Feed público con atribución nominal (`Remote OK`, enlace *follow*, sin logo) y filtro estricto España | 280 chars |
-| `himalayas` | Himalayas Remote Jobs API | API pública con atribución + TDM | 280 chars |
+| `himalayas` | Himalayas Remote Jobs API | API pública con atribución nominal, `applicationLink` intacto y exclusión de feeds / `JobPosting` / Indexing API (Cláusula 113 API Terms) | 280 chars |
 | `workingnomads` | Working Nomads Public API | API pública con atribución | 280 chars |
 | `wwr` | We Work Remotely RSS | RSS público con atribución | 280 chars |
 | `pythonorg` | Python.org Jobs RSS | RSS comunitario abierto | 280 chars |

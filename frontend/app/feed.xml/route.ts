@@ -3,6 +3,7 @@ import { BASE_URL } from '@/lib/constants';
 import { getJobSlug } from '@/lib/slug';
 import { getClientIp, jobsApiLimiter, rateLimitResponse } from '@/lib/rate-limit';
 import { escapeLikePattern } from '@/lib/sqlUtils';
+import { isHimalayasJob } from '@/lib/sourcePolicy';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,7 +38,7 @@ export async function GET(request: Request) {
 
   const client = await pool.connect();
   try {
-    let sql = "SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, created_at, salary, salary_min, salary_max, salary_currency FROM jobs WHERE is_active = TRUE";
+    let sql = "SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, url_source, created_at, salary, salary_min, salary_max, salary_currency FROM jobs WHERE is_active = TRUE AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Himalayas]%' AND COALESCE(url_source, '') NOT LIKE '%himalayas.app%'";
     const params: any[] = [];
     let paramIndex = 1;
 
@@ -78,7 +79,7 @@ export async function GET(request: Request) {
     if (category) selfUrl.searchParams.set('category', category);
     if (location) selfUrl.searchParams.set('location', location);
 
-    const feedItems = jobs.map((job: any) => {
+    const feedItems = jobs.filter((job: any) => !isHimalayasJob(job)).map((job: any) => {
       let salaryText = '';
       if (job.salary_min || job.salary_max) {
         const cur = job.salary_currency || 'EUR';

@@ -70,7 +70,8 @@ class JobSpider(scrapy.Spider):
             salary_text = " ".join(t.strip() for t in container.css('span::text').getall() if '€' in t or 'bruto' in t.lower())
             salary_val = salary_text.strip()[:80] if salary_text.strip() else "Consultar"
             snippet_raw = " ".join(container.css('p::text, div.d-none::text').getall())
-            snippet_val = truncate_snippet(snippet_raw, 200) if snippet_raw.strip() else f"Oferta en TecnoEmpleo: {title}"
+            snippet_body = truncate_snippet(snippet_raw, 210) if snippet_raw.strip() else f"Oferta en Tecnoempleo: {title}"
+            snippet_val = truncate_snippet(f"[Fuente: Tecnoempleo] {snippet_body}", 240)
             
             # Intento 1: Span a la derecha (diseño escritorio)
             location = container.css('span.float-end::text').get()

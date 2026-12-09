@@ -674,13 +674,16 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         agent = ScoutAgent()
 
         fake_proc = MagicMock(returncode=0, stdout="TECNOEMPLEO_RAW_COUNT=45\n", stderr="")
-        with patch("agents.scout.subprocess.run", return_value=fake_proc):
+        with patch("agents.scout.subprocess.run", return_value=fake_proc), \
+             patch("agents.scout.resolve_pending_agent_events") as mock_resolve:
             res = agent.execute(ctx)
 
         self.assertEqual(res.status, "success")
         self.assertEqual(res.metrics["source_counts"]["Tecnoempleo"], 0)
         self.assertEqual(res.metrics["source_raw_counts"]["Tecnoempleo"], 45)
         self.assertIn("Tecnoempleo", res.metrics["sources_ok"])
+        mock_resolve.assert_called_once()
+        self.assertEqual(mock_resolve.call_args.kwargs.get("target_name"), "Tecnoempleo")
 
     def test_orchestrator_schedule_rules_and_spawn(self):
         keys = {r.agent_key: r for r in SCHEDULE_RULES}

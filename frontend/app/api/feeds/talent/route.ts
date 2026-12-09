@@ -3,6 +3,7 @@ import pool from '@/lib/db';
 import { BASE_URL } from '@/lib/constants';
 import { getJobSlug } from '@/lib/slug';
 import { getClientIp, jobsApiLimiter, rateLimitResponse } from '@/lib/rate-limit';
+import { isHimalayasJob } from '@/lib/sourcePolicy';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,9 +35,9 @@ export async function GET(request: NextRequest) {
   const client = await pool.connect();
   try {
     const res = await client.query(
-      "SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, created_at, salary, salary_min, salary_max, salary_currency FROM jobs WHERE is_active = TRUE ORDER BY created_at DESC LIMIT 500"
+      "SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, url_source, created_at, salary, salary_min, salary_max, salary_currency FROM jobs WHERE is_active = TRUE AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Himalayas]%' AND COALESCE(url_source, '') NOT LIKE '%himalayas.app%' ORDER BY created_at DESC LIMIT 500"
     );
-    const jobs = res.rows;
+    const jobs = res.rows.filter((job: any) => !isHimalayasJob(job));
 
     const talentItems = jobs.map((job: any) => {
       // Formatear fecha a YYYY-MM-DD de forma segura contra fechas inválidas
