@@ -24,16 +24,33 @@ if ! "${MYSQL_CMD[@]}" -e "SELECT 1" >/dev/null 2>&1; then
 fi
 
 echo "== Aplicando privilegios mínimos para Oficina de Cumplimiento (portal_agents y portal_user) =="
-"${MYSQL_CMD[@]}" <<'SQL'
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.security_legal_findings TO 'portal_agents'@'localhost', 'portal_agents'@'127.0.0.1';
-GRANT SELECT ON portal_empleo.admin_audit_logs TO 'portal_agents'@'localhost', 'portal_agents'@'127.0.0.1';
-GRANT SELECT ON portal_empleo.admin_security_state TO 'portal_agents'@'localhost', 'portal_agents'@'127.0.0.1';
-GRANT SELECT (used_at, created_at, expires_at), DELETE ON portal_empleo.user_email_verifications TO 'portal_agents'@'localhost', 'portal_agents'@'127.0.0.1';
-GRANT SELECT, DELETE ON portal_empleo.revoked_admin_sessions TO 'portal_agents'@'localhost', 'portal_agents'@'127.0.0.1';
-GRANT SELECT, DELETE ON portal_empleo.revoked_magic_tokens TO 'portal_agents'@'localhost', 'portal_agents'@'127.0.0.1';
-GRANT SELECT (expires_at, revoked, created_at), DELETE ON portal_empleo.admin_trusted_devices TO 'portal_agents'@'localhost', 'portal_agents'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.security_legal_findings TO 'portal_user'@'localhost';
-FLUSH PRIVILEGES;
+AGENTS_ACCOUNTS=$("${MYSQL_CMD[@]}" -N -B -e "SELECT CONCAT('\''', user, '\'''@'\''', host, '\''') FROM mysql.user WHERE user = 'portal_agents';" || true)
+WEB_ACCOUNTS=$("${MYSQL_CMD[@]}" -N -B -e "SELECT CONCAT('\''', user, '\'''@'\''', host, '\''') FROM mysql.user WHERE user = 'portal_user';" || true)
+
+if [ -z "${AGENTS_ACCOUNTS}" ]; then
+  echo "Aviso: no existen cuentas MySQL para portal_agents; omitiendo grants de agentes."
+else
+  for acct in ${AGENTS_ACCOUNTS}; do
+    echo "-> Grants para ${acct}"
+    "${MYSQL_CMD[@]}" <<SQL
+GRANT SELECT, INSERT, UPDATE ON portal_empleo.security_legal_findings TO ${acct};
+GRANT SELECT ON portal_empleo.admin_audit_logs TO ${acct};
+GRANT SELECT ON portal_empleo.admin_security_state TO ${acct};
+GRANT SELECT (used_at, created_at, expires_at), DELETE ON portal_empleo.user_email_verifications TO ${acct};
+GRANT SELECT, DELETE ON portal_empleo.revoked_admin_sessions TO ${acct};
+GRANT SELECT, DELETE ON portal_empleo.revoked_magic_tokens TO ${acct};
+GRANT SELECT (expires_at, revoked, created_at), DELETE ON portal_empleo.admin_trusted_devices TO ${acct};
 SQL
+  done
+fi
+
+if [ -n "${WEB_ACCOUNTS}" ]; then
+  for acct in ${WEB_ACCOUNTS}; do
+    echo "-> Grants web para ${acct}"
+    "${MYSQL_CMD[@]}" -e "GRANT SELECT, INSERT, UPDATE ON portal_empleo.security_legal_findings TO ${acct};"
+  done
+fi
+
+"${MYSQL_CMD[@]}" -e "FLUSH PRIVILEGES;"
 
 echo "Privilegios de Seguridad y Legal aplicados correctamente."

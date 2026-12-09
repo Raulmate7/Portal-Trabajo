@@ -673,8 +673,8 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         ctx = AgentContext(agent_key="scout", trigger_type="schedule", run_id=11, conn=conn, source_filter="Tecnoempleo")
         agent = ScoutAgent()
 
-        fake_proc = MagicMock(returncode=0, stdout="TECNOEMPLEO_RAW_COUNT=45\n", stderr="")
-        with patch("agents.scout.subprocess.run", return_value=fake_proc), \
+        fake_proc = MagicMock(returncode=0, stdout="TECNOEMPLEO_RAW_COUNT=45\nTECNOEMPLEO_HTTP_STATUS=200\n", stderr="")
+        with patch("agents.scout.subprocess.run", return_value=fake_proc) as mock_run, \
              patch("agents.scout.resolve_pending_agent_events") as mock_resolve:
             res = agent.execute(ctx)
 
@@ -684,6 +684,18 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         self.assertIn("Tecnoempleo", res.metrics["sources_ok"])
         mock_resolve.assert_called_once()
         self.assertEqual(mock_resolve.call_args.kwargs.get("target_name"), "Tecnoempleo")
+        called_env = mock_run.call_args.kwargs["env"]
+        self.assertEqual(called_env["HOME"], "/tmp")
+        self.assertEqual(called_env["XDG_CACHE_HOME"], "/tmp")
+        self.assertEqual(called_env["TLDEXTRACT_CACHE"], "/tmp/tldextract_cache")
+
+        # Si devuelve 0 items, guarda diagnostico compacto en source_statuses
+        cursor_zero = FakeCursor(fetchone_queue=[(datetime.now(), 100), (0,), (100,), (0,)])
+        ctx_zero = AgentContext(agent_key="scout", trigger_type="schedule", run_id=12, conn=FakeConnection(cursor_zero), source_filter="Tecnoempleo")
+        zero_proc = MagicMock(returncode=0, stdout="TECNOEMPLEO_RAW_COUNT=0\nTECNOEMPLEO_HTTP_STATUS=403\nTECNOEMPLEO_FINISH_REASON=finished\n", stderr="")
+        with patch("agents.scout.subprocess.run", return_value=zero_proc):
+            res_zero = agent.execute(ctx_zero)
+        self.assertEqual(res_zero.metrics["source_statuses"].get("Tecnoempleo_diag"), "http=403 reason=finished")
 
     def test_orchestrator_schedule_rules_and_spawn(self):
         keys = {r.agent_key: r for r in SCHEDULE_RULES}

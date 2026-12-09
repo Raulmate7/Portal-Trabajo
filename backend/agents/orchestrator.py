@@ -73,7 +73,7 @@ SCHEDULE_RULES: tuple[AgentScheduleRule, ...] = (
     AgentScheduleRule("watchdog_maintainer", timeout_sec=180, every_minutes=15),
     AgentScheduleRule("maint_inspector", timeout_sec=240, hours=tuple(range(24)), minute=20),
     AgentScheduleRule("maint_inspector", timeout_sec=240, hours=tuple(range(24)), minute=50),
-    AgentScheduleRule("scout", timeout_sec=900, hours=(2, 6, 10, 14, 18, 22), minute=0),
+    AgentScheduleRule("scout", timeout_sec=900, hours=(2, 6, 10, 14, 18, 22), minute=7),
     AgentScheduleRule("freshness", timeout_sec=420, hours=(4,), minute=0),
     AgentScheduleRule("seo_writer", timeout_sec=600, hours=(10,), minute=30, weekdays=(0, 2, 4)),
     AgentScheduleRule("seo_writer", timeout_sec=600, hours=(11,), minute=0, weekdays=(3,)),

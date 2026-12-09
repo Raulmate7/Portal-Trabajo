@@ -80,10 +80,15 @@ class TestJobSpider(unittest.TestCase):
         self.assertIn("tecnoempleo.com/ofertas-trabajo/informatica-telecomunicaciones?pagina=1", reqs[0].url)
 
         spider._raw_items_count = 2
+        spider._http_statuses = [200, 200]
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             spider.closed("finished")
-        self.assertIn("TECNOEMPLEO_RAW_COUNT=2", buf.getvalue())
+        out = buf.getvalue()
+        self.assertIn("TECNOEMPLEO_RAW_COUNT=2", out)
+        self.assertIn("TECNOEMPLEO_HTTP_STATUS=200,200", out)
+        self.assertIn("TECNOEMPLEO_FINISH_REASON=finished", out)
+        self.assertIs(JobSpider.custom_settings.get("REMOTE_CONTROL_ENABLED"), False)
 
 if __name__ == '__main__':
     unittest.main()

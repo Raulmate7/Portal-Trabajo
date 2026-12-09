@@ -51,11 +51,17 @@ class ScoutAgent(BaseAgentRunner):
     def _run_tecnoempleo_bounded(self, env: dict[str, str], max_pages: int = 5, timeout_sec: int = 180) -> tuple[bool, str]:
         self._last_tecnoempleo_raw_count = 0
         self._last_tecnoempleo_tdm_blocked = False
+        self._last_tecnoempleo_diag = ""
         scrapy_bin = str(BACKEND_DIR / "venv" / "bin" / "scrapy")
         if not os.path.exists(scrapy_bin):
             scrapy_bin = "scrapy"
         env_copy = dict(env)
         env_copy["TECNOEMPLEO_MAX_PAGES"] = str(max_pages)
+        # Evita PermissionError en ProtectHome=read-only de systemd (Scrapy remote_control / tldextract)
+        env_copy["HOME"] = "/tmp"
+        env_copy["XDG_CACHE_HOME"] = "/tmp"
+        env_copy["XDG_STATE_HOME"] = "/tmp"
+        env_copy["TLDEXTRACT_CACHE"] = "/tmp/tldextract_cache"
         try:
             proc = subprocess.run(
                 [
@@ -77,14 +83,25 @@ class ScoutAgent(BaseAgentRunner):
                 check=False,
             )
             stdout_text = proc.stdout or ""
+            stderr_text = proc.stderr or ""
             m_raw = re.search(r"TECNOEMPLEO_RAW_COUNT=(\d+)", stdout_text)
             if m_raw:
                 self._last_tecnoempleo_raw_count = int(m_raw.group(1))
             if "TECNOEMPLEO_TDM_BLOCKED=1" in stdout_text:
                 self._last_tecnoempleo_tdm_blocked = True
+            m_http = re.search(r"TECNOEMPLEO_HTTP_STATUS=([^\s]+)", stdout_text)
+            m_reason = re.search(r"TECNOEMPLEO_FINISH_REASON=([^\s]+)", stdout_text)
+            diag_parts = []
+            if m_http:
+                diag_parts.append(f"http={m_http.group(1)}")
+            if m_reason:
+                diag_parts.append(f"reason={m_reason.group(1)}")
+            if not m_raw and stderr_text.strip():
+                diag_parts.append(f"stderr={stderr_text.strip()[-180:]}")
+            self._last_tecnoempleo_diag = " ".join(diag_parts)[:240]
             if proc.returncode == 0:
                 return True, "ok"
-            return False, (proc.stderr or stdout_text or f"exit {proc.returncode}")[-300:]
+            return False, (stderr_text or stdout_text or f"exit {proc.returncode}")[-300:]
         except subprocess.TimeoutExpired:
             return False, f"timeout>{timeout_sec}s"
         except FileNotFoundError:
@@ -206,6 +223,10 @@ class ScoutAgent(BaseAgentRunner):
                     source_raw_counts["Tecnoempleo"] = raw_tec
                 elif bool(getattr(self, "_last_tecnoempleo_tdm_blocked", False)):
                     source_statuses["Tecnoempleo"] = "blocked_tdm"
+                else:
+                    diag_tec = str(getattr(self, "_last_tecnoempleo_diag", "") or "").strip()
+                    if diag_tec:
+                        source_statuses["Tecnoempleo_diag"] = diag_tec
                 fetched_total += tec_count
                 sources_ok.append("Tecnoempleo")
             else:

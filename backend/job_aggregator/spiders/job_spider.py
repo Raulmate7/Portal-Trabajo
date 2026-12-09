@@ -14,6 +14,7 @@ class JobSpider(scrapy.Spider):
         'DOWNLOAD_MAXSIZE': 5 * 1024 * 1024,
         'DOWNLOAD_TIMEOUT': 15,
         'CONCURRENT_REQUESTS_PER_DOMAIN': 1,
+        'REMOTE_CONTROL_ENABLED': False,
         'DEFAULT_REQUEST_HEADERS': {
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language': 'es-ES,es;q=0.9',
@@ -34,6 +35,11 @@ class JobSpider(scrapy.Spider):
             yield scrapy.Request(url=url, callback=self.parse)
 
     def parse(self, response):
+        statuses = getattr(self, "_http_statuses", None)
+        if statuses is None:
+            statuses = []
+            self._http_statuses = statuses
+        statuses.append(int(getattr(response, "status", 0) or 0))
         # BACK-032: comprobar cabeceras TDM-Reservation / X-Robots-Tag y meta HTML
         raw_tdm = response.headers.get(b'TDM-Reservation', b'') or b''
         tdm_hdr = raw_tdm.decode('utf-8', errors='ignore').strip().lower() if isinstance(raw_tdm, bytes) else str(raw_tdm).strip().lower()
@@ -69,7 +75,12 @@ class JobSpider(scrapy.Spider):
             company = container.css('a.text-primary::text').get() or "Empresa IT"
             salary_text = " ".join(t.strip() for t in container.css('span::text').getall() if '€' in t or 'bruto' in t.lower())
             salary_val = salary_text.strip()[:80] if salary_text.strip() else "Consultar"
-            snippet_raw = " ".join(container.css('p::text, div.d-none::text').getall())
+            snippet_parts = [
+                t.strip()
+                for t in container.css('p::text, div.d-none::text, span.badge::text, a.badge::text').getall()
+                if t and t.strip()
+            ]
+            snippet_raw = " ".join(snippet_parts)
             snippet_body = truncate_snippet(snippet_raw, 210) if snippet_raw.strip() else f"Oferta en Tecnoempleo: {title}"
             snippet_val = truncate_snippet(f"[Fuente: Tecnoempleo] {snippet_body}", 240)
             
@@ -139,6 +150,10 @@ class JobSpider(scrapy.Spider):
         crawler = getattr(self, "crawler", None)
         if crawler is not None and getattr(crawler, "stats", None) is not None:
             raw_count = max(raw_count, int(crawler.stats.get_value("item_scraped_count", 0) or 0))
+        statuses = ",".join(str(s) for s in (getattr(self, "_http_statuses", None) or [])) or "none"
+        safe_reason = str(reason or "unknown").replace(" ", "_")[:60]
         print(f"TECNOEMPLEO_RAW_COUNT={raw_count}", flush=True)
+        print(f"TECNOEMPLEO_HTTP_STATUS={statuses}", flush=True)
+        print(f"TECNOEMPLEO_FINISH_REASON={safe_reason}", flush=True)
         if getattr(self, "_tdm_blocked", False):
             print("TECNOEMPLEO_TDM_BLOCKED=1", flush=True)
