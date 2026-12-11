@@ -39,6 +39,20 @@ SCOUT_KEY_NORMALIZATION = {
 }
 
 
+_DYNAMIC_TERMS_DATE_RE = re.compile(
+    r"\bCurrent as of\s+[A-Za-z]+\s+\d{1,2},\s+\d{4}\b",
+    re.IGNORECASE,
+)
+
+
+def _normalize_terms_text(raw_html: str) -> str:
+    soup = BeautifulSoup(raw_html, "html.parser")
+    for noise_tag in soup(["script", "style", "noscript", "nav", "header", "footer"]):
+        noise_tag.decompose()
+    clean_text = re.sub(r"\s+", " ", soup.get_text(" ", strip=True)).strip()
+    return _DYNAMIC_TERMS_DATE_RE.sub("Current as of [DATE]", clean_text)
+
+
 class TermsChangeSummary(BaseModel):
     changed_topics: list[str] = Field(default_factory=list)
     affects_scraping: bool = False
@@ -168,10 +182,7 @@ class LegalSourcesAgent(SecLegalAgent):
                         max_bytes=2 * 1024 * 1024,
                     )
                     if resp.status_code == 200 and resp.text:
-                        soup = BeautifulSoup(resp.text, "html.parser")
-                        for noise_tag in soup(["script", "style", "noscript", "nav", "header", "footer"]):
-                            noise_tag.decompose()
-                        clean_text = re.sub(r"\s+", " ", soup.get_text(" ", strip=True)).strip()
+                        clean_text = _normalize_terms_text(resp.text)
                         new_hash = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()
                         prev_hash = hashes_state.get(src_key)
                         if prev_hash is None:

@@ -583,6 +583,21 @@ class TestSecurityLegalAgents(unittest.TestCase):
         self.assertIn("[Fuente: Himalayas]", idx_src)
         self.assertIn("himalayas.app", idx_src)
 
+    def test_legal_sources_ignores_dynamic_current_as_of_date(self):
+        import hashlib
+        from agents.legal_sources import _normalize_terms_text
+
+        html_day1 = "<html><body><main>Current as of December 9, 2026 Terms and Conditions. Clause 113.</main></body></html>"
+        html_day2 = "<html><body><main>Current as of December 11, 2026 Terms and Conditions. Clause 113.</main></body></html>"
+        html_changed = "<html><body><main>Current as of December 11, 2026 Terms and Conditions. Clause 113 updated.</main></body></html>"
+
+        t1 = _normalize_terms_text(html_day1)
+        t2 = _normalize_terms_text(html_day2)
+        t3 = _normalize_terms_text(html_changed)
+
+        self.assertEqual(hashlib.sha256(t1.encode()).hexdigest(), hashlib.sha256(t2.encode()).hexdigest())
+        self.assertNotEqual(hashlib.sha256(t2.encode()).hexdigest(), hashlib.sha256(t3.encode()).hexdigest())
+
 
 if __name__ == "__main__":
     unittest.main()

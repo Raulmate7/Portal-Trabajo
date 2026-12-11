@@ -202,10 +202,10 @@ class SeoWriterAgent(BaseAgentRunner):
                     """
                     SELECT 1 FROM blog_posts
                     WHERE (post_type = 'trends' OR slug LIKE 'tendencias-empleo-tech-%%' OR slug LIKE 'tendencias-it-%%')
-                      AND DATE_FORMAT(created_at, '%%Y-%%m') = %s
+                      AND `date` LIKE %s
                     LIMIT 1
                     """,
-                    (month_prefix,),
+                    (f"{month_prefix}-%",),
                 )
                 has_pub_trends = cur.fetchone() is not None
             has_monthly_trends = has_draft_trends or has_pub_trends

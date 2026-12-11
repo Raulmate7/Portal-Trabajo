@@ -200,6 +200,10 @@ class TestPhase3Agents(unittest.TestCase):
 
         self.assertEqual(res.status, "success")
         sql_blob = "\n".join(s for s, _ in cursor.executed)
+        self.assertIn("FROM blog_posts", sql_blob)
+        blog_query = next(s for s, _ in cursor.executed if "FROM blog_posts" in s)
+        self.assertIn("`date` LIKE %s", blog_query)
+        self.assertNotIn("created_at", blog_query)
         self.assertIn("INSERT INTO agent_content_drafts", sql_blob)
         insert_params = [p for s, p in cursor.executed if "INSERT INTO agent_content_drafts" in s][0]
         self.assertIn("2024/1689", str(insert_params[4]))  # AI Act transparency note present
