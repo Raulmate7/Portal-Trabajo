@@ -26,3 +26,7 @@ Volver a [[00_INDICE]].
 - Validación previa obligatoria contra `agent_daily_budgets` (`used_requests < max_requests` y `used_tokens < max_tokens`).
 - **Defensa contra Prompt Injection Indirecto:** Todo texto externo entra delimitado en `<untrusted_input>...</untrusted_input>` sin herramientas; salida validada deterministamente (Pydantic, rangos salariales `12.000–300.000 €`, `url_source` inmutable, `bleach`).
 - **Cero PII:** Nunca enviar emails personales, IPs ni tokens a LLMs externos.
+
+## 4. Pendiente Operativo en `ecosierraserver` (recordar al usuario)
+- [ ] Crear claves gratuitas sin tarjeta en **Cerebras** (`CEREBRAS_API_KEY`), **Mistral** (`MISTRAL_API_KEY`) y/o **SambaNova** (`SAMBANOVA_API_KEY`) para ampliar el respaldo a coste `0,00 €` tras agotarse el saldo prepago de Gemini AI Studio (`HTTP 402`).
+- [ ] Añadir las claves a `/etc/portal_empleo/agents.env` (o `backend/.env`) en `ecosierraserver` y ejecutar `sudo systemctl restart portal-agents`.

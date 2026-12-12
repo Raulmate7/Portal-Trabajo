@@ -1,7 +1,7 @@
 ---
 title: Índice Maestro del Cerebro — Portal Empleo IT
 tags: [moc, cerebro, arquitectura, indice]
-updated: 2026-12-06
+updated: 2026-12-12
 status: activo
 ---
 
@@ -14,6 +14,9 @@ status: activo
 - **Servidor único:** `ecosierraserver` (`100.121.196.18` vía Tailscale) — Ubuntu Server nativo (`i3-7100`, 2C/4T, 16 GB RAM, NVMe 1 TB).
 - **Topología activa:** Cloudflare DNS/CDN → `cloudflared.service` → `nginx.service` → `PM2` (`portal-trabajo`, Next.js 15 en `127.0.0.1:3000`) ↔ MySQL 8 (`localhost:3306`) + Redis (`localhost:6379`).
 - **Sin Vercel ni Coolify:** Vercel está retirado. Raiola Networks solo conserva el registro del dominio.
+
+> [!IMPORTANT] **Actividad pendiente (recordar al usuario la próxima vez que se hagan modificaciones):**
+> - Dar de alta las API keys gratuitas (`0 €`, sin tarjeta) de **Cerebras** (`CEREBRAS_API_KEY`), **Mistral** (`MISTRAL_API_KEY`) y/o **SambaNova** (`SAMBANOVA_API_KEY`) en `ecosierraserver` (`/etc/portal_empleo/agents.env`) y reiniciar `portal-agents`, ya que Gemini AI Studio llegó al límite `402` de prepago. Ver detalles en [[03_OFICINA_AGENTES/router_ia_coste_cero]].
 
 ---
 
