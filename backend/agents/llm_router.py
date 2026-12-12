@@ -32,24 +32,35 @@ DEFAULT_CHAINS: dict[str, tuple[str, ...]] = {
     PROFILE_FAST_STRUCTURED: (
         "groq:qwen/qwen3.8-27b",
         "groq:openai/gpt-oss-20b",
+        "cerebras:qwen-3.8-27b",
+        "cerebras:gpt-oss-120b",
+        "mistral:mistral-small-latest",
+        "sambanova:gpt-oss-120b",
+        "openrouter:openrouter/free",
         "gemini:gemini-3.5-flash-lite",
         "gemini:gemini-3.8-flash",
         "gemini:gemma-4-31b-it",
-        "openrouter:openrouter/free",
     ),
     PROFILE_EDITORIAL_AND_FORENSICS: (
-        "gemini:gemini-4-hydrogen",
-        "gemini:gemini-3.8-flash",
         "groq:openai/gpt-oss-120b",
         "groq:qwen/qwen3.8-27b",
+        "cerebras:gpt-oss-120b",
+        "cerebras:qwen-3.8-27b",
+        "mistral:mistral-small-latest",
+        "sambanova:gpt-oss-120b",
         "openrouter:openrouter/free",
+        "gemini:gemini-4-hydrogen",
+        "gemini:gemini-3.8-flash",
     ),
     PROFILE_CALIBRATED_JUDGE: (
         "gemini_decision:gemini-decision-1",
         "groq:qwen/qwen3.8-27b",
         "groq:openai/gpt-oss-120b",
-        "gemini:gemini-3.5-flash-lite",
+        "cerebras:qwen-3.8-27b",
+        "mistral:mistral-small-latest",
+        "sambanova:gpt-oss-120b",
         "openrouter:openrouter/free",
+        "gemini:gemini-3.5-flash-lite",
     ),
 }
 
@@ -58,7 +69,42 @@ DEFAULT_PROVIDER_LIMITS: dict[str, tuple[int, int]] = {
     "gemini": (30, 120_000),
     "gemini_decision": (50, 200_000),
     "groq": (800, 450_000),
+    "cerebras": (400, 900_000),
+    "mistral": (400, 500_000),
+    "sambanova": (20, 180_000),
     "openrouter": (180, 200_000),
+}
+
+OPENAI_COMPAT_PROVIDERS: dict[str, dict[str, Any]] = {
+    "groq": {
+        "endpoint": "https://api.groq.com/openai/v1/chat/completions",
+        "env_var": "GROQ_API_KEY",
+        "supports_json_object": True,
+    },
+    "cerebras": {
+        "endpoint": "https://api.cerebras.ai/v1/chat/completions",
+        "env_var": "CEREBRAS_API_KEY",
+        "supports_json_object": True,
+    },
+    "mistral": {
+        "endpoint": "https://api.mistral.ai/v1/chat/completions",
+        "env_var": "MISTRAL_API_KEY",
+        "supports_json_object": True,
+    },
+    "sambanova": {
+        "endpoint": "https://api.sambanova.ai/v1/chat/completions",
+        "env_var": "SAMBANOVA_API_KEY",
+        "supports_json_object": True,
+    },
+    "openrouter": {
+        "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+        "env_var": "OPENROUTER_API_KEY",
+        "supports_json_object": False,
+        "extra_headers": lambda: {
+            "HTTP-Referer": os.getenv("FRONTEND_URL", "https://portalempleoit.com"),
+            "X-Title": "Portal Trabajo IT Agents",
+        },
+    },
 }
 
 
@@ -192,10 +238,9 @@ class FreeLLMRouter:
     def _provider_has_key(self, provider: str) -> bool:
         if provider in ("gemini", "gemini_decision"):
             return bool(os.getenv("GEMINI_API_KEY", "").strip())
-        if provider == "groq":
-            return bool(os.getenv("GROQ_API_KEY", "").strip())
-        if provider == "openrouter":
-            return bool(os.getenv("OPENROUTER_API_KEY", "").strip())
+        cfg = OPENAI_COMPAT_PROVIDERS.get(provider)
+        if cfg:
+            return bool(os.getenv(str(cfg["env_var"]), "").strip())
         return False
 
     def _reserve_budget(self, provider: str) -> bool:
@@ -271,6 +316,29 @@ class FreeLLMRouter:
                         telegram_delivery="not_needed",
                     )
         return False
+
+    def _mark_provider_exhausted_today(self, provider: str) -> None:
+        """Bloquea un proveedor durante el resto del día tras HTTP 402 (sin saldo prepago)."""
+        self._rate_limited_providers.add(provider)
+        if self.conn is None:
+            return
+        today = datetime.now(MADRID_TZ).date().isoformat()
+        scope_key = f"llm:{provider}"[:80]
+        max_req, max_tok = get_provider_limits(provider)
+        try:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO agent_daily_budgets (
+                        budget_date, scope_key, max_runs, used_runs, max_requests, used_requests, max_tokens, used_tokens
+                    ) VALUES (%s, %s, %s, 0, %s, %s, %s, 0)
+                    ON DUPLICATE KEY UPDATE
+                        used_requests = GREATEST(used_requests, VALUES(max_requests))
+                    """,
+                    (today, scope_key, max_req, max_req, max_req, max_tok),
+                )
+        except Exception:
+            pass
 
     def _record_tokens(self, provider: str, tokens_in: int, tokens_out: int) -> None:
         if self.conn is None:
@@ -351,21 +419,15 @@ class FreeLLMRouter:
         system_instruction: str,
         json_mode: bool = False,
     ) -> tuple[str, LLMCallMeta]:
-        if provider == "groq":
-            endpoint = "https://api.groq.com/openai/v1/chat/completions"
-            api_key = os.getenv("GROQ_API_KEY", "").strip()
-            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-        elif provider == "openrouter":
-            endpoint = "https://openrouter.ai/api/v1/chat/completions"
-            api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
-            headers = {
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-                "HTTP-Referer": os.getenv("FRONTEND_URL", "https://portalempleoit.com"),
-                "X-Title": "Portal Trabajo IT Agents",
-            }
-        else:
+        cfg = OPENAI_COMPAT_PROVIDERS.get(provider)
+        if not cfg:
             raise ValueError(f"Proveedor OpenAI-compat no soportado: {provider}")
+        endpoint = str(cfg["endpoint"])
+        api_key = os.getenv(str(cfg["env_var"]), "").strip()
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        extra_fn = cfg.get("extra_headers")
+        if callable(extra_fn):
+            headers.update(extra_fn())
 
         messages = []
         if system_instruction:
@@ -378,7 +440,7 @@ class FreeLLMRouter:
             "temperature": 0.2 if json_mode else 0.35,
             "max_tokens": 3500,
         }
-        if json_mode and provider == "groq":
+        if json_mode and cfg.get("supports_json_object"):
             payload["response_format"] = {"type": "json_object"}
 
         resp = httpx.post(endpoint, headers=headers, json=payload, timeout=60.0)
@@ -445,12 +507,9 @@ class FreeLLMRouter:
                 msg = f"{provider}:{model} -> {type(exc).__name__}: {err_txt}"
                 errors.append(msg)
                 print(f"⚠️ [FreeLLMRouter] {msg}", file=sys.stderr)
-                if (
-                    "429" in err_txt
-                    or "402" in err_txt
-                    or "RESOURCE_EXHAUSTED" in err_txt
-                    or "prepayment" in err_txt.lower()
-                ):
+                if "402" in err_txt or "prepayment" in err_txt.lower():
+                    self._mark_provider_exhausted_today(provider)
+                elif "429" in err_txt or "RESOURCE_EXHAUSTED" in err_txt:
                     self._rate_limited_providers.add(provider)
                 continue
 
@@ -501,12 +560,9 @@ class FreeLLMRouter:
             except Exception as exc:
                 err_txt = redact_secrets(str(exc))[:220]
                 print(f"⚠️ [FreeLLMRouter.decide] {provider}:{model} -> {type(exc).__name__}: {err_txt}", file=sys.stderr)
-                if (
-                    "429" in err_txt
-                    or "402" in err_txt
-                    or "RESOURCE_EXHAUSTED" in err_txt
-                    or "prepayment" in err_txt.lower()
-                ):
+                if "402" in err_txt or "prepayment" in err_txt.lower():
+                    self._mark_provider_exhausted_today(provider)
+                elif "429" in err_txt or "RESOURCE_EXHAUSTED" in err_txt:
                     self._rate_limited_providers.add(provider)
                 continue
         return None

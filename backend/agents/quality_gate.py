@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 
 import bleach
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
 from agents.db import build_agent_database_url, record_agent_event, resolve_pending_agent_events
@@ -45,6 +45,11 @@ class FallbackJudgePayload(BaseModel):
     is_spam_or_plagiarism: bool = False
     is_legit_it_job: bool = True
     reason: str = Field(max_length=250)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _truncate_reason(cls, val: Any) -> str:
+        return str(val or "").strip()[:250]
 
 
 def _jaccard_similarity(text_a: str, text_b: str) -> float:

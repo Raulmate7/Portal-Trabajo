@@ -16,16 +16,19 @@ from agents.cli import AGENT_REGISTRY_MAP
 from agents.enricher import EnrichBatchResponse, EnrichedJobItem, EnricherAgent
 from agents.gsc_client import GscPageMetric, fetch_gsc_editorial_metrics
 from agents.llm_router import (
+    OPENAI_COMPAT_PROVIDERS,
     PROFILE_CALIBRATED_JUDGE,
+    PROFILE_EDITORIAL_AND_FORENSICS,
     PROFILE_FAST_STRUCTURED,
     FreeLLMRouter,
     get_provider_limits,
     is_model_allowed,
+    resolve_chain,
     wrap_untrusted_input,
 )
 from agents.messenger import MessengerAgent
 from agents.orchestrator import SCHEDULE_RULES
-from agents.quality_gate import QualityGateAgent, deterministic_free_job_checks
+from agents.quality_gate import FallbackJudgePayload, QualityGateAgent, deterministic_free_job_checks
 from agents.seo_writer import ArticleDraftPayload, SeoWriterAgent
 
 
@@ -132,6 +135,57 @@ class TestFreeLLMRouter(unittest.TestCase):
         self.assertIsNotNone(outcome)
         self.assertEqual(outcome.answers["is_legit"]["noul"], 0.92)
         self.assertEqual(outcome.meta.tokens_out, 0)
+
+    def test_cerebras_mistral_sambanova_openai_compat_and_editorial_priority(self):
+        chain = resolve_chain(PROFILE_EDITORIAL_AND_FORENSICS)
+        providers_order = [p for p, _ in chain]
+        self.assertEqual(providers_order[0], "groq")
+        self.assertLess(providers_order.index("cerebras"), providers_order.index("gemini"))
+        self.assertLess(providers_order.index("mistral"), providers_order.index("gemini"))
+        self.assertLess(providers_order.index("sambanova"), providers_order.index("gemini"))
+        self.assertEqual(set(OPENAI_COMPAT_PROVIDERS.keys()), {"groq", "cerebras", "mistral", "sambanova", "openrouter"})
+
+        router = FreeLLMRouter(conn=None, agent_key="seo_writer")
+        for prov, env_key, model in (
+            ("cerebras", "CEREBRAS_API_KEY", "gpt-oss-120b"),
+            ("mistral", "MISTRAL_API_KEY", "mistral-small-latest"),
+            ("sambanova", "SAMBANOVA_API_KEY", "gpt-oss-120b"),
+        ):
+            with patch.dict(os.environ, {env_key: "test_secret_key"}, clear=True):
+                self.assertTrue(router._provider_has_key(prov))
+                fake_resp = MagicMock(status_code=200)
+                fake_resp.json.return_value = {
+                    "choices": [{"message": {"content": '{"answer": "ok"}'}}],
+                    "usage": {"prompt_tokens": 12, "completion_tokens": 4},
+                }
+                with patch("agents.llm_router.httpx.post", return_value=fake_resp) as mock_post:
+                    txt, meta = router._call_openai_compat(prov, model, "hola", "sys", json_mode=True)
+                self.assertEqual(txt, '{"answer": "ok"}')
+                self.assertEqual(meta.provider, prov)
+                called_url = mock_post.call_args.args[0]
+                self.assertEqual(called_url, OPENAI_COMPAT_PROVIDERS[prov]["endpoint"])
+                self.assertEqual(mock_post.call_args.kwargs["json"]["response_format"], {"type": "json_object"})
+
+    def test_402_prepayment_marks_provider_exhausted_today_and_truncates_judge_reason(self):
+        cursor = FakeCursor(fetchone_queue=[(30, 0, 120000, 0)], rowcount_queue=[1, 1, 1])
+        conn = FakeConnection(cursor)
+        router = FreeLLMRouter(conn=conn, agent_key="seo_writer")
+
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "AIzaTest", "GROQ_API_KEY": "gsk_test"}, clear=True), \
+             patch("agents.llm_router.resolve_chain", return_value=[("gemini", "gemini-4-hydrogen"), ("groq", "openai/gpt-oss-120b")]), \
+             patch.object(router, "_call_gemini_interactions", side_effect=RuntimeError("Error code: 402 - Your prepayment credits are depleted")), \
+             patch.object(router, "_call_openai_compat", return_value=('{"answer": "ok_groq"}', SimpleNamespace(provider="groq", model="openai/gpt-oss-120b", tokens_in=20, tokens_out=10, used_grounding=False, grounding_urls=[]))):
+            res, meta = router.generate_structured(PROFILE_FAST_STRUCTURED, "Test", SampleSchema)
+
+        self.assertIsNotNone(res)
+        self.assertEqual(meta.provider, "groq")
+        self.assertIn("gemini", router._rate_limited_providers)
+        self.assertTrue(any("ON DUPLICATE KEY UPDATE used_requests = GREATEST" in s for s, _ in cursor.executed))
+
+        # FallbackJudgePayload trunca razones > 250 chars de Groq sin error Pydantic
+        long_reason = "x" * 320
+        parsed = FallbackJudgePayload(score_0_100=88, is_spam_or_plagiarism=False, is_legit_it_job=True, reason=long_reason)
+        self.assertEqual(len(parsed.reason), 250)
 
 
 class TestPhase3Agents(unittest.TestCase):
