@@ -10,7 +10,7 @@ cryptography==51.0.1
 cssselect==1.6.0
 defusedxml==0.7.1
 filelock==4.3.3
-httpcore2==2.18.0
+httpcore2==2.18.1
 httpx==0.29.0
 httpx2==2.18.0
 hyperlink==21.0.0
