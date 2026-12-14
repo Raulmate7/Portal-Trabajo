@@ -27,6 +27,6 @@ Volver a [[00_INDICE]].
 - **Defensa contra Prompt Injection Indirecto:** Todo texto externo entra delimitado en `<untrusted_input>...</untrusted_input>` sin herramientas; salida validada deterministamente (Pydantic, rangos salariales `12.000–300.000 €`, `url_source` inmutable, `bleach`).
 - **Cero PII:** Nunca enviar emails personales, IPs ni tokens a LLMs externos.
 
-## 4. Pendiente Operativo en `ecosierraserver` (recordar al usuario)
-- [ ] Crear token gratuito sin tarjeta en **Cloudflare Workers AI** (`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`, 10.000 neurons/día gratis en cuenta Cloudflare ya existente) y/o clave gratuita en **NVIDIA NIM** (`NVIDIA_API_KEY` vía `build.nvidia.com`, sin tarjeta).
-- [ ] Añadir las claves a `/var/www/proyecto_empleo/backend/.env` (`0600`) en `ecosierraserver` y ejecutar `sudo systemctl restart portal-agents`.
+## 4. Estado Operativo en `ecosierraserver`
+- [x] **Groq** (`GROQ_API_KEY`), **NVIDIA NIM** (`NVIDIA_API_KEY`) y **OpenRouter** (`OPENROUTER_API_KEY`) configurados y verificados en `/var/www/proyecto_empleo/backend/.env`.
+- [ ] *(Opcional)* Añadir **Cloudflare Workers AI** (`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`, 10.000 neurons/día gratis en cuenta Cloudflare ya existente) y reiniciar `portal-agents`.

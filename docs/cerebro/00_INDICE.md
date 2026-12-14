@@ -15,8 +15,7 @@ status: activo
 - **Topología activa:** Cloudflare DNS/CDN → `cloudflared.service` → `nginx.service` → `PM2` (`portal-trabajo`, Next.js 15 en `127.0.0.1:3000`) ↔ MySQL 8 (`localhost:3306`) + Redis (`localhost:6379`).
 - **Sin Vercel ni Coolify:** Vercel está retirado. Raiola Networks solo conserva el registro del dominio.
 
-> [!IMPORTANT] **Actividad pendiente (recordar al usuario la próxima vez que se hagan modificaciones):**
-> - Dar de alta las API keys gratuitas sin tarjeta (**Cloudflare Workers AI**: `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`, y/o **NVIDIA NIM**: `NVIDIA_API_KEY`) en `ecosierraserver` (`/var/www/proyecto_empleo/backend/.env`) y reiniciar `portal-agents`, ya que Gemini AI Studio y Mistral exigieron método de pago (`HTTP 402`). Ver detalles en [[03_OFICINA_AGENTES/router_ia_coste_cero]].
+> [!NOTE] **Respaldo LLM gratuito (`0 €`) activo:** `GROQ_API_KEY`, `NVIDIA_API_KEY` (NIM) y `OPENROUTER_API_KEY` activos en producción. Opcional pendiente: añadir **Cloudflare Workers AI** (`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`, 10.000 neurons/día gratis) en `/var/www/proyecto_empleo/backend/.env`. Ver [[03_OFICINA_AGENTES/router_ia_coste_cero]].
 
 ---
 
