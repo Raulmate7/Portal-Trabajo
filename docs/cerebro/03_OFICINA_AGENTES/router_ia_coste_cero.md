@@ -1,7 +1,7 @@
 ---
 title: Router IA a Coste 0,00 € (FreeLLMRouter)
 tags: [agentes, llm, gemini, groq, costes]
-updated: 2026-12-12
+updated: 2026-12-14
 status: activo
 ---
 
@@ -16,11 +16,11 @@ Volver a [[00_INDICE]].
 ## 2. Perfiles Lógicos y Cadena de Failover (`0,00 €/mes`)
 | Perfil | Uso | Primario | Respaldos gratuitos (`0 €`) | Último fallback |
 | :--- | :--- | :--- | :--- | :--- |
-| `FAST_STRUCTURED` | `enricher`, `seclegal` | Groq (`qwen/qwen3.8-27b`, `openai/gpt-oss-20b`) | Cerebras (`CEREBRAS_API_KEY`), Mistral (`MISTRAL_API_KEY`), SambaNova (`SAMBANOVA_API_KEY`), OpenRouter (`openrouter/free`) | Google AI Studio (`gemini-3.5-flash-lite` / `3.8-flash` / `gemma-4-31b-it`) |
-| `EDITORIAL_AND_FORENSICS` | `seo_writer` y `watchdog_maintainer` | Groq (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`) | Cerebras (`gpt-oss-120b`, `qwen-3.8-27b`), Mistral (`mistral-small-latest`), SambaNova (`gpt-oss-120b`), OpenRouter (`openrouter/free`) | Google AI Studio (`gemini-4-hydrogen` / `3.8-flash`) |
-| `CALIBRATED_JUDGE` | `quality_gate` | Google `gemini-decision-1` (si hay Free Tier) / Groq (`qwen/qwen3.8-27b`) | Groq (`openai/gpt-oss-120b`), Cerebras, Mistral, SambaNova, OpenRouter | Retención preventiva `pending_ai` / `pending_judge` |
+| `FAST_STRUCTURED` | `enricher`, `seclegal` | Groq (`qwen/qwen3.8-27b`, `openai/gpt-oss-20b`) | Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`), NVIDIA NIM (`meta/llama-3.3-70b-instruct`), OpenRouter (`openrouter/free`) | Google AI Studio (`gemini-3.5-flash-lite` / `3.8-flash` / `gemma-4-31b-it`) |
+| `EDITORIAL_AND_FORENSICS` | `seo_writer` y `watchdog_maintainer` | Groq (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`) | Cloudflare (`@cf/openai/gpt-oss-120b`, `@cf/meta/llama-3.3-70b-instruct-fp8-fast`), NVIDIA NIM (`meta/llama-3.3-70b-instruct`), OpenRouter (`openrouter/free`) | Google AI Studio (`gemini-4-hydrogen` / `3.8-flash`) |
+| `CALIBRATED_JUDGE` | `quality_gate` | Google `gemini-decision-1` (si hay Free Tier) / Groq (`qwen/qwen3.8-27b`) | Groq (`openai/gpt-oss-120b`), Cloudflare Workers AI, NVIDIA NIM, OpenRouter | Retención preventiva `pending_ai` / `pending_judge` |
 
-- Ante `HTTP 402` (prepago agotado), `FreeLLMRouter._mark_provider_exhausted_today()` bloquea al proveedor durante el resto del día en `agent_daily_budgets` para evitar reintentos fallidos repetidos.
+- Ante `HTTP 402` (prepago agotado), `FreeLLMRouter._mark_provider_exhausted_today()` deshabilita el proveedor 7 días para el hash de esa clave en `runtime/llm/disabled_providers.json` sin inflar `agent_daily_budgets`.
 
 ## 3. Guardarraíles Anti-Gasto, Anti-Bucle y Seguridad
 - Validación previa obligatoria contra `agent_daily_budgets` (`used_requests < max_requests` y `used_tokens < max_tokens`).
@@ -28,5 +28,5 @@ Volver a [[00_INDICE]].
 - **Cero PII:** Nunca enviar emails personales, IPs ni tokens a LLMs externos.
 
 ## 4. Pendiente Operativo en `ecosierraserver` (recordar al usuario)
-- [ ] Crear claves gratuitas sin tarjeta en **Cerebras** (`CEREBRAS_API_KEY`), **Mistral** (`MISTRAL_API_KEY`) y/o **SambaNova** (`SAMBANOVA_API_KEY`) para ampliar el respaldo a coste `0,00 €` tras agotarse el saldo prepago de Gemini AI Studio (`HTTP 402`).
-- [ ] Añadir las claves a `/etc/portal_empleo/agents.env` (o `backend/.env`) en `ecosierraserver` y ejecutar `sudo systemctl restart portal-agents`.
+- [ ] Crear token gratuito sin tarjeta en **Cloudflare Workers AI** (`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`, 10.000 neurons/día gratis en cuenta Cloudflare ya existente) y/o clave gratuita en **NVIDIA NIM** (`NVIDIA_API_KEY` vía `build.nvidia.com`, sin tarjeta).
+- [ ] Añadir las claves a `/var/www/proyecto_empleo/backend/.env` (`0600`) en `ecosierraserver` y ejecutar `sudo systemctl restart portal-agents`.

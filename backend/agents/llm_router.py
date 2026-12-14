@@ -36,11 +36,13 @@ DEFAULT_CHAINS: dict[str, tuple[str, ...]] = {
     PROFILE_FAST_STRUCTURED: (
         "groq:qwen/qwen3.8-27b",
         "groq:openai/gpt-oss-20b",
+        "cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "nvidia:meta/llama-3.3-70b-instruct",
+        "openrouter:openrouter/free",
         "cerebras:qwen-3.8-27b",
         "cerebras:gpt-oss-120b",
         "mistral:mistral-small-latest",
         "sambanova:gpt-oss-120b",
-        "openrouter:openrouter/free",
         "gemini:gemini-3.5-flash-lite",
         "gemini:gemini-3.8-flash",
         "gemini:gemma-4-31b-it",
@@ -48,11 +50,14 @@ DEFAULT_CHAINS: dict[str, tuple[str, ...]] = {
     PROFILE_EDITORIAL_AND_FORENSICS: (
         "groq:openai/gpt-oss-120b",
         "groq:qwen/qwen3.8-27b",
+        "cloudflare:@cf/openai/gpt-oss-120b",
+        "cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "nvidia:meta/llama-3.3-70b-instruct",
+        "openrouter:openrouter/free",
         "cerebras:gpt-oss-120b",
         "cerebras:qwen-3.8-27b",
         "mistral:mistral-small-latest",
         "sambanova:gpt-oss-120b",
-        "openrouter:openrouter/free",
         "gemini:gemini-4-hydrogen",
         "gemini:gemini-3.8-flash",
     ),
@@ -60,10 +65,12 @@ DEFAULT_CHAINS: dict[str, tuple[str, ...]] = {
         "gemini_decision:gemini-decision-1",
         "groq:qwen/qwen3.8-27b",
         "groq:openai/gpt-oss-120b",
+        "cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "nvidia:meta/llama-3.3-70b-instruct",
+        "openrouter:openrouter/free",
         "cerebras:qwen-3.8-27b",
         "mistral:mistral-small-latest",
         "sambanova:gpt-oss-120b",
-        "openrouter:openrouter/free",
         "gemini:gemini-3.5-flash-lite",
     ),
 }
@@ -73,6 +80,8 @@ DEFAULT_PROVIDER_LIMITS: dict[str, tuple[int, int]] = {
     "gemini": (30, 120_000),
     "gemini_decision": (50, 200_000),
     "groq": (800, 450_000),
+    "cloudflare": (120, 150_000),
+    "nvidia": (200, 300_000),
     "cerebras": (400, 900_000),
     "mistral": (400, 500_000),
     "sambanova": (20, 180_000),
@@ -84,6 +93,17 @@ OPENAI_COMPAT_PROVIDERS: dict[str, dict[str, Any]] = {
         "endpoint": "https://api.groq.com/openai/v1/chat/completions",
         "env_var": "GROQ_API_KEY",
         "supports_json_object": True,
+    },
+    "cloudflare": {
+        "endpoint_fn": lambda: f"https://api.cloudflare.com/client/v4/accounts/{os.getenv('CLOUDFLARE_ACCOUNT_ID', '').strip()}/ai/v1/chat/completions",
+        "env_var": "CLOUDFLARE_API_TOKEN",
+        "required_env_vars": ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"),
+        "supports_json_object": False,
+    },
+    "nvidia": {
+        "endpoint": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "env_var": "NVIDIA_API_KEY",
+        "supports_json_object": False,
     },
     "cerebras": {
         "endpoint": "https://api.cerebras.ai/v1/chat/completions",
@@ -248,7 +268,13 @@ class FreeLLMRouter:
         return ""
 
     def _provider_has_key(self, provider: str) -> bool:
-        return bool(self._provider_api_key(provider))
+        if provider in ("gemini", "gemini_decision"):
+            return bool(self._provider_api_key(provider))
+        cfg = OPENAI_COMPAT_PROVIDERS.get(provider)
+        if not cfg:
+            return False
+        req_vars = cfg.get("required_env_vars") or (str(cfg["env_var"]),)
+        return all(bool(os.getenv(str(v), "").strip()) for v in req_vars)
 
     def _provider_key_hash(self, provider: str) -> str:
         key = self._provider_api_key(provider)
@@ -468,7 +494,8 @@ class FreeLLMRouter:
         cfg = OPENAI_COMPAT_PROVIDERS.get(provider)
         if not cfg:
             raise ValueError(f"Proveedor OpenAI-compat no soportado: {provider}")
-        endpoint = str(cfg["endpoint"])
+        endpoint_fn = cfg.get("endpoint_fn")
+        endpoint = str(endpoint_fn()) if callable(endpoint_fn) else str(cfg["endpoint"])
         api_key = os.getenv(str(cfg["env_var"]), "").strip()
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
         extra_fn = cfg.get("extra_headers")

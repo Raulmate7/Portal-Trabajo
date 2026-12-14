@@ -16,7 +16,7 @@ status: activo
 - **Sin Vercel ni Coolify:** Vercel está retirado. Raiola Networks solo conserva el registro del dominio.
 
 > [!IMPORTANT] **Actividad pendiente (recordar al usuario la próxima vez que se hagan modificaciones):**
-> - Dar de alta las API keys gratuitas (`0 €`, sin tarjeta) de **Cerebras** (`CEREBRAS_API_KEY`), **Mistral** (`MISTRAL_API_KEY`) y/o **SambaNova** (`SAMBANOVA_API_KEY`) en `ecosierraserver` (`/etc/portal_empleo/agents.env`) y reiniciar `portal-agents`, ya que Gemini AI Studio llegó al límite `402` de prepago. Ver detalles en [[03_OFICINA_AGENTES/router_ia_coste_cero]].
+> - Dar de alta las API keys gratuitas sin tarjeta (**Cloudflare Workers AI**: `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`, y/o **NVIDIA NIM**: `NVIDIA_API_KEY`) en `ecosierraserver` (`/var/www/proyecto_empleo/backend/.env`) y reiniciar `portal-agents`, ya que Gemini AI Studio y Mistral exigieron método de pago (`HTTP 402`). Ver detalles en [[03_OFICINA_AGENTES/router_ia_coste_cero]].
 
 ---
 

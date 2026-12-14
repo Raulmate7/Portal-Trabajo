@@ -140,16 +140,42 @@ class TestFreeLLMRouter(unittest.TestCase):
         chain = resolve_chain(PROFILE_EDITORIAL_AND_FORENSICS)
         providers_order = [p for p, _ in chain]
         self.assertEqual(providers_order[0], "groq")
+        self.assertLess(providers_order.index("cloudflare"), providers_order.index("gemini"))
+        self.assertLess(providers_order.index("nvidia"), providers_order.index("gemini"))
         self.assertLess(providers_order.index("cerebras"), providers_order.index("gemini"))
         self.assertLess(providers_order.index("mistral"), providers_order.index("gemini"))
         self.assertLess(providers_order.index("sambanova"), providers_order.index("gemini"))
-        self.assertEqual(set(OPENAI_COMPAT_PROVIDERS.keys()), {"groq", "cerebras", "mistral", "sambanova", "openrouter"})
+        self.assertEqual(
+            set(OPENAI_COMPAT_PROVIDERS.keys()),
+            {"groq", "cloudflare", "nvidia", "cerebras", "mistral", "sambanova", "openrouter"},
+        )
 
         router = FreeLLMRouter(conn=None, agent_key="seo_writer")
-        for prov, env_key, model in (
-            ("cerebras", "CEREBRAS_API_KEY", "gpt-oss-120b"),
-            ("mistral", "MISTRAL_API_KEY", "mistral-small-latest"),
-            ("sambanova", "SAMBANOVA_API_KEY", "gpt-oss-120b"),
+        # Cloudflare requiere tanto CLOUDFLARE_API_TOKEN como CLOUDFLARE_ACCOUNT_ID
+        with patch.dict(os.environ, {"CLOUDFLARE_API_TOKEN": "cf_tok"}, clear=True):
+            self.assertFalse(router._provider_has_key("cloudflare"))
+        with patch.dict(os.environ, {"CLOUDFLARE_API_TOKEN": "cf_tok", "CLOUDFLARE_ACCOUNT_ID": "acc_123"}, clear=True):
+            self.assertTrue(router._provider_has_key("cloudflare"))
+            fake_cf = MagicMock(status_code=200)
+            fake_cf.json.return_value = {
+                "choices": [{"message": {"content": '{"answer": "ok_cf"}'}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            }
+            with patch("agents.llm_router.httpx.post", return_value=fake_cf) as mock_cf:
+                txt_cf, meta_cf = router._call_openai_compat("cloudflare", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "hola", "sys", json_mode=True)
+            self.assertEqual(txt_cf, '{"answer": "ok_cf"}')
+            self.assertEqual(meta_cf.provider, "cloudflare")
+            self.assertEqual(
+                mock_cf.call_args.args[0],
+                "https://api.cloudflare.com/client/v4/accounts/acc_123/ai/v1/chat/completions",
+            )
+            self.assertNotIn("response_format", mock_cf.call_args.kwargs["json"])
+
+        for prov, env_key, model, expect_json_fmt in (
+            ("nvidia", "NVIDIA_API_KEY", "meta/llama-3.3-70b-instruct", False),
+            ("cerebras", "CEREBRAS_API_KEY", "gpt-oss-120b", True),
+            ("mistral", "MISTRAL_API_KEY", "mistral-small-latest", True),
+            ("sambanova", "SAMBANOVA_API_KEY", "gpt-oss-120b", True),
         ):
             with patch.dict(os.environ, {env_key: "test_secret_key"}, clear=True):
                 self.assertTrue(router._provider_has_key(prov))
@@ -164,7 +190,10 @@ class TestFreeLLMRouter(unittest.TestCase):
                 self.assertEqual(meta.provider, prov)
                 called_url = mock_post.call_args.args[0]
                 self.assertEqual(called_url, OPENAI_COMPAT_PROVIDERS[prov]["endpoint"])
-                self.assertEqual(mock_post.call_args.kwargs["json"]["response_format"], {"type": "json_object"})
+                if expect_json_fmt:
+                    self.assertEqual(mock_post.call_args.kwargs["json"]["response_format"], {"type": "json_object"})
+                else:
+                    self.assertNotIn("response_format", mock_post.call_args.kwargs["json"])
 
     def test_402_prepayment_marks_provider_exhausted_today_and_truncates_judge_reason(self):
         import tempfile
