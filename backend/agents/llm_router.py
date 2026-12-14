@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import sys
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional, Type, TypeVar
 from zoneinfo import ZoneInfo
 
@@ -16,6 +19,7 @@ from pydantic import BaseModel
 
 from agents.db import record_agent_event
 from logic.privacy import redact_secrets
+from logic.runtime_paths import get_runtime_dir
 
 MADRID_TZ = ZoneInfo("Europe/Madrid")
 
@@ -235,13 +239,41 @@ class FreeLLMRouter:
         self._rate_limited_providers: set[str] = set()
         self._budget_exhausted_reported: set[tuple[str, str]] = set()
 
-    def _provider_has_key(self, provider: str) -> bool:
+    def _provider_api_key(self, provider: str) -> str:
         if provider in ("gemini", "gemini_decision"):
-            return bool(os.getenv("GEMINI_API_KEY", "").strip())
+            return os.getenv("GEMINI_API_KEY", "").strip()
         cfg = OPENAI_COMPAT_PROVIDERS.get(provider)
         if cfg:
-            return bool(os.getenv(str(cfg["env_var"]), "").strip())
-        return False
+            return os.getenv(str(cfg["env_var"]), "").strip()
+        return ""
+
+    def _provider_has_key(self, provider: str) -> bool:
+        return bool(self._provider_api_key(provider))
+
+    def _provider_key_hash(self, provider: str) -> str:
+        key = self._provider_api_key(provider)
+        return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12] if key else ""
+
+    @staticmethod
+    def _disabled_providers_path() -> Path:
+        return Path(get_runtime_dir("llm")) / "disabled_providers.json"
+
+    def _is_provider_billing_disabled(self, provider: str) -> bool:
+        if provider in self._rate_limited_providers:
+            return True
+        path = self._disabled_providers_path()
+        if not path.is_file():
+            return False
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return False
+        entry = data.get(provider) if isinstance(data, dict) else None
+        if not isinstance(entry, dict):
+            return False
+        if float(entry.get("until_ts") or 0) <= time.time():
+            return False
+        return str(entry.get("key_hash") or "") == self._provider_key_hash(provider)
 
     def _reserve_budget(self, provider: str) -> bool:
         """Reserva atómicamente 1 petición diaria para el proveedor compartido entre perfiles."""
@@ -318,24 +350,38 @@ class FreeLLMRouter:
         return False
 
     def _mark_provider_exhausted_today(self, provider: str) -> None:
-        """Bloquea un proveedor durante el resto del día tras HTTP 402 (sin saldo prepago)."""
+        """Deshabilita un proveedor 7 días para la clave actual tras HTTP 402 sin inflar agent_daily_budgets."""
         self._rate_limited_providers.add(provider)
+        try:
+            path = self._disabled_providers_path()
+            data: dict[str, Any] = {}
+            if path.is_file():
+                loaded = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    data = loaded
+            data[provider] = {
+                "until_ts": time.time() + 7 * 86400,
+                "key_hash": self._provider_key_hash(provider),
+                "reason": "http_402_billing_depleted",
+            }
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
         if self.conn is None:
             return
         today = datetime.now(MADRID_TZ).date().isoformat()
         scope_key = f"llm:{provider}"[:80]
-        max_req, max_tok = get_provider_limits(provider)
         try:
             with self.conn.cursor() as cur:
                 cur.execute(
                     """
-                    INSERT INTO agent_daily_budgets (
-                        budget_date, scope_key, max_runs, used_runs, max_requests, used_requests, max_tokens, used_tokens
-                    ) VALUES (%s, %s, %s, 0, %s, %s, %s, 0)
-                    ON DUPLICATE KEY UPDATE
-                        used_requests = GREATEST(used_requests, VALUES(max_requests))
+                    UPDATE agent_daily_budgets
+                    SET used_requests = GREATEST(0, used_requests - 1)
+                    WHERE budget_date = %s AND scope_key = %s
                     """,
-                    (today, scope_key, max_req, max_req, max_req, max_tok),
+                    (today, scope_key),
                 )
         except Exception:
             pass
@@ -476,7 +522,7 @@ class FreeLLMRouter:
         for provider, model in resolve_chain(profile):
             if provider == "gemini_decision":
                 continue
-            if provider in self._rate_limited_providers or not self._provider_has_key(provider):
+            if not self._provider_has_key(provider) or self._is_provider_billing_disabled(provider):
                 continue
             if not self._reserve_budget(provider):
                 continue
@@ -525,7 +571,7 @@ class FreeLLMRouter:
         for provider, model in resolve_chain(PROFILE_CALIBRATED_JUDGE):
             if provider != "gemini_decision":
                 continue
-            if provider in self._rate_limited_providers or not self._provider_has_key(provider):
+            if not self._provider_has_key(provider) or self._is_provider_billing_disabled(provider):
                 continue
             if not self._reserve_budget(provider):
                 continue
