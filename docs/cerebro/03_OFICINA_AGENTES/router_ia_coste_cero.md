@@ -16,8 +16,8 @@ Volver a [[00_INDICE]].
 ## 2. Perfiles Lógicos y Cadena de Failover (`0,00 €/mes`)
 | Perfil | Uso | Primario | Respaldos gratuitos (`0 €`) | Último fallback |
 | :--- | :--- | :--- | :--- | :--- |
-| `FAST_STRUCTURED` | `enricher`, `seclegal` | Groq (`qwen/qwen3.8-27b`, `openai/gpt-oss-20b`) | Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`), NVIDIA NIM (`meta/llama-3.3-70b-instruct`), OpenRouter (`openrouter/free`) | Google AI Studio (`gemini-3.5-flash-lite` / `3.8-flash` / `gemma-4-31b-it`) |
-| `EDITORIAL_AND_FORENSICS` | `seo_writer` y `watchdog_maintainer` | Groq (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`) | Cloudflare (`@cf/openai/gpt-oss-120b`, `@cf/meta/llama-3.3-70b-instruct-fp8-fast`), NVIDIA NIM (`meta/llama-3.3-70b-instruct`), OpenRouter (`openrouter/free`) | Google AI Studio (`gemini-4-hydrogen` / `3.8-flash`) |
+| `FAST_STRUCTURED` | `enricher`, `seclegal` | Groq (`qwen/qwen3.8-27b`, `openai/gpt-oss-20b`) | Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`), NVIDIA NIM (`nvidia/nemotron-3.5-lightning-30b-a3b`), OpenRouter (`openrouter/free`) | Google AI Studio (`gemini-3.5-flash-lite` / `3.8-flash` / `gemma-4-31b-it`) |
+| `EDITORIAL_AND_FORENSICS` | `seo_writer` y `watchdog_maintainer` | Groq (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`) | Cloudflare (`@cf/openai/gpt-oss-120b`, `@cf/meta/llama-3.3-70b-instruct-fp8-fast`), NVIDIA NIM (`mistralai/mistral-large-4-1t-a52b`), OpenRouter (`openrouter/free`) | Google AI Studio (`gemini-4-hydrogen` / `3.8-flash`) |
 | `CALIBRATED_JUDGE` | `quality_gate` | Google `gemini-decision-1` (si hay Free Tier) / Groq (`qwen/qwen3.8-27b`) | Groq (`openai/gpt-oss-120b`), Cloudflare Workers AI, NVIDIA NIM, OpenRouter | Retención preventiva `pending_ai` / `pending_judge` |
 
 - Ante `HTTP 402` (prepago agotado), `FreeLLMRouter._mark_provider_exhausted_today()` deshabilita el proveedor 7 días para el hash de esa clave en `runtime/llm/disabled_providers.json` sin inflar `agent_daily_budgets`.

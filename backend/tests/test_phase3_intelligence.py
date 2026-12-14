@@ -172,7 +172,7 @@ class TestFreeLLMRouter(unittest.TestCase):
             self.assertNotIn("response_format", mock_cf.call_args.kwargs["json"])
 
         for prov, env_key, model, expect_json_fmt in (
-            ("nvidia", "NVIDIA_API_KEY", "meta/llama-3.3-70b-instruct", False),
+            ("nvidia", "NVIDIA_API_KEY", "nvidia/nemotron-3.5-lightning-30b-a3b", False),
             ("cerebras", "CEREBRAS_API_KEY", "gpt-oss-120b", True),
             ("mistral", "MISTRAL_API_KEY", "mistral-small-latest", True),
             ("sambanova", "SAMBANOVA_API_KEY", "gpt-oss-120b", True),
