@@ -138,13 +138,13 @@ export async function calculateSalaryStats(tech: string, location: string, exper
     let paramIndex = 1;
 
     if (cleanTech) {
-      sql += ` AND title ILIKE $${paramIndex} ESCAPE '\\'`;
+      sql += ` AND title ILIKE $${paramIndex} ESCAPE '\\\\'`;
       params.push(`%${escapeLikePattern(cleanTech)}%`);
       paramIndex++;
     }
 
     if (cleanLocation) {
-      sql += ` AND location ILIKE $${paramIndex} ESCAPE '\\'`;
+      sql += ` AND location ILIKE $${paramIndex} ESCAPE '\\\\'`;
       params.push(`%${escapeLikePattern(cleanLocation)}%`);
       paramIndex++;
     } else {

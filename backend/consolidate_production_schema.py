@@ -1077,7 +1077,7 @@ def _run_migration_steps(execute):
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
 
-    print("\n🤖 Registrando catálogo inicial de los 15 agentes en 'agent_registry' (idempotente)...")
+    print("\n🤖 Registrando catálogo inicial de los 16 agentes en 'agent_registry' (idempotente)...")
     agent_seeds = [
         ("scout", "Agente Rastreo", "Ingesta determinista de ofertas IT", "deterministic", "0 */4 * * *", "ingesta", "bot_scout"),
         ("enricher", "Agente Enriquecedor", "Extracción de skills, modalidad y salarios", "hybrid_llm", "on_event:scout", "ingesta", "bot_enricher"),
@@ -1087,6 +1087,7 @@ def _run_migration_steps(execute):
         ("blog_pruner", "Agente Podador SEO", "Optimización adaptativa con Google Search Console", "hybrid_llm", "0 5 * * 0", "editorial", "bot_pruner"),
         ("watchdog_maintainer", "Agente Vigía y Mantenimiento", "Salud SRE, sitemaps, R2 y autoreparación Modo B/A", "hybrid_llm", "*/15 * * * *", "sre", "bot_watchdog"),
         ("maint_inspector", "Jefe de Mantenimiento", "Agentes silenciosos, fallos crónicos, bandeja olvidada y servicios", "deterministic", "20,50 * * * *", "sre", "bot_maint_inspector"),
+        ("error_sentinel", "Centinela de Errores", "Logs PM2/Nginx/journal, OOM, recursos, MySQL y smoke de rutas", "deterministic", "5,35 * * * *", "sre", "bot_error_sentinel"),
         ("messenger", "Agente Mensajero y Difusión", "Telegram Admin (12-20h), Email y OneSignal", "deterministic", "continuous+digest_13h", "comms", "bot_messenger"),
         ("sec_perimeter", "Centinela Perímetro", "Cabeceras HTTP, TLS, puertos y permisos", "deterministic", "10 * * * *", "security", "bot_sec_perimeter"),
         ("sec_codeguard", "Guardián de Código", "Dependencias OSV, Bandit SAST y reglas Next.js", "hybrid_llm", "15 3 * * *", "security", "bot_sec_codeguard"),

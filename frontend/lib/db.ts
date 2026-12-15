@@ -157,7 +157,7 @@ const CONNECTION_ERRORS = [
 /**
  * Traduce marcadores de PostgreSQL ($1, $2, ...) y sintaxis ILIKE a MySQL (?).
  */
-function translatePostgresToMysql(sql: string, params: any[] = []): { mysqlSql: string; mysqlParams: any[] } {
+export function translatePostgresToMysql(sql: string, params: any[] = []): { mysqlSql: string; mysqlParams: any[] } {
   let mysqlParams: any[] = [];
   let hasPgPlaceholders = false;
 

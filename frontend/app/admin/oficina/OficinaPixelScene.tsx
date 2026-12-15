@@ -35,8 +35,9 @@ const AGENT_SLOTS: Record<string, DeskSlot> = {
   seo_writer: { x: 540, y: 120, zone: 'editorial', color: '#38bdf8' },
   quality_gate: { x: 665, y: 120, zone: 'editorial', color: '#60a5fa' },
   blog_pruner: { x: 785, y: 120, zone: 'editorial', color: '#818cf8' },
-  watchdog_maintainer: { x: 140, y: 365, zone: 'sre', color: '#f59e0b' },
-  maint_inspector: { x: 310, y: 365, zone: 'sre', color: '#fb923c' },
+  watchdog_maintainer: { x: 100, y: 365, zone: 'sre', color: '#f59e0b' },
+  maint_inspector: { x: 225, y: 365, zone: 'sre', color: '#fb923c' },
+  error_sentinel: { x: 350, y: 365, zone: 'sre', color: '#f43f5e' },
   messenger: { x: 655, y: 365, zone: 'comms', color: '#a78bfa' },
   sec_perimeter: { x: 100, y: 605, zone: 'security', color: '#ef4444' },
   sec_codeguard: { x: 225, y: 605, zone: 'security', color: '#f87171' },
@@ -115,7 +116,7 @@ export default function OficinaPixelScene({
         ctx.fillText(z.title, z.x + 24, z.y + 17);
       }
 
-      // Dibujar los 15 escritorios y avatares animados
+      // Dibujar los 16 escritorios y avatares animados
       for (const agent of agentsRef.current) {
         const slot = AGENT_SLOTS[agent.agent_key];
         if (!slot) continue;
@@ -207,6 +208,7 @@ export default function OficinaPixelScene({
         const shortKey = agent.agent_key
           .replace('maint_inspector', 'mantenimiento')
           .replace('watchdog_maintainer', 'watchdog')
+          .replace('error_sentinel', 'centinela')
           .replace('sec_', '')
           .replace('legal_', '');
         const label = `${shortKey} · Nv${agent.level}`;
@@ -246,7 +248,7 @@ export default function OficinaPixelScene({
   return (
     <div
       role="region"
-      aria-label="Vista interactiva de los 15 agentes autónomos de La Oficina"
+      aria-label="Vista interactiva de los 16 agentes autónomos de La Oficina"
       className="ledger-card overflow-hidden bg-[#0b1120] p-3 sm:p-4 space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] font-mono text-slate-300">

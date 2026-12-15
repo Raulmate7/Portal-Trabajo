@@ -13,6 +13,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from agents.blog_pruner import BlogPrunerAgent
 from agents.enricher import EnricherAgent
+from agents.error_sentinel import ErrorSentinelAgent
 from agents.freshness import FreshnessAgent
 from agents.legal_content import LegalContentAgent
 from agents.legal_privacy import LegalPrivacyAgent
@@ -37,6 +38,7 @@ AGENT_REGISTRY_MAP = {
     "blog_pruner": BlogPrunerAgent,
     "watchdog_maintainer": WatchdogAgent,
     "maint_inspector": MaintInspectorAgent,
+    "error_sentinel": ErrorSentinelAgent,
     "messenger": MessengerAgent,
     "sec_perimeter": SecPerimeterAgent,
     "sec_codeguard": SecCodeguardAgent,

@@ -141,7 +141,7 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
             </span>
             <h1 className="text-2xl sm:text-3xl font-medium tracking-tight">La Oficina — Control SRE y SEO</h1>
             <p className="text-[14px] text-[var(--text-secondary)]">
-              Estado en vivo de los 15 agentes, presupuesto 0,00 €, cuarentena IA y Pixel-Art en tiempo real.
+              Estado en vivo de los 16 agentes, presupuesto 0,00 €, cuarentena IA y Pixel-Art en tiempo real.
             </p>
           </div>
 
@@ -263,7 +263,7 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
           />
         )}
 
-        {/* Vista 1: Mando Operativo (tarjetas táctiles de los 15 agentes) */}
+        {/* Vista 1: Mando Operativo (tarjetas táctiles de los 16 agentes) */}
         {viewMode === 'ops' && (
           <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
             {(data?.agents || []).map((agent) => {

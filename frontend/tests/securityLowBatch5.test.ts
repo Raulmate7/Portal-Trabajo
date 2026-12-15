@@ -265,4 +265,20 @@ test('SEC-2026-012/013/014/041/042/043/052/053/062/072: contratos de hardening r
   assert.match(deploySrc, /StrictHostKeyChecking=yes/);
   assert.match(deploySrc, /SSH_KNOWN_HOSTS/);
   assert.match(deploySrc, /uses:\s*tailscale\/github-action@[0-9a-f]{40}/);
+  assert.match(deploySrc, /chmod -R g\+rwX "\$\{APP_DIR\}\/frontend\/\.next\/cache" "\$\{APP_DIR\}\/frontend\/\.next\/server"/);
+});
+
+test('SQL ESCAPE clauses use double backslash and deploy grants route-cache write permissions', () => {
+  const sqlFiles = [
+    'lib/salarios.ts',
+    'lib/jobFiltersSql.ts',
+    'app/feed.xml/route.ts',
+    'app/trabajos/informatica-tecnologia/page.tsx',
+  ];
+  for (const rel of sqlFiles) {
+    const src = fs.readFileSync(path.join(FE_DIR, rel), 'utf8');
+    // Prohibido ESCAPE '\\' (1 backslash en string runtime) que rompe translatePostgresToMysql y MySQL
+    assert.doesNotMatch(src, /ESCAPE '\\\\'/);
+    assert.match(src, /ESCAPE '\\\\\\\\'/);
+  }
 });

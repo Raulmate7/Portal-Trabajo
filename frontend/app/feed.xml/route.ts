@@ -43,19 +43,19 @@ export async function GET(request: Request) {
     let paramIndex = 1;
 
     if (q) {
-      sql += ` AND title ILIKE $${paramIndex} ESCAPE '\\'`;
+      sql += ` AND title ILIKE $${paramIndex} ESCAPE '\\\\'`;
       params.push(`%${escapeLikePattern(q)}%`);
       paramIndex++;
     }
 
     if (category) {
-      sql += ` AND category ILIKE $${paramIndex} ESCAPE '\\'`;
+      sql += ` AND category ILIKE $${paramIndex} ESCAPE '\\\\'`;
       params.push(`%${escapeLikePattern(category)}%`);
       paramIndex++;
     }
 
     if (location) {
-      sql += ` AND location ILIKE $${paramIndex} ESCAPE '\\'`;
+      sql += ` AND location ILIKE $${paramIndex} ESCAPE '\\\\'`;
       params.push(`%${escapeLikePattern(location)}%`);
       paramIndex++;
     }

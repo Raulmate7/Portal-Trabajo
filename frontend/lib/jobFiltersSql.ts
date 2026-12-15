@@ -45,14 +45,14 @@ export function buildJobFiltersWhere(
       paramIndex++;
     } else {
       const qLike = `%${escapeLikePattern(filters.query.trim().toLowerCase())}%`;
-      whereSql += ` AND (LOWER(title) LIKE $${paramIndex} ESCAPE '\\' OR LOWER(company) LIKE $${paramIndex} ESCAPE '\\' OR LOWER(COALESCE(description_snippet, '')) LIKE $${paramIndex} ESCAPE '\\')`;
+      whereSql += ` AND (LOWER(title) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(company) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(COALESCE(description_snippet, '')) LIKE $${paramIndex} ESCAPE '\\\\')`;
       params.push(qLike);
       paramIndex++;
     }
   }
 
   if (filters.location && filters.location.trim()) {
-    whereSql += ` AND LOWER(location) LIKE $${paramIndex} ESCAPE '\\'`;
+    whereSql += ` AND LOWER(location) LIKE $${paramIndex} ESCAPE '\\\\'`;
     params.push(`%${escapeLikePattern(filters.location.trim().toLowerCase())}%`);
     paramIndex++;
   }

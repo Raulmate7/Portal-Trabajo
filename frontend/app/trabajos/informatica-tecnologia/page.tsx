@@ -64,7 +64,7 @@ async function getJobs(scopeFilter: string, locationFilter?: string, queryFilter
       if (cleanLoc === 'remoto' || cleanLoc === 'remote') {
         sql += ` AND (work_mode = 'remote' OR LOWER(location) LIKE '%remoto%' OR LOWER(location) LIKE '%remote%' OR LOWER(location) LIKE '%teletrabajo%')`;
       } else {
-        sql += ` AND LOWER(location) LIKE $${paramIndex} ESCAPE '\\'`;
+        sql += ` AND LOWER(location) LIKE $${paramIndex} ESCAPE '\\\\'`;
         params.push(`%${escapeLikePattern(cleanLoc)}%`);
         paramIndex++;
       }
@@ -73,7 +73,7 @@ async function getJobs(scopeFilter: string, locationFilter?: string, queryFilter
     // 3. Filtro de Texto (Buscador Superior con escapeLikePattern)
     if (queryFilter) {
       const qEscaped = `%${escapeLikePattern(queryFilter.trim().toLowerCase())}%`;
-      sql += ` AND (LOWER(title) LIKE $${paramIndex} ESCAPE '\\' OR LOWER(COALESCE(title_es, '')) LIKE $${paramIndex} ESCAPE '\\' OR LOWER(COALESCE(description_snippet, '')) LIKE $${paramIndex} ESCAPE '\\')`;
+      sql += ` AND (LOWER(title) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(COALESCE(title_es, '')) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(COALESCE(description_snippet, '')) LIKE $${paramIndex} ESCAPE '\\\\')`;
       params.push(qEscaped);
       paramIndex++;
     }

@@ -88,6 +88,7 @@ class TestPhase1Infrastructure(unittest.TestCase):
                 "blog_pruner",
                 "watchdog_maintainer",
                 "maint_inspector",
+                "error_sentinel",
                 "messenger",
                 "sec_perimeter",
                 "sec_codeguard",
