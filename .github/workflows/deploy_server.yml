@@ -156,15 +156,6 @@ jobs:
           npm run build
           reload_frontend
 
-          if systemctl list-unit-files portal-agents.service >/dev/null 2>&1 && systemctl is-enabled portal-agents.service >/dev/null 2>&1; then
-            sudo /usr/bin/systemctl restart portal-agents.service
-            sleep 3
-            if ! /usr/bin/systemctl is-active --quiet portal-agents.service; then
-              echo "❌ portal-agents.service no quedó activo tras reiniciar."
-              false
-            fi
-          fi
-
           HEALTH_SECRET=""
           if [ -f "${APP_DIR}/frontend/.env.local" ]; then
             HEALTH_SECRET="$(grep -E '^HEALTH_CHECK_SECRET=' "${APP_DIR}/frontend/.env.local" | head -n 1 | cut -d '=' -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//' || true)"
@@ -197,6 +188,16 @@ jobs:
           if [ "$HEALTH_OK" -ne 1 ]; then
             echo "❌ Healthcheck fallido tras 3 intentos."
             false
+          fi
+
+          # Reiniciar portal-agents solo tras verificar que portal-web está listo para evitar falsos 502 en sec_perimeter
+          if systemctl list-unit-files portal-agents.service >/dev/null 2>&1 && systemctl is-enabled portal-agents.service >/dev/null 2>&1; then
+            sudo /usr/bin/systemctl restart portal-agents.service
+            sleep 3
+            if ! /usr/bin/systemctl is-active --quiet portal-agents.service; then
+              echo "❌ portal-agents.service no quedó activo tras reiniciar."
+              false
+            fi
           fi
 
           trap - ERR

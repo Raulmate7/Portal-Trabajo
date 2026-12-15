@@ -22,6 +22,20 @@ function buildAdminCsp(nonce: string): string {
   return `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests;`;
 }
 
+function applySecurityHeaders(response: NextResponse, csp: string): NextResponse {
+  response.headers.set('X-Content-Type-Options', 'nosniff');
+  response.headers.set('X-Frame-Options', 'DENY');
+  response.headers.set('Content-Security-Policy', csp);
+  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=()');
+  response.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  response.headers.set('Cross-Origin-Resource-Policy', 'same-site');
+  if (process.env.NODE_ENV === 'production') {
+    response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+  }
+  return response;
+}
+
 function getAllowedHosts(): Set<string> {
   const allowedHosts = new Set(['portalempleoit.com', 'www.portalempleoit.com']);
   if (process.env.NODE_ENV !== 'production') {
@@ -302,12 +316,21 @@ export async function middleware(request: NextRequest) {
 
   // 3. Control centralizado y criptográfico de acceso para rutas administrativas (SEC-018 / ADM-013)
   if (pathname.startsWith('/admin')) {
+    const adminCsp = buildAdminCsp(nonce);
+    const applyAdminHeaders = (res: NextResponse): NextResponse => {
+      applySecurityHeaders(res, adminCsp);
+      res.headers.set('X-Robots-Tag', 'noindex, nofollow');
+      res.headers.set('Cache-Control', 'private, no-store, max-age=0');
+      res.headers.set('Pragma', 'no-cache');
+      return res;
+    };
+
     const sessionCookie = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_session');
 
     if (pathname !== '/admin') {
       const sigOk = await verifyAdminSessionEdge(sessionCookie);
       if (!sigOk) {
-        return NextResponse.redirect(new URL('/admin', request.url));
+        return applyAdminHeaders(NextResponse.redirect(new URL('/admin', request.url)));
       }
 
       // Verificar revocación inmediata (jti / global_revoke_before / session_version) vía endpoint Node interno
@@ -321,7 +344,7 @@ export async function middleware(request: NextRequest) {
           signal: AbortSignal.timeout(400),
         });
         if (checkRes.status === 401) {
-          return NextResponse.redirect(new URL('/admin', request.url));
+          return applyAdminHeaders(NextResponse.redirect(new URL('/admin', request.url)));
         }
       } catch {
         // Si loopback no responde (build/sandbox), los Server Components Node validarán verifyAdminSessionTokenAsync
@@ -332,19 +355,8 @@ export async function middleware(request: NextRequest) {
       request: { headers: requestHeaders },
     });
 
-    // Cabeceras estrictas específicas para la sección de administración (anti-clickjacking y no-cache)
-    response.headers.set('X-Frame-Options', 'DENY');
-    response.headers.set('Content-Security-Policy', buildAdminCsp(nonce));
-    response.headers.set('X-Content-Type-Options', 'nosniff');
-    response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-    response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=()');
-    response.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-    response.headers.set('Cross-Origin-Resource-Policy', 'same-site');
-    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
-    response.headers.set('Cache-Control', 'private, no-store, max-age=0');
-    response.headers.set('Pragma', 'no-cache');
-
-    return response;
+    // Cabeceras estrictas específicas para la sección de administración (anti-clickjacking, HSTS y no-cache)
+    return applyAdminHeaders(response);
   }
 
   // 3.5 Redirigir usuarios ya autenticados fuera de /login y /registro (CAND-003)
@@ -379,13 +391,7 @@ export async function middleware(request: NextRequest) {
   const response = NextResponse.next({
     request: { headers: requestHeaders },
   });
-  response.headers.set('X-Content-Type-Options', 'nosniff');
-  response.headers.set('X-Frame-Options', 'DENY');
-  response.headers.set('Content-Security-Policy', buildDefaultCsp(nonce));
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=()');
-  response.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-  response.headers.set('Cross-Origin-Resource-Policy', 'same-site');
+  applySecurityHeaders(response, buildDefaultCsp(nonce));
 
   if (clearStaleUserCookie) {
     const clearOpts = {
@@ -422,10 +428,6 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/afiliados-empresa')
   ) {
     response.headers.set('Referrer-Policy', 'no-referrer');
-  }
-
-  if (process.env.NODE_ENV === 'production') {
-    response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
   }
 
   // SEC-2026-072: No almacenar respuestas autenticadas/administrativas/RGPD en cachés compartidas

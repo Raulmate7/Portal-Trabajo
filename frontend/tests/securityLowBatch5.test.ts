@@ -282,3 +282,27 @@ test('SQL ESCAPE clauses use double backslash and deploy grants route-cache writ
     assert.match(src, /ESCAPE '\\\\\\\\'/);
   }
 });
+
+test('Nginx fallback security headers and middleware /admin HSTS contract', () => {
+  const nginxConf = fs.readFileSync(path.join(REPO_DIR, 'deploy/nginx/proyecto_empleo.conf'), 'utf8');
+  const middlewareSrc = fs.readFileSync(path.join(FE_DIR, 'middleware.ts'), 'utf8');
+
+  for (const mapVar of [
+    '$sec_fallback_hsts',
+    '$sec_fallback_csp',
+    '$sec_fallback_xcto',
+    '$sec_fallback_perm',
+    '$sec_fallback_referrer',
+    '$sec_fallback_xfo',
+  ]) {
+    assert.ok(nginxConf.includes(mapVar), `Falta fallback ${mapVar} en deploy/nginx/proyecto_empleo.conf`);
+  }
+  assert.match(nginxConf, /add_header Strict-Transport-Security \$sec_fallback_hsts always;/);
+  assert.match(nginxConf, /add_header Content-Security-Policy \$sec_fallback_csp always;/);
+  assert.match(nginxConf, /add_header X-Content-Type-Options \$sec_fallback_xcto always;/);
+  assert.match(nginxConf, /add_header Permissions-Policy \$sec_fallback_perm always;/);
+
+  // /admin debe reutilizar applySecurityHeaders (incluye Strict-Transport-Security en producción)
+  assert.match(middlewareSrc, /function applySecurityHeaders\(/);
+  assert.match(middlewareSrc, /applyAdminHeaders/);
+});

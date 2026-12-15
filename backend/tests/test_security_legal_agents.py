@@ -598,6 +598,47 @@ class TestSecurityLegalAgents(unittest.TestCase):
         self.assertEqual(hashlib.sha256(t1.encode()).hexdigest(), hashlib.sha256(t2.encode()).hexdigest())
         self.assertNotEqual(hashlib.sha256(t2.encode()).hexdigest(), hashlib.sha256(t3.encode()).hexdigest())
 
+    def test_sec_perimeter_retries_transient_502_and_avoids_false_header_findings(self):
+        from unittest.mock import patch
+        import httpx
+        from agents.base import AgentContext
+        from agents.sec_perimeter import SecPerimeterAgent
+
+        clean_headers = {
+            "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+            "Content-Security-Policy": "default-src 'self'; script-src 'nonce-abc'; frame-ancestors 'none'",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=(), usb=()",
+            "X-Frame-Options": "DENY",
+        }
+        agent = SecPerimeterAgent()
+        ctx = AgentContext(
+            conn=None,
+            run_id=1,
+            agent_key="sec_perimeter",
+            trigger_type="manual_admin",
+            config={"public_site_url": "https://portalempleoit.com"},
+        )
+
+        # 502 transitorio en /admin seguido de 200 OK debe reintentar y no abrir falsos hallazgos
+        responses = [
+            httpx.Response(200, headers=clean_headers),
+            httpx.Response(502, headers={}),
+            httpx.Response(200, headers=clean_headers),
+            httpx.Response(200, headers=clean_headers),
+        ]
+        with patch("httpx.Client.get", side_effect=responses), patch("agents.sec_perimeter.time.sleep"):
+            findings, checked = agent._check_http_headers(ctx)
+        self.assertEqual(findings, [])
+        self.assertIn("http_header_missing", checked)
+
+        # 502 persistente debe abortar el check con RuntimeError en lugar de reportar cabeceras ausentes
+        persistent_502 = [httpx.Response(502, headers={}) for _ in range(4)]
+        with patch("httpx.Client.get", side_effect=persistent_502), patch("agents.sec_perimeter.time.sleep"):
+            with self.assertRaises(RuntimeError):
+                agent._check_http_headers(ctx)
+
 
 if __name__ == "__main__":
     unittest.main()

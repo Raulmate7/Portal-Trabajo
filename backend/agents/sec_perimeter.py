@@ -8,6 +8,7 @@ import socket
 import ssl
 import stat
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -267,13 +268,41 @@ class SecPerimeterAgent(SecLegalAgent):
             ("os_updates", self._check_os_updates),
         ]
 
+    @staticmethod
+    def _get_with_transient_retry(
+        client: httpx.Client,
+        url: str,
+        *,
+        attempts: int = 3,
+        backoff_seconds: float = 1.5,
+    ) -> httpx.Response:
+        """Reintenta brevemente ante fallos transitorios de arranque/reinicio del upstream (502/503/504)."""
+        last_exc: Exception | None = None
+        last_resp: httpx.Response | None = None
+        for idx in range(attempts):
+            try:
+                resp = client.get(url, headers={"User-Agent": "PortalSecPerimeter/1.0"})
+                if resp.status_code not in (502, 503, 504):
+                    return resp
+                last_resp = resp
+            except httpx.TransportError as exc:
+                last_exc = exc
+            if idx + 1 < attempts:
+                time.sleep(backoff_seconds)
+        if last_resp is not None:
+            return last_resp
+        assert last_exc is not None
+        raise last_exc
+
     def _check_http_headers(self, context: AgentContext) -> tuple[list[Finding], set[str]]:
         base = str(context.config.get("public_site_url") or PUBLIC_SITE_URL).rstrip("/")
         routes = ("/", "/admin", "/api/health")
         findings: list[Finding] = []
         with httpx.Client(timeout=10.0, follow_redirects=False) as client:
             for route in routes:
-                resp = client.get(f"{base}{route}", headers={"User-Agent": "PortalSecPerimeter/1.0"})
+                resp = self._get_with_transient_retry(client, f"{base}{route}")
+                if resp.status_code in (502, 503, 504):
+                    raise RuntimeError(f"Upstream {resp.status_code} en {route} tras reintentos")
                 raw_cookies = resp.headers.get_list("set-cookie") if hasattr(resp.headers, "get_list") else []
                 findings.extend(evaluate_http_headers(route, dict(resp.headers), raw_cookies))
         return findings, {"http_header_missing", "http_csp_weak", "http_header_leak", "cookie_insecure"}
