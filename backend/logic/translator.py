@@ -1,12 +1,21 @@
 import concurrent.futures
+import hashlib
+import os
 import re
 import threading
 import time
 
 import requests
 from bs4 import BeautifulSoup
+from pydantic import BaseModel, Field
 
 _GOOGLE_TRANSLATE_M_URL = "https://translate.google.com/m"
+_PROTTECH_LEFTOVER_RE = re.compile(r"PROTTECH\s*\d+\s*X\s*\d+\s*ZZ", re.IGNORECASE)
+_REDIS_CACHE_TTL_SECONDS = 30 * 24 * 3600
+
+
+class _TranslationSchema(BaseModel):
+    translation: str = Field(min_length=1, max_length=5000)
 
 
 class GoogleTranslator:
@@ -43,6 +52,7 @@ class GoogleTranslator:
             raise ValueError("No se encontró el bloque de traducción en la respuesta")
         return el.get_text(strip=True)
 
+
 _CONSECUTIVE_FAILURES = 0
 _CIRCUIT_OPEN_UNTIL = 0.0
 _CB_LOCK = threading.Lock()
@@ -52,11 +62,51 @@ _TRANSLATE_TIMEOUT_SECONDS = 8.0
 _HTML_OR_BLOCK_MARKERS = ("<html", "<!doctype", "<script", "captcha", "too many requests", "429 error")
 
 
-def _is_valid_translation(original: str, translated: str) -> bool:
+def _get_redis_client():
+    redis_url = (os.getenv("REDIS_URL") or "").strip()
+    if not redis_url:
+        return None
+    try:
+        import redis
+
+        return redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=1.5, socket_connect_timeout=1.5)
+    except Exception:
+        return None
+
+
+def _translation_cache_key(text: str, target_lang: str) -> str:
+    digest = hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
+    return f"tr:{target_lang.strip().lower()}:{digest}"
+
+
+def _read_translation_cache(key: str) -> str | None:
+    client = _get_redis_client()
+    if client is None:
+        return None
+    try:
+        val = client.get(key)
+        return val if isinstance(val, str) and val.strip() else None
+    except Exception:
+        return None
+
+
+def _write_translation_cache(key: str, value: str) -> None:
+    client = _get_redis_client()
+    if client is None or not value:
+        return
+    try:
+        client.setex(key, _REDIS_CACHE_TTL_SECONDS, value)
+    except Exception:
+        pass
+
+
+def _is_valid_translation(original: str, translated: str, *, check_placeholders: bool = True) -> bool:
     if not translated or not isinstance(translated, str):
         return False
     lower = translated.lower()
     if any(marker in lower for marker in _HTML_OR_BLOCK_MARKERS):
+        return False
+    if check_placeholders and _PROTTECH_LEFTOVER_RE.search(translated):
         return False
     max_len = max(500, len(original) * 4)
     if len(translated) > max_len:
@@ -65,7 +115,6 @@ def _is_valid_translation(original: str, translated: str) -> bool:
 
 
 def _run_translate_once(text: str, target_lang: str) -> str:
-    # Pool dedicado efímero evita agotamiento permanente del executor compartido si una petición se cuelga (BACK-009)
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     try:
         future = executor.submit(
@@ -77,33 +126,90 @@ def _run_translate_once(text: str, target_lang: str) -> str:
         executor.shutdown(wait=False, cancel_futures=True)
 
 
+def _translate_via_free_llm(text: str, target_lang: str) -> str | None:
+    if os.getenv("ENABLE_LLM_TRANSLATE_FALLBACK", "true").lower() != "true":
+        return None
+    try:
+        from agents.llm_router import PROFILE_FAST_STRUCTURED, FreeLLMRouter
+
+        router = FreeLLMRouter(conn=None, agent_key="translator_fallback")
+        prompt = (
+            f"Traduce literalmente este texto técnico IT al idioma '{target_lang}' manteniendo nombres de tecnologías sin modificar "
+            f"y sin inventar datos:\n\n{text.strip()[:1200]}"
+        )
+        parsed, _meta = router.generate_structured(
+            profile=PROFILE_FAST_STRUCTURED,
+            prompt=prompt,
+            schema_model=_TranslationSchema,
+            system_instruction="Eres un traductor técnico conciso para ofertas de empleo IT.",
+        )
+        candidate = parsed.translation.strip() if parsed and parsed.translation else ""
+        if candidate and _is_valid_translation(text, candidate):
+            return candidate
+    except Exception:
+        return None
+    return None
+
+
+_SPANISH_WORDS_RE = re.compile(
+    r"\b(?:desarrollador(?:a)?|ingeniero(?:a)?|programador(?:a)?|remoto|presencial|h[ií]brido|experiencia|a[ñn]os|requisitos|salario|brutos|vacante|espana|españa|barcelona|madrid)\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_spanish(text: str) -> bool:
+    """Heurística ligera para omitir llamada externa si el texto ya está en español (M07-029)."""
+    if not text:
+        return False
+    has_diacritics = bool(re.search(r"[áéíóúüñ¿¡ÁÉÍÓÚÜÑ]", text))
+    sp_hits = len(_SPANISH_WORDS_RE.findall(text))
+    if sp_hits >= 2 or (has_diacritics and sp_hits >= 1):
+        return True
+    return False
+
+
 def translate_text_strict(text: str, target_lang: str = "es") -> str | None:
     """
-    Traduce un texto al idioma destino con timeout estricto, circuit breaker y validación anti-HTML.
-    Devuelve None si la traducción falla o el circuito está abierto (sin devolver falsamente texto inglés).
+    Traduce un texto al idioma destino con caché Redis (30d), validación anti-PROTTECH*,
+    circuit breaker y fallback gratuito a FreeLLMRouter cuando el traductor HTTP falla.
     """
     global _CONSECUTIVE_FAILURES, _CIRCUIT_OPEN_UNTIL
 
     if not text or not text.strip():
         return None
 
+    if target_lang == "es" and _looks_spanish(text):
+        return text.strip()
+
+    cache_key = _translation_cache_key(text, target_lang)
+    cached = _read_translation_cache(cache_key)
+    if cached and _is_valid_translation(text, cached):
+        return cached
+
     with _CB_LOCK:
-        if time.monotonic() < _CIRCUIT_OPEN_UNTIL:
-            return None
+        circuit_open = time.monotonic() < _CIRCUIT_OPEN_UNTIL
+    if circuit_open:
+        llm_res = _translate_via_free_llm(text, target_lang)
+        if llm_res:
+            _write_translation_cache(cache_key, llm_res)
+        return llm_res
 
     protected_words = [
-        "React", "Spring", "Rust", "Go", "Golang", "Docker", "Kubernetes", "Node.js", "NodeJS",
-        "Next.js", "NextJS", "Svelte", "Vue", "Angular", "Python", "TypeScript", "JavaScript",
-        "Java", "DevOps", "Full Stack", "Fullstack", "Backend", "Frontend", "Cloud", "AWS",
-        "GCP", "Azure", "Flutter", "Django", "FastAPI", "Laravel", "GraphQL", "PostgreSQL",
-        "MySQL", "Redis", "Terraform", "SRE", "MLOps", "LLM",
+        "React", "Spring Boot", "Spring", "Rust", "Golang", "Go", "Docker", "Kubernetes",
+        "Node.js", "NodeJS", "Next.js", "NextJS", "Svelte", "Vue", "Angular", "Python",
+        "TypeScript", "JavaScript", "Java", "DevOps", "Full Stack", "Full-Stack", "Fullstack",
+        "Backend", "Frontend", "Cloud", "AWS", "GCP", "Azure", "Flutter", "Django",
+        "FastAPI", "Laravel", "GraphQL", "PostgreSQL", "MySQL", "Redis", "Terraform",
+        "SRE", "Site Reliability", "MLOps", "LLM", "C++", "C#", ".NET", "CI/CD",
+        "Staff", "Principal", "Lead", "Senior", "Scrum Master", "QA", "SDET",
+        "Kafka", "Spark", "Snowflake", "PyTorch", "TensorFlow",
     ]
-    replacements: dict[str, list[str]] = {}
+    replacements: dict[str, str] = {}
     temp_text = text
 
     try:
         for i, word in enumerate(protected_words):
-            pattern = r"\b" + re.escape(word) + r"\b"
+            pattern = r"(?<![A-Za-z0-9_+#.])" + re.escape(word) + r"(?![A-Za-z0-9_+#])"
             if re.search(pattern, temp_text, re.IGNORECASE):
                 matched_originals: list[str] = []
 
@@ -123,9 +229,7 @@ def translate_text_strict(text: str, target_lang: str = "es") -> str | None:
     try:
         translated = _run_translate_once(temp_text, target_lang)
 
-        if _is_valid_translation(temp_text, translated):
-            with _CB_LOCK:
-                _CONSECUTIVE_FAILURES = 0
+        if _is_valid_translation(temp_text, translated, check_placeholders=False):
             for placeholder, original_word in replacements.items():
                 translated = re.sub(
                     re.escape(placeholder),
@@ -133,6 +237,11 @@ def translate_text_strict(text: str, target_lang: str = "es") -> str | None:
                     translated,
                     flags=re.IGNORECASE,
                 )
+            if _PROTTECH_LEFTOVER_RE.search(translated):
+                raise ValueError("Artefacto PROTTECH residual tras restaurar placeholders")
+            with _CB_LOCK:
+                _CONSECUTIVE_FAILURES = 0
+            _write_translation_cache(cache_key, translated)
             return translated
 
         raise ValueError("Respuesta de traducción inválida o sospechosa")
@@ -146,6 +255,11 @@ def translate_text_strict(text: str, target_lang: str = "es") -> str | None:
             print(f"⚠️ Circuit breaker de traducción abierto durante {_COOLDOWN_SECONDS}s tras {failures} fallos: {e}")
         else:
             print(f"⚠️ Error en traducción automática: {e}")
+
+        llm_fallback = _translate_via_free_llm(text, target_lang)
+        if llm_fallback:
+            _write_translation_cache(cache_key, llm_fallback)
+            return llm_fallback
 
     return None
 

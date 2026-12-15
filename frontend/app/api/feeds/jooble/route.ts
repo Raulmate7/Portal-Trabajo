@@ -2,12 +2,14 @@ import { NextRequest } from 'next/server';
 import pool from '@/lib/db';
 import { BASE_URL } from '@/lib/constants';
 import { getJobSlug } from '@/lib/slug';
-import { getClientIp, jobsApiLimiter, rateLimitResponse } from '@/lib/rate-limit';
-import { isHimalayasJob } from '@/lib/sourcePolicy';
+import { getClientIp, jobsApiLimiter, rateLimitResponse, execLocalRedisCommands } from '@/lib/rate-limit';
+import { getJobSourcePolicy } from '@/lib/sourcePolicy';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
 
 export const dynamic = 'force-dynamic';
 
-const FEED_CACHE_TTL_MS = 10 * 60 * 1000;
+const FEED_CACHE_TTL_MS = 60 * 1000;
+const REDIS_FEED_KEY = 'feed:jooble:xml';
 let cachedJoobleFeed: { xml: string; expiresAt: number } | null = null;
 
 function cleanCdata(text: string | null | undefined): string {
@@ -43,12 +45,34 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  const redisUrl = process.env.REDIS_URL;
+  if (redisUrl) {
+    try {
+      const [cachedXml] = await execLocalRedisCommands(redisUrl, [['GET', REDIS_FEED_KEY]]);
+      if (typeof cachedXml === 'string' && cachedXml.startsWith('<?xml')) {
+        cachedJoobleFeed = { xml: cachedXml, expiresAt: Date.now() + FEED_CACHE_TTL_MS };
+        return new Response(cachedXml, {
+          headers: {
+            'Content-Type': 'application/xml; charset=utf-8',
+            'Cache-Control': 'public, max-age=1800, s-maxage=1800',
+          },
+        });
+      }
+    } catch {}
+  }
+
   const client = await pool.connect();
   try {
     const res = await client.query(
-      "SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, url_source, created_at, salary, salary_min, salary_max, salary_currency FROM jobs WHERE is_active = TRUE AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Himalayas]%' AND COALESCE(url_source, '') NOT LIKE '%himalayas.app%' ORDER BY created_at DESC LIMIT 500"
+      `SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, url_source, created_at, salary, salary_min, salary_max, salary_currency, work_mode, source_key
+       FROM jobs
+       WHERE ${ACTIVE_MODERATED_JOB_SQL}
+         AND (source_key IS NULL OR source_key != 'himalayas')
+         AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Himalayas]%'
+         AND COALESCE(url_source, '') NOT LIKE '%himalayas.app%'
+       ORDER BY created_at DESC LIMIT 500`
     );
-    const jobs = res.rows.filter((job: any) => !isHimalayasJob(job));
+    const jobs = res.rows.filter((job: any) => getJobSourcePolicy(job).allowThirdPartyFeeds);
 
     const joobleItems = jobs.map((job: any) => {
       // Formatear fecha a DD.MM.YYYY de forma segura contra fechas inválidas
@@ -76,6 +100,7 @@ export async function GET(request: NextRequest) {
         salaryText = job.salary;
       }
 
+      const jobType = job.work_mode === 'remote' ? 'Remoto / Full-time' : 'Full-time';
       return `
   <job id="${escapeXmlAttr(job.id)}">
     <link><![CDATA[${cleanCdata(`${BASE_URL}/job/${getJobSlug(job)}`)}]]></link>
@@ -83,6 +108,7 @@ export async function GET(request: NextRequest) {
     <region><![CDATA[${cleanCdata(job.location || 'Remoto')}]]></region>
     <company><![CDATA[${cleanCdata(job.company || 'Desconocida')}]]></company>
     <description><![CDATA[${cleanCdata(cleanDesc)}]]></description>
+    <jobtype><![CDATA[${jobType}]]></jobtype>
     <pubdate>${formattedDate}</pubdate>
     <updated>${formattedDate}</updated>
     ${salaryText ? `<salary><![CDATA[${cleanCdata(salaryText)}]]></salary>` : ''}
@@ -95,6 +121,9 @@ export async function GET(request: NextRequest) {
 </jobs>`;
 
     cachedJoobleFeed = { xml, expiresAt: Date.now() + FEED_CACHE_TTL_MS };
+    if (redisUrl) {
+      execLocalRedisCommands(redisUrl, [['SETEX', REDIS_FEED_KEY, '600', xml]]).catch(() => {});
+    }
 
     return new Response(xml, {
       headers: {

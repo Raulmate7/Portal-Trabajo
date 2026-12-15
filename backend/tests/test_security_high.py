@@ -92,6 +92,36 @@ class TestSecurityHighBackend(unittest.TestCase):
         self.assertNotIn("git_askpass.sh", src)
         self.assertNotIn("https://x-access-token:", src)
 
+    def test_async_ssrf_httpx_ip_pinning_and_max_bytes(self):
+        import httpx
+        from logic import ssrf
+
+        # No debe haber definiciones duplicadas en ssrf.py
+        ssrf_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logic", "ssrf.py")
+        with open(ssrf_path, encoding="utf-8") as fh:
+            ssrf_src = fh.read()
+        self.assertEqual(ssrf_src.count("async def async_safe_http_request("), 1)
+
+        seen = []
+
+        async def _run():
+            async def handler(request: httpx.Request) -> httpx.Response:
+                seen.append((str(request.url), request.headers.get("host"), request.extensions.get("sni_hostname")))
+                return httpx.Response(200, content=b"A" * 100)
+
+            transport = httpx.MockTransport(handler)
+            async with httpx.AsyncClient(transport=transport) as client:
+                with patch("logic.ssrf.resolve_and_validate_public_ips", return_value=["93.184.216.34"]):
+                    ok_resp = await async_safe_http_get(client, "https://example.com/ok", max_bytes=200)
+                    self.assertEqual(ok_resp.content, b"A" * 100)
+                    with self.assertRaises(ValueError):
+                        await async_safe_http_get(client, "https://example.com/big", max_bytes=50)
+
+        asyncio.run(_run())
+        self.assertTrue(seen[0][0].startswith("https://93.184.216.34/"))
+        self.assertEqual(seen[0][1], "example.com")
+        self.assertEqual(seen[0][2], "example.com")
+
 
 if __name__ == "__main__":
     unittest.main()

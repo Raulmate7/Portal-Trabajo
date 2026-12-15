@@ -90,5 +90,35 @@ class TestTranslationAndSalary(unittest.TestCase):
         self.assertIsNone(s_max)
         self.assertIsNone(raw)
 
+    @patch('logic.translator._translate_via_free_llm', return_value=None)
+    @patch('logic.translator.GoogleTranslator')
+    def test_translation_rejects_corrupt_prottech_and_uses_cache_and_llm_fallback(self, mock_translator_cls, mock_llm):
+        import logic.translator as tr
+        tr._CONSECUTIVE_FAILURES = 0
+        tr._CIRCUIT_OPEN_UNTIL = 0.0
+
+        mock_instance = MagicMock()
+        mock_instance.translate.return_value = "Ingeniero PROTTECH 0 X 0 ZZ"
+        mock_translator_cls.return_value = mock_instance
+
+        with patch('logic.translator._read_translation_cache', return_value=None), \
+             patch('logic.translator._write_translation_cache') as mock_write:
+            res = tr.translate_text_strict("React Engineer")
+        self.assertIsNone(res)
+        mock_write.assert_not_called()
+
+        # Fallback gratuito LLM tras error HTTP 429 + guardado en caché
+        mock_instance.translate.side_effect = RuntimeError("Google Translate rate limit (429)")
+        mock_llm.return_value = "Ingeniero React"
+        with patch('logic.translator._read_translation_cache', return_value=None), \
+             patch('logic.translator._write_translation_cache') as mock_write:
+            res2 = tr.translate_text_strict("React Engineer")
+        self.assertEqual(res2, "Ingeniero React")
+        mock_write.assert_called_once()
+
+        # Reset para tests siguientes
+        tr._CONSECUTIVE_FAILURES = 0
+        tr._CIRCUIT_OPEN_UNTIL = 0.0
+
 if __name__ == "__main__":
     unittest.main()

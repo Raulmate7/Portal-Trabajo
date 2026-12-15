@@ -201,8 +201,27 @@ export default async function RemoteCompaniesPage() {
           </div>
           <div className="ledger-card p-6 text-center">
             <span className="font-mono text-[13px] text-[var(--text-muted)] block mb-1">Salario medio estimado</span>
-            <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--accent-primary)] m-0">44.500 €</p>
-            <span className="text-[13px] text-[var(--text-secondary)] mt-1 block">Promedio para perfiles en remoto</span>
+            {(() => {
+              const companiesWithSalary = companies.filter((c) => typeof c.averageSalary === 'number' && c.averageSalary > 0);
+              const totalWeighted = companiesWithSalary.reduce((s, c) => s + (c.averageSalary || 0) * c.remoteCount, 0);
+              const weightSum = companiesWithSalary.reduce((s, c) => s + c.remoteCount, 0);
+              const realAvg = companiesWithSalary.length >= 3 && weightSum > 0
+                ? Math.round(totalWeighted / weightSum)
+                : null;
+              return realAvg ? (
+                <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--accent-primary)] m-0">
+                  {realAvg.toLocaleString('es-ES')} €
+                </p>
+              ) : (
+                <div className="space-y-1">
+                  <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--text-primary)] m-0">N/D</p>
+                  <Link href="/salarios" className="text-[12px] text-[var(--accent-primary)] hover:underline">
+                    Consultar Calculadora Salarial →
+                  </Link>
+                </div>
+              );
+            })()}
+            <span className="text-[13px] text-[var(--text-secondary)] mt-1 block">Promedio ponderado en ofertas con sueldo público</span>
           </div>
         </div>
 

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import math
+import signal
 import time
 import traceback
 import uuid
@@ -33,6 +35,23 @@ class AgentRunResult:
     error_message: Optional[str] = None
 
 
+class _GracefulTimeoutSignal(BaseException):
+    """Excepción interna controlada al recibir SIGTERM para limpiar lock y cerrar conexión."""
+
+
+_ACTIVE_AGENT_CONTEXT: contextvars.ContextVar[Optional["AgentContext"]] = contextvars.ContextVar(
+    "active_agent_context",
+    default=None,
+)
+
+
+def record_active_llm_usage(meta: Any) -> None:
+    """Registra consumo LLM (tokens/proveedor/modelo) en el AgentContext activo (M08-017)."""
+    ctx = _ACTIVE_AGENT_CONTEXT.get()
+    if ctx is not None:
+        ctx.record_llm_usage(meta)
+
+
 @dataclass
 class AgentContext:
     agent_key: str
@@ -41,6 +60,60 @@ class AgentContext:
     conn: Any
     config: dict[str, Any] = field(default_factory=dict)
     source_filter: Optional[str] = None
+    _lock_token: Optional[str] = field(default=None, repr=False)
+    _lock_ttl_seconds: int = field(default=900, repr=False)
+    stop_requested: bool = field(default=False, repr=False)
+    llm_usage: dict[str, Any] = field(
+        default_factory=lambda: {"provider": None, "model": None, "tokens_in": 0, "tokens_out": 0},
+        repr=False,
+    )
+
+    def touch_lock(self, extra_seconds: Optional[int] = None) -> bool:
+        """Extiende el TTL del lock en agent_registry durante lotes largos (M08-013)."""
+        if self.conn is None or not self._lock_token:
+            return False
+        ttl = max(60, int(extra_seconds or self._lock_ttl_seconds or 900))
+        try:
+            self.conn = BaseAgentRunner._ensure_conn(self.conn)
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE agent_registry
+                    SET lock_expires_at = DATE_ADD(NOW(), INTERVAL %s SECOND)
+                    WHERE agent_key = %s AND lock_token = %s
+                    """,
+                    (ttl, self.agent_key, self._lock_token),
+                )
+            return True
+        except Exception:
+            return False
+
+    def record_llm_usage(self, meta: Any) -> None:
+        """Acumula provider, model y tokens consumidos para reflejarlos en agent_runs."""
+        if meta is None:
+            return
+        if isinstance(meta, dict):
+            provider = str(meta.get("provider") or "").strip()
+            model = str(meta.get("model") or "").strip()
+            tok_in = int(meta.get("tokens_in") or 0)
+            tok_out = int(meta.get("tokens_out") or 0)
+        else:
+            provider = str(getattr(meta, "provider", "") or "").strip()
+            model = str(getattr(meta, "model", "") or "").strip()
+            tok_in = int(getattr(meta, "tokens_in", 0) or 0)
+            tok_out = int(getattr(meta, "tokens_out", 0) or 0)
+        if not provider and not model and tok_in == 0 and tok_out == 0:
+            return
+        if provider and provider != "redis_cache":
+            self.llm_usage["provider"] = provider[:40]
+            if model:
+                self.llm_usage["model"] = model[:100]
+        elif not self.llm_usage.get("provider") and provider:
+            self.llm_usage["provider"] = provider[:40]
+            if model:
+                self.llm_usage["model"] = model[:100]
+        self.llm_usage["tokens_in"] = int(self.llm_usage.get("tokens_in") or 0) + max(0, tok_in)
+        self.llm_usage["tokens_out"] = int(self.llm_usage.get("tokens_out") or 0) + max(0, tok_out)
 
 
 def compute_level(total_xp: int) -> int:
@@ -217,25 +290,64 @@ class BaseAgentRunner:
                 conn=conn,
                 config=config,
                 source_filter=source_filter,
+                _lock_token=lock_token,
+                _lock_ttl_seconds=self.lock_ttl_seconds,
             )
 
+            ctx_token = _ACTIVE_AGENT_CONTEXT.set(ctx)
+            prev_sigterm = None
+            sigterm_installed = False
             try:
-                result = self.execute(ctx)
-            except Exception as exc:
-                safe_trace = redact_secrets(traceback.format_exc())[-4000:]
-                safe_msg = redact_secrets(str(exc))[:500]
-                duration_ms = int((time.monotonic() - started) * 1000)
-                conn = self._ensure_conn(conn)
-                self._finalize_failure(
-                    conn=conn,
-                    run_id=run_id,
-                    lock_token=lock_token,
-                    duration_ms=duration_ms,
-                    prev_failures=int(consecutive_failures or 0),
-                    error_msg=safe_msg,
-                    error_trace=safe_trace,
-                )
-                return 1
+                def _handle_sigterm(signum: int, _frame: Any) -> None:
+                    ctx.stop_requested = True
+                    raise _GracefulTimeoutSignal(f"SIGTERM ({signum}) recibido por {self.agent_key}")
+
+                try:
+                    prev_sigterm = signal.getsignal(signal.SIGTERM)
+                    signal.signal(signal.SIGTERM, _handle_sigterm)
+                    sigterm_installed = True
+                except (ValueError, RuntimeError):
+                    sigterm_installed = False
+
+                try:
+                    result = self.execute(ctx)
+                except _GracefulTimeoutSignal as exc:
+                    duration_ms = int((time.monotonic() - started) * 1000)
+                    conn = self._ensure_conn(conn)
+                    self._finalize_failure(
+                        conn=conn,
+                        run_id=run_id,
+                        lock_token=lock_token,
+                        duration_ms=duration_ms,
+                        prev_failures=int(consecutive_failures or 0),
+                        error_msg=redact_secrets(str(exc))[:500],
+                        error_trace=redact_secrets(str(exc))[:2000],
+                        llm_usage=ctx.llm_usage,
+                    )
+                    return 1
+                except Exception as exc:
+                    safe_trace = redact_secrets(traceback.format_exc())[-4000:]
+                    safe_msg = redact_secrets(str(exc))[:500]
+                    duration_ms = int((time.monotonic() - started) * 1000)
+                    conn = self._ensure_conn(conn)
+                    self._finalize_failure(
+                        conn=conn,
+                        run_id=run_id,
+                        lock_token=lock_token,
+                        duration_ms=duration_ms,
+                        prev_failures=int(consecutive_failures or 0),
+                        error_msg=safe_msg,
+                        error_trace=safe_trace,
+                        llm_usage=ctx.llm_usage,
+                    )
+                    return 1
+            finally:
+                _ACTIVE_AGENT_CONTEXT.reset(ctx_token)
+                if sigterm_installed and prev_sigterm is not None:
+                    try:
+                        signal.signal(signal.SIGTERM, prev_sigterm)
+                    except (ValueError, RuntimeError):
+                        pass
 
             duration_ms = int((time.monotonic() - started) * 1000)
             conn = self._ensure_conn(conn)
@@ -249,6 +361,7 @@ class BaseAgentRunner:
                     error_msg=redact_secrets(result.error_message or "Fallo reportado por agente")[:500],
                     error_trace=redact_secrets(result.error_message or "")[:2000],
                     result=result,
+                    llm_usage=ctx.llm_usage,
                 )
                 return 1
 
@@ -257,6 +370,10 @@ class BaseAgentRunner:
             new_level = compute_level(new_total_xp)
             next_status = result.resting_status if result.resting_status in ("idle", "sleeping") else "idle"
             metrics_json = json.dumps(result.metrics, ensure_ascii=False, default=str) if result.metrics else None
+            llm_provider = (ctx.llm_usage.get("provider") or None)
+            llm_model = (ctx.llm_usage.get("model") or None)
+            tokens_in = int(ctx.llm_usage.get("tokens_in") or 0)
+            tokens_out = int(ctx.llm_usage.get("tokens_out") or 0)
 
             with conn.cursor() as cur:
                 cur.execute(
@@ -269,7 +386,11 @@ class BaseAgentRunner:
                         items_succeeded = %s,
                         items_failed = %s,
                         xp_gained = %s,
-                        metrics_json = %s
+                        metrics_json = %s,
+                        llm_provider = COALESCE(%s, llm_provider),
+                        llm_model = COALESCE(%s, llm_model),
+                        tokens_in = GREATEST(COALESCE(tokens_in, 0), %s),
+                        tokens_out = GREATEST(COALESCE(tokens_out, 0), %s)
                     WHERE id = %s
                     """,
                     (
@@ -280,6 +401,10 @@ class BaseAgentRunner:
                         result.items_failed,
                         xp_gained,
                         metrics_json,
+                        llm_provider,
+                        llm_model,
+                        tokens_in,
+                        tokens_out,
                         run_id,
                     ),
                 )
@@ -346,6 +471,7 @@ class BaseAgentRunner:
         error_msg: str,
         error_trace: str,
         result: Optional[AgentRunResult] = None,
+        llm_usage: Optional[dict[str, Any]] = None,
     ) -> None:
         conn = self._ensure_conn(conn)
         new_failures = prev_failures + 1
@@ -354,6 +480,11 @@ class BaseAgentRunner:
         safe_error_msg = redact_secrets(error_msg or "")[:500]
         safe_error_trace = redact_secrets(error_trace or "")[-4000:]
         metrics_json = json.dumps(result.metrics, ensure_ascii=False, default=str) if (result and result.metrics) else None
+        usage = llm_usage or {}
+        llm_provider = usage.get("provider") or None
+        llm_model = usage.get("model") or None
+        tokens_in = int(usage.get("tokens_in") or 0)
+        tokens_out = int(usage.get("tokens_out") or 0)
 
         with conn.cursor() as cur:
             if run_id is not None:
@@ -367,6 +498,10 @@ class BaseAgentRunner:
                         items_succeeded = %s,
                         items_failed = %s,
                         metrics_json = %s,
+                        llm_provider = COALESCE(%s, llm_provider),
+                        llm_model = COALESCE(%s, llm_model),
+                        tokens_in = GREATEST(COALESCE(tokens_in, 0), %s),
+                        tokens_out = GREATEST(COALESCE(tokens_out, 0), %s),
                         error_trace = %s
                     WHERE id = %s
                     """,
@@ -376,6 +511,10 @@ class BaseAgentRunner:
                         result.items_succeeded if result else 0,
                         result.items_failed if result else 1,
                         metrics_json,
+                        llm_provider,
+                        llm_model,
+                        tokens_in,
+                        tokens_out,
                         safe_error_trace,
                         run_id,
                     ),

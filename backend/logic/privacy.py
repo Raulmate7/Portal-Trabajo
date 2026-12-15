@@ -1,5 +1,7 @@
 """Utilidades de privacidad y minimización de PII en logs (RGPD Art. 5.1.c y Art. 32)."""
 
+DEFAULT_USER_AGENT = "PortalTrabajoIT-Bot/1.0 (+https://portalempleoit.com/bot)"
+
 
 def mask_email(email_str: str) -> str:
     """Enmascara una dirección de correo electrónico antes de escribirla en logs de consola o CI."""

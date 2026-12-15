@@ -6,7 +6,7 @@ import { BASE_URL } from '@/lib/constants';
 import { isValidApiOrigin } from '@/lib/urlSafety';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 import { getCurrentUser } from '@/lib/userAuth';
-import { PREMIUM_CANDIDATE_AMOUNT_CENTS } from '@/lib/pricingPlans';
+import { PREMIUM_CANDIDATE_PLANS, type PremiumCandidateInterval } from '@/lib/pricingPlans';
 
 export async function POST(request: Request) {
   // VULN-30: Validación estricta de origen permitido (CORS/CSRF prevention)
@@ -27,7 +27,9 @@ export async function POST(request: Request) {
     if (!turnstileOk) {
       return NextResponse.json({ error: 'Verificación anti-bot fallida. Recarga e inténtalo de nuevo.' }, { status: 400 });
     }
-    const { email, privacy_accepted } = body;
+    const { email, privacy_accepted, interval: rawInterval } = body;
+    const planInterval: PremiumCandidateInterval = rawInterval === 'yearly' ? 'yearly' : 'monthly';
+    const selectedPlan = PREMIUM_CANDIDATE_PLANS[planInterval];
 
     if (privacy_accepted !== true && privacy_accepted !== 'true') {
       return NextResponse.json({ error: 'Debes aceptar las Condiciones y la Política de Privacidad.' }, { status: 400 });
@@ -62,7 +64,7 @@ export async function POST(request: Request) {
 
     // Crear sesión de Stripe Checkout en modo Suscripción usando BASE_URL seguro
     const session = await stripe.checkout.sessions.create({
-      payment_method_types: ['card'],
+      allow_promotion_codes: true,
       customer_email: cleanEmail,
       billing_address_collection: 'required',
       tax_id_collection: { enabled: true },
@@ -73,12 +75,18 @@ export async function POST(request: Request) {
           price_data: {
             currency: 'eur',
             product_data: {
-              name: 'Acceso Candidato Premium - Portal Trabajo IT',
-              description: 'Alertas diarias prioritarias, resumen semanal, radar salarial y portal de autocancelación en 1 clic desde tu perfil (4,99 €/mes IVA incluido).',
+              name:
+                planInterval === 'yearly'
+                  ? 'Acceso Candidato Premium Anual - Portal Trabajo IT'
+                  : 'Acceso Candidato Premium - Portal Trabajo IT',
+              description:
+                planInterval === 'yearly'
+                  ? 'Alertas diarias prioritarias, radar salarial y autocancelación en 1 clic durante 12 meses (39,90 €/año IVA incluido · ahorra 33%).'
+                  : 'Alertas diarias prioritarias, resumen semanal, radar salarial y portal de autocancelación en 1 clic desde tu perfil (4,99 €/mes IVA incluido).',
             },
-            unit_amount: PREMIUM_CANDIDATE_AMOUNT_CENTS, // 4.99€ al mes
+            unit_amount: selectedPlan.unitAmountCents,
             recurring: {
-              interval: 'month',
+              interval: selectedPlan.interval,
             },
           },
           quantity: 1,
@@ -89,6 +97,7 @@ export async function POST(request: Request) {
         metadata: {
           email: cleanEmail,
           type: 'premium_candidate',
+          plan_interval: planInterval,
         },
       },
       success_url: `${BASE_URL}/mi-perfil?checkout_success=true`,
@@ -96,6 +105,7 @@ export async function POST(request: Request) {
       metadata: {
         email: cleanEmail,
         type: 'premium_candidate',
+        plan_interval: planInterval,
       },
     });
 

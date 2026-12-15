@@ -19,16 +19,47 @@ type Props = {
 async function getCompanyData(slug: string) {
   const client = await pool.connect();
   try {
-    const distinctRes = await client.query(`
-      SELECT DISTINCT company
-      FROM jobs
-      WHERE is_active = TRUE
-        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
-        AND company IS NOT NULL AND company != ''
-    `);
-    const targetName = (distinctRes.rows || []).find(
-      (r: any) => slugify(String(r.company || '')) === slug.toLowerCase()
-    )?.company;
+    let targetName: string | null = null;
+    try {
+      const compRes = await client.query(
+        'SELECT canonical_name FROM companies WHERE slug = $1 LIMIT 1',
+        [slug.toLowerCase()]
+      );
+      if (compRes.rows?.[0]?.canonical_name) {
+        targetName = String(compRes.rows[0].canonical_name);
+      }
+    } catch {}
+
+    if (!targetName) {
+      try {
+        const fastRes = await client.query(
+          `SELECT id, title, title_es, company, salary, salary_min, salary_max, salary_currency, location
+           FROM jobs
+           WHERE is_active = TRUE
+             AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+             AND company_slug = $1
+           ORDER BY created_at DESC
+           LIMIT 250`,
+          [slug.toLowerCase()]
+        );
+        if (fastRes.rows && fastRes.rows.length > 0) {
+          return fastRes.rows;
+        }
+      } catch {}
+    }
+
+    if (!targetName) {
+      const distinctRes = await client.query(`
+        SELECT DISTINCT company
+        FROM jobs
+        WHERE is_active = TRUE
+          AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+          AND company IS NOT NULL AND company != ''
+      `);
+      targetName = (distinctRes.rows || []).find(
+        (r: any) => slugify(String(r.company || '')) === slug.toLowerCase()
+      )?.company || null;
+    }
 
     if (!targetName) return [];
 
@@ -40,6 +71,7 @@ async function getCompanyData(slug: string) {
         AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
         AND company = $1
       ORDER BY created_at DESC
+      LIMIT 250
     `,
       [targetName]
     );

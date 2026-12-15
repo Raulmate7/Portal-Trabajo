@@ -68,7 +68,7 @@ HTML_TEMPLATE = """
       <p style="font-size:13px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.5px;margin:0 0 12px;">Premios por racha:</p>
       <div style="margin-bottom:24px;">
         <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px 14px;margin-bottom:8px;">
-          <span style="font-size:13px;color:#065f46;font-weight:600;">🎁 3 días → Guía Salarial IT 2026 gratis</span>
+          <a href="{salarios_track_url}" style="font-size:13px;color:#065f46;font-weight:600;text-decoration:none;">🎁 3 días → Guía Salarial IT 2026 gratis (abrir) →</a>
         </div>
         <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;margin-bottom:8px;">
           <span style="font-size:13px;color:#1e40af;font-weight:600;">🏆 7 días → Acceso a tendencias del mercado IT</span>
@@ -88,7 +88,7 @@ HTML_TEMPLATE = """
 
 
 def get_streak_reminder_subscribers(conn):
-    """Obtiene suscriptores que activaron el recordatorio de racha y no recibieron email hoy."""
+    """Obtiene suscriptores que activaron el recordatorio de racha, no han visitado hoy y <3 avisos seguidos (M07-038)."""
     try:
         cur = conn.cursor()
         cur.execute("""
@@ -98,6 +98,7 @@ def get_streak_reminder_subscribers(conn):
               AND s.email NOT LIKE '%@deleted.local'
               AND s.is_active = TRUE
               AND s.confirmed_at IS NOT NULL
+              AND (s.last_activity_at IS NULL OR s.last_activity_at < DATE_SUB(NOW(), INTERVAL 20 HOUR))
               AND NOT EXISTS (
                 SELECT 1 FROM email_suppression_list esl
                 WHERE esl.email_hash = SHA2(LOWER(TRIM(s.email)), 256)
@@ -111,6 +112,11 @@ def get_streak_reminder_subscribers(conn):
                 SELECT sr.email FROM streak_reminders sr
                 WHERE DATE(sr.sent_at) = CURRENT_DATE() OR sr.date_sent = CURRENT_DATE()
               )
+              AND (
+                SELECT COUNT(*) FROM streak_reminders sr2
+                WHERE LOWER(TRIM(sr2.email)) = LOWER(TRIM(s.email))
+                  AND COALESCE(sr2.sent_at, sr2.date_sent) >= COALESCE(s.last_activity_at, s.created_at)
+              ) < 3
             LIMIT 200
         """)
         rows = cur.fetchall()
@@ -126,11 +132,17 @@ def send_streak_email(transport: EmailTransportClient, to_email: str) -> bool:
     subject = "🔥 ¡Tu racha de visitas está en peligro! Entra antes de que sea tarde"
     unsubscribe_link = generate_unsubscribe_link(to_email)
     orig_url = f"{BASE_URL}?utm_source=reminder&utm_medium=email&utm_campaign=streak_reminder"
+    salarios_orig = f"{BASE_URL}/salarios?utm_source=reminder&utm_medium=email&utm_campaign=streak_reward_3d"
     streak_track_url = build_track_click_url(BASE_URL, to_email, "streak_reminder", orig_url)
+    salarios_track_url = build_track_click_url(BASE_URL, to_email, "streak_reward_3d", salarios_orig)
     open_pixel_url = build_track_open_url(BASE_URL, to_email, "streak_reminder")
     open_pixel_html = f'<img src="{open_pixel_url}" width="1" height="1" style="display:none;" alt="" />' if open_pixel_url else ""
 
-    inner_html = HTML_TEMPLATE.replace("{streak_track_url}", streak_track_url).replace("{open_pixel_html}", open_pixel_html)
+    inner_html = (
+        HTML_TEMPLATE.replace("{streak_track_url}", streak_track_url)
+        .replace("{salarios_track_url}", salarios_track_url)
+        .replace("{open_pixel_html}", open_pixel_html)
+    )
     html_content = render_email_html(
         subject=subject,
         body_html=inner_html,

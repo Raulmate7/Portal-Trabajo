@@ -6,6 +6,8 @@ import AdBanner from "@/components/AdBanner";
 import Link from "next/link";
 import { Metadata } from "next";
 import { BASE_URL } from "@/lib/constants";
+import { ACTIVE_MODERATED_JOB_SQL } from "@/lib/jobFiltersSql";
+import { extractAnnualSalaryEur } from "@/lib/salary";
 
 interface Props {
   countryKey: string;
@@ -25,7 +27,7 @@ async function getRemoteCountryJobs(sqlFilter: string, sqlParams: string[], page
   try {
     const sql = `
       SELECT id, title, title_es, company, location, salary, created_at, url_source, description_snippet, category, is_featured FROM jobs 
-      WHERE is_active = TRUE 
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
         AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%anywhere%' OR location ILIKE '%worldwide%')
         AND (${sqlFilter})
       ORDER BY created_at DESC 
@@ -48,25 +50,31 @@ async function getRemoteCountryStats(sqlFilter: string, sqlParams: string[]) {
     const totalRes = await client.query(`
       SELECT COUNT(*) as count
       FROM jobs 
-      WHERE is_active = TRUE 
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
         AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%anywhere%' OR location ILIKE '%worldwide%')
         AND (${sqlFilter})
     `, sqlParams);
     
     const salaryRes = await client.query(`
-      SELECT AVG((salary_min + salary_max) / 2) as avg_sal
+      SELECT salary, salary_min, salary_max, salary_currency
       FROM jobs
-      WHERE is_active = TRUE
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
         AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%anywhere%' OR location ILIKE '%worldwide%')
         AND (${sqlFilter})
-        AND salary_min IS NOT NULL
-        AND salary_max IS NOT NULL
-        AND salary_min >= 15000
-        AND salary_max <= 150000
+        AND (salary IS NOT NULL OR salary_min IS NOT NULL OR salary_max IS NOT NULL)
+      ORDER BY created_at DESC
+      LIMIT 400
     `, sqlParams);
+
+    const salaries = (salaryRes.rows || [])
+      .map((r: any) => extractAnnualSalaryEur(r, { minEur: 15000, maxEur: 180000 }))
+      .filter((v: number | null): v is number => v !== null);
     
     const count = parseInt(totalRes.rows[0]?.count || '0', 10);
-    const avgSalary = salaryRes.rows[0]?.avg_sal ? Math.round(parseFloat(salaryRes.rows[0].avg_sal)) : null;
+    const avgSalary =
+      salaries.length >= 2
+        ? Math.round(salaries.reduce((sum: number, v: number) => sum + v, 0) / salaries.length)
+        : null;
 
     return {
       total: count,
@@ -193,8 +201,13 @@ export default async function RemoteCountryLandingPage({
                 {isEnglish ? 'Estimated avg salary' : 'Salario medio estimado'}
               </span>
               <span className="font-mono tabular-nums text-[22px] font-medium text-[var(--status-emerald)]">
-                {stats.avgSalary ? `${stats.avgSalary.toLocaleString('es-ES')}€` : '48.000€'}
+                {stats.avgSalary ? `${stats.avgSalary.toLocaleString('es-ES')}€` : 'N/D'}
               </span>
+              {!stats.avgSalary && (
+                <Link href="/salarios" className="block text-[11px] text-[var(--accent-primary)] hover:underline mt-0.5">
+                  Consultar bandas en Calculadora Salarial →
+                </Link>
+              )}
             </div>
             <div className="p-4">
               <span className="block font-mono text-[13px] text-[var(--text-muted)]">
@@ -226,7 +239,7 @@ export default async function RemoteCountryLandingPage({
               <>
                 <div className="space-y-4">
                   {jobs.map((job: any, index: number) => (
-                    <JobCard key={job.id} job={job} prefetch={index < 5} />
+                    <JobCard key={job.id} job={job} lang={lang} prefetch={index < 5} />
                   ))}
                 </div>
 
@@ -242,7 +255,9 @@ export default async function RemoteCountryLandingPage({
                   ) : (
                     <div />
                   )}
-                  <span className="font-mono tabular-nums text-[13px] text-[var(--text-muted)]">Página {validPage}</span>
+                  <span className="font-mono tabular-nums text-[13px] text-[var(--text-muted)]">
+                    {isEnglish ? `Page ${validPage}` : `Página ${validPage}`}
+                  </span>
                   {hasNextPage ? (
                     <Link
                       href={`/trabajo-remoto-${countryKey}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}`}

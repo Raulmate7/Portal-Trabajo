@@ -104,6 +104,7 @@ class TestPhase5PrepMetrics(unittest.TestCase):
 
     def test_orchestrator_dispatches_daily_metrics_rollup_at_0330(self):
         orch = AgentOrchestrator()
+        orch._get_loadavg_1m = lambda: 0.5
         spawned_agents = []
         spawned_modules = []
 

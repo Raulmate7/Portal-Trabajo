@@ -1,30 +1,157 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { verifyReportToken } from '@/lib/reportToken';
-import { calculateSalaryStats, TECH_DETAILS, DISPLAY_CITIES } from '@/lib/salarios';
+import { calculateSalaryStats, TECH_DETAILS, DISPLAY_CITIES, type SalaryData } from '@/lib/salarios';
 import pool from '@/lib/db';
-import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
-import { buildSimplePdfBuffer } from '@/lib/pdfGenerator';
+import { checkoutLimiter, execLocalRedisCommands, getClientIp } from '@/lib/rate-limit';
+import { buildStructuredReportPdfBuffer } from '@/lib/pdfGenerator';
 import { escapeCsvCell } from '@/lib/paymentsLedger';
 import { extractAnnualSalaryEur } from '@/lib/salary';
 
 export const dynamic = 'force-dynamic';
 
-// VULN-27: Caché en memoria para evitar recálculos salariales masivos y saturación de memoria (OOM)
-interface CachedReportBase {
-  stats: any;
+interface CachedReportBundle {
+  baseStats: SalaryData;
+  cities: Array<{ slug: string; label: string; median: number | null; average: number | null; count: number }>;
+  techs: Array<{ tech: string; median: number | null; average: number | null; count: number }>;
   cachedAt: number;
 }
-let cachedReportBase: CachedReportBase | null = null;
-const CACHE_REPORT_TTL = 15 * 60 * 1000; // 15 minutos
 
-async function getOrComputeSalaryStats() {
-  const now = Date.now();
-  if (cachedReportBase && (now - cachedReportBase.cachedAt < CACHE_REPORT_TTL)) {
-    return cachedReportBase.stats;
+interface CachedCsvPayload {
+  header: string;
+  body: string;
+  cachedAt: number;
+}
+
+let cachedBundle: CachedReportBundle | null = null;
+let cachedCsv: CachedCsvPayload | null = null;
+const CACHE_REPORT_TTL = 15 * 60 * 1000;
+const REDIS_BUNDLE_KEY = 'cache:report:bundle:v1';
+
+async function runBatched<T, R>(items: T[], batchSize: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  for (let i = 0; i < items.length; i += batchSize) {
+    const chunk = items.slice(i, i + batchSize);
+    const chunkRes = await Promise.all(chunk.map(fn));
+    results.push(...chunkRes);
   }
-  const stats = await calculateSalaryStats('', '', '');
-  cachedReportBase = { stats, cachedAt: now };
-  return stats;
+  return results;
+}
+
+async function getOrComputeReportBundle(): Promise<CachedReportBundle> {
+  const now = Date.now();
+  if (cachedBundle && now - cachedBundle.cachedAt < CACHE_REPORT_TTL) {
+    return cachedBundle;
+  }
+
+  const redisUrl = process.env.REDIS_URL;
+  if (redisUrl) {
+    try {
+      const [raw] = await execLocalRedisCommands(redisUrl, [['GET', REDIS_BUNDLE_KEY]]);
+      if (typeof raw === 'string' && raw) {
+        const parsed = JSON.parse(raw) as CachedReportBundle;
+        if (parsed?.baseStats && Array.isArray(parsed.cities) && Array.isArray(parsed.techs)) {
+          cachedBundle = { ...parsed, cachedAt: now };
+          return cachedBundle;
+        }
+      }
+    } catch {}
+  }
+
+  const baseStats = await calculateSalaryStats('', '', '');
+  const citySlugs = Object.keys(DISPLAY_CITIES).slice(0, 7);
+  const cities = await runBatched(citySlugs, 4, async (cSlug) => {
+    const cs = await calculateSalaryStats('', cSlug, '');
+    return {
+      slug: cSlug,
+      label: DISPLAY_CITIES[cSlug].label,
+      median: cs.median ?? null,
+      average: cs.average ?? null,
+      count: Number(cs.count || 0),
+    };
+  });
+
+  const topTechSlugs = Object.keys(TECH_DETAILS).slice(0, 20);
+  const techs = await runBatched(topTechSlugs, 4, async (tech) => {
+    const ts = await calculateSalaryStats(tech, '', '');
+    return {
+      tech,
+      median: ts.median ?? null,
+      average: ts.average ?? null,
+      count: Number(ts.count || 0),
+    };
+  });
+
+  const bundle: CachedReportBundle = { baseStats, cities, techs, cachedAt: now };
+  cachedBundle = bundle;
+
+  if (redisUrl) {
+    await execLocalRedisCommands(redisUrl, [
+      ['SET', REDIS_BUNDLE_KEY, JSON.stringify(bundle), 'EX', '900'],
+    ]).catch(() => {});
+  }
+
+  return bundle;
+}
+
+async function getOrComputeCsvPayload(): Promise<CachedCsvPayload> {
+  const now = Date.now();
+  if (cachedCsv && now - cachedCsv.cachedAt < CACHE_REPORT_TTL) {
+    return cachedCsv;
+  }
+
+  const histClient = await pool.connect();
+  let histRows: any[] = [];
+  try {
+    const histRes = await histClient.query(
+      `SELECT id, title_es, title, company, location, work_mode, category, salary, salary_min, salary_max, salary_currency, created_at, is_active, expired_at
+       FROM jobs
+       WHERE (is_active = TRUE OR expired_at >= DATE_SUB(NOW(), INTERVAL 12 MONTH) OR created_at >= DATE_SUB(NOW(), INTERVAL 12 MONTH))
+         AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+         AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
+       ORDER BY created_at DESC
+       LIMIT 5000`
+    );
+    histRows = histRes.rows || [];
+  } finally {
+    histClient.release();
+  }
+
+  const header = [
+    'job_id',
+    'titulo',
+    'empresa',
+    'ubicacion',
+    'modalidad',
+    'categoria',
+    'salario_publicado',
+    'salario_anual_eur_estimado',
+    'divisa',
+    'fecha_publicacion',
+    'estado',
+  ].join(',');
+
+  const lines: string[] = new Array(histRows.length);
+  for (let i = 0; i < histRows.length; i++) {
+    const row = histRows[i];
+    const estEur = extractAnnualSalaryEur(row, { minEur: 8000, maxEur: 300000 });
+    lines[i] = [
+      escapeCsvCell(row.id),
+      escapeCsvCell(row.title_es || row.title || ''),
+      escapeCsvCell(row.company || ''),
+      escapeCsvCell(row.location || ''),
+      escapeCsvCell(row.work_mode || ''),
+      escapeCsvCell(row.category || ''),
+      escapeCsvCell(row.salary || ''),
+      escapeCsvCell(estEur ?? ''),
+      escapeCsvCell(row.salary_currency || 'EUR'),
+      escapeCsvCell(row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : ''),
+      escapeCsvCell(row.is_active ? 'activa' : 'archivada'),
+    ].join(',');
+  }
+
+  cachedCsv = { header, body: lines.join('\n'), cachedAt: now };
+  return cachedCsv;
 }
 
 export async function GET(request: NextRequest) {
@@ -117,8 +244,9 @@ export async function GET(request: NextRequest) {
 
   try {
     const isEnterprise = verified.plan === 'enterprise';
-    const isSummary = verified.plan === 'summary';
-    const stats = await getOrComputeSalaryStats();
+    const isSummary = verified.plan === 'summary' || verified.plan === 'free_summary';
+    const bundle = await getOrComputeReportBundle();
+    const stats = bundle.baseStats;
 
     const reportData = {
       titulo: `Informe de Mercado IT España 2026 — ${isEnterprise ? 'Edición Enterprise / Empresas' : isSummary ? 'Resumen Ejecutivo' : 'Edición Completa'}`,
@@ -137,6 +265,8 @@ export async function GET(request: NextRequest) {
         salario_minimo_registrado: stats.min || 0,
         salario_maximo_registrado: stats.max || 0,
       },
+      ciudades: isSummary ? [] : bundle.cities,
+      tecnologias: isSummary ? [] : bundle.techs.slice(0, isEnterprise ? 20 : 12),
       tablas_de_referencia: {
         tecnologias: TECH_DETAILS,
         ciudades: DISPLAY_CITIES,
@@ -146,57 +276,8 @@ export async function GET(request: NextRequest) {
 
     const requestedFormat = (searchParams.get('format') || '').toLowerCase();
 
-    // B2B-024: Exportador CSV histórico de últimos 12 meses para edición Enterprise
     if (requestedFormat === 'csv' && isEnterprise) {
-      const histClient = await pool.connect();
-      let histRows: any[] = [];
-      try {
-        const histRes = await histClient.query(
-          `SELECT id, title_es, title, company, location, work_mode, category, salary, salary_min, salary_max, salary_currency, created_at, is_active, expired_at
-           FROM jobs
-           WHERE (is_active = TRUE OR expired_at >= DATE_SUB(NOW(), INTERVAL 12 MONTH) OR created_at >= DATE_SUB(NOW(), INTERVAL 12 MONTH))
-             AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
-             AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
-           ORDER BY created_at DESC
-           LIMIT 5000`
-        );
-        histRows = histRes.rows || [];
-      } finally {
-        histClient.release();
-      }
-
-      const csvHeader = [
-        'job_id',
-        'titulo',
-        'empresa',
-        'ubicacion',
-        'modalidad',
-        'categoria',
-        'salario_publicado',
-        'salario_anual_eur_estimado',
-        'divisa',
-        'fecha_publicacion',
-        'estado',
-      ].join(',');
-
-      const csvLines = histRows.map((row) => {
-        const estEur = extractAnnualSalaryEur(row, { minEur: 8000, maxEur: 300000 });
-        return [
-          escapeCsvCell(row.id),
-          escapeCsvCell(row.title_es || row.title || ''),
-          escapeCsvCell(row.company || ''),
-          escapeCsvCell(row.location || ''),
-          escapeCsvCell(row.work_mode || ''),
-          escapeCsvCell(row.category || ''),
-          escapeCsvCell(row.salary || ''),
-          escapeCsvCell(estEur ?? ''),
-          escapeCsvCell(row.salary_currency || 'EUR'),
-          escapeCsvCell(row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : ''),
-          escapeCsvCell(row.is_active ? 'activa' : 'archivada'),
-        ].join(',');
-      });
-
-      const csvContent = `\uFEFF${csvHeader}\n${csvLines.join('\n')}`;
+      const csvPayload = await getOrComputeCsvPayload();
       if (!(await consumeDownloadQuotaOnce())) {
         return NextResponse.json(
           { error: 'Has alcanzado el límite máximo de descargas (5 descargas) para esta compra.' },
@@ -204,7 +285,28 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      return new NextResponse(csvContent, {
+      const buyerHash = crypto
+        .createHash('sha256')
+        .update((verified.email || verified.sessionId).toLowerCase())
+        .digest('hex')
+        .slice(0, 12);
+      const licenseComment = `# Licencia: ${buyerHash} | Plan: ${verified.plan} | Ref: ${verified.sessionId.slice(-10)}`;
+
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode(`\uFEFF${licenseComment}\n${csvPayload.header}\n`));
+          if (csvPayload.body) {
+            const CHUNK_SIZE = 64 * 1024;
+            for (let i = 0; i < csvPayload.body.length; i += CHUNK_SIZE) {
+              controller.enqueue(encoder.encode(csvPayload.body.slice(i, i + CHUNK_SIZE)));
+            }
+          }
+          controller.close();
+        },
+      });
+
+      return new NextResponse(stream, {
         status: 200,
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
@@ -235,54 +337,60 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const extraLines: string[] = [];
+    const fmtEur = (n: number | null | undefined) =>
+      typeof n === 'number' && Number.isFinite(n) && n > 0 ? `${Math.round(n).toLocaleString('es-ES')} €` : 'N/D';
+    const maxCityMedian = Math.max(1, ...bundle.cities.map((c) => c.median || c.average || 0));
+    const tables: Array<{ title: string; headers: string[]; colWidths: number[]; rows: string[][] }> = [];
     if (!isSummary) {
-      const citySlugs = Object.keys(DISPLAY_CITIES).slice(0, 7);
-      const cityStats = await Promise.all(
-        citySlugs.map(async (cSlug) => {
-          const cs = await calculateSalaryStats('', cSlug, '');
-          return `${DISPLAY_CITIES[cSlug].label}: Mediana ${cs.median ?? cs.average ?? 'N/D'} EUR | Media ${cs.average ?? 'N/D'} EUR (muestra: ${cs.count})`;
-        })
-      );
-      extraLines.push('------------------------------------------------------------------------');
-      extraLines.push('DESGLOSE SALARIAL POR CIUDADES PRINCIPALES (ESPANA)');
-      extraLines.push(...cityStats);
-      extraLines.push('------------------------------------------------------------------------');
-      extraLines.push('TABLAS DE NEGOCIACION LABORAL Y CONTRATACION');
-      extraLines.push(`- Junior (P25): ${reportData.resumen_ejecutivo.percentil_25} EUR | Posiciones 0-2 anos y onboarding`);
-      extraLines.push(`- Mid-Level (P50): ${reportData.resumen_ejecutivo.mediana_salarial_general} EUR | Referencia competitiva estandar`);
-      extraLines.push(`- Senior (P75): ${reportData.resumen_ejecutivo.percentil_75} EUR | Perfiles autonomos / arquitectura`);
-      extraLines.push('- Recomendacion: incluir banda transparente en oferta reduce tiempo de contratacion y cumple Directiva UE 2023/970.');
+      tables.push({
+        title: 'Desglose Salarial por Ciudades (España)',
+        headers: ['Ciudad', 'Mediana Bruta', 'Media Bruta', 'Muestra'],
+        colWidths: [170, 115, 115, 115],
+        rows: bundle.cities.map((c) => [c.label, fmtEur(c.median ?? c.average), fmtEur(c.average), `${c.count} ofertas`]),
+      });
+    }
+    if (!isSummary && (verified.plan === 'enterprise' || verified.plan === 'pro' || verified.plan === 'full')) {
+      const sliceTechs = bundle.techs.slice(0, isEnterprise ? 20 : 12);
+      tables.push({
+        title: `Desglose por Tecnología (${verified.plan.toUpperCase()})`,
+        headers: ['Tecnología', 'Mediana Bruta', 'Media Bruta', 'Muestra'],
+        colWidths: [170, 115, 115, 115],
+        rows: sliceTechs.map((t) => [t.tech.toUpperCase(), fmtEur(t.median ?? t.average), fmtEur(t.average), `${t.count} ofertas`]),
+      });
     }
 
-    if (verified.plan === 'enterprise' || verified.plan === 'pro' || verified.plan === 'full') {
-      extraLines.push('------------------------------------------------------------------------');
-      extraLines.push(`DESGLOSE POR TECNOLOGIA (${verified.plan.toUpperCase()})`);
-      const topTechs = Object.keys(TECH_DETAILS).slice(0, verified.plan === 'enterprise' ? 20 : 12);
-      const topStats = await Promise.all(
-        topTechs.map(async (tech) => {
-          const s = await calculateSalaryStats(tech, '', '');
-          return `${tech.toUpperCase()}: Mediana ${s.median ?? s.average ?? 'N/D'} EUR | Media ${s.average ?? 'N/D'} EUR | Muestra: ${s.count}`;
-        })
-      );
-      extraLines.push(...topStats);
-    }
-
-    const pdfBuffer = buildSimplePdfBuffer(reportData.titulo, [
-      `Titular: ${verified.email || 'Cliente'} | Plan: ${verified.plan} | Ref: ${verified.sessionId}`,
-      `Fecha de emisión: ${reportData.licencia.fecha_emision}`,
-      '------------------------------------------------------------------------',
-      'RESUMEN EJECUTIVO DE SALARIOS IT EN ESPAÑA (EUR ANUAL BRUTO)',
-      `Total ofertas analizadas: ${reportData.resumen_ejecutivo.total_ofertas_analizadas}`,
-      `Mediana salarial general: ${reportData.resumen_ejecutivo.mediana_salarial_general} EUR`,
-      `Salario promedio: ${reportData.resumen_ejecutivo.salario_promedio} EUR`,
-      `Percentil 25 (P25): ${reportData.resumen_ejecutivo.percentil_25} EUR`,
-      `Percentil 75 (P75): ${reportData.resumen_ejecutivo.percentil_75} EUR`,
-      `Rango observado: ${reportData.resumen_ejecutivo.salario_minimo_registrado} - ${reportData.resumen_ejecutivo.salario_maximo_registrado} EUR`,
-      ...extraLines,
-      '------------------------------------------------------------------------',
-      reportData.aviso_confidencialidad,
-    ]);
+    const pdfBuffer = buildStructuredReportPdfBuffer({
+      title: reportData.titulo,
+      subtitle: 'Estadísticas verificadas de compensación técnica y contratación en España (EUR anual bruto).',
+      licenseText: `Titular: ${verified.email || 'Cliente'} | Plan: ${verified.plan} | Ref: ${verified.sessionId.slice(-12)} | Emisión: ${reportData.licencia.fecha_emision.slice(0, 10)}`,
+      kpis: [
+        { label: 'Muestra Analizada', value: String(reportData.resumen_ejecutivo.total_ofertas_analizadas) },
+        { label: 'Mediana (P50)', value: fmtEur(reportData.resumen_ejecutivo.mediana_salarial_general) },
+        { label: 'Percentil 25', value: fmtEur(reportData.resumen_ejecutivo.percentil_25) },
+        { label: 'Percentil 75', value: fmtEur(reportData.resumen_ejecutivo.percentil_75) },
+      ],
+      highlights: isSummary
+        ? [
+            `Salario promedio observado: ${fmtEur(reportData.resumen_ejecutivo.salario_promedio)}.`,
+            'Actualiza a la Edición Completa o Empresas para acceder al desglose por 7 ciudades y 20 tecnologías.',
+          ]
+        : [
+            `Junior (P25): ${fmtEur(reportData.resumen_ejecutivo.percentil_25)} | Mid (P50): ${fmtEur(reportData.resumen_ejecutivo.mediana_salarial_general)} | Senior (P75): ${fmtEur(reportData.resumen_ejecutivo.percentil_75)}.`,
+            `Rango observado en el mercado: ${fmtEur(reportData.resumen_ejecutivo.salario_minimo_registrado)} - ${fmtEur(reportData.resumen_ejecutivo.salario_maximo_registrado)}.`,
+            'Transparencia Directiva (UE) 2023/970: incluir banda salarial mejora la conversión de candidatos.',
+          ],
+      barsSection: isSummary
+        ? undefined
+        : {
+            title: 'Comparativa Salarial por Ciudad (Mediana Anual)',
+            items: bundle.cities.map((c) => {
+              const val = c.median ?? c.average ?? 0;
+              return { label: c.label, value: val, maxValue: maxCityMedian, formattedValue: fmtEur(val) };
+            }),
+          },
+      tables,
+      footerDisclaimer: reportData.aviso_confidencialidad,
+    });
     const pdfFilename = `informe_mercado_it_2026_${verified.plan}.pdf`;
 
     if (!(await consumeDownloadQuotaOnce())) {

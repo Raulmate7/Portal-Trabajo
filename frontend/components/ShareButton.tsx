@@ -28,7 +28,31 @@ export default function ShareButton({ title, company }: { title: string; company
 
     if (!showPopup) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowPopup(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowPopup(false);
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || !dialogRef.current.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !dialogRef.current.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     const handlePointerDown = (e: PointerEvent) => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
@@ -44,7 +68,6 @@ export default function ShareButton({ title, company }: { title: string; company
   }, [showPopup]);
 
   const handleShare = async () => {
-    // Si es un móvil, abrimos el menú nativo de compartir
     if (navigator.share) {
       try {
         await navigator.share({
@@ -54,11 +77,8 @@ export default function ShareButton({ title, company }: { title: string; company
         });
         setUnlocked(true);
         setShowPopup(true);
-      } catch {
-        // Si el usuario cancela, no pasa nada
-      }
+      } catch {}
     } else {
-      // Si es un PC, copiamos al portapapeles
       try {
         await navigator.clipboard.writeText(window.location.href);
         setCopied(true);
@@ -73,6 +93,9 @@ export default function ShareButton({ title, company }: { title: string; company
 
   return (
     <div ref={wrapperRef} className="relative inline-block text-right">
+      <span className="sr-only" role="status" aria-live="polite">
+        {copied ? 'Enlace de la oferta copiado al portapapeles' : ''}
+      </span>
       <button
         ref={triggerRef}
         type="button"
@@ -107,7 +130,7 @@ export default function ShareButton({ title, company }: { title: string; company
           role="dialog"
           aria-modal="true"
           aria-label="Recurso desbloqueado"
-          className="absolute right-0 mt-2 z-50 w-80 sm:w-96 max-w-[calc(100vw-2rem)] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--r-lg)] p-5 shadow-[var(--shadow-overlay)] text-left"
+          className="absolute left-0 sm:left-auto sm:right-0 mt-2 z-50 w-80 sm:w-96 max-w-[calc(100vw-2rem)] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--r-lg)] p-5 shadow-[var(--shadow-overlay)] text-left"
         >
           <button
             type="button"
@@ -157,4 +180,3 @@ export default function ShareButton({ title, company }: { title: string; company
     </div>
   );
 }
-

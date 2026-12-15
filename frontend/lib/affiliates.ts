@@ -15,19 +15,37 @@ function isValidAffiliateId(value: string | undefined): value is string {
   return Boolean(trimmed) && !trimmed.startsWith('TU_');
 }
 
-export function getUdemyUrl(courseOrSearchUrl: string, subid?: string): string {
+export function getUdemyUrl(
+  courseOrSearchUrl: string,
+  subid?: string,
+  utmCampaign?: string
+): string {
   const configuredBase = (process.env.NEXT_PUBLIC_UDEMY_AFFILIATE_URL || '').trim();
   const baseUrl = configuredBase || DEFAULT_UDEMY_TRACK_URL;
+
+  // M03-042: Inyectar parámetros UTM en la URL de destino final cuando se especifica campaña
+  let targetUrl = courseOrSearchUrl;
+  if (utmCampaign) {
+    try {
+      const dest = new URL(courseOrSearchUrl);
+      if (!dest.searchParams.has('utm_source')) {
+        dest.searchParams.set('utm_source', 'portalempleoit');
+        dest.searchParams.set('utm_medium', 'affiliate');
+        dest.searchParams.set('utm_campaign', utmCampaign);
+      }
+      targetUrl = dest.toString();
+    } catch {}
+  }
 
   try {
     const parsed = new URL(baseUrl);
     if (subid) {
       parsed.searchParams.set('subId1', subid);
     }
-    parsed.searchParams.set('ulp', courseOrSearchUrl);
+    parsed.searchParams.set('ulp', targetUrl);
     return parsed.toString();
   } catch {
-    return courseOrSearchUrl;
+    return targetUrl;
   }
 }
 

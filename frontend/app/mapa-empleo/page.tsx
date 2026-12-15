@@ -6,6 +6,7 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import { slugify } from '@/lib/slug';
 import { getJobStatsByCcaa } from '@/lib/ccaaStats';
+import SpainEmploymentMap from '@/components/SpainEmploymentMap';
 
 export const revalidate = 86400; // Cache de 24h (ISR)
 
@@ -100,8 +101,9 @@ export default async function MapaEmpleoPage() {
         <AdBanner variant="inline" />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Mapa Visual en Cuadrícula + Tabla CCAA */}
+          {/* Mapa Visual Interactivo + Cuadrícula + Tabla CCAA */}
           <div className="lg:col-span-8 space-y-6">
+            <SpainEmploymentMap initialStats={stats} />
             <div className="ledger-card p-6 md:p-8 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
@@ -152,6 +154,7 @@ export default async function MapaEmpleoPage() {
                       <th className="p-4 pl-6 font-medium">Comunidad Autónoma</th>
                       <th className="p-4 font-medium text-right">Vacantes activas</th>
                       <th className="p-4 font-medium text-right">Salario medio</th>
+                      <th className="p-4 font-medium text-right">Mediana P50</th>
                       <th className="p-4 pr-6 font-medium text-right">Explorar</th>
                     </tr>
                   </thead>
@@ -163,14 +166,19 @@ export default async function MapaEmpleoPage() {
                         <td className="p-4 font-mono tabular-nums text-right font-medium text-[var(--status-emerald)]">
                           {s.averageSalary ? `${s.averageSalary.toLocaleString('es-ES')}€` : 'N/D'}
                         </td>
+                        <td className="p-4 font-mono tabular-nums text-right text-[var(--text-secondary)]">
+                          {s.medianSalary ? `${s.medianSalary.toLocaleString('es-ES')}€` : 'N/D'}
+                        </td>
                         <td className="p-4 pr-6 text-right">
                           <Link
                             href={
                               s.name === 'Remoto'
-                                ? '/trabajo-remoto'
-                                : ['madrid', 'barcelona', 'valencia', 'malaga', 'sevilla', 'bilbao', 'zaragoza'].includes(slugify(s.name))
-                                  ? `/trabajo-${slugify(s.name)}`
-                                  : `/trabajos/informatica-tecnologia-en-${slugify(s.name)}`
+                                ? '/trabajos-en-remoto'
+                                : s.name === 'Nacional / Multi-sede' || s.name === 'Otros'
+                                  ? '/ofertas'
+                                  : ['madrid', 'barcelona', 'valencia', 'malaga', 'sevilla', 'bilbao', 'zaragoza'].includes(slugify(s.name))
+                                    ? `/trabajo-${slugify(s.name)}`
+                                    : `/trabajos/informatica-tecnologia-en-${slugify(s.name)}`
                             }
                             className="link-arrow text-[14px] text-[var(--accent-primary)]"
                           >

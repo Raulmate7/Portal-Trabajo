@@ -76,8 +76,24 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
 
   useEffect(() => {
     refreshData();
-    const timer = setInterval(refreshData, 6000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      refreshData();
+    }, 6000);
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        refreshData();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    return () => {
+      clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+    };
   }, [refreshData]);
 
   useEffect(() => {
@@ -393,11 +409,23 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
                 </div>
               ))}
 
-              {reviewEvents.map((ev) => (
+              {reviewEvents.map((ev) => {
+                const sevCls =
+                  ev.severity === 'critical_p0'
+                    ? 'bg-[var(--status-danger-tint)] text-[var(--status-danger)] border-[var(--status-danger)]/40'
+                    : ev.severity === 'error'
+                      ? 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border-[var(--border-subtle)]'
+                      : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)]';
+                return (
                 <div key={ev.id} className="p-4 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <span className="font-mono text-[12px] text-[var(--accent-primary)]">{ev.event_type}</span>
+                      <div className="flex items-center gap-2 mb-0.5">
+                        <span className={`px-1.5 py-0.5 rounded-[var(--r-sm)] border font-mono text-[11px] font-medium uppercase ${sevCls}`}>
+                          {ev.severity}
+                        </span>
+                        <span className="font-mono text-[12px] text-[var(--accent-primary)]">{ev.event_type}</span>
+                      </div>
                       <p className="font-medium text-[14px]">{ev.title}</p>
                     </div>
                   </div>
@@ -423,7 +451,8 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
 
               {(data?.quarantineJobs.length || 0) === 0 && reviewEvents.length === 0 && (
                 <p className="p-6 text-center text-[14px] text-[var(--text-muted)] italic">
@@ -555,6 +584,36 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
               >
                 Ejecutar ahora
               </button>
+              {(selectedAgent.status === 'paused' || Number(selectedAgent.consecutive_failures || 0) >= 3) && (
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() =>
+                    triggerAction(
+                      { action: 'reset_circuit_breaker', agentKey: selectedAgent.agent_key },
+                      `drawer-reset:${selectedAgent.agent_key}`
+                    )
+                  }
+                  className="col-span-2 min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-subtle)] font-medium text-[14px] cursor-pointer disabled:opacity-50"
+                >
+                  Reiniciar Circuit Breaker
+                </button>
+              )}
+              {selectedAgent.agent_key === 'watchdog_maintainer' && (
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() =>
+                    triggerAction(
+                      { action: 'autofix_dryrun', agentKey: 'watchdog_maintainer' },
+                      `drawer-dryrun:${selectedAgent.agent_key}`
+                    )
+                  }
+                  className="col-span-2 min-h-[44px] px-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] font-medium text-[14px] cursor-pointer disabled:opacity-50"
+                >
+                  Ejecutar Dry-Run Autofix
+                </button>
+              )}
             </div>
 
             <div className="space-y-2.5">
@@ -562,15 +621,35 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
               {selectedAgentRuns.length > 0 ? (
                 <div className="space-y-2">
                   {selectedAgentRuns.slice(0, 10).map((run) => (
-                    <div key={run.id} className="p-3 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[13px] space-y-1">
+                    <div key={run.id} className="p-3 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[13px] space-y-1.5">
                       <div className="flex justify-between font-mono">
                         <span className="font-medium">{run.status} ({run.trigger_type})</span>
                         <span className="text-[var(--text-muted)]">{run.duration_ms ?? 0} ms</span>
                       </div>
                       <div className="flex justify-between text-[var(--text-secondary)] text-[12px] font-mono">
                         <span>Items: {run.items_succeeded}/{run.items_processed}</span>
-                        <span>{run.llm_provider ? `${run.llm_provider}:${run.llm_model}` : '0 tokens'}</span>
+                        <span>
+                          {run.llm_provider
+                            ? `${run.llm_provider}:${run.llm_model} (${run.tokens_in || 0}↗/${run.tokens_out || 0}↘)`
+                            : '0 tokens'}
+                        </span>
                       </div>
+                      {run.error_trace && (
+                        <details className="text-[12px] font-mono text-[var(--status-danger)]">
+                          <summary className="cursor-pointer select-none">Ver traza de error</summary>
+                          <pre className="mt-1 p-2 rounded bg-[var(--bg-subtle)] overflow-x-auto whitespace-pre-wrap text-[11px]">
+                            {run.error_trace}
+                          </pre>
+                        </details>
+                      )}
+                      {run.metrics && (
+                        <details className="text-[12px] font-mono text-[var(--text-muted)]">
+                          <summary className="cursor-pointer select-none">Inspeccionar métricas JSON</summary>
+                          <pre className="mt-1 p-2 rounded bg-[var(--bg-subtle)] overflow-x-auto whitespace-pre-wrap text-[11px]">
+                            {JSON.stringify(run.metrics, null, 2)}
+                          </pre>
+                        </details>
+                      )}
                     </div>
                   ))}
                 </div>

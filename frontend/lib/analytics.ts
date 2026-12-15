@@ -50,10 +50,31 @@ export interface PortalMetricPayload {
 export function trackPortalMetric(payload: PortalMetricPayload): void {
   if (typeof window === 'undefined') return;
   try {
-    const body = JSON.stringify({
+    let utmSource = payload.utmSource;
+    let utmMedium = payload.utmMedium;
+    if (!utmSource || !utmMedium) {
+      try {
+        const saved = sessionStorage.getItem('portal:utm');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (!utmSource && typeof parsed?.utmSource === 'string') utmSource = parsed.utmSource;
+          if (!utmMedium && typeof parsed?.utmMedium === 'string') utmMedium = parsed.utmMedium;
+        }
+      } catch {}
+    }
+
+    const normalizedPayload: PortalMetricPayload = {
       ...payload,
-      path: payload.path || window.location.pathname || '/',
-    });
+      path: (payload.path || window.location.pathname || '/').slice(0, 255),
+      ...(payload.referrer ? { referrer: payload.referrer.slice(0, 500) } : {}),
+      ...(utmSource ? { utmSource: utmSource.slice(0, 80) } : {}),
+      ...(utmMedium ? { utmMedium: utmMedium.slice(0, 80) } : {}),
+    };
+    let body = JSON.stringify(normalizedPayload);
+    if (body.length > 4000 && normalizedPayload.referrer) {
+      normalizedPayload.referrer = normalizedPayload.referrer.slice(0, 120);
+      body = JSON.stringify(normalizedPayload);
+    }
     if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
       const blob = new Blob([body], { type: 'text/plain;charset=UTF-8' });
       const sent = navigator.sendBeacon('/api/metrics/collect', blob);

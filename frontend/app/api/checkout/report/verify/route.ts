@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import stripe from '@/lib/stripe';
 import pool from '@/lib/db';
-import { generateReportToken } from '@/lib/reportToken';
+import { generateReportToken, verifyReportToken } from '@/lib/reportToken';
 import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
 import { getExpectedMarketReportAmountCents } from '@/lib/pricingPlans';
 import { recordPaymentLedgerEntry } from '@/lib/paymentsLedger';
@@ -23,7 +23,43 @@ export async function GET(request: NextRequest) {
   }
 
   const { searchParams } = new URL(request.url);
+  const tokenParam = searchParams.get('token');
   const sessionId = searchParams.get('session_id');
+
+  // M03-038: Validación directa de token HMAC + cuota en servidor sin consumir descarga
+  if (tokenParam && !sessionId) {
+    const verified = verifyReportToken(tokenParam);
+    if (!verified.valid || !verified.sessionId) {
+      return NextResponse.json(
+        { valid: false, error: 'El enlace o token de descarga es inválido o ha caducado.' },
+        { status: 403 }
+      );
+    }
+    const checkClient = await pool.connect();
+    try {
+      const dlRes = await checkClient.query(
+        'SELECT download_count, COALESCE(max_downloads, 5) AS max_downloads FROM report_downloads WHERE session_id = $1 LIMIT 1',
+        [verified.sessionId]
+      );
+      const count = Number(dlRes.rows?.[0]?.download_count || 0);
+      const maxDl = Number(dlRes.rows?.[0]?.max_downloads || 5);
+      if (count >= maxDl) {
+        return NextResponse.json(
+          { valid: false, error: 'Se ha agotado el límite máximo de descargas (5) o la licencia fue revocada.' },
+          { status: 403 }
+        );
+      }
+      return NextResponse.json({
+        valid: true,
+        email: maskEmail(verified.email || ''),
+        plan: verified.plan || 'full',
+        remainingDownloads: Math.max(0, maxDl - count),
+        downloadUrl: `/api/checkout/report/download?token=${encodeURIComponent(tokenParam)}`,
+      });
+    } finally {
+      checkClient.release();
+    }
+  }
   const paypalTx = (searchParams.get('tx') || searchParams.get('PayerID') || '').trim();
   const paypalEmail = (searchParams.get('email') || '').trim().toLowerCase();
   const paypalPlan = (searchParams.get('plan') || 'full').trim().toLowerCase();

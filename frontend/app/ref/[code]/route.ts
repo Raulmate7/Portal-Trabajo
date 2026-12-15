@@ -17,8 +17,15 @@ export async function GET(
     const { code } = resolvedParams;
 
     const referrerEmail = decryptReferralCode(code);
+    const refType = request.nextUrl.searchParams.get('type');
+    const isB2B = refType === 'b2b';
+    const targetPath = referrerEmail
+      ? isB2B
+        ? '/publicar-oferta?invited=1'
+        : '/?invited=1'
+      : '/';
 
-    const response = NextResponse.redirect(new URL('/', request.url));
+    const response = NextResponse.redirect(new URL(targetPath, request.url));
 
     // Validar si el email decodificado es válido y guardar el código cifrado opaco en cookie HttpOnly (CAND-030)
     const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;

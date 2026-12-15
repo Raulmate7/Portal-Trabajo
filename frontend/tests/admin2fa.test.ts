@@ -222,3 +222,59 @@ test('Dispositivo de confianza válido 30 días y revocable por caducidad, versi
     false
   );
 });
+
+test('M10-009: cierra reto 2FA en el 3.er intento ante totp_replayed y bloquea el 4.º intento', async () => {
+  const now = 1_780_200_000_000;
+  const challengeA = createAdmin2faChallenge(APP_SECRET, now);
+  const challengeB = createAdmin2faChallenge(APP_SECRET, now);
+  const totpValid = generateTotpCode(RFC_SECRET_B32, now);
+
+  // Consumir paso TOTP actual con challengeA
+  const resA = await verifyAdmin2faChallenge({
+    challengeToken: challengeA.challengeToken,
+    code: totpValid,
+    secretKey: APP_SECRET,
+    totpSecret: RFC_SECRET_B32,
+    nowMs: now,
+  });
+  assert.equal(resA.valid, true);
+
+  // En challengeB: 2 códigos inválidos + 3.er intento con TOTP repetido -> totp_replayed & remaining 0
+  const b1 = await verifyAdmin2faChallenge({
+    challengeToken: challengeB.challengeToken,
+    code: '000001',
+    secretKey: APP_SECRET,
+    totpSecret: RFC_SECRET_B32,
+    nowMs: now,
+  });
+  assert.equal(b1.valid, false);
+  const b2 = await verifyAdmin2faChallenge({
+    challengeToken: challengeB.challengeToken,
+    code: '000002',
+    secretKey: APP_SECRET,
+    totpSecret: RFC_SECRET_B32,
+    nowMs: now,
+  });
+  assert.equal(b2.valid, false);
+  const b3 = await verifyAdmin2faChallenge({
+    challengeToken: challengeB.challengeToken,
+    code: totpValid,
+    secretKey: APP_SECRET,
+    totpSecret: RFC_SECRET_B32,
+    nowMs: now,
+  });
+  assert.equal(b3.valid, false);
+  assert.equal(b3.reason, 'totp_replayed');
+  assert.equal(b3.attemptsRemaining, 0);
+
+  // 4.º intento incluso con OTP de Telegram válido debe devolver already_used
+  const b4 = await verifyAdmin2faChallenge({
+    challengeToken: challengeB.challengeToken,
+    code: challengeB.otpCode,
+    secretKey: APP_SECRET,
+    totpSecret: RFC_SECRET_B32,
+    nowMs: now,
+  });
+  assert.equal(b4.valid, false);
+  assert.equal(b4.reason, 'already_used');
+});

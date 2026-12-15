@@ -261,7 +261,7 @@ class TestPhase3Agents(unittest.TestCase):
              patch("agents.llm_router.FreeLLMRouter.generate_structured", return_value=(llm_resp, SimpleNamespace(provider="groq", model="llama-3.3-70b-versatile", tokens_in=200, tokens_out=80))), \
              patch("agents.enricher.build_seo_metrics.build_metrics", return_value=None) as mock_metrics, \
              patch("agents.enricher.trigger_internal_revalidate", return_value=True) as mock_rev, \
-             patch("agents.enricher.subprocess.Popen") as mock_popen:
+             patch("agents.enricher.enqueue_agent_trigger", return_value=True) as mock_enqueue:
             res = agent.execute(ctx)
 
         self.assertEqual(res.status, "success")
@@ -442,6 +442,139 @@ class TestPhase3Agents(unittest.TestCase):
         self.assertIsNotNone(res)
         self.assertIn("test-slug", res)
         self.assertEqual(res["test-slug"].impressions, 42)
+
+    def test_blog_pruner_respects_last_refreshed_cooldown_and_max_count(self):
+        old_date = (datetime.now() - timedelta(days=120)).strftime("%Y-%m-%d")
+        recent_refresh = datetime.now() - timedelta(days=10)
+        posts = [
+            # Refrescado hace 10 días -> en cooldown (< 35d) -> NO reencola
+            ("guia-reciente", "Guía Reciente", "evergreen", 1, 0, old_date, 10, 1, 300, 1, 18.0, recent_refresh, 1),
+            # Refrescado 3 veces -> tope alcanzado -> NO reencola
+            ("guia-tope", "Guía Tope", "evergreen", 1, 0, old_date, 10, 1, 300, 1, 18.0, datetime.now() - timedelta(days=60), 3),
+        ]
+        cursor = FakeCursor(fetchall_queue=[posts], rowcount_queue=[1, 1])
+        conn = FakeConnection(cursor)
+        ctx = AgentContext(agent_key="blog_pruner", trigger_type="schedule", run_id=19, conn=conn, config={})
+        agent = BlogPrunerAgent()
+
+        gsc_mock = {
+            "guia-reciente": GscPageMetric("guia-reciente", "blog", 300, 1, 18.0),
+        }
+        with patch("agents.blog_pruner.build_agent_database_url", return_value="mysql://u:p@127.0.0.1/db"), \
+             patch("agents.blog_pruner.fetch_gsc_editorial_metrics", return_value=gsc_mock), \
+             patch("agents.blog_pruner.trigger_internal_revalidate", return_value=True):
+            res = agent.execute(ctx)
+
+        self.assertEqual(res.status, "success")
+        self.assertEqual(res.metrics["refreshes_requested"], 0)
+        sql_blob = "\n".join(s for s, _ in cursor.executed)
+        self.assertNotIn("INSERT INTO agent_content_drafts", sql_blob)
+
+    def test_quality_gate_updates_last_refreshed_at_on_refresh_rewrite(self):
+        long_article = (
+            " ".join(["palabra"] * 800)
+            + " Consulta [/trabajos/python](/trabajos/python) y [/salarios](/salarios)."
+        )
+        cursor = FakeCursor(
+            fetchall_queue=[
+                [(77, "refresh_rewrite", "guia-kubernetes", "Kubernetes 2026", "Resumen", long_article, 0)],
+                [("python",)],
+                [],
+                [],
+            ]
+        )
+        conn = FakeConnection(cursor)
+        ctx = AgentContext(agent_key="quality_gate", trigger_type="event", run_id=20, conn=conn, config={})
+        agent = QualityGateAgent()
+
+        with patch("agents.quality_gate.build_agent_database_url", return_value="mysql://u:p@127.0.0.1/db"), \
+             patch.object(agent, "_evaluate_article_score", return_value=(90, {"engine": "test"})), \
+             patch("logic.indexnow.submit_urls_to_indexnow", return_value=None), \
+             patch("agents.quality_gate.trigger_internal_revalidate", return_value=True):
+            res = agent.execute(ctx)
+
+        self.assertEqual(res.status, "success")
+        self.assertEqual(res.metrics["articles_published"], 1)
+        sql_blob = "\n".join(s for s, _ in cursor.executed)
+        self.assertIn("last_refreshed_at", sql_blob)
+        self.assertIn("refresh_count", sql_blob)
+
+    def test_deactivate_expired_jobs_uses_sargable_expired_at(self):
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "deactivate_expired_jobs.py")
+        with open(path, encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertNotIn("COALESCE(expired_at, created_at) <", src)
+        self.assertIn("AND expired_at < %s", src)
+
+    def test_llm_router_cross_process_cooldown_skips_second_instance(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch.dict(os.environ, {"PORTAL_RUNTIME_DIR": tmpdir, "GROQ_API_KEY": "gsk_test_key_123"}):
+                router_a = FreeLLMRouter(conn=None, agent_key="enricher")
+                router_b = FreeLLMRouter(conn=None, agent_key="quality_gate")
+                router_a._set_provider_cooldown("groq", 120, reason="http_429")
+                self.assertTrue(router_b._is_provider_billing_disabled("groq"))
+
+    def test_orchestrator_heavy_semaphore_and_persisted_slots(self):
+        from agents.orchestrator import AgentOrchestrator, HEAVY_AGENTS, MADRID_TZ
+        orch = AgentOrchestrator()
+        orch.active_procs = {}
+        orch.last_slot_dispatched = {}
+        orch._get_loadavg_1m = lambda: 0.5
+        spawned = []
+        with patch.object(orch, "_poll_manual_requests"), \
+             patch.object(orch, "_persist_slots"), \
+             patch.object(orch, "_spawn", side_effect=lambda k, t, to: (spawned.append(k), orch.active_procs.__setitem__(k, (MagicMock(poll=lambda: None), 1e12, to)))), \
+             patch.object(orch, "_spawn_module", side_effect=lambda k, m, a, to: (spawned.append(k), orch.active_procs.__setitem__(k, (MagicMock(poll=lambda: None), 1e12, to)))):
+            # Encolar 4 pesados directamente
+            for heavy_key in ("scout", "enricher", "freshness", "seo_writer"):
+                orch._enqueue_or_spawn(heavy_key, "schedule", 300, is_heavy=True)
+            self.assertEqual(len([k for k in spawned if k in HEAVY_AGENTS]), 2)
+            self.assertEqual(len(orch.pending_heavy_queue), 2)
+
+            # Validar _slot_key con ventana de 15m (M08-011)
+            fresh_rule = next(r for r in SCHEDULE_RULES if r.agent_key == "freshness")
+            self.assertIsNotNone(orch._slot_key(fresh_rule, datetime(2026, 12, 15, 4, 10, tzinfo=MADRID_TZ)))
+            self.assertIsNone(orch._slot_key(fresh_rule, datetime(2026, 12, 15, 4, 25, tzinfo=MADRID_TZ)))
+
+    def test_enricher_wide_english_detection_and_event_queue_handoff(self):
+        from agents.enricher import _needs_llm_refinement
+        from agents.db import enqueue_agent_trigger
+        self.assertTrue(_needs_llm_refinement(["python"], "remote", "senior", "remoto", None, "Cloud Security Analyst"))
+        self.assertTrue(_needs_llm_refinement(["python"], "remote", "lead", "remoto", None, "Staff Data Scientist"))
+        self.assertTrue(
+            _needs_llm_refinement(
+                ["python"],
+                "remote",
+                "mid",
+                "remoto",
+                "Ingeniero Python",
+                "Ingeniero Python",
+                snippet="We are looking for a backend specialist with experience and distributed systems",
+                desc_es=None,
+            )
+        )
+        cur = FakeCursor(rowcount_queue=[1])
+        conn = FakeConnection(cur)
+        self.assertTrue(enqueue_agent_trigger(conn, "enricher", "scout"))
+        sql_blob = "\n".join(s for s, _ in cur.executed)
+        self.assertIn("event_run_requested", sql_blob)
+
+    def test_featured_alerts_location_pref_and_consolidated_digest(self):
+        from send_instant_featured_alerts import build_consolidated_alert_email, location_matches_preference
+        self.assertTrue(location_matches_preference("Madrid", "Backend Dev", "Madrid"))
+        self.assertTrue(location_matches_preference("Remoto (España)", "Backend Dev", "Madrid"))
+        self.assertFalse(location_matches_preference("Barcelona", "Backend Dev", "Madrid"))
+        html_out = build_consolidated_alert_email(
+            "dev@example.com",
+            [
+                ("j1", "Python Engineer", "Acme", "Madrid", "50k", "Backend", "Ingeniero Python"),
+                ("j2", "React Developer", "Beta", "Remoto", "45k", "Frontend", "Desarrollador React"),
+            ],
+        )
+        self.assertIn("2 Ofertas Destacadas", html_out)
+        self.assertIn("Ingeniero Python", html_out)
+        self.assertIn("Desarrollador React", html_out)
 
 
 if __name__ == "__main__":

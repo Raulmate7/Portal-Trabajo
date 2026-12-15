@@ -6,13 +6,15 @@ import os
 import re
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Callable
 
 import requests
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
-from agents.db import build_agent_database_url, record_agent_event, resolve_pending_agent_events
+from agents.db import build_agent_database_url, enqueue_agent_trigger, record_agent_event, resolve_pending_agent_events
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -156,29 +158,46 @@ class ScoutAgent(BaseAgentRunner):
         source_counts: dict[str, int] = {}
         source_statuses: dict[str, str] = {}
         source_raw_counts: dict[str, int] = {}
+        source_durations_ms: dict[str, int] = {}
         fetched_total = 0
 
-        for name, fn in source_map.items():
-            if context.source_filter and context.source_filter.lower() != name.lower():
-                continue
-            count, err = self._run_python_source(name, fn)
-            if name == "RemoteOK":
-                report = pop_last_remoteok_report()
-                if report:
-                    source_raw_counts[name] = int(report.get("raw_count") or 0)
-                    rep_status = str(report.get("status") or "")
-                    if rep_status == "error" and not err:
-                        err = str(report.get("error") or "remoteok_error")[:200]
-                    elif rep_status in ("ok_filtered_empty", "blocked_tdm"):
-                        source_statuses[name] = rep_status
-            source_counts[name] = count
-            if err:
-                sources_failed[name] = err
-            else:
-                sources_ok.append(name)
-                fetched_total += count
+        filtered_items = [
+            (name, fn)
+            for name, fn in source_map.items()
+            if not (context.source_filter and context.source_filter.lower() != name.lower())
+        ]
 
+        def _timed_python_source(item_name: str, item_fn: Callable[[], list]) -> tuple[str, int, str | None, int]:
+            t0 = time.monotonic()
+            cnt, err_msg = self._run_python_source(item_name, item_fn)
+            dur_ms = int((time.monotonic() - t0) * 1000)
+            return item_name, cnt, err_msg, dur_ms
+
+        context.touch_lock()
+        with ThreadPoolExecutor(max_workers=min(3, max(1, len(filtered_items)))) as pool:
+            futures = [pool.submit(_timed_python_source, name, fn) for name, fn in filtered_items]
+            for fut in as_completed(futures):
+                name, count, err, dur_ms = fut.result()
+                source_durations_ms[name] = dur_ms
+                if name == "RemoteOK":
+                    report = pop_last_remoteok_report()
+                    if report:
+                        source_raw_counts[name] = int(report.get("raw_count") or 0)
+                        rep_status = str(report.get("status") or "")
+                        if rep_status == "error" and not err:
+                            err = str(report.get("error") or "remoteok_error")[:200]
+                        elif rep_status in ("ok_filtered_empty", "blocked_tdm"):
+                            source_statuses[name] = rep_status
+                source_counts[name] = count
+                if err:
+                    sources_failed[name] = err
+                else:
+                    sources_ok.append(name)
+                    fetched_total += count
+
+        context.touch_lock()
         if not context.source_filter or context.source_filter.lower() == "stratos":
+            t0 = time.monotonic()
             try:
                 rep_stratos = scraper_infoempleo.scrape_stratos()
                 if isinstance(rep_stratos, dict):
@@ -196,10 +215,14 @@ class ScoutAgent(BaseAgentRunner):
                     sources_ok.append("Stratos")
             except Exception as exc:
                 sources_failed["Stratos"] = str(exc)[:200]
+            source_durations_ms["Stratos"] = int((time.monotonic() - t0) * 1000)
 
+        context.touch_lock()
         if not context.source_filter or context.source_filter.lower() == "tecnoempleo":
+            t0 = time.monotonic()
             max_pages = int(context.config.get("tecnoempleo_max_pages", 5))
             ok_tec, err_tec = self._run_tecnoempleo_bounded(dict(os.environ), max_pages=max_pages, timeout_sec=180)
+            source_durations_ms["Tecnoempleo"] = int((time.monotonic() - t0) * 1000)
             if ok_tec:
                 try:
                     with context.conn.cursor() as cur:
@@ -261,14 +284,7 @@ class ScoutAgent(BaseAgentRunner):
             revalidated = trigger_internal_revalidate()
             if context.trigger_type != "autofix_dryrun":
                 try:
-                    py_bin = str(BACKEND_DIR / "venv" / "bin" / "python3")
-                    if not os.path.exists(py_bin):
-                        py_bin = sys.executable
-                    subprocess.Popen(
-                        ["nice", "-n", "10", py_bin, "-m", "agents.cli", "--run", "enricher", "--trigger", "event"],
-                        cwd=str(BACKEND_DIR),
-                        start_new_session=True,
-                    )
+                    enqueue_agent_trigger(context.conn, "enricher", self.agent_key, reason="scout_completed")
                     enriched_triggered = True
                 except Exception:
                     enriched_triggered = False
@@ -317,6 +333,7 @@ class ScoutAgent(BaseAgentRunner):
                 "source_counts": source_counts,
                 "source_statuses": source_statuses,
                 "source_raw_counts": source_raw_counts,
+                "source_durations_ms": source_durations_ms,
                 "active_before": active_before,
                 "active_after": active_after,
                 "new_jobs": new_jobs,

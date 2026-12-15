@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { BASE_URL } from '@/lib/constants';
 import { STRUCTURAL_FALLBACK_DATE } from '@/lib/sitemaps';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
 
 export const revalidate = 1800; // Cache 30 minutos
 
@@ -18,16 +19,17 @@ export async function GET() {
   let latestJobDate = fallbackIso;
   let latestMetricsDate = fallbackIso;
   let latestEditorialDate = fallbackIso;
+  let recentNewsCount = 0;
 
   const client = await pool.connect();
   try {
-    const [olderRes, todayRes, metricsRes, blogRes] = await Promise.all([
+    const [olderRes, todayRes, metricsRes, blogRes, recentNewsRes] = await Promise.all([
       client.query(`
         SELECT
           COUNT(*) AS older_count,
           MAX(COALESCE(updated_at, created_at)) AS latest_created
         FROM jobs
-        WHERE is_active = TRUE
+        WHERE ${ACTIVE_MODERATED_JOB_SQL}
           AND COALESCE(updated_at, created_at) < NOW() - INTERVAL 48 HOUR
       `),
       client.query(`
@@ -35,7 +37,7 @@ export async function GET() {
           COUNT(*) AS today_count,
           MAX(COALESCE(updated_at, created_at)) AS latest_today
         FROM jobs
-        WHERE is_active = TRUE
+        WHERE ${ACTIVE_MODERATED_JOB_SQL}
           AND COALESCE(updated_at, created_at) >= NOW() - INTERVAL 48 HOUR
       `),
       client.query(`
@@ -46,10 +48,19 @@ export async function GET() {
         SELECT MAX(COALESCE(updated_at, date)) AS latest_post
         FROM blog_posts
       `).catch(() => ({ rows: [] as Array<Record<string, unknown>> })),
+      client.query(`
+        SELECT COUNT(*) AS cnt
+        FROM blog_posts bp
+        LEFT JOIN blog_tombstones bt ON bt.slug COLLATE utf8mb4_unicode_ci = bp.slug COLLATE utf8mb4_unicode_ci
+        WHERE bt.slug IS NULL
+          AND (bp.slug LIKE 'tendencias-%' OR bp.post_type = 'news' OR bp.author = 'Sistema de Tendencias IT')
+          AND bp.date >= NOW() - INTERVAL 48 HOUR
+      `).catch(() => ({ rows: [] as Array<Record<string, unknown>> })),
     ]);
 
     totalOlderActive = Number(olderRes.rows?.[0]?.older_count || 0);
     totalTodayActive = Number(todayRes.rows?.[0]?.today_count || 0);
+    recentNewsCount = Number(recentNewsRes.rows?.[0]?.cnt || 0);
 
     const jobDateCandidate = todayRes.rows?.[0]?.latest_today || olderRes.rows?.[0]?.latest_created;
     latestJobDate = toIsoOrFallback(jobDateCandidate, STRUCTURAL_FALLBACK_DATE);
@@ -105,11 +116,11 @@ export async function GET() {
   <sitemap>
     <loc>${BASE_URL}/sitemap-images.xml</loc>
     <lastmod>${latestJobDate}</lastmod>
-  </sitemap>
+  </sitemap>${recentNewsCount > 0 ? `
   <sitemap>
     <loc>${BASE_URL}/sitemap-news.xml</loc>
     <lastmod>${latestEditorialDate}</lastmod>
-  </sitemap>
+  </sitemap>` : ''}
 </sitemapindex>`.trim();
 
   return new NextResponse(xml, {

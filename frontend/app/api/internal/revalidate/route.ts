@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath, revalidateTag } from 'next/cache';
+import { cacheInvalidateTag } from '@/lib/redis';
+import { clearLocalDbQueryCache } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -80,8 +82,10 @@ export async function POST(request: NextRequest) {
   }
 
   const revalidatedTags: string[] = [];
+  clearLocalDbQueryCache();
   for (const tag of tags) {
     revalidateTag(tag);
+    await cacheInvalidateTag(tag);
     revalidatedTags.push(tag);
   }
 

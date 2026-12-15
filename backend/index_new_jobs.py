@@ -7,14 +7,14 @@ from logic.slug import get_job_slug, slugify
 
 load_dotenv()
 
-def index_new_jobs():
-    print("📣 Iniciando INDEXACIÓN INSTANTÁNEA en Google...")
+def index_new_jobs(indexnow_only: bool = False):
+    print("📣 Iniciando INDEXACIÓN INSTANTÁNEA (Google + IndexNow)...")
 
     # 1. Verificar variables de entorno
     cron_secret = os.getenv("CRON_SECRET")
-    frontend_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
+    frontend_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com").rstrip("/")
 
-    if not cron_secret:
+    if not indexnow_only and not cron_secret:
         print("❌ Error: Falta la variable CRON_SECRET en el entorno.")
         return
 
@@ -26,8 +26,7 @@ def index_new_jobs():
         print(f"❌ Error conectando a BD: {e}")
         return
 
-    # 3. Buscar ofertas NUEVAS (Últimas 9 horas) o sin indexar (últimas 48 horas)
-    nine_hours_ago = datetime.now() - timedelta(hours=9)
+    # 3. Buscar SOLO ofertas aún NO indexadas en las últimas 48h (evita re-enviar ya indexadas, M07-050)
     forty_eight_hours_ago = datetime.now() - timedelta(hours=48)
 
     try:
@@ -35,15 +34,15 @@ def index_new_jobs():
             SELECT id, title, title_es, location, company, category
             FROM jobs
             WHERE is_active = TRUE
+              AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected'))
+              AND title IS NOT NULL AND TRIM(title) != ''
               AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Himalayas]%%'
               AND COALESCE(url_source, '') NOT LIKE '%%himalayas.app%%'
-              AND (
-                created_at > %s
-                OR (google_indexed_at IS NULL AND created_at > %s)
-              )
+              AND google_indexed_at IS NULL
+              AND created_at > %s
             ORDER BY is_featured DESC, (company_email IS NOT NULL) DESC, (salary_min IS NOT NULL) DESC, created_at DESC
             LIMIT 180
-        """, (nine_hours_ago, forty_eight_hours_ago))
+        """, (forty_eight_hours_ago,))
         jobs = cur.fetchall()
     except Exception as e:
         print(f"❌ Error ejecutando consulta SQL en base de datos: {e}")
@@ -51,7 +50,7 @@ def index_new_jobs():
         return
 
     if not jobs:
-        print("💤 No hay ofertas nuevas en las últimas 9 horas o pendientes en 48 horas para indexar.")
+        print("💤 No hay ofertas pendientes de indexar en las últimas 48 horas.")
         conn.close()
         return
 
@@ -94,40 +93,40 @@ def index_new_jobs():
     _add_indexnow(f"{frontend_url}/tendencias")
     _add_indexnow(f"{frontend_url}/sitemap-news.xml")
 
-    for job in jobs:
-        job_id, title, title_es, location, company, _category = job
-        job_url = f"{frontend_url}/job/{get_job_slug(job_id, title, location=location, company=company, title_es=title_es)}"
-        payload = {
-            "url": job_url,
-            "type": "URL_UPDATED"
-        }
+    if not indexnow_only:
+        for job in jobs:
+            job_id, title, title_es, location, company, _category = job
+            job_url = f"{frontend_url}/job/{get_job_slug(job_id, title, location=location, company=company, title_es=title_es)}"
+            payload = {
+                "url": job_url,
+                "type": "URL_UPDATED"
+            }
 
-        try:
-            response = requests.post(f"{frontend_url}/api/index-job", json=payload, headers=headers, timeout=10)
-            if response.status_code == 200:
-                success_count += 1
-                print(f"✅ Google Indexada con éxito: {title} ({job_url})")
-                
-                # Actualizar google_indexed_at en base de datos
-                try:
-                    cur.execute("""
-                        UPDATE jobs
-                        SET google_indexed_at = NOW()
-                        WHERE id = %s
-                    """, (job_id,))
-                    conn.commit()
-                except Exception as db_err:
-                    print(f"⚠️ Error actualizando google_indexed_at para {job_id}: {db_err}")
-            elif response.status_code == 429:
+            try:
+                response = requests.post(f"{frontend_url}/api/index-job", json=payload, headers=headers, timeout=10)
+                if response.status_code == 200:
+                    success_count += 1
+                    print(f"✅ Google Indexada con éxito: {title} ({job_url})")
+
+                    try:
+                        cur.execute("""
+                            UPDATE jobs
+                            SET google_indexed_at = NOW()
+                            WHERE id = %s
+                        """, (job_id,))
+                        conn.commit()
+                    except Exception as db_err:
+                        print(f"⚠️ Error actualizando google_indexed_at para {job_id}: {db_err}")
+                elif response.status_code == 429:
+                    error_count += 1
+                    print("⛔ Google Indexing API devolvió 429 Quota Exceeded; deteniendo envíos a Google y continuando con IndexNow.")
+                    break
+                else:
+                    error_count += 1
+                    print(f"⚠️ Google Indexing falló para {job_url}: {response.status_code} - {response.text}")
+            except Exception as e:
                 error_count += 1
-                print(f"⛔ Google Indexing API devolvió 429 Quota Exceeded; deteniendo envíos a Google y continuando con IndexNow.")
-                break
-            else:
-                error_count += 1
-                print(f"⚠️ Google Indexing falló para {job_url}: {response.status_code} - {response.text}")
-        except Exception as e:
-            error_count += 1
-            print(f"❌ Error de red indexando {job_url}: {e}")
+                print(f"❌ Error de red indexando {job_url}: {e}")
 
     conn.close()
     print(f"\n🎉 Google Indexing completado: {success_count} indexados, {error_count} fallidos.")
@@ -138,5 +137,8 @@ def index_new_jobs():
         from logic.indexnow import submit_urls_to_indexnow
         submit_urls_to_indexnow(indexnow_urls, frontend_url, timeout=10)
 
+
 if __name__ == "__main__":
-    index_new_jobs()
+    import sys
+
+    index_new_jobs(indexnow_only="--indexnow-only" in sys.argv)

@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { getJobSlug } from '@/lib/slug';
+import { getJobSlug, slugify } from '@/lib/slug';
 import CompanyLogo from './CompanyLogo';
 
 interface Job {
@@ -31,7 +31,7 @@ export function JobOfTheDayWidget({ job, lang = 'es' }: { job: Job | null; lang?
 
   return (
     <div className="relative overflow-hidden ui-card ui-card-interactive rounded-xl border-[var(--border-featured)] p-5 group">
-      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />
+      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-[var(--status-amber)]" />
 
       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-[var(--status-amber)] font-mono text-[13px] font-medium uppercase tracking-wider mb-3">
         {isEnglish ? 'Job of the Day' : 'Oferta del Día'}
@@ -41,9 +41,9 @@ export function JobOfTheDayWidget({ job, lang = 'es' }: { job: Job | null; lang?
         <CompanyLogo company={job.company} size={10} />
         <div className="min-w-0 flex-1 space-y-1">
           <Link href={detailUrl}>
-            <h4 className="text-[15px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors line-clamp-2 leading-snug">
+            <h3 className="text-[15px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors line-clamp-2 leading-snug m-0">
               {displayTitle}
-            </h4>
+            </h3>
           </Link>
           <p className="text-[13px] font-medium text-[var(--text-secondary)] truncate">{job.company}</p>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-0.5 text-[13px] text-[var(--text-muted)]">
@@ -90,13 +90,13 @@ export function TrendingTechWidget({ trends, lang = 'es' }: { trends: Trend[]; l
         {trends.map((t, index) => (
           <Link
             key={t.category}
-            href={`/trabajos/${t.category.toLowerCase().replace(/\s&\s/g, '-').replace(/\s/g, '-')}${queryParam}`}
-            className="flex items-center justify-between p-2.5 rounded-lg hover:bg-[var(--bg-subtle)] border border-transparent hover:border-[var(--border-subtle)] transition-colors group"
+            href={`/trabajos/${slugify(t.category)}${queryParam}`}
+            className="min-h-[44px] flex items-center justify-between p-2.5 rounded-lg hover:bg-[var(--bg-subtle)] border border-transparent hover:border-[var(--border-subtle)] transition-colors group"
           >
             <div className="min-w-0">
-              <h4 className="text-[14px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors truncate">
+              <p className="text-[14px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors truncate m-0">
                 {t.category}
-              </h4>
+              </p>
               <p className="font-mono tabular-nums text-[13px] text-[var(--text-muted)]">
                 {isEnglish ? `${t.count} jobs this week` : `${t.count} empleos`}
               </p>
@@ -122,9 +122,9 @@ export function ReferralWidget({ lang = 'es' }: { lang?: string }) {
         {isEnglish ? 'Referral Program' : 'Programa de Referidos'}
       </span>
 
-      <h4 className="text-[15px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors leading-snug mb-1.5">
+      <h3 className="text-[15px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors leading-snug mb-1.5 mt-0">
         {isEnglish ? 'Invite Friends & Get Premium' : 'Invita a Amigos y Gana Premium'}
-      </h4>
+      </h3>
       <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed mb-4">
         {isEnglish
           ? 'Share your personal link. When 3 friends sign up, everyone gets premium status and priority access!'

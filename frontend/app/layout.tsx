@@ -170,177 +170,21 @@ export default async function RootLayout({
           id="theme-initializer"
           dangerouslySetInnerHTML={{ __html: THEME_INITIALIZER_SCRIPT }}
         />
-        {!isAdminPath && (
-          <script
-            nonce={nonce}
-            id="third-party-lazy-load"
-            dangerouslySetInnerHTML={{
-              __html: `
-              (function() {
-                var adsenseId = ${JSON.stringify(adsenseClientId || null)};
-                var onesignalId = ${JSON.stringify(onesignalAppId || null)};
-                var gaId = ${JSON.stringify(gaMeasurementId || null)};
-                var adsenseLoaded = false;
-                var onesignalLoaded = false;
-                var gaLoaded = false;
-
-                // Definir dataLayer y gtag inmediatamente para encolar llamadas de forma segura sin conectar a Google
-                window.dataLayer = window.dataLayer || [];
-                function gtag(){ window.dataLayer.push(arguments); }
-                window.gtag = gtag;
-
-                function getConsent() {
-                  try {
-                    var saved = localStorage.getItem('cookies_consent');
-                    if (saved) {
-                      var parsed = JSON.parse(saved);
-                      var maxAgeMs = 365 * 24 * 60 * 60 * 1000;
-                      if (!parsed || typeof parsed !== 'object' || typeof parsed.updatedAt !== 'number' || parsed.updatedAt <= 0 || (Date.now() - parsed.updatedAt > maxAgeMs)) {
-                        return { analytics: false, advertising: false, notifications: false };
-                      }
-                      return {
-                        analytics: parsed.analytics === true,
-                        advertising: parsed.advertising === true,
-                        notifications: parsed.notifications === true
-                      };
-                    }
-                    return { analytics: false, advertising: false, notifications: false };
-                  } catch(e) {
-                    return { analytics: false, advertising: false, notifications: false };
-                  }
-                }
-
-                function isSensitiveAnalyticsRoute() {
-                  var path = window.location.pathname || '/';
-                  var search = window.location.search || '';
-                  if (
-                    path.indexOf('/admin') === 0 ||
-                    path.indexOf('/mi-perfil') === 0 ||
-                    path.indexOf('/empresa-dashboard') === 0 ||
-                    path.indexOf('/recuperar-password') === 0 ||
-                    path.indexOf('/darse-de-baja') === 0 ||
-                    path.indexOf('/afiliados-empresa') === 0 ||
-                    path.indexOf('/talento-premium') === 0
-                  ) {
-                    return true;
-                  }
-                  return /[?&](?:token|email|session_id|tx|PayerID|auth)=/i.test(search);
-                }
-
-                function loadGA() {
-                  if (gaLoaded || !gaId || isSensitiveAnalyticsRoute()) return;
-                  gaLoaded = true;
-                  var cleanPath = window.location.pathname || '/';
-                  var cleanLocation = window.location.origin + cleanPath;
-                  var gas = document.createElement('script');
-                  gas.async = true;
-                  gas.src = 'https://www.googletagmanager.com/gtag/js?id=' + gaId;
-                  document.head.appendChild(gas);
-
-                  gtag('js', new Date());
-                  gtag('config', gaId, {
-                    anonymize_ip: true,
-                    page_location: cleanLocation,
-                    page_path: cleanPath
-                  });
-                }
-
-                function loadAdSense() {
-                  if (adsenseLoaded || !adsenseId || window.location.pathname.indexOf('/admin') === 0) return;
-                  var excludedPaths = ['/publicar-oferta', '/precios', '/publicidad'];
-                  var isExcluded = excludedPaths.some(function(p) {
-                    return window.location.pathname.startsWith(p);
-                  });
-                  if (isExcluded) return;
-
-                  adsenseLoaded = true;
-                  var ads = document.createElement('script');
-                  ads.async = true;
-                  ads.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + adsenseId;
-                  ads.crossOrigin = 'anonymous';
-                  document.head.appendChild(ads);
-                }
-
-                function loadOneSignal() {
-                  if (onesignalLoaded || !onesignalId || window.location.pathname.indexOf('/admin') === 0) return;
-                  onesignalLoaded = true;
-                  var os = document.createElement('script');
-                  os.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
-                  os.defer = true;
-                  os.onload = function() {
-                    window.OneSignalDeferred = window.OneSignalDeferred || [];
-                    window.OneSignalDeferred.push(async function(OneSignal) {
-                      await OneSignal.init({
-                        appId: onesignalId,
-                        safari_web_id: "web.onesignal.auto.portaltrabajo",
-                        notifyButton: {
-                          enable: false,
-                        },
-                      });
-                    });
-                  };
-                  document.head.appendChild(os);
-                }
-                // Exponer loadOneSignal para activación voluntaria bajo demanda
-                window.loadOneSignal = loadOneSignal;
-
-                var consent = getConsent();
-
-                // Carga condicionada de Google Analytics: SOLO con consentimiento analítico previo
-                if (consent.analytics) {
-                  loadGA();
-                }
-
-                // Carga condicionada de AdSense: SOLO si el usuario ha otorgado consentimiento publicitario
-                if (consent.advertising) {
-                  function triggerAdSenseOnInteraction() {
-                    window.removeEventListener('scroll', triggerAdSenseOnInteraction);
-                    window.removeEventListener('mousemove', triggerAdSenseOnInteraction);
-                    window.removeEventListener('touchstart', triggerAdSenseOnInteraction);
-                    window.removeEventListener('keydown', triggerAdSenseOnInteraction);
-                    loadAdSense();
-                  }
-                  window.addEventListener('scroll', triggerAdSenseOnInteraction, { passive: true });
-                  window.addEventListener('mousemove', triggerAdSenseOnInteraction, { passive: true });
-                  window.addEventListener('touchstart', triggerAdSenseOnInteraction, { passive: true });
-                  window.addEventListener('keydown', triggerAdSenseOnInteraction, { passive: true });
-                  setTimeout(loadAdSense, 2000);
-                }
-
-                // Carga de OneSignal: solo si existe consentimiento explícito para notificaciones Y permiso en el navegador (ADM-025)
-                if (consent.notifications && typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-                  setTimeout(loadOneSignal, 2000);
-                }
-
-                // Escuchar evento de actualización dinámica de cookies (cuando el usuario interactúa con el banner)
-                window.addEventListener('cookie_consent_updated', function(event) {
-                  if (event && event.detail) {
-                    if (event.detail.analytics) {
-                      loadGA();
-                    }
-                    if (event.detail.advertising) {
-                      loadAdSense();
-                    }
-                    if (event.detail.notifications && typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-                      loadOneSignal();
-                    }
-                  }
-                });
-              })();
-            `
-            }}
-          />
-        )}
       </head>
-      <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased min-h-dvh flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-[var(--accent-tint)] selection:text-[var(--accent-primary)] transition-colors duration-200`}>
+      <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased min-h-dvh flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-[var(--accent-tint)] selection:text-[var(--accent-primary)]`}>
         <Suspense fallback={<div className="fixed top-0 inset-x-0 z-40 h-[var(--nav-total)] pt-[var(--safe-top)] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]" />}>
           <Header defaultLang={systemLang === "en" ? "en" : "es"} />
         </Suspense>
-        <div id="top" className="flex-grow pt-[var(--nav-total)]">
+        <div id="top" tabIndex={-1} className="flex-grow pt-[var(--nav-total)] outline-none">
           {children}
         </div>
         <Footer />
-        <ClientOnlyWidgets />
+        <ClientOnlyWidgets
+          adsenseClientId={adsenseClientId}
+          onesignalAppId={onesignalAppId}
+          gaMeasurementId={gaMeasurementId}
+          isAdminPath={isAdminPath}
+        />
       </body>
     </html>
   );

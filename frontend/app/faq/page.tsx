@@ -97,6 +97,97 @@ const FAQ_DATA = [
   },
 ];
 
+const FAQ_DATA_EN = [
+  {
+    icon: '🔍',
+    title: 'About Job Listings',
+    items: [
+      {
+        q: 'Where do the job openings come from?',
+        plainText: 'We aggregate tech vacancies across more than a dozen specialized sources in Spain—including company career pages, national and international IT job boards, and direct submissions from People & Talent teams. Our pipeline checks every source every 6 hours to surface fresh openings.'
+      },
+      {
+        q: 'How often are job listings updated?',
+        plainText: 'Our ingestion and deduplication pipeline runs automatically every 6 hours, refreshing the active catalog roughly 4 times a day with up-to-date vacancies across Spain and remote-from-Spain.'
+      },
+      {
+        q: 'Why do some job posts not list a salary?',
+        plainText: 'Unfortunately, many companies in Spain still publish openings without indicating a salary range. We show the data exactly as published by the original employer, without guessing salaries. For those without data, we recommend our IT Salary Calculator for a real market benchmark.'
+      },
+      {
+        q: 'How are duplicate listings removed?',
+        plainText: 'We run structural and semantic deduplication by comparing job title, employer, normalized location, description fingerprint, and canonical origin URL so only the primary listing appears in search results.'
+      },
+      {
+        q: 'How can I filter by remote or hybrid work?',
+        plainText: 'In our IT Job Search you will find quick work-mode filters (100% Remote, Hybrid, On-site). You can also go directly to our Remote Jobs section with top openings requiring zero commuting.'
+      },
+    ],
+  },
+  {
+    icon: '💶',
+    title: 'Salaries & Calculator',
+    items: [
+      {
+        q: 'How does the IT Salary Calculator work?',
+        plainText: 'Our IT Salary Calculator aggregates real salary ranges extracted from active openings to compute market percentiles (P25, median P50, and P75) by technology, seniority (Junior / Mid / Senior), and work mode.'
+      },
+      {
+        q: 'Are listed salaries gross or net?',
+        plainText: 'All salary bands displayed on the portal are annual gross figures in EUR, exactly as advertised by employers.'
+      },
+      {
+        q: 'Do salary ranges reflect the real market?',
+        plainText: 'They are a statistical reference built strictly from active openings in Spain that publicly disclose compensation (around 30–40% of tech roles).'
+      },
+      {
+        q: 'Why do salaries vary across tech stacks?',
+        plainText: 'Demand and talent scarcity vary significantly by specialization. Niche stacks such as Rust, Go, Kubernetes, or Cybersecurity frequently command higher compensation bands than mass-adoption stacks.'
+      },
+    ],
+  },
+  {
+    icon: '👤',
+    title: 'For Candidates',
+    items: [
+      {
+        q: 'Do I need an account to browse jobs?',
+        plainText: 'No. You can browse every job opening, apply filters, inspect company reviews, and run salary benchmarks completely free without creating an account.'
+      },
+      {
+        q: 'How can I bookmark jobs for later?',
+        plainText: 'You can bookmark any role using the save button on each job card. Bookmarks stay stored on your device and are accessible anytime in Saved Jobs without registration.'
+      },
+      {
+        q: 'Does the portal collect or sell my personal data?',
+        plainText: 'We do not sell or share personal data with third parties. The portal uses web analytics and contextual ads solely to keep the service free. Review full details in our Privacy Policy and manage your choices in the cookie consent banner.'
+      },
+      {
+        q: 'How can I get alerts for new jobs?',
+        plainText: 'You can enable browser push alerts or follow our Telegram channel @PortalDeTrabajo where we share new IT openings in real time.'
+      },
+    ],
+  },
+  {
+    icon: '🏢',
+    title: 'For Employers & Recruiters',
+    items: [
+      {
+        q: 'How can I publish a job opening?',
+        plainText: 'Visit our Post a Job page to submit your vacancy details. Sponsored jobs appear highlighted at the top of search results. Check our pricing plans for details.'
+      },
+      {
+        q: 'Can I request takedown of an indexed job listing?',
+        plainText: 'Yes. If you are an authorized company representative wishing to remove an indexed listing, email contacto@portalempleoit.com with the listing URL. We process takedown requests within 48 business hours.'
+      },
+      {
+        q: 'Do you offer sponsorship or advertising?',
+        plainText: 'Yes. We provide category sponsorships and featured job placements targeting software engineers and IT specialists in Spain. Email contacto@portalempleoit.com for custom packages.'
+      },
+    ],
+  },
+];
+
 type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
@@ -145,8 +236,10 @@ export default async function FaqPage({ searchParams }: Props) {
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
+  const activeCategories = isEnglish ? FAQ_DATA_EN : FAQ_DATA;
+
   // Build JSON-LD schema
-  const allQAs = FAQ_DATA.flatMap(cat => cat.items);
+  const allQAs = activeCategories.flatMap(cat => cat.items);
   const faqSchema = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
@@ -161,7 +254,7 @@ export default async function FaqPage({ searchParams }: Props) {
   };
 
   const breadcrumbItems = [
-    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
+    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
     { label: isEnglish ? 'Frequently Asked Questions' : 'Preguntas Frecuentes' }
   ];
 
@@ -193,7 +286,7 @@ export default async function FaqPage({ searchParams }: Props) {
         </div>
 
         {/* FAQ Categories Rendered Client Side */}
-        <FaqClient categories={FAQ_DATA} />
+        <FaqClient categories={activeCategories} isEnglish={isEnglish} />
 
         {/* CTA Final */}
         <div className="mt-14 ledger-card border-l-2 border-l-[var(--accent-primary)] p-8 text-center space-y-4">

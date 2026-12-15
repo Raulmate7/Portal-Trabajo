@@ -3,10 +3,14 @@ import crypto from 'crypto';
 import {
   createAdminSessionTokenAsync,
   createAdminTrustedDeviceTokenAsync,
+  listAdminTrustedDevicesAndAuditAsync,
   recordAdminAuditLog,
+  requireAdminSession,
   revokeAdminSessionAsync,
   revokeAdminTrustedDeviceAsync,
+  revokeAdminTrustedDeviceByIdAsync,
   revokeAllAdminSessionsAsync,
+  verifyAdminSessionTokenAsync,
   verifyAdminTrustedDeviceTokenAsync,
 } from '@/lib/adminAuth';
 import {
@@ -17,7 +21,7 @@ import {
   TRUSTED_DEVICE_TTL_SECONDS,
   verifyAdmin2faChallenge,
 } from '@/lib/admin2fa';
-import { adminAuthLimiter, adminAuthGlobalLimiter, adminChallengeGlobalLimiter, getClientIp } from '@/lib/rate-limit';
+import { adminActionLimiter, adminAuthLimiter, adminAuthGlobalLimiter, adminChallengeGlobalLimiter, getClientIp } from '@/lib/rate-limit';
 import { logSecurityEvent } from '@/lib/securityLogger';
 import { checkAdminPassword } from '@/lib/adminPassword';
 import { hashClientIp } from '@/lib/ipHash';
@@ -40,6 +44,22 @@ async function issueAdminSessionResponse(
     maxAge: 8 * 60 * 60, // 8 horas
   });
   return response;
+}
+
+export async function GET(request: NextRequest) {
+  const clientIp = getClientIp(request);
+  const ipLimit = await adminActionLimiter.limitKeyAsync(`admin_auth_get:${clientIp}`);
+  if (!ipLimit.success) {
+    return NextResponse.json({ error: 'Demasiadas peticiones' }, { status: 429 });
+  }
+  const authError = await requireAdminSession();
+  if (authError) return authError;
+
+  const { devices, auditLogs } = await listAdminTrustedDevicesAndAuditAsync();
+  return NextResponse.json(
+    { devices, auditLogs },
+    { headers: { 'Cache-Control': 'private, no-store, max-age=0', Pragma: 'no-cache' } }
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -346,15 +366,48 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  // Revocación activa de la sesión y opcionalmente de dispositivos de confianza / todas las sesiones (SEC-021/022)
+  // Revocación activa de la sesión y opcionalmente de dispositivos de confianza / todas las sesiones (SEC-021/022, M10-001)
   const clientIp = getClientIp(request);
+  const ipLimit = await adminActionLimiter.limitKeyAsync(`admin_auth_delete:${clientIp}`);
+  if (!ipLimit.success) {
+    return NextResponse.json({ success: false, error: 'Demasiadas peticiones' }, { status: 429 });
+  }
+
   const { searchParams } = new URL(request.url);
   const body = await request.json().catch(() => ({} as Record<string, unknown>));
   const revokeAll = searchParams.get('scope') === 'all' || body?.revokeAll === true;
   const forgetDevice = searchParams.get('forgetDevice') === 'true' || body?.forgetDevice === true;
+  const targetDeviceId = (searchParams.get('deviceId') || (typeof body?.deviceId === 'string' ? body.deviceId : '')).trim();
 
   const sessionToken = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_session');
   const trustedCookie = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_trusted_device');
+
+  const isValidSession = await verifyAdminSessionTokenAsync(sessionToken);
+  if ((revokeAll || forgetDevice || targetDeviceId) && !isValidSession) {
+    await recordAdminAuditLog({
+      eventType: 'admin_revoke_unauthorized',
+      clientIp,
+      userAgent: request.headers.get('user-agent'),
+      success: false,
+      details: 'Intento de revocación global/dispositivo sin sesión admin válida',
+    });
+    return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
+  }
+
+  if (targetDeviceId) {
+    const revoked = await revokeAdminTrustedDeviceByIdAsync(targetDeviceId);
+    if (!revoked) {
+      return NextResponse.json({ success: false, error: 'Dispositivo no encontrado o ya revocado' }, { status: 404 });
+    }
+    await recordAdminAuditLog({
+      eventType: 'admin_revoke_single_device',
+      clientIp,
+      userAgent: request.headers.get('user-agent'),
+      success: true,
+      details: `Dispositivo confiable revocado (${targetDeviceId.slice(0, 8)}…)`,
+    });
+    return NextResponse.json({ success: true, message: 'Dispositivo revocado.' });
+  }
 
   if (revokeAll) {
     if (sessionToken) await revokeAdminSessionAsync(sessionToken);

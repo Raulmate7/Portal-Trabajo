@@ -209,6 +209,7 @@ class TestPhase4Maintainer(unittest.TestCase):
         cursor = FakeCursor(fetchall_queue=[[(501, "enricher")]], rowcount_queue=[1, 1])
         conn = FakeConnection(cursor)
         orch = AgentOrchestrator()
+        orch._get_loadavg_1m = lambda: 0.5
         with patch("agents.orchestrator.get_agents_db_connection", return_value=conn), \
              patch.object(orch, "_spawn") as mock_spawn:
             orch._poll_manual_requests()

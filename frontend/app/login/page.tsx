@@ -35,6 +35,11 @@ function LoginContent() {
   const [magicTurnstileReset, setMagicTurnstileReset] = useState(0);
   const [magicLoading, setMagicLoading] = useState(false);
   const [magicStatus, setMagicStatus] = useState('');
+  const [resendEmail, setResendEmail] = useState('');
+  const [resendTurnstileToken, setResendTurnstileToken] = useState('');
+  const [resendTurnstileReset, setResendTurnstileReset] = useState(0);
+  const [resendStatus, setResendStatus] = useState('');
+  const [resendLoading, setResendLoading] = useState(false);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -125,8 +130,49 @@ function LoginContent() {
           </div>
         )}
         {verifiedParam === 'error' && (
-          <div role="alert" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)]">
-            {isEnglish ? 'Verification link expired or invalid.' : 'El enlace de verificación ha caducado o ya fue utilizado.'}
+          <div role="alert" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)] space-y-3">
+            <p>{isEnglish ? 'Verification link expired or invalid.' : 'El enlace de verificación ha caducado o ya fue utilizado.'}</p>
+            <div className="space-y-2 text-[var(--text-primary)] font-normal">
+              <input
+                type="email"
+                value={resendEmail || email}
+                onChange={(e) => setResendEmail(e.target.value)}
+                placeholder="tu@email.com"
+                aria-label={isEnglish ? 'Email for verification resend' : 'Correo para reenviar verificación'}
+                className="w-full min-h-[40px] px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[14px]"
+              />
+              <TurnstileWidget onTokenChange={setResendTurnstileToken} resetKey={resendTurnstileReset} className="flex justify-center" />
+              <button
+                type="button"
+                disabled={resendLoading}
+                onClick={async () => {
+                  const targetEmail = (resendEmail || email).trim();
+                  if (!targetEmail) return;
+                  setResendLoading(true);
+                  setResendStatus('');
+                  try {
+                    const r = await fetch('/api/auth/resend-verification', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ email: targetEmail, turnstileToken: resendTurnstileToken }),
+                    });
+                    const d = await r.json().catch(() => ({}));
+                    setResendTurnstileReset((k) => k + 1);
+                    setResendStatus(d.message || d.error || '');
+                  } catch {
+                    setResendStatus(isEnglish ? 'Network error.' : 'Error de conexión.');
+                  } finally {
+                    setResendLoading(false);
+                  }
+                }}
+                className="btn-secondary w-full min-h-[40px] text-[13px] cursor-pointer disabled:opacity-50"
+              >
+                {resendLoading
+                  ? (isEnglish ? 'Sending...' : 'Enviando...')
+                  : (isEnglish ? 'Resend verification link' : 'Reenviar enlace de verificación')}
+              </button>
+              {resendStatus && <p className="text-[12px] text-[var(--text-secondary)]">{resendStatus}</p>}
+            </div>
           </div>
         )}
 

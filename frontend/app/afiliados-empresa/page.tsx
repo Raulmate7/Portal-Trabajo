@@ -3,7 +3,12 @@
 import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { getRecruiterAffiliateSession, registerRecruiterAffiliate } from '@/app/actions';
+import {
+  getRecruiterAffiliateSession,
+  logoutRecruiterSession,
+  registerRecruiterAffiliate,
+  requestAffiliatePayout,
+} from '@/app/actions';
 import TurnstileWidget from '@/components/TurnstileWidget';
 
 function AfiliadosEmpresaContent() {
@@ -19,10 +24,21 @@ function AfiliadosEmpresaContent() {
   const [errorMsg, setErrorMsg] = useState('');
   const [result, setResult] = useState<{
     code: string;
-    referrals: Array<{ referred_company_name: string; plan?: string | null; commission_cents?: number | null; commission_paid: boolean; created_at: string }>;
+    email?: string;
+    referrals: Array<{
+      referred_company_name: string;
+      plan?: string | null;
+      commission_cents?: number | null;
+      commission_paid: boolean;
+      payout_requested_at?: string | null;
+      created_at: string;
+    }>;
     authenticated?: boolean;
   } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [payoutMethod, setPayoutMethod] = useState('');
+  const [payoutLoading, setPayoutLoading] = useState(false);
+  const [payoutMsg, setPayoutMsg] = useState('');
 
   useEffect(() => {
     if (emailParam && tokenParam) {
@@ -55,6 +71,7 @@ function AfiliadosEmpresaContent() {
           if (sess?.authenticated && sess.code) {
             setResult({
               code: sess.code,
+              email: sess.email,
               referrals: sess.referrals || [],
               authenticated: true,
             });
@@ -222,10 +239,85 @@ function AfiliadosEmpresaContent() {
             </div>
           ) : (
             <div className="space-y-6 text-center">
-              <div>
-                <span className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--status-emerald)]">Afiliado B2B Activo</span>
-                <h3 className="text-lg font-medium text-[var(--text-primary)] mt-1">Tu Código: {result.code}</h3>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-left">
+                  <span className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--status-emerald)]">Afiliado B2B Activo</span>
+                  <h3 className="text-lg font-medium text-[var(--text-primary)] mt-1">Tu Código: {result.code}</h3>
+                </div>
+                {result.authenticated && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await logoutRecruiterSession().catch(() => {});
+                      setResult(null);
+                    }}
+                    className="btn-secondary px-3.5 py-2 text-[12px] cursor-pointer"
+                  >
+                    Cerrar sesión
+                  </button>
+                )}
               </div>
+
+              {result.authenticated && (() => {
+                const earnedCents = result.referrals.reduce((s, r) => s + Number(r.commission_cents || 0), 0);
+                const paidCents = result.referrals.reduce((s, r) => s + (r.commission_paid ? Number(r.commission_cents || 0) : 0), 0);
+                const pendingCents = earnedCents - paidCents;
+                const alreadyRequested = result.referrals.some((r) => !r.commission_paid && r.payout_requested_at);
+                return (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
+                      <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                        <span className="block font-mono text-[11px] text-[var(--text-muted)] uppercase">Total Ganado</span>
+                        <span className="font-mono tabular-nums text-xl font-semibold text-[var(--text-primary)]">{(earnedCents / 100).toFixed(2)} €</span>
+                      </div>
+                      <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                        <span className="block font-mono text-[11px] text-[var(--text-muted)] uppercase">Pendiente de cobro</span>
+                        <span className="font-mono tabular-nums text-xl font-semibold text-[var(--status-amber)]">{(pendingCents / 100).toFixed(2)} €</span>
+                      </div>
+                      <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                        <span className="block font-mono text-[11px] text-[var(--text-muted)] uppercase">Liquidado</span>
+                        <span className="font-mono tabular-nums text-xl font-semibold text-[var(--status-emerald)]">{(paidCents / 100).toFixed(2)} €</span>
+                      </div>
+                    </div>
+
+                    {pendingCents >= 2000 && !alreadyRequested && (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          setPayoutLoading(true);
+                          setPayoutMsg('');
+                          const r = await requestAffiliatePayout(payoutMethod);
+                          setPayoutMsg(r.message || r.error || '');
+                          setPayoutLoading(false);
+                        }}
+                        className="p-4 rounded-[var(--r-md)] bg-[var(--accent-tint)] border border-[var(--border-accent)] flex flex-col sm:flex-row items-stretch sm:items-center gap-2 text-left"
+                      >
+                        <input
+                          type="text"
+                          required
+                          placeholder="IBAN / PayPal / email facturación para el abono"
+                          value={payoutMethod}
+                          onChange={(e) => setPayoutMethod(e.target.value)}
+                          className="flex-1 min-h-[40px] px-3 rounded-[var(--r-sm)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={payoutLoading}
+                          className="btn-primary min-h-[40px] px-4 text-[12px] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                        >
+                          {payoutLoading ? 'Enviando...' : 'Solicitar liquidación →'}
+                        </button>
+                      </form>
+                    )}
+                    {alreadyRequested && pendingCents >= 2000 && (
+                      <p className="text-[12px] font-mono text-[var(--status-emerald)] text-left">
+                        ✓ Liquidación en curso para tus comisiones pendientes.
+                      </p>
+                    )}
+                    {payoutMsg && <p role="status" className="text-[12px] text-[var(--text-secondary)] text-left">{payoutMsg}</p>}
+                  </div>
+                );
+              })()}
 
               <div className="bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] p-4 space-y-3">
                 <span className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)]">Enlace personalizado a compartir</span>

@@ -7,6 +7,7 @@ interface Props {
   updatedAt?: string;
   slug: string;
   readingTimeMinutes?: number;
+  emitSchema?: boolean;
 }
 
 const AUTHOR_META: Record<string, { name: string; role: string; bio: string; initials: string }> = {
@@ -47,10 +48,11 @@ function formatDate(dateStr: string, locale = 'es-ES') {
   });
 }
 
-export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMinutes }: Props) {
+export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMinutes, emitSchema = true }: Props) {
   const meta = getAuthorMeta(author);
   const publishedFormatted = formatDate(date);
   const updatedFormatted = updatedAt ? formatDate(updatedAt) : null;
+  const shouldEmitPersonSchema = emitSchema && !/sistema|equipo|redacci[oó]n/i.test(author);
 
   const personJsonLd = {
     '@context': 'https://schema.org',
@@ -62,10 +64,12 @@ export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMi
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(personJsonLd) }}
-      />
+      {shouldEmitPersonSchema && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: safeJsonLdString(personJsonLd) }}
+        />
+      )}
       <div className="mt-10 pt-8 border-t border-[var(--border-subtle)]">
         {/* Metadata bar */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[13px] text-[var(--text-muted)] mb-6">
@@ -97,7 +101,7 @@ export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMi
         <div className="flex items-start gap-4 bg-[var(--bg-canvas)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] p-5">
           {/* Avatar */}
           <div
-            className="flex-shrink-0 flex items-center justify-center w-12 h-12 rounded-full bg-[var(--accent-primary)] text-white font-mono font-medium text-[15px]"
+            className="flex-shrink-0 flex items-center justify-center w-12 h-12 rounded-full bg-[var(--accent-primary)] text-[var(--accent-ink)] font-mono font-medium text-[15px]"
             aria-hidden="true"
           >
             {meta.initials}

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import sys
 from collections import defaultdict
 from datetime import datetime, timedelta
@@ -369,10 +370,16 @@ def rollup_daily_analytics(conn: Any) -> dict[str, int]:
         )
         searches_rows = int(cur.rowcount or 0)
 
-        cur.execute(
-            "DELETE FROM analytics_events_raw WHERE created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)"
-        )
-        purged_raw = int(cur.rowcount or 0)
+        purged_raw = 0
+        for _ in range(40):
+            cur.execute(
+                "DELETE FROM analytics_events_raw WHERE created_at < DATE_SUB(NOW(), INTERVAL 30 DAY) LIMIT 5000"
+            )
+            deleted_batch = int(cur.rowcount or 0)
+            purged_raw += deleted_batch
+            conn.commit()
+            if deleted_batch < 5000:
+                break
 
         now_iso = datetime.now(MADRID_TZ).isoformat()
         _upsert_state(cur, "last_rollup_at", now_iso)
@@ -429,6 +436,32 @@ def export_ai_snapshot(conn: Any) -> dict[str, Any]:
             for r in cur.fetchall()
         ]
 
+        catalog_health: dict[str, Any] = {}
+        try:
+            cur.execute(
+                """
+                SELECT COUNT(*),
+                       SUM(CASE WHEN created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN 1 ELSE 0 END),
+                       SUM(CASE WHEN salary_min IS NOT NULL OR salary_max IS NOT NULL THEN 1 ELSE 0 END),
+                       SUM(CASE WHEN enriched_at IS NOT NULL THEN 1 ELSE 0 END)
+                FROM jobs
+                WHERE is_active = 1
+                """
+            )
+            cat_row = cur.fetchone()
+            if cat_row and cat_row[0] is not None:
+                active_total = int(cat_row[0] or 0)
+                with_sal = int(cat_row[2] or 0)
+                enriched = int(cat_row[3] or 0)
+                catalog_health = {
+                    "active_jobs": active_total,
+                    "jobs_last_24h": int(cat_row[1] or 0),
+                    "salary_coverage_pct": round((with_sal / active_total) * 100, 1) if active_total else 0.0,
+                    "enriched_coverage_pct": round((enriched / active_total) * 100, 1) if active_total else 0.0,
+                }
+        except Exception:
+            catalog_health = {}
+
     generated_at = datetime.now(MADRID_TZ).isoformat()
     payload = {
         "generated_at": generated_at,
@@ -443,6 +476,7 @@ def export_ai_snapshot(conn: Any) -> dict[str, Any]:
         "top_pages_30d": top_pages,
         "search_gaps_30d": search_gaps,
         "revenue_monthly": revenue,
+        "catalog_health": catalog_health,
     }
 
     metrics_dir = Path(get_runtime_dir("metrics"))
@@ -552,10 +586,95 @@ def recompute_clean_analytics(conn: Any, days: int = 365) -> dict[str, Any]:
     return {"recomputed_days": days, "source": "analytics_events_raw_only", "overview_30d": snapshot["overview_30d"]}
 
 
+def _redis_exec(redis_url: str, command: list[str]) -> Any:
+    """Cliente RESP2 mínimo con stdlib para volcado batch de impresiones Redis -> MySQL."""
+    parsed = urlparse(redis_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = int(parsed.port or 6379)
+    with socket.create_connection((host, port), timeout=1.5) as sock:
+        sock.settimeout(1.5)
+        f = sock.makefile("rwb")
+
+        def send(parts: list[str]) -> Any:
+            buf = [f"*{len(parts)}\r\n".encode("utf-8")]
+            for p in parts:
+                b = str(p).encode("utf-8")
+                buf.append(f"${len(b)}\r\n".encode("utf-8") + b + b"\r\n")
+            f.write(b"".join(buf))
+            f.flush()
+            return read_resp()
+
+        def read_resp() -> Any:
+            line = f.readline()
+            if not line:
+                return None
+            prefix = line[:1]
+            payload = line[1:-2]
+            if prefix == b"+":
+                return payload.decode("utf-8", errors="replace")
+            if prefix == b":":
+                return int(payload)
+            if prefix == b"-":
+                raise RuntimeError(payload.decode("utf-8", errors="replace"))
+            if prefix == b"$":
+                size = int(payload)
+                if size == -1:
+                    return None
+                data = f.read(size)
+                f.read(2)
+                return data.decode("utf-8", errors="replace")
+            if prefix == b"*":
+                count = int(payload)
+                if count == -1:
+                    return None
+                return [read_resp() for _ in range(count)]
+            return None
+
+        if parsed.password:
+            send(["AUTH", *( [parsed.username, parsed.password] if parsed.username else [parsed.password] )])
+        return send(command)
+
+
+def flush_redis_job_impressions(conn: Any) -> int:
+    """Vuelca incrementos Redis `analytics:job_impressions` a `jobs.impressions_count` sin bloquear /api/metrics/collect."""
+    redis_url = (os.getenv("REDIS_URL") or "").strip()
+    if not redis_url:
+        return 0
+    tmp_key = f"analytics:job_impressions:flushing:{int(datetime.now().timestamp())}"
+    try:
+        try:
+            _redis_exec(redis_url, ["RENAME", "analytics:job_impressions", tmp_key])
+        except RuntimeError as exc:
+            if "no such key" in str(exc).lower():
+                return 0
+            raise
+        raw = _redis_exec(redis_url, ["HGETALL", tmp_key]) or []
+        updates: list[tuple[int, int]] = []
+        for idx in range(0, len(raw) - 1, 2):
+            job_id_str = str(raw[idx] or "").strip()
+            inc_str = str(raw[idx + 1] or "").strip()
+            if job_id_str.isdigit() and inc_str.isdigit():
+                inc = int(inc_str)
+                if inc > 0:
+                    updates.append((inc, int(job_id_str)))
+        if updates:
+            with conn.cursor() as cur:
+                cur.executemany(
+                    "UPDATE jobs SET impressions_count = COALESCE(impressions_count, 0) + %s WHERE id = %s",
+                    updates,
+                )
+            conn.commit()
+        _redis_exec(redis_url, ["DEL", tmp_key])
+        return len(updates)
+    except Exception:
+        return 0
+
+
 def run_once(backfill: bool = False, force_backfill: bool = False) -> dict[str, Any]:
     load_agent_environment()
     conn = get_agents_db_connection(autocommit=False)
     try:
+        flushed_impressions = flush_redis_job_impressions(conn)
         backfill_res = (
             backfill_nginx_logs(conn, days=14, force=force_backfill)
             if backfill
@@ -564,6 +683,7 @@ def run_once(backfill: bool = False, force_backfill: bool = False) -> dict[str, 
         rollup = rollup_daily_analytics(conn)
         snapshot = export_ai_snapshot(conn)
         return {
+            "flushed_redis_job_impressions": flushed_impressions,
             "backfill": backfill_res,
             "rollup": rollup,
             "overview_30d": snapshot["overview_30d"],

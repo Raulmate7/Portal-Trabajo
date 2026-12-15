@@ -97,8 +97,8 @@ export default function PrivacyPage() {
               Este sitio web opera bajo el protocolo <strong>Google Consent Mode v2</strong>. Las cookies analíticas (Google Analytics) y publicitarias (Google AdSense) permanecen estrictamente deshabilitadas por defecto hasta que el usuario manifieste su consentimiento activo en el banner de cookies. Puedes consultar el detalle de cada cookie o revocar tu consentimiento en cualquier momento en nuestra{' '}
               <Link href="/cookies" className="text-[var(--accent-primary)] hover:underline font-medium">Política de Cookies</Link> o pulsando el botón de configuración:
             </p>
-            <div className="mt-2 inline-block btn-primary min-h-[44px] px-4 py-2 text-[13px] font-medium">
-              <CookiePreferencesButton />
+            <div className="mt-2">
+              <CookiePreferencesButton variant="button" />
             </div>
           </section>
 
@@ -122,6 +122,7 @@ export default function PrivacyPage() {
               <li><strong>Stripe Payments Europe, Ltd. / Stripe Inc.:</strong> Procesamiento seguro de pagos y facturación (Irlanda/EEE y EE.UU. bajo EU-US DPF y SCCs).</li>
               <li><strong>PayPal (Europe) S.à r.l. et Cie, S.C.A. / PayPal Inc.:</strong> Procesamiento alternativo de pagos y verificación de transacciones (Luxemburgo/EEE y EE.UU. amparado por Normas Corporativas Vinculantes aprobadas y SCCs).</li>
               <li><strong>Google Ireland / Google LLC:</strong> Analytics 4 previo consentimiento y API Gemini sin envío de PII ni entrenamiento con datos personales (Irlanda/EE.UU., EU-US DPF).</li>
+              <li><strong>Proveedores LLM de respaldo en backend (Groq, NVIDIA NIM, OpenRouter):</strong> Clasificación y traducción exclusiva de textos públicos de vacantes y noticias técnicas, con filtro estricto de cero envío de PII (EE.UU., SCCs).</li>
               <li><strong>OneSignal Inc.:</strong> Notificaciones push previo consentimiento explícito (EE.UU., SCCs).</li>
               <li><strong>Cloudflare Inc.:</strong> Protección anti-bot Turnstile, túnel cifrado y almacenamiento cifrado R2 de copias de seguridad (UE/EE.UU., EU-US DPF).</li>
               <li><strong>Resend / Proveedor SMTP:</strong> Envío transaccional de alertas y confirmaciones (UE/EE.UU., SCCs).</li>

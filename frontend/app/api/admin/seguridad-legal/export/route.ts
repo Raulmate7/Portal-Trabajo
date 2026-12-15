@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
 import pool from '@/lib/db';
-import { verifyAdminSessionTokenAsync } from '@/lib/adminAuth';
+import { requireAdminSession } from '@/lib/adminAuth';
 import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
-import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import { buildComplexMarkdown, type SecurityLegalFinding } from '@/lib/securityFindings';
 
 export const dynamic = 'force-dynamic';
@@ -25,11 +23,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Demasiadas peticiones' }, { status: 429 });
     }
 
-    const cookieStore = await cookies();
-    const sessionToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
-    if (!(await verifyAdminSessionTokenAsync(sessionToken))) {
-      return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
-    }
+    const authError = await requireAdminSession();
+    if (authError) return authError;
 
     const client = await pool.connect();
     try {

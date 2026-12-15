@@ -1,4 +1,7 @@
+import hashlib
+import os
 import random
+import threading
 import time
 from logic.ssrf import safe_http_get
 from logic.tdm import DEFAULT_USER_AGENT
@@ -10,10 +13,21 @@ USER_AGENTS = [
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 
+def _parse_retry_after(header_value: str | None) -> float | None:
+    if not header_value:
+        return None
+    raw = str(header_value).strip()
+    try:
+        secs = float(raw)
+        return min(60.0, max(1.0, secs))
+    except ValueError:
+        return None
+
+
 class ScraperHttpClient:
     """
     Cliente HTTP compartido para scrapers con reintentos, backoff exponencial + jitter,
-    rotación de User-Agent y circuit breaker con cooldown temporal (BACK-011).
+    Retry-After, caché condicional ETag/Last-Modified, thread-safety y circuit breaker (BACK-011 / M07-002).
     """
 
     def __init__(
@@ -31,43 +45,122 @@ class ScraperHttpClient:
         self.timeout = timeout
         self.consecutive_failures = 0
         self.circuit_open_until = 0.0
+        self._lock = threading.Lock()
+        self._cond_cache: dict[str, dict[str, str]] = {}
 
     @property
     def circuit_open(self) -> bool:
-        return time.monotonic() < self.circuit_open_until
+        with self._lock:
+            return time.monotonic() < self.circuit_open_until
 
     def _record_failure(self) -> None:
-        self.consecutive_failures += 1
-        if self.consecutive_failures >= self.max_failures:
-            self.circuit_open_until = time.monotonic() + self.cooldown_seconds
+        with self._lock:
+            self.consecutive_failures += 1
+            if self.consecutive_failures >= self.max_failures:
+                self.circuit_open_until = time.monotonic() + self.cooldown_seconds
 
-    def get(self, url: str, extra_headers: dict | None = None):
+    def _reset_failures(self) -> None:
+        with self._lock:
+            self.consecutive_failures = 0
+
+    def _cond_headers_for(self, url: str) -> dict[str, str]:
+        out: dict[str, str] = {}
+        key = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
+        with self._lock:
+            cached = self._cond_cache.get(key)
+        if cached:
+            if cached.get("etag"):
+                out["If-None-Match"] = cached["etag"]
+            if cached.get("last_modified"):
+                out["If-Modified-Since"] = cached["last_modified"]
+            return out
+        redis_url = (os.getenv("REDIS_URL") or "").strip()
+        if redis_url:
+            try:
+                import redis
+                r = redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=1.0, socket_connect_timeout=1.0)
+                etag = r.get(f"etag:{key}")
+                last_mod = r.get(f"last_mod:{key}")
+                if isinstance(etag, str) and etag:
+                    out["If-None-Match"] = etag
+                if isinstance(last_mod, str) and last_mod:
+                    out["If-Modified-Since"] = last_mod
+            except Exception:
+                pass
+        return out
+
+    def _store_cond_headers(self, url: str, resp_headers) -> None:
+        if not resp_headers:
+            return
+        lower = {str(k).lower(): str(v) for k, v in resp_headers.items()}
+        etag = lower.get("etag", "").strip()
+        last_mod = lower.get("last-modified", "").strip()
+        if not etag and not last_mod:
+            return
+        key = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
+        with self._lock:
+            self._cond_cache[key] = {"etag": etag, "last_modified": last_mod}
+        redis_url = (os.getenv("REDIS_URL") or "").strip()
+        if redis_url:
+            try:
+                import redis
+                r = redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=1.0, socket_connect_timeout=1.0)
+                if etag:
+                    r.setex(f"etag:{key}", 86400, etag)
+                if last_mod:
+                    r.setex(f"last_mod:{key}", 86400, last_mod)
+            except Exception:
+                pass
+
+    def get(
+        self,
+        url: str,
+        extra_headers: dict | None = None,
+        http_get=None,
+        conditional: bool = False,
+    ):
         if self.circuit_open:
             raise RuntimeError(f"Circuit breaker abierto para {self.source_name}")
 
+        fetch_fn = http_get or safe_http_get
         headers = {
-            "User-Agent": random.choice(USER_AGENTS),
+            "User-Agent": DEFAULT_USER_AGENT,
             "Accept": "text/html,application/json,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
         }
+        if conditional:
+            headers.update(self._cond_headers_for(url))
         if extra_headers:
             headers.update(extra_headers)
 
         last_exc: Exception | None = None
         last_resp = None
+        next_delay_override: float | None = None
 
         for attempt in range(self.max_retries + 1):
             try:
                 delay = 0.15 + random.uniform(0.05, 0.35)
                 if attempt > 0:
-                    delay = (0.8 * (2 ** (attempt - 1))) + random.uniform(0.1, 0.5)
+                    if next_delay_override is not None:
+                        delay = next_delay_override
+                        next_delay_override = None
+                    else:
+                        delay = (0.8 * (2 ** (attempt - 1))) + random.uniform(0.1, 0.5)
+                    headers["User-Agent"] = USER_AGENTS[attempt % len(USER_AGENTS)]
                 time.sleep(delay)
 
-                resp = safe_http_get(url, headers=headers, timeout=self.timeout)
+                resp = fetch_fn(url, headers=headers, timeout=self.timeout)
                 last_resp = resp
                 if resp.status_code not in _RETRYABLE_STATUS_CODES:
-                    self.consecutive_failures = 0
+                    self._reset_failures()
+                    if conditional and resp.status_code == 200:
+                        self._store_cond_headers(url, getattr(resp, "headers", None))
                     return resp
+
+                if resp.status_code in (429, 503):
+                    retry_after = _parse_retry_after(getattr(resp, "headers", {}).get("Retry-After"))
+                    if retry_after is not None:
+                        next_delay_override = retry_after
 
                 if attempt == self.max_retries:
                     self._record_failure()

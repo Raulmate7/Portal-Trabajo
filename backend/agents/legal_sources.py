@@ -19,6 +19,7 @@ from agents.seclegal.base_seclegal import REPO_DIR, CheckFn, SecLegalAgent
 from agents.seclegal.findings import Finding
 from agents.seclegal.llm import summarize_with_free_llm
 from agents.seclegal.state import load_state, save_state
+from logic.privacy import DEFAULT_USER_AGENT
 from logic.sources_registry import SOURCES_REGISTRY
 from logic.ssrf import safe_http_get
 from logic.tdm import is_scraping_allowed
@@ -177,7 +178,7 @@ class LegalSourcesAgent(SecLegalAgent):
                 try:
                     resp = safe_http_get(
                         str(terms_url),
-                        headers={"User-Agent": "PortalTrabajoITBot/1.0 (+https://portalempleoit.com/bot)"},
+                        headers={"User-Agent": DEFAULT_USER_AGENT},
                         timeout=(5, 15),
                         max_bytes=2 * 1024 * 1024,
                     )

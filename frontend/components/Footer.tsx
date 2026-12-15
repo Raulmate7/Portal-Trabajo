@@ -2,6 +2,7 @@ import Link from 'next/link';
 import pool from '@/lib/db';
 import { unstable_cache } from 'next/cache';
 import CookiePreferencesButton from '@/components/CookiePreferencesButton';
+import ThemeSwitcher from '@/components/ThemeSwitcher';
 
 // ─── Funciones cacheadas con TTL de 1 hora ────────────────────────────────────
 // Evitan ejecutar SQL en cada request de usuario para datos que cambian poco.
@@ -146,6 +147,7 @@ export default async function Footer() {
 
   return (
     <footer
+      data-band="inverse"
       className="closing bg-[var(--p-inv-bg)] text-[var(--p-inv-muted)] border-t border-white/12"
       id="global-footer"
     >
@@ -276,7 +278,10 @@ export default async function Footer() {
 
         {/* Fila Legal Inferior */}
         <div className="pt-6 border-t border-white/12 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 font-mono text-[13px] text-[var(--p-inv-muted)]">
-          <p className="m-0">© {currentYear} Portal Trabajo IT</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <p className="m-0">© {currentYear} Portal Trabajo IT</p>
+            <ThemeSwitcher variant="footer" />
+          </div>
           <p className="m-0">Infraestructura de empleo tecnológico en España.</p>
         </div>
       </div>

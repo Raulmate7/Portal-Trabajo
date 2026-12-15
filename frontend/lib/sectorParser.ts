@@ -223,3 +223,152 @@ export const KNOWN_SECTOR_SLUGS = new Set<string>([
   ...Object.keys(SECTOR_CATEGORY_MAP),
   ...Object.keys(SECTOR_DISPLAY_NAME_MAP),
 ]);
+
+const BOUNDARY_TECH_PATTERNS: Record<string, { regex: string; skillLabel?: string; excludeLike?: string }> = {
+  go: { regex: '(^|[^a-z0-9])(go|golang)([^a-z0-9]|$)', skillLabel: 'Go' },
+  golang: { regex: '(^|[^a-z0-9])(go|golang)([^a-z0-9]|$)', skillLabel: 'Go' },
+  java: { regex: '(^|[^a-z0-9])java([^a-z0-9]|$)', skillLabel: 'Java', excludeLike: '%javascript%' },
+  rust: { regex: '(^|[^a-z0-9])rust([^a-z0-9]|$)', skillLabel: 'Rust' },
+  sql: { regex: '(^|[^a-z0-9])(sql|postgresql|mysql)([^a-z0-9]|$)', skillLabel: 'SQL' },
+  aws: { regex: '(^|[^a-z0-9])(aws|amazon web services)([^a-z0-9]|$)', skillLabel: 'AWS' },
+  php: { regex: '(^|[^a-z0-9])(php|laravel|symfony)([^a-z0-9]|$)', skillLabel: 'PHP' },
+  ruby: { regex: '(^|[^a-z0-9])(ruby|rails)([^a-z0-9]|$)', skillLabel: 'Ruby' },
+  ia: { regex: '(^|[^a-z0-9])(ia|ai|inteligencia artificial|artificial intelligence)([^a-z0-9]|$)' },
+  qa: { regex: '(^|[^a-z0-9])(qa|tester|test engineer|calidad)([^a-z0-9]|$)' },
+  ux: { regex: '(^|[^a-z0-9])(ux|ui/ux)([^a-z0-9]|$)' },
+};
+
+export function buildSectorJobsWhereClause(
+  input: ParsedSectorSlug,
+  startParamIndex: number = 1
+): { clauses: string[]; params: any[]; nextParamIndex: number } {
+  const { tec, ciudad, dbCategory, experiencia, modalidad, contrato, salaryMin, salaryMax } = input;
+  const clauses: string[] = [];
+  const params: any[] = [];
+  let p = startParamIndex;
+
+  if (dbCategory) {
+    clauses.push(`category = $${p}`);
+    params.push(dbCategory);
+    p += 1;
+  } else if (tec !== 'informatica-tecnologia') {
+    if (tec === 'nextjs') {
+      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1} OR title ILIKE $${p + 2})`);
+      params.push('%nextjs%', '%next.js%', '%next-js%');
+      p += 3;
+    } else if (tec === 'csharp' || tec === 'dotnet') {
+      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1} OR title ILIKE $${p + 2} OR title ILIKE $${p + 3})`);
+      params.push('%c#%', '%c-sharp%', '%csharp%', '%.net%');
+      p += 4;
+    } else if (tec === 'cybersecurity' || tec === 'ciberseguridad') {
+      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1} OR title ILIKE $${p + 2})`);
+      params.push('%cybersecurity%', '%ciberseguridad%', '%seguridad%');
+      p += 3;
+    } else if (tec === 'desarrollador-fullstack' || tec === 'fullstack') {
+      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1})`);
+      params.push('%fullstack%', '%full stack%');
+      p += 2;
+    } else if (tec === 'devops-engineer' || tec === 'devops') {
+      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1} OR title ILIKE $${p + 2})`);
+      params.push('%devops%', '%dev ops%', '%site reliability%');
+      p += 3;
+    } else if (tec === 'data-analyst' || tec === 'analista-datos') {
+      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1})`);
+      params.push('%data analyst%', '%analista de datos%');
+      p += 2;
+    } else if (tec === 'scrum-master') {
+      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1})`);
+      params.push('%scrum master%', '%scrum%');
+      p += 2;
+    } else if (tec === 'product-manager') {
+      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1})`);
+      params.push('%product manager%', '%gestor de producto%');
+      p += 2;
+    } else if (tec === 'qa-engineer') {
+      clauses.push(`(LOWER(title) REGEXP $${p} OR title ILIKE $${p + 1})`);
+      params.push('(^|[^a-z0-9])(qa|tester|calidad|test engineer)([^a-z0-9]|$)', '%qa engineer%');
+      p += 2;
+    } else if (tec === 'ux-designer' || tec === 'ux-ui') {
+      clauses.push(`(LOWER(title) REGEXP $${p} OR title ILIKE $${p + 1} OR title ILIKE $${p + 2})`);
+      params.push('(^|[^a-z0-9])(ux|ui/ux)([^a-z0-9]|$)', '%diseñador%ux%', '%diseño%ux%');
+      p += 3;
+    } else if (tec === 'cpp') {
+      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1})`);
+      params.push('%cpp%', '%c++%');
+      p += 2;
+    } else if (BOUNDARY_TECH_PATTERNS[tec]) {
+      const rule = BOUNDARY_TECH_PATTERNS[tec];
+      let expr = `LOWER(title) REGEXP $${p}`;
+      params.push(rule.regex);
+      p += 1;
+      if (rule.excludeLike) {
+        expr = `(${expr} AND LOWER(title) NOT LIKE $${p})`;
+        params.push(rule.excludeLike);
+        p += 1;
+      }
+      if (rule.skillLabel) {
+        expr = `(${expr} OR JSON_CONTAINS(COALESCE(skills_json, JSON_ARRAY()), $${p}))`;
+        params.push(JSON.stringify(rule.skillLabel));
+        p += 1;
+      }
+      clauses.push(expr);
+    } else {
+      clauses.push(`title ILIKE $${p}`);
+      params.push(`%${tec}%`);
+      p += 1;
+    }
+  }
+
+  if (ciudad) {
+    if (ciudad.toLowerCase() === 'remoto') {
+      clauses.push(`(location ILIKE $${p} OR location ILIKE $${p + 1} OR location ILIKE $${p + 2} OR location ILIKE $${p + 3})`);
+      params.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
+      p += 4;
+    } else {
+      clauses.push(`location ILIKE $${p}`);
+      params.push(`%${ciudad}%`);
+      p += 1;
+    }
+  }
+
+  if (modalidad === 'hibrido') {
+    clauses.push(`(location ILIKE $${p} OR location ILIKE $${p + 1} OR location ILIKE $${p + 2} OR description_snippet ILIKE $${p + 3})`);
+    params.push('%híbrido%', '%hibrido%', '%hybrid%', '%semipresencial%');
+    p += 4;
+  }
+
+  if (experiencia && EXPERIENCE_SUFFIXES[experiencia]) {
+    const expKeywords = EXPERIENCE_SUFFIXES[experiencia].keywords;
+    const conds = expKeywords.map((kw) => {
+      params.push(`%${kw}%`);
+      const ref = `$${p}`;
+      p += 1;
+      return `(title ILIKE ${ref} OR description_snippet ILIKE ${ref})`;
+    });
+    clauses.push(`(${conds.join(' OR ')})`);
+  }
+
+  if (contrato && CONTRACT_TYPES[contrato]) {
+    const contractKeywords = CONTRACT_TYPES[contrato].keywords;
+    const conds = contractKeywords.map((kw) => {
+      params.push(`%${kw}%`);
+      const ref = `$${p}`;
+      p += 1;
+      return `(title ILIKE ${ref} OR description_snippet ILIKE ${ref})`;
+    });
+    clauses.push(`(${conds.join(' OR ')})`);
+  }
+
+  if (salaryMin !== null && salaryMin !== undefined) {
+    clauses.push(`(COALESCE(salary_max, salary_min) >= $${p})`);
+    params.push(salaryMin);
+    p += 1;
+  }
+  if (salaryMax !== null && salaryMax !== undefined) {
+    clauses.push(`(COALESCE(salary_min, salary_max) <= $${p})`);
+    params.push(salaryMax);
+    p += 1;
+  }
+
+  return { clauses, params, nextParamIndex: p };
+}

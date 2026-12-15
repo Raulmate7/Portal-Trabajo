@@ -82,21 +82,23 @@ export async function queryPseoMatrix(
          WHERE ${where}
          ORDER BY is_featured DESC, created_at DESC
          LIMIT 24`;
-    const countSql = `SELECT COUNT(*) AS cnt FROM jobs WHERE ${where}`;
-    const statsSql = `SELECT company, salary, salary_min, salary_max, salary_currency, location
+    const statsSql = `SELECT company, salary, salary_min, salary_max, salary_currency, location, COUNT(*) OVER() AS total_cnt
          FROM jobs
          WHERE ${where}
+         ORDER BY created_at DESC
          LIMIT 400`;
 
-    const [jobsRes, countRes, statsRes, insights] = await Promise.all([
+    const [jobsRes, statsRes, insights] = await Promise.all([
       client.query(jobsSql, params),
-      client.query(countSql, params),
       client.query(statsSql, params),
       getProgrammaticMarketInsights(cleanSlug),
     ]);
 
-    const totalCount = parseInt(countRes.rows?.[0]?.cnt || '0', 10);
     const statRows = statsRes.rows || [];
+    const totalCount =
+      statRows.length > 0
+        ? parseInt(statRows[0]?.total_cnt || String(statRows.length), 10)
+        : (jobsRes.rows?.length || 0);
     const salaries: number[] = [];
     let remoteCnt = 0;
     const companyMap = new Map<string, { count: number; salaries: number[] }>();
@@ -133,9 +135,10 @@ export async function queryPseoMatrix(
       .sort((a, b) => b.count - a.count)
       .slice(0, 12);
 
+    const hasSalaryEvidence = salaries.length >= 5 || (insights?.salarySampleCount ?? 0) >= 5;
     const isIndexable =
       mode === 'salary_guide'
-        ? Boolean((insights && insights.isIndexable) || totalCount >= 5 || salaries.length >= 5)
+        ? Boolean((insights && insights.isIndexable && hasSalaryEvidence) || (totalCount >= 5 && hasSalaryEvidence))
         : totalCount >= 5;
 
     return {

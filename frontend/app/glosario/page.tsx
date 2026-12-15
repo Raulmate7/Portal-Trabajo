@@ -4,6 +4,7 @@ import AdBanner from '@/components/AdBanner';
 import { Metadata } from 'next';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import Breadcrumbs from '@/components/Breadcrumbs';
+import GlossaryFilterClient from '@/components/GlossaryFilterClient';
 
 export const metadata: Metadata = {
   title: 'Glosario Tecnológico IT | Diccionario de Términos de Programación',
@@ -89,6 +90,9 @@ export default function GlossaryIndexPage() {
           <AdBanner variant="inline" />
         </div>
 
+        {/* Buscador instantáneo y filtro temático M05-025 */}
+        <GlossaryFilterClient totalCount={GLOSSARY_TERMS.length} />
+
         {/* Letras de navegación rápida */}
         <div className="ledger-card p-6 mb-10">
           <h2 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-4">Índice Alfabético</h2>
@@ -108,7 +112,7 @@ export default function GlossaryIndexPage() {
         {/* Listado de términos agrupados */}
         <div className="space-y-12">
           {alphabet.map((letter) => (
-            <section key={letter} id={`letter-${letter}`} className="scroll-mt-24 space-y-4">
+            <section key={letter} id={`letter-${letter}`} data-glossary-section="1" className="scroll-mt-24 space-y-4">
               <div className="flex items-center gap-4">
                 <h2 className="text-2xl font-medium font-mono text-[var(--accent-primary)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] w-12 h-12 flex items-center justify-center rounded-[var(--r-md)]">
                   {letter}
@@ -120,6 +124,10 @@ export default function GlossaryIndexPage() {
                 {groupedTerms[letter].map((term) => (
                   <div 
                     key={term.slug}
+                    data-glossary-card="1"
+                    data-term={`${term.term} ${term.definition}`}
+                    data-jobs={term.linkedJobsSlug || ''}
+                    data-salaries={term.linkedSalariesSlug || ''}
                     className="ledger-card p-6 flex flex-col justify-between"
                   >
                     <div>

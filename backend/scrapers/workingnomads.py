@@ -1,20 +1,21 @@
+from logic.job_identity import extract_language_and_visa, is_recent_pubdate
+from logic.scraper_http import ScraperHttpClient
 from logic.ssrf import safe_http_get
-from logic.tdm import DEFAULT_USER_AGENT, is_scraping_allowed, truncate_snippet
+from logic.tdm import DEFAULT_USER_AGENT, format_source_snippet, is_scraping_allowed
+
+_HTTP_CLIENT = ScraperHttpClient("workingnomads", timeout=(5, 20))
 
 def get_workingnomads_jobs():
     print("🐫 Cruzando el desierto con WorkingNomads (Europa/España)...")
 
     url = "https://www.workingnomads.com/api/exposed_jobs"
-    headers = {
-        'User-Agent': DEFAULT_USER_AGENT
-    }
 
     if not is_scraping_allowed(url):
         print("⛔ WorkingNomads bloqueado por política TDM/robots.txt.")
         return []
 
     try:
-        response = safe_http_get(url, headers=headers, timeout=(5, 20))
+        response = _HTTP_CLIENT.get(url, http_get=safe_http_get)
         if not is_scraping_allowed(url, response.headers):
             print("⛔ WorkingNomads reserva derechos TDM/X-Robots-Tag en cabeceras.")
             return []
@@ -45,8 +46,16 @@ def get_workingnomads_jobs():
                 if not url_source:
                     continue
 
+                if not is_recent_pubdate(item.get('pub_date'), max_days=30):
+                    continue
+
                 description_raw = item.get('description', '') or ''
-                description_snippet = truncate_snippet(description_raw, 200)
+                eng_level, visa_flag = extract_language_and_visa(title, description_raw)
+                description_snippet = format_source_snippet(
+                    'workingnomads',
+                    description_raw,
+                    f"Vacante remota para Europa/España en {company}.",
+                )
 
                 location_display = "Europa / España"
                 if any(w in loc_lower for w in ['spain', 'españa', 'madrid', 'barcelona']):
@@ -59,6 +68,9 @@ def get_workingnomads_jobs():
                     'salary': 'Consultar',
                     'description_snippet': description_snippet,  # clave unificada
                     'url_source': url_source,                    # clave unificada
+                    'english_level': eng_level,
+                    'visa_sponsorship': visa_flag,
+                    'source_key': 'workingnomads',
                 })
 
             except Exception:

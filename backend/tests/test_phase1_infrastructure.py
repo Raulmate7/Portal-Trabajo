@@ -72,6 +72,12 @@ class TestPhase1Infrastructure(unittest.TestCase):
         for col in expected_blog_cols:
             self.assertIn(f"ALTER TABLE blog_posts ADD COLUMN {col}", ddl_blob)
 
+        self.assertIn("referred_by", ddl_blob)
+        self.assertIn("CREATE TABLE IF NOT EXISTS job_reactions", ddl_blob)
+        self.assertIn("google_indexed_at", ddl_blob)
+        self.assertIn("idx_subscribers_referred_by", ddl_blob)
+        self.assertIn("v_ai_jobs_market_30d", ddl_blob)
+
         seeded_keys = [
             params[0]
             for sql, params in executed_sql

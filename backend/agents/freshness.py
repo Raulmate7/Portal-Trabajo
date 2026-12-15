@@ -9,20 +9,36 @@ import time
 from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 import httpx
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
 from agents.db import build_agent_database_url, record_agent_event
 from agents.scout import trigger_internal_revalidate
+from logic.privacy import DEFAULT_USER_AGENT
 from logic.slug import get_job_slug
 from logic.ssrf import async_safe_http_get, async_safe_http_head, is_safe_public_url
 
-
+MADRID_TZ = ZoneInfo("Europe/Madrid")
 DEFAULT_CHECK_BATCH = 250
 MAX_CONCURRENT_CHECKS = 5
 PER_DOMAIN_MIN_DELAY_SEC = 0.5
-BOT_UA = "PortalTrabajoIT-Bot/1.0 (+https://portalempleoit.com/bot)"
+BOT_UA = DEFAULT_USER_AGENT
+_SOFT_404_RE = re.compile(
+    r"\b(?:job\s+(?:not\s+found|expired|closed|removed|no\s+longer\s+available)|"
+    r"position\s+(?:closed|filled)|this\s+job\s+is\s+no\s+longer|"
+    r"oferta\s+(?:cerrada|expirada|no\s+disponible|eliminada)|puesto\s+cubierto)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_soft_404_response(resp: Any) -> bool:
+    final_url = str(getattr(resp, "url", "") or "").lower()
+    if any(tok in final_url for tok in ("/404", "not-found", "job-expired", "oferta-cerrada")):
+        return True
+    txt = str(getattr(resp, "text", "") or "")[:4096]
+    return bool(txt and _SOFT_404_RE.search(txt))
 
 
 async def check_single_url_status(
@@ -30,10 +46,11 @@ async def check_single_url_status(
     url: str,
     domain_locks: dict[str, asyncio.Lock],
     domain_last_ts: dict[str, float],
+    sem: asyncio.Semaphore | None = None,
 ) -> str:
-    """Verifica el estado HTTP de una URL externa respetando anti-SSRF y rate-limit por dominio.
+    """Verifica el estado HTTP de una URL externa respetando anti-SSRF y rate-limit por dominio sin retener el semáforo global.
 
-    Retorna: 'alive' | 'dead' (404/410) | 'unknown' (timeout/red/rate-limit).
+    Retorna: 'alive' | 'dead' | 'dead_soft_404' | 'unknown'.
     """
     if not is_safe_public_url(url, resolve_dns=True):
         return "unknown"
@@ -46,27 +63,35 @@ async def check_single_url_status(
             await asyncio.sleep(PER_DOMAIN_MIN_DELAY_SEC - elapsed)
         domain_last_ts[domain] = time.monotonic()
 
-    try:
-        resp = await async_safe_http_head(client, url, headers={"User-Agent": BOT_UA}, max_redirects=3)
-        if resp.status_code in (404, 410):
-            return "dead"
-        if resp.status_code in (403, 405, 501):
-            get_resp = await async_safe_http_get(
-                client,
-                url,
-                headers={"User-Agent": BOT_UA, "Range": "bytes=0-4095"},
-                max_redirects=3,
-            )
-            if get_resp.status_code in (404, 410):
+    async def _probe() -> str:
+        try:
+            resp = await async_safe_http_head(client, url, headers={"User-Agent": DEFAULT_USER_AGENT}, max_redirects=3)
+            if resp.status_code in (404, 410):
                 return "dead"
-            if 200 <= get_resp.status_code < 400:
+            if resp.status_code in (403, 405, 501):
+                get_resp = await async_safe_http_get(
+                    client,
+                    url,
+                    headers={"User-Agent": DEFAULT_USER_AGENT, "Range": "bytes=0-4095"},
+                    max_redirects=3,
+                )
+                if get_resp.status_code in (404, 410):
+                    return "dead"
+                if 200 <= get_resp.status_code < 400:
+                    return "dead_soft_404" if _is_soft_404_response(get_resp) else "alive"
+                return "unknown"
+            if 200 <= resp.status_code < 400:
+                if _is_soft_404_response(resp):
+                    return "dead_soft_404"
                 return "alive"
             return "unknown"
-        if 200 <= resp.status_code < 400:
-            return "alive"
-        return "unknown"
-    except Exception:
-        return "unknown"
+        except Exception:
+            return "unknown"
+
+    if sem is not None:
+        async with sem:
+            return await _probe()
+    return await _probe()
 
 
 async def verify_urls_batch(rows: list[tuple[str, str]]) -> dict[str, str]:
@@ -82,8 +107,7 @@ async def verify_urls_batch(rows: list[tuple[str, str]]) -> dict[str, str]:
     async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=False) as client:
 
         async def _worker(job_id: str, url: str) -> None:
-            async with sem:
-                results[job_id] = await check_single_url_status(client, url, domain_locks, domain_last_ts)
+            results[job_id] = await check_single_url_status(client, url, domain_locks, domain_last_ts, sem=sem)
 
         await asyncio.gather(*(_worker(str(jid), str(u)) for jid, u in rows))
 
@@ -121,7 +145,8 @@ class FreshnessAgent(BaseAgentRunner):
             )
 
             # 2. Expirar ofertas activas > 45 días en lotes paginados para evitar cola atrasada (AGT-010)
-            expiration_limit = datetime.now() - timedelta(days=45)
+            now_madrid = datetime.now(MADRID_TZ).replace(tzinfo=None)
+            expiration_limit = now_madrid - timedelta(days=45)
             frontend_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
             expired_urls: list[str] = []
             while True:
@@ -184,9 +209,12 @@ class FreshnessAgent(BaseAgentRunner):
             to_check = [(str(r[0]), str(r[1])) for r in cur.fetchall()]
 
         if to_check:
+            context.touch_lock()
             checked_urls = len(to_check)
             outcomes = asyncio.run(verify_urls_batch(to_check))
-            dead_ids = [jid for jid, st in outcomes.items() if st == "dead"]
+            dead_http_ids = [jid for jid, st in outcomes.items() if st == "dead"]
+            dead_soft_ids = [jid for jid, st in outcomes.items() if st == "dead_soft_404"]
+            dead_ids = dead_http_ids + dead_soft_ids
             alive_ids = [jid for jid, st in outcomes.items() if st == "alive"]
             unknown_ids = [jid for jid, st in outcomes.items() if st == "unknown"]
 
@@ -203,8 +231,8 @@ class FreshnessAgent(BaseAgentRunner):
                         f"UPDATE jobs SET last_link_check_at = NOW() WHERE id IN ({ph})",
                         tuple(unknown_ids),
                     )
-                if dead_ids:
-                    ph = ", ".join(["%s"] * len(dead_ids))
+                if dead_http_ids:
+                    ph = ", ".join(["%s"] * len(dead_http_ids))
                     cur.execute(
                         f"""
                         UPDATE jobs
@@ -212,7 +240,7 @@ class FreshnessAgent(BaseAgentRunner):
                             last_link_check_at = NOW()
                         WHERE id IN ({ph})
                         """,
-                        tuple(dead_ids),
+                        tuple(dead_http_ids),
                     )
                     # Regla estricta de 2 fallos consecutivos 404/410 -> inactiva
                     cur.execute(
@@ -223,13 +251,37 @@ class FreshnessAgent(BaseAgentRunner):
                             archived_reason = 'dead_link_2x_404'
                         WHERE id IN ({ph}) AND link_fail_count >= 2
                         """,
-                        tuple(dead_ids),
+                        tuple(dead_http_ids),
                     )
-                    deactivated_dead = cur.rowcount or 0
+                    deactivated_dead += cur.rowcount or 0
+                if dead_soft_ids:
+                    ph = ", ".join(["%s"] * len(dead_soft_ids))
+                    cur.execute(
+                        f"""
+                        UPDATE jobs
+                        SET link_fail_count = link_fail_count + 1,
+                            last_link_check_at = NOW()
+                        WHERE id IN ({ph})
+                        """,
+                        tuple(dead_soft_ids),
+                    )
+                    cur.execute(
+                        f"""
+                        UPDATE jobs
+                        SET is_active = 0,
+                            expired_at = COALESCE(expired_at, NOW()),
+                            archived_reason = 'dead_soft_404'
+                        WHERE id IN ({ph}) AND link_fail_count >= 2
+                        """,
+                        tuple(dead_soft_ids),
+                    )
+                    deactivated_dead += cur.rowcount or 0
 
         # 4. Tombstones (301/410) y purga por ciclo de vida (+30d / +40d guardadas) y borradores >48h
+        context.touch_lock()
         with conn.cursor() as cur:
-            abandoned_limit = datetime.now() - timedelta(hours=48)
+            now_local = datetime.now(MADRID_TZ).replace(tzinfo=None)
+            abandoned_limit = now_local - timedelta(hours=48)
             cur.execute(
                 """
                 DELETE FROM jobs
@@ -343,7 +395,7 @@ class FreshnessAgent(BaseAgentRunner):
             purged_total += cur.rowcount or 0
 
         # 5. Ciclo semanal RGPD (domingos o disparo manual)
-        if datetime.now().weekday() == 6 or context.trigger_type in ("manual_admin", "manual_telegram"):
+        if datetime.now(MADRID_TZ).weekday() == 6 or context.trigger_type in ("manual_admin", "manual_telegram"):
             try:
                 import cleanup_retention
 

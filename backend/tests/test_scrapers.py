@@ -268,5 +268,33 @@ class TestScrapers(unittest.TestCase):
         # Caracteres de control CRLF
         self.assertFalse(is_safe_scraper_url('https://company.com/job\r\nLocation:evil.com'))
 
+    @patch('logic.scraper_http.time.sleep')
+    def test_scraper_http_client_retries_429_and_503_then_200(self, _mock_sleep):
+        from scrapers import remotive, remoteok
+        remotive._HTTP_CLIENT.consecutive_failures = 0
+        remotive._HTTP_CLIENT.circuit_open_until = 0.0
+
+        r429 = MagicMock(status_code=429, headers={})
+        r503 = MagicMock(status_code=503, headers={})
+        r200 = MagicMock(status_code=200, headers={})
+        r200.json.return_value = {"jobs": []}
+
+        with patch('scrapers.remotive.is_scraping_allowed', return_value=True), \
+             patch('scrapers.remotive.safe_http_get', side_effect=[r429, r503, r200]) as mock_get:
+            jobs = get_remotive_jobs()
+        self.assertEqual(jobs, [])
+        self.assertEqual(mock_get.call_count, 3)
+
+        # Propagar circuit_open en RemoteOK como status="error"
+        remoteok._HTTP_CLIENT.circuit_open_until = 9999999999.0
+        try:
+            with patch('scrapers.remoteok.is_scraping_allowed', return_value=True):
+                rep = remoteok.get_remoteok_jobs_report()
+            self.assertEqual(rep['status'], 'error')
+            self.assertIn('Circuit breaker', rep['error'] or '')
+        finally:
+            remoteok._HTTP_CLIENT.circuit_open_until = 0.0
+            remoteok._HTTP_CLIENT.consecutive_failures = 0
+
 if __name__ == '__main__':
     unittest.main()

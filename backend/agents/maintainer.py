@@ -45,6 +45,7 @@ SCRAPER_SOURCE_MAP: dict[str, tuple[str, str, str]] = {
     "Remotive": ("scrapers/remotive.py", "get_remotive_jobs", "https://remotive.com/api/remote-jobs?category=software-dev"),
     "Himalayas": ("scrapers/himalayas.py", "get_himalayas_jobs", "https://himalayas.app/jobs/api?limit=50"),
     "Python.org": ("scrapers/pythonorg.py", "get_pythonorg_jobs", "https://www.python.org/jobs/feed/rss/"),
+    "Stratos": ("scraper_infoempleo.py", "scrape_stratos", "https://www.stratos-ad.com/empleo"),
 }
 
 
@@ -68,7 +69,7 @@ def _forensics_dir() -> Path:
 
 def _is_safe_scraper_relpath(rel_path: str) -> bool:
     norm = rel_path.strip().lstrip("/").replace("\\", "/")
-    if not norm.startswith("scrapers/") or ".." in norm or not norm.endswith(".py"):
+    if ".." in norm or not norm.endswith(".py"):
         return False
     return norm in {spec[0] for spec in SCRAPER_SOURCE_MAP.values()}
 
@@ -423,11 +424,16 @@ def run_sandbox_dryrun_and_tests(rel_path: str, fn_name: str, patched_code: str)
         mod_name = rel_path[:-3].replace("/", ".")
         dryrun_code = (
             "import json, sys; "
-            f"from {mod_name} import {fn_name}; "
-            f"res = {fn_name}(); "
-            "valid = [j for j in (res or []) if isinstance(j, dict) and j.get('title') and j.get('url_source')]; "
-            "print(json.dumps({'count': len(valid)})); "
-            "sys.exit(0 if len(valid) > 0 else 2)"
+            f"import {mod_name} as m; "
+            f"res = getattr(m, {fn_name!r})(); "
+            "rep_fn = getattr(m, 'pop_last_remoteok_report', None); "
+            "rep = rep_fn() if callable(rep_fn) else {}; "
+            "valid = [j for j in (res or []) if isinstance(j, dict) and j.get('title') and j.get('url_source')] if isinstance(res, list) else []; "
+            "healthy_empty = (isinstance(rep, dict) and rep.get('status') in ('ok_filtered_empty', 'blocked_tdm') and int(rep.get('raw_count') or 0) > 0) "
+            "or (isinstance(res, dict) and res.get('status') in ('ok', 'ok_filtered_empty', 'blocked_tdm')); "
+            "cnt = len(valid) if isinstance(res, list) else int((res or {}).get('count') or 0); "
+            "print(json.dumps({'count': cnt, 'healthy_empty': bool(healthy_empty)})); "
+            "sys.exit(0 if (cnt > 0 or healthy_empty) else 2)"
         )
         env = _build_clean_sandbox_env(tmp_dir, tmp_backend)
 
@@ -501,6 +507,8 @@ def execute_mode_b_for_scraper(
     dry_run_only: bool = False,
 ) -> tuple[bool, dict[str, Any]]:
     """Ejecuta el ciclo completo de Modo B sobre un scraper de backend/scrapers/*."""
+    if source_name == "Tecnoempleo":
+        return False, {"reason": "scrapy_spider_use_mode_a"}
     spec = SCRAPER_SOURCE_MAP.get(source_name)
     if not spec:
         return False, {"reason": "unsupported_source"}

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import stripe from '@/lib/stripe';
+import pool from '@/lib/db';
+import { getJobSlug } from '@/lib/slug';
 import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -22,12 +24,39 @@ export async function GET(request: NextRequest) {
   try {
     const session = await stripe.checkout.sessions.retrieve(sessionId);
     const paid = session.payment_status === 'paid';
+    const resolvedJobId = session.metadata?.jobId || session.metadata?.job_id || null;
+    let jobSlug: string | null = null;
+
+    if (paid && resolvedJobId) {
+      const client = await pool.connect();
+      try {
+        const res = await client.query(
+          'SELECT id, title, title_es, location, company, is_active FROM jobs WHERE id = $1 LIMIT 1',
+          [resolvedJobId]
+        );
+        const row = res.rows?.[0];
+        if (row && row.is_active) {
+          jobSlug = getJobSlug({
+            id: row.id,
+            title: row.title,
+            title_es: row.title_es,
+            location: row.location,
+            company: row.company,
+          });
+        }
+      } catch {
+      } finally {
+        client.release();
+      }
+    }
+
     return NextResponse.json(
       {
         paid,
         status: session.payment_status,
         plan: session.metadata?.plan || null,
-        jobId: session.metadata?.job_id || null,
+        jobId: resolvedJobId,
+        jobSlug,
       },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );

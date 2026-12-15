@@ -1,8 +1,9 @@
+import crypto from 'crypto';
 import pool from '@/lib/db';
 import { NextRequest, NextResponse } from 'next/server';
 import { execLocalRedisCommands, trackClickLimiter, getClientIp } from '@/lib/rate-limit';
 import { isSafePublicUrl } from '@/lib/urlSafety';
-import { verifyOpaqueTrackingToken, verifyTrackingSignature } from '@/lib/trackingAuth';
+import { isDuplicateTrackingEvent, verifyOpaqueTrackingToken, verifyTrackingSignature } from '@/lib/trackingAuth';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,11 +20,12 @@ function cleanupRecentClicks() {
 }
 
 async function isDuplicateClick(dedupKey: string): Promise<boolean> {
+  const hashedKey = crypto.createHash('sha256').update(dedupKey).digest('hex');
   const redisUrl = process.env.REDIS_URL;
   if (redisUrl) {
     try {
       const res = await execLocalRedisCommands(redisUrl, [
-        ['SET', `email_click:dedup:${dedupKey}`, '1', 'EX', '10', 'NX'],
+        ['SET', `email_click:dedup:${hashedKey}`, '1', 'EX', '10', 'NX'],
       ]);
       if (res && res[0] === null) return true;
       if (res && res[0] === 'OK') return false;
@@ -32,11 +34,11 @@ async function isDuplicateClick(dedupKey: string): Promise<boolean> {
     }
   }
   const now = Date.now();
-  const lastClickTime = recentClicks.get(dedupKey);
+  const lastClickTime = recentClicks.get(hashedKey);
   if (lastClickTime && now - lastClickTime <= 10000) {
     return true;
   }
-  recentClicks.set(dedupKey, now);
+  recentClicks.set(hashedKey, now);
   if (recentClicks.size > 2000) {
     cleanupRecentClicks();
   }
@@ -164,17 +166,18 @@ export async function GET(request: NextRequest) {
   const cleanEmail = rawEmail.trim().toLowerCase();
   const cleanCampaign = rawCampaign.trim();
 
+  const trackingDisabled = process.env.DISABLE_INDIVIDUAL_EMAIL_TRACKING === 'true';
   const dntOrGpc = request.headers.get('dnt') === '1' || request.headers.get('sec-gpc') === '1';
 
   // 2. Validación estricta de parámetros + firma HMAC obligatoria (SEC-042, ADM-019)
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) && cleanEmail.length <= 255;
   const isCampaignValid = /^[a-zA-Z0-9\-_:]{1,60}$/.test(cleanCampaign);
-  const isTargetUrlSafe = targetUrl.length <= 500;
+  const isTargetUrlSafe = targetUrl.length <= 1000;
 
-  if (!dntOrGpc && isAuthorized && isEmailValid && isCampaignValid && isTargetUrlSafe) {
+  if (!trackingDisabled && !dntOrGpc && isAuthorized && isEmailValid && isCampaignValid && isTargetUrlSafe) {
     // 3. Deduplicación distribuida (Redis + RAM fallback) para evitar múltiples filas en < 10 segundos
     const dedupKey = `${cleanEmail}:${cleanCampaign}:${targetUrl.slice(0, 80)}`;
-    if (!(await isDuplicateClick(dedupKey))) {
+    if (!(await isDuplicateTrackingEvent('click', dedupKey, 10))) {
       const client = await pool.connect();
       try {
         await client.query(

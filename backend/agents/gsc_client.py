@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import time
@@ -19,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import padding
 
 GSC_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly"
 TOKEN_URI = "https://oauth2.googleapis.com/token"
+_TOKEN_CACHE: dict[str, tuple[str, float]] = {}
 
 
 @dataclass
@@ -107,60 +109,79 @@ def fetch_gsc_editorial_metrics(days: int = 28) -> Optional[dict[str, GscPageMet
     end_dt = date.today()
     start_dt = end_dt - timedelta(days=max(1, days))
 
-    assertion = _build_signed_jwt(creds)
-    token_resp = httpx.post(
-        TOKEN_URI,
-        data={
-            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
-            "assertion": assertion,
-        },
-        timeout=15.0,
-    )
-    token_resp.raise_for_status()
-    access_token = token_resp.json()["access_token"]
-
-    payload = {
-        "startDate": start_dt.isoformat(),
-        "endDate": end_dt.isoformat(),
-        "dimensions": ["page"],
-        "rowLimit": 2000,
-        "dimensionFilterGroups": [
-            {
-                "groupType": "and",
-                "filters": [
-                    {
-                        "dimension": "page",
-                        "operator": "includingRegex",
-                        "expression": "/(blog|noticias)/[^/?#]+",
-                    }
-                ],
-            }
-        ],
-    }
+    cred_fp = hashlib.sha256(
+        f"{creds.get('client_email', '')}:{creds.get('private_key', '')}".encode("utf-8")
+    ).hexdigest()[:16]
+    cached_tok = _TOKEN_CACHE.get(cred_fp)
+    if cached_tok and cached_tok[1] > time.time() + 60:
+        access_token = cached_tok[0]
+    else:
+        assertion = _build_signed_jwt(creds)
+        token_resp = httpx.post(
+            TOKEN_URI,
+            data={
+                "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                "assertion": assertion,
+            },
+            timeout=15.0,
+        )
+        token_resp.raise_for_status()
+        access_token = token_resp.json()["access_token"]
+        _TOKEN_CACHE[cred_fp] = (access_token, time.time() + 3000)
 
     rows: list[dict[str, Any]] = []
     any_success = False
     last_error: Optional[Exception] = None
+    row_limit = 2000
 
     for candidate in _candidate_site_urls(os.getenv("GSC_SITE_URL", "https://portalempleoit.com/")):
         encoded_site = quote(candidate, safe="")
         query_url = f"https://www.googleapis.com/webmasters/v3/sites/{encoded_site}/searchAnalytics/query"
-        gsc_resp = httpx.post(
-            query_url,
-            headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
-            json=payload,
-            timeout=25.0,
-        )
-        if gsc_resp.status_code in (403, 404):
-            try:
-                gsc_resp.raise_for_status()
-            except Exception as exc:
-                last_error = exc
-            continue
-        gsc_resp.raise_for_status()
-        any_success = True
-        rows = gsc_resp.json().get("rows") or []
-        if rows:
+        candidate_rows: list[dict[str, Any]] = []
+        candidate_failed = False
+
+        for page_idx in range(5):
+            payload = {
+                "startDate": start_dt.isoformat(),
+                "endDate": end_dt.isoformat(),
+                "dimensions": ["page"],
+                "rowLimit": row_limit,
+                "startRow": page_idx * row_limit,
+                "dimensionFilterGroups": [
+                    {
+                        "groupType": "and",
+                        "filters": [
+                            {
+                                "dimension": "page",
+                                "operator": "includingRegex",
+                                "expression": "/(blog|noticias)/[^/?#]+",
+                            }
+                        ],
+                    }
+                ],
+            }
+            gsc_resp = httpx.post(
+                query_url,
+                headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
+                json=payload,
+                timeout=25.0,
+            )
+            if gsc_resp.status_code in (403, 404) and page_idx == 0:
+                try:
+                    gsc_resp.raise_for_status()
+                except Exception as exc:
+                    last_error = exc
+                candidate_failed = True
+                break
+            gsc_resp.raise_for_status()
+            any_success = True
+            page_rows = gsc_resp.json().get("rows") or []
+            candidate_rows.extend(page_rows)
+            if len(page_rows) < row_limit:
+                break
+
+        if not candidate_failed and candidate_rows:
+            rows = candidate_rows
             break
 
     if not any_success and last_error is not None:

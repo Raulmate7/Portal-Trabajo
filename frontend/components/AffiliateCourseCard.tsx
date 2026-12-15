@@ -1,46 +1,47 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { sendSafeGAEvent, hasAnalyticsConsent } from '@/lib/analytics';
+import { sendSafeGAEvent, hasAnalyticsConsent, trackPortalMetric } from '@/lib/analytics';
+import { getUdemyUrl } from '@/lib/affiliates';
 
-const UDEMY_BASE_URL = process.env.NEXT_PUBLIC_UDEMY_AFFILIATE_URL || 'https://trk.udemy.com/9VMAEj';
-const udemyLink = (targetUrl: string) => `${UDEMY_BASE_URL}?ulp=${encodeURIComponent(targetUrl)}`;
+const udemyLink = (targetUrl: string, techKey: string) =>
+  getUdemyUrl(targetUrl, `course_card_${techKey}`, `course_card_${techKey}`);
 
 const TECH_COURSES: Record<string, { title: string; desc: string; url: string }> = {
   'react': {
     title: 'React - La Guía Completa (Hooks, Next.js, Redux)',
     desc: 'Domina la librería de frontend más popular del mundo de cero a experto con proyectos reales.',
-    url: udemyLink('https://www.udemy.com/courses/search/?q=react%20completo')
+    url: udemyLink('https://www.udemy.com/courses/search/?q=react%20completo', 'react')
   },
   'node': {
     title: 'Node: De cero a experto (Backend y APIs REST/GraphQL)',
     desc: 'Aprende a construir backends escalables, seguros y rápidos usando Node.js, Express y bases de datos.',
-    url: udemyLink('https://www.udemy.com/courses/search/?q=node%20de%20cero%20a%20experto')
+    url: udemyLink('https://www.udemy.com/courses/search/?q=node%20de%20cero%20a%20experto', 'node')
   },
   'python': {
     title: 'Python Total - Programación Avanzada y Data Science',
     desc: 'Aprende Python desde las bases hasta Inteligencia Artificial, análisis de datos y web scraping.',
-    url: udemyLink('https://www.udemy.com/courses/search/?q=python%20total')
+    url: udemyLink('https://www.udemy.com/courses/search/?q=python%20total', 'python')
   },
   'java': {
     title: 'Universidad Java - De Cero a Master (JDK, Spring Boot)',
     desc: 'Conviértete en desarrollador Java e ingresa en el mercado enterprise dominando Spring Boot y microservicios.',
-    url: udemyLink('https://www.udemy.com/courses/search/?q=java%20spring%20boot')
+    url: udemyLink('https://www.udemy.com/courses/search/?q=java%20spring%20boot', 'java')
   },
   'typescript': {
     title: 'TypeScript Guía Completa - Tipado Seguro para JavaScript',
     desc: 'Aprende TypeScript a fondo e intégralo en tus proyectos de Angular, React o Node para escribir código profesional.',
-    url: udemyLink('https://www.udemy.com/courses/search/?q=typescript%20completo')
+    url: udemyLink('https://www.udemy.com/courses/search/?q=typescript%20completo', 'typescript')
   },
   'aws': {
     title: 'AWS Certified Solutions Architect - Prep. Examen Oficial',
     desc: 'Certifícate y aprende a diseñar arquitecturas tolerantes a fallos y altamente escalables en AWS.',
-    url: udemyLink('https://www.udemy.com/courses/search/?q=aws%20architect')
+    url: udemyLink('https://www.udemy.com/courses/search/?q=aws%20architect', 'aws')
   },
   'docker': {
     title: 'Docker y Kubernetes de cero a experto en DevOps',
     desc: 'Domina los contenedores y su orquestación a nivel profesional en producción.',
-    url: udemyLink('https://www.udemy.com/courses/search/?q=docker%20kubernetes')
+    url: udemyLink('https://www.udemy.com/courses/search/?q=docker%20kubernetes', 'docker')
   }
 };
 
@@ -52,7 +53,7 @@ export default function AffiliateCourseCard({ technology }: { technology: string
   const course = TECH_COURSES[techLower] || {
     title: `Curso de ${technology} Profesional y Certificaciones`,
     desc: `Actualiza tu stack de programación y certifícate en ${technology} con los mejores instructores calificados.`,
-    url: udemyLink(`https://www.udemy.com/courses/search/?q=${encodeURIComponent(techLower)}`)
+    url: udemyLink(`https://www.udemy.com/courses/search/?q=${encodeURIComponent(techLower)}`, techLower || 'tech')
   };
 
   useEffect(() => {
@@ -72,7 +73,10 @@ export default function AffiliateCourseCard({ technology }: { technology: string
   }, []);
 
   const handleCtaClick = () => {
-    // Evento seguro de GA4 para medir rendimiento del test A/B sólo con consentimiento previo
+    trackPortalMetric({
+      eventType: 'cta_click',
+      entitySlug: `affiliate:udemy:${techLower || 'general'}_${ctaVariant}`.slice(0, 180),
+    });
     sendSafeGAEvent({ 
       event: 'affiliate_click', 
       value: `Udemy_${techLower}_variant_${ctaVariant}`

@@ -6,6 +6,7 @@ import { CERTIFICATIONS } from '@/lib/certificaciones';
 import { INTERVIEW_TECHS } from '@/lib/entrevistas';
 import { ALL_COMPARE_SLUGS } from '@/lib/comparar';
 import { BASE_URL, buildUrlSetXml, SitemapUrlEntry, STRUCTURAL_FALLBACK_DATE, xmlResponse } from '@/lib/sitemaps';
+import { NEWSLETTER_EDITIONS } from '@/lib/newsletter-archive';
 
 export const revalidate = 14400; // 4h
 
@@ -66,7 +67,6 @@ const STATIC_EDITORIAL_PATHS = [
   '/publicar-oferta',
   '/precios',
   '/publicidad',
-  '/afiliados-empresa',
   '/newsletter',
   '/newsletter/archivo',
   '/herramientas/widget-empleo',
@@ -124,20 +124,31 @@ export async function GET() {
       changeFrequency: 'monthly' as const,
       priority: 0.7,
     })),
+    ...NEWSLETTER_EDITIONS.map((ed) => ({
+      url: `${BASE_URL}/newsletter/archivo/${ed.slug}`,
+      lastModified: ed.date ? new Date(ed.date) : STRUCTURAL_FALLBACK_DATE,
+      changeFrequency: 'monthly' as const,
+      priority: 0.65,
+    })),
   ];
 
+  const seen = new Set(entries.map((e) => e.url));
   const posts = await getBlogPosts();
   for (const post of posts) {
     const seg = post.slug.startsWith('tendencias-') ? 'noticias' : 'blog';
-    entries.push({
-      url: `${BASE_URL}/${seg}/${post.slug}`,
-      lastModified: post.date ? new Date(post.date) : STRUCTURAL_FALLBACK_DATE,
-      changeFrequency: 'monthly',
-      priority: 0.7,
-    });
+    const postUrl = `${BASE_URL}/${seg}/${post.slug}`;
+    if (!seen.has(postUrl)) {
+      seen.add(postUrl);
+      entries.push({
+        url: postUrl,
+        lastModified: post.date ? new Date(post.date) : STRUCTURAL_FALLBACK_DATE,
+        changeFrequency: 'monthly',
+        priority: 0.7,
+      });
+    }
   }
 
-  // Asegurar noticias en BD si las hay fuera de getBlogPosts
+  // Asegurar noticias en BD si las hay fuera de getBlogPosts (excluyendo tombstones)
   const client = await pool.connect();
   try {
     const newsRes = await client.query(
@@ -145,11 +156,10 @@ export async function GET() {
        FROM blog_posts bp
        LEFT JOIN blog_tombstones bt ON bt.slug COLLATE utf8mb4_unicode_ci = bp.slug COLLATE utf8mb4_unicode_ci
        WHERE bt.slug IS NULL
-         AND (bp.slug LIKE 'tendencias-%' OR bp.author = 'Sistema de Tendencias IT')
+         AND (bp.slug LIKE 'tendencias-%' OR bp.post_type = 'news' OR bp.author = 'Sistema de Tendencias IT')
        ORDER BY bp.date DESC
        LIMIT 500`
     );
-    const seen = new Set(entries.map((e) => e.url));
     for (const row of newsRes.rows || []) {
       const url = `${BASE_URL}/noticias/${row.slug}`;
       if (!seen.has(url)) {

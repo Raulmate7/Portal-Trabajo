@@ -1,20 +1,22 @@
 import defusedxml.ElementTree as ET
 from logic.classifier import is_eligible_eu_location
+from logic.job_identity import extract_language_and_visa, is_recent_pubdate
+from logic.scraper_http import ScraperHttpClient
 from logic.ssrf import safe_http_get
-from logic.tdm import DEFAULT_USER_AGENT, is_scraping_allowed, truncate_snippet
+from logic.tdm import DEFAULT_USER_AGENT, format_source_snippet, is_scraping_allowed
+
+_HTTP_CLIENT = ScraperHttpClient("pythonorg", timeout=(5, 15))
 
 def get_pythonorg_jobs():
     print("🐍 Conectando con Python.org Jobs RSS...")
     url = "https://www.python.org/jobs/feed/rss/"
-
-    headers = {'User-Agent': DEFAULT_USER_AGENT}
 
     if not is_scraping_allowed(url):
         print("⛔ Python.org Jobs bloqueado por política TDM/robots.txt.")
         return []
 
     try:
-        response = safe_http_get(url, headers=headers, timeout=(5, 15))
+        response = _HTTP_CLIENT.get(url, http_get=safe_http_get)
         if not is_scraping_allowed(url, response.headers):
             print("⛔ Python.org Jobs reserva derechos TDM/X-Robots-Tag en cabeceras.")
             return []
@@ -45,6 +47,9 @@ def get_pythonorg_jobs():
                     job_title = title_raw
 
                 url_source = item.find('link').text or ''
+                pub_el = item.find('pubDate')
+                if pub_el is not None and not is_recent_pubdate(pub_el.text, max_days=30):
+                    continue
 
                 # Parsear Ubicación e HTML de Descripción
                 desc_raw = item.find('description').text or ''
@@ -62,14 +67,12 @@ def get_pythonorg_jobs():
                 if not is_eligible_eu_location(location, job_title, description_html):
                     continue
 
-                # Limpieza de HTML para el Snippet (BACK-008)
-                if description_html:
-                    snippet = truncate_snippet(description_html, 200)
-                else:
-                    snippet = "Oferta de empleo para desarrolladores Python."
-
-                # Agregar prefijo de Fuente para el frontend
-                description_snippet = f"[Fuente: Python.org] {snippet}"
+                eng_level, visa_flag = extract_language_and_visa(job_title, description_html)
+                description_snippet = format_source_snippet(
+                    'pythonorg',
+                    description_html,
+                    "Oferta de empleo para desarrolladores Python.",
+                )
 
                 if not job_title or not url_source:
                     continue
@@ -81,6 +84,9 @@ def get_pythonorg_jobs():
                     'salary': 'Ver en oferta',
                     'description_snippet': description_snippet,
                     'url_source': url_source,
+                    'english_level': eng_level,
+                    'visa_sponsorship': visa_flag,
+                    'source_key': 'pythonorg',
                 })
             except Exception as e:
                 print(f"⚠️ Error procesando oferta individual de Python.org: {e}")

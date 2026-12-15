@@ -1,32 +1,20 @@
 import os
-import smtplib
 import psycopg2
 import html
-import hmac
-import hashlib
 import urllib.parse
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
+from logic.classifier import build_keyword_sql_filter
 from logic.slug import get_job_slug
 from logic.privacy import mask_email
-from logic.legal import build_unsubscribe_headers, get_legal_footer_identity
+from logic.legal import generate_unsubscribe_link
+from logic.email_renderer import render_email_html
 from logic.email_transport import EmailTransportClient
 from logic.tracking import build_track_click_url, build_track_open_url
 
 load_dotenv()
 
 BASE_URL = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
-EMAIL_USER = os.getenv("EMAIL_USER")
-EMAIL_PASSWORD = os.getenv("EMAIL_PASSWORD")
-
-def generate_unsubscribe_link(email: str) -> str:
-    secret = os.getenv("UNSUBSCRIBE_SECRET") or os.getenv("CRON_SECRET")
-    if not secret:
-        raise ValueError("❌ Error crítico: Ni UNSUBSCRIBE_SECRET ni CRON_SECRET están definidos en el entorno.")
-    token = hmac.new(secret.encode(), email.strip().lower().encode(), hashlib.sha256).hexdigest()
-    return f"{BASE_URL}/api/unsubscribe?email={urllib.parse.quote(email.strip().lower())}&token={token}"
 
 def get_custom_udemy_link(tech_keywords):
     base_udemy = "https://trk.udemy.com/9VMAEj"
@@ -51,12 +39,11 @@ def get_onboarding_jobs(cur, tech_keywords):
     sql = "SELECT id, title, company, location, salary, category, title_es FROM jobs WHERE is_active = TRUE"
     
     if tech_keywords and tech_keywords.strip():
-        wildcard_values = {"todas", "all", "cualquiera"}
-        keywords = [k.strip() for k in tech_keywords.split(',') if k.strip() and k.strip().lower() not in wildcard_values]
-        if keywords:
-            keyword_conditions = " OR ".join(["title ILIKE %s" for _ in keywords])
-            sql += f" AND ({keyword_conditions})"
-            params.extend([f"%{kw}%" for kw in keywords])
+        keywords = [k.strip() for k in tech_keywords.split(',') if k.strip()]
+        kw_sql, kw_params = build_keyword_sql_filter(keywords, operator="OR")
+        if kw_sql:
+            sql += f" AND {kw_sql}"
+            params.extend(kw_params)
             
     sql += " ORDER BY created_at DESC LIMIT 3"
     
@@ -97,54 +84,32 @@ def build_welcome_email(email, tech_keywords, jobs):
     open_pixel_url = build_track_open_url(BASE_URL, email, "welcome_email_1")
     open_pixel_html = f'<img src="{open_pixel_url}" width="1" height="1" style="display:none;" alt="" />' if open_pixel_url else ""
 
-    return f"""
-    <html>
-    <body style="font-family: Arial, sans-serif; padding: 20px; color: #333; background-color: #f9fafb;">
-        <div style="max-width: 600px; margin: 0 auto; background: white; border-radius: 12px; border: 1px solid #e5e7eb; overflow: hidden;">
-            <div style="background: linear-gradient(135deg, #312e81, #4f46e5); color: white; padding: 30px; text-align: center;">
-                <h1 style="margin: 0; font-size: 22px;">👋 ¡Te damos la bienvenida a Portal Trabajo IT!</h1>
-                <p style="color: #c7d2fe; margin: 8px 0 0;">Tu carrera profesional en tecnología empieza aquí</p>
-            </div>
-            <div style="padding: 24px; line-height: 1.6;">
-                <p style="font-size: 15px; color: #374151;">Hola,</p>
-                <p style="font-size: 14px; color: #374151;">
-                    Gracias por suscribirte a nuestras alertas de empleo tecnológico. Hemos configurado tu perfil con interés en: <strong>{tech_label}</strong>.
-                </p>
-                
-                <h3 style="color: #1e1b4b; border-bottom: 1px solid #e5e7eb; padding-bottom: 6px; margin-top: 24px;">💼 Ofertas iniciales recomendadas para ti:</h3>
-                {jobs_html}
-                
-                <div style="margin: 24px 0; text-align: center;">
-                    <a href="{explore_link}" style="display: inline-block; background: #4f46e5; color: white; padding: 10px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px;">
-                        Explorar Todas las Ofertas →
-                    </a>
-                </div>
-                
-                <p style="font-size: 13px; color: #6b7280; margin-top: 30px;">
-                    En los próximos días te enviaremos una guía para comprobar salarios IT reales en España. Si tienes dudas, puedes responder directamente a este correo.
-                    <br/><br/>
-                    👥 <strong>¿Quieres ventajas premium gratis?</strong> Invita a tus amigos usando tu enlace personalizado en nuestro <a href="{referidos_link}" style="color: #4f46e5; font-weight: bold; text-decoration: none;">Programa de Referidos</a>.
-                </p>
-            </div>
-            <div style="background: #f9fafb; padding: 18px 16px; text-align: center; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; line-height: 1.5;">
-                <p style="margin: 0 0 4px 0;">
-                    {get_legal_footer_identity()}<br>
-                    Recibes este aviso informativo porque te suscribiste a las alertas de empleo en portalempleoit.com.
-                </p>
-                <p style="margin: 0;">
-                    <a href="{BASE_URL}" style="color: #6366f1; text-decoration: none;">portalempleoit.com</a> · 
-                    <a href="{BASE_URL}/privacy" style="color: #6b7280; text-decoration: underline;">Política de Privacidad</a> · 
-                    <a href="{unsubscribe_link}" style="color: #ef4444; text-decoration: underline; font-weight: bold;">Darme de baja en 1 clic</a>
-                </p>
-                <p style="margin: 4px 0 0 0; color: #d1d5db; font-size: 9px;">
-                    Derechos de protección de datos: contacto@portalempleoit.com
-                </p>
-            </div>
+    inner_html = f"""
+        <h2 style="margin:0 0 12px;color:#1e1b4b;font-size:20px;">👋 ¡Te damos la bienvenida a Portal Trabajo IT!</h2>
+        <p style="font-size:15px;color:#374151;">Hola,</p>
+        <p style="font-size:14px;color:#374151;">
+            Gracias por suscribirte a nuestras alertas de empleo tecnológico. Hemos configurado tu perfil con interés en: <strong>{tech_label}</strong>.
+        </p>
+        <h3 style="color:#1e1b4b;border-bottom:1px solid #e5e7eb;padding-bottom:6px;margin-top:20px;">💼 Ofertas iniciales recomendadas para ti:</h3>
+        {jobs_html}
+        <div style="margin:22px 0;text-align:center;">
+            <a href="{explore_link}" style="display:inline-block;background:#4f46e5;color:#fff;padding:10px 24px;text-decoration:none;border-radius:6px;font-weight:bold;font-size:14px;">
+                Explorar Todas las Ofertas →
+            </a>
         </div>
+        <p style="font-size:13px;color:#6b7280;margin-top:24px;">
+            En los próximos días te enviaremos una guía para comprobar salarios IT reales en España. Si tienes dudas, puedes responder directamente a este correo.
+            <br/><br/>
+            👥 <strong>¿Quieres ventajas premium gratis?</strong> Invita a tus amigos usando tu enlace personalizado en nuestro <a href="{referidos_link}" style="color:#4f46e5;font-weight:bold;text-decoration:none;">Programa de Referidos</a>.
+        </p>
         {open_pixel_html}
-    </body>
-    </html>
     """
+    return render_email_html(
+        subject="👋 ¡Bienvenido/a a Portal Trabajo IT! Primeras ofertas para ti",
+        body_html=inner_html,
+        unsubscribe_url=unsubscribe_link,
+        preheader="Tu carrera profesional en tecnología empieza aquí",
+    )
 
 def build_resources_email(email, tech_keywords, include_marketing: bool = False):
     """Construye el segundo email de onboarding con recursos de calculadora salarial y CV."""
@@ -176,71 +141,48 @@ def build_resources_email(email, tech_keywords, include_marketing: bool = False)
                 </div>
         """
     
-    return f"""
-    <html>
-    <body style="font-family: Arial, sans-serif; padding: 20px; color: #333; background-color: #f9fafb;">
-        <div style="max-width: 600px; margin: 0 auto; background: white; border-radius: 12px; border: 1px solid #e5e7eb; overflow: hidden;">
-            <div style="background: linear-gradient(135deg, #312e81, #7c3aed); color: white; padding: 30px; text-align: center;">
-                <h1 style="margin: 0; font-size: 22px;">💰 ¿Cuánto se cobra en el sector IT?</h1>
-                <p style="color: #ddd6fe; margin: 8px 0 0;">Descubre salarios reales de programadores en España</p>
-            </div>
-            <div style="padding: 24px; line-height: 1.6;">
-                <p style="font-size: 15px; color: #374151;">Hola de nuevo 👋,</p>
-                <p style="font-size: 14px; color: #374151;">
-                    Queremos ayudarte a tomar mejores decisiones en tu carrera. Uno de los mayores problemas es saber si un salario está acorde al mercado o si estás pidiendo lo adecuado en las entrevistas.
-                </p>
-                
-                <h3 style="color: #1e1b4b; margin-top: 24px; font-size: 16px;">📊 Calculadora de Salarios</h3>
-                <p style="font-size: 13.5px; color: #4b5563; margin-top: 0;">
-                    Hemos procesado los datos de miles de ofertas publicadas para crear nuestra calculadora de salarios. Puedes consultar el sueldo medio por tecnología y ciudad (Madrid, Barcelona, Valencia, Remoto...).
-                </p>
-                <div style="text-align: center; margin: 16px 0;">
-                    <a href="{salarios_track}" style="display: inline-block; background: #7c3aed; color: white; padding: 8px 20px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 13px;">
-                        Calcular mi salario →
-                    </a>
-                </div>
-                
-                <h3 style="color: #1e1b4b; margin-top: 24px; font-size: 16px;">📄 Optimiza tu CV contra filtros ATS</h3>
-                <p style="font-size: 13.5px; color: #4b5563; margin-top: 0;">
-                    La mayoría de empresas tecnológicas filtran los currículums automáticamente con softwares ATS antes de que los lea un humano. Usa plantillas profesionales que pasen estos filtros para no quedar descartado al inicio.
-                </p>
-                <div style="text-align: center; margin: 16px 0;">
-                    <a href="{cv_track}" style="display: inline-block; background: #10b981; color: white; padding: 8px 20px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 13px;">
-                        Ver Plantillas ATS →
-                    </a>
-                </div>
-
-                {affiliate_html}
-
-                <h3 style="color: #1e1b4b; margin-top: 24px; font-size: 16px;">👥 Programa de Referidos IT</h3>
-                <p style="font-size: 13.5px; color: #4b5563; margin-top: 0;">
-                    ¿Te gusta nuestro portal? ¡Compártelo con tus compañeros! Si traes a <strong>3 referidos</strong>, todos obtendréis ventajas premium gratis y visibilidad destacada en el portal.
-                </p>
-                <div style="text-align: center; margin: 16px 0;">
-                    <a href="{referidos_track}" style="display: inline-block; background: #6366f1; color: white; padding: 8px 20px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 13px;">
-                        Obtener mi enlace de referido →
-                    </a>
-                </div>
-            </div>
-            <div style="background: #f9fafb; padding: 18px 16px; text-align: center; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; line-height: 1.5;">
-                <p style="margin: 0 0 4px 0;">
-                    {get_legal_footer_identity()}<br>
-                    Recibes este aviso informativo porque te suscribiste a las alertas de empleo en portalempleoit.com.
-                </p>
-                <p style="margin: 0;">
-                    <a href="{BASE_URL}" style="color: #6366f1; text-decoration: none;">portalempleoit.com</a> · 
-                    <a href="{BASE_URL}/privacy" style="color: #6b7280; text-decoration: underline;">Política de Privacidad</a> · 
-                    <a href="{unsubscribe_link}" style="color: #ef4444; text-decoration: underline; font-weight: bold;">Darme de baja en 1 clic</a>
-                </p>
-                <p style="margin: 4px 0 0 0; color: #d1d5db; font-size: 9px;">
-                    Derechos de protección de datos: contacto@portalempleoit.com
-                </p>
-            </div>
+    inner_html = f"""
+        <h2 style="margin:0 0 12px;color:#1e1b4b;font-size:20px;">💰 ¿Cuánto se cobra en el sector IT?</h2>
+        <p style="font-size:15px;color:#374151;">Hola de nuevo 👋,</p>
+        <p style="font-size:14px;color:#374151;">
+            Queremos ayudarte a tomar mejores decisiones en tu carrera. Uno de los mayores retos es saber si un salario está acorde al mercado o si estás pidiendo lo adecuado en las entrevistas.
+        </p>
+        <h3 style="color:#1e1b4b;margin-top:20px;font-size:16px;">📊 Calculadora de Salarios</h3>
+        <p style="font-size:13.5px;color:#4b5563;margin-top:0;">
+            Consulta el sueldo real por tecnología y ciudad (Madrid, Barcelona, Valencia, Remoto...) a partir de vacantes activas.
+        </p>
+        <div style="text-align:center;margin:14px 0;">
+            <a href="{salarios_track}" style="display:inline-block;background:#7c3aed;color:#fff;padding:8px 20px;text-decoration:none;border-radius:6px;font-weight:bold;font-size:13px;">
+                Calcular mi salario →
+            </a>
+        </div>
+        <h3 style="color:#1e1b4b;margin-top:20px;font-size:16px;">📄 Optimiza tu CV contra filtros ATS</h3>
+        <p style="font-size:13.5px;color:#4b5563;margin-top:0;">
+            Usa plantillas profesionales optimizadas para superar filtros automáticos ATS.
+        </p>
+        <div style="text-align:center;margin:14px 0;">
+            <a href="{cv_track}" style="display:inline-block;background:#10b981;color:#fff;padding:8px 20px;text-decoration:none;border-radius:6px;font-weight:bold;font-size:13px;">
+                Ver Plantillas ATS →
+            </a>
+        </div>
+        {affiliate_html}
+        <h3 style="color:#1e1b4b;margin-top:20px;font-size:16px;">👥 Programa de Referidos IT</h3>
+        <p style="font-size:13.5px;color:#4b5563;margin-top:0;">
+            Si traes a <strong>3 referidos</strong>, obtendréis ventajas premium gratis y visibilidad destacada en el portal.
+        </p>
+        <div style="text-align:center;margin:14px 0;">
+            <a href="{referidos_track}" style="display:inline-block;background:#6366f1;color:#fff;padding:8px 20px;text-decoration:none;border-radius:6px;font-weight:bold;font-size:13px;">
+                Obtener mi enlace de referido →
+            </a>
         </div>
         {open_pixel_html_2}
-    </body>
-    </html>
     """
+    return render_email_html(
+        subject="💰 Guía de salarios IT en España y plantillas ATS gratuitas",
+        body_html=inner_html,
+        unsubscribe_url=unsubscribe_link,
+        preheader="Descubre salarios reales de programadores en España",
+    )
 
 def run_onboarding():
     print("===============================================")

@@ -238,7 +238,7 @@ export default function SaveJobButton({ job, variant = 'card' }: SaveJobButtonPr
                 setShowSavedToast(false);
                 router.push(nextUrl);
               }}
-              className="min-h-[44px] px-3 rounded-[var(--r-md)] bg-[var(--accent-primary)] text-white text-[13px] font-medium hover:opacity-90 transition-opacity cursor-pointer"
+              className="min-h-[44px] px-3 rounded-[var(--r-md)] bg-[var(--accent-primary)] text-[var(--accent-ink)] text-[13px] font-medium hover:opacity-90 transition-opacity cursor-pointer"
             >
               Sincronizar
             </button>

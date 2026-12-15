@@ -1,172 +1,172 @@
 # Graph Report - proyecto_empleo  (2026-12-15)
 
 ## Corpus Check
-- 643 files · ~555,807 words
+- 705 files · ~749,771 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 15 file(s) not represented in the graph (top: (none) 6, .example 3, .cfg 1)
+- Unclassified: 13 file(s) not represented in the graph (top: .example 3, (none) 3, .service 2)
 
 ## Summary
-- 4588 nodes · 12174 edges · 227 communities (145 shown, 82 thin omitted)
-- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 363 edges (avg confidence: 0.91)
+- 5711 nodes · 15312 edges · 275 communities (194 shown, 81 thin omitted)
+- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 1049 edges (avg confidence: 0.93)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `8234c828`
+- Built from commit: `980f9903`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - Finding
-- constants.ts
-- FakeCursor
-- get_runtime_dir
-- save_jobs
+- robots.ts
+- AdBanner
+- mi-perfil/page.tsx
+- Catálogo de Mejoras (`M04-001` .. `M04-020`)
 - TestSocialBots
-- [sector]/empresas/page.tsx
 - getClientIp
-- stripe/route.ts
+- urlSafety.ts
+- paymentsLedger.ts
 - EmailTransportClient
-- parse_salary
-- feed.xml/route.ts
-- app/page.tsx
-- main.py
+- Resumen Ejecutivo del Módulo
+- run-tests.mjs
+- job/[id]/page.tsx
+- ssrf.py
 - Hallazgos Verificados
 - OficinaClient.tsx
 - Hallazgos Verificados
-- blog/[slug]/page.tsx
+- slugify
 - tdm.py
 - Hallazgos Verificados
 - error_sentinel.py
 - requests
 - RemoteCountryLandingPage
 - Hallazgos Verificados
-- UserStreak.tsx
+- Resumen Ejecutivo del Módulo
 - CursorWrapper
 - mysql
+- Catálogo de Mejoras (`M03-001` .. `M03-050`)
 - Hallazgos Verificados
-- Hallazgos Verificados
-- job/[id]/page.tsx
+- safeJsonLdString
 - TestTelegramBot
-- db.ts
-- 3. Fichas Detalladas por Zona de Seguridad
+- [profesion]/page.tsx
+- 🛡️ Arquitectura de Seguridad y Zonas de Confianza (`ecosierraserver`)
 - steps
-- re
-- AgentContext
-- SecThreatwatchAgent
+- json
+- save_state
+- rate-limit.ts
 - app/trabajos/[sector]/page.tsx
 - collect/route.ts
-- LegalContentAgent
+- FreeLLMRouter
 - JobAggregatorSpiderMiddleware
 - readCookieWithLegacyFallback
 - Design System: Portal Trabajo IT
-- react
+- ClientOnlyWidgets.tsx
 - steps
 - Hallazgos Verificados
 - 🏛️ Plan Maestro de Arquitectura y Evolución Autónoma — Portal Trabajo IT (`portalempleoit.com`)
 - app/glosario/[term]/page.tsx
 - Hallazgos Verificados
-- MessengerAgent
-- os
-- [tech]/layout.tsx
-- app/entrevistas/[tech]/page.tsx
-- LegalPrivacyAgent
+- AgentContext
+- adminAuth.ts
+- .generate_structured
+- InterviewsCatalogClient.tsx
+- isSafeStripeRedirectUrl
 - database_optimization.sql
 - dependencies
 - frontend/package.json
 - 00_INDICE.md
 - metrics_rollup.py
-- PooledLocalRedisClient
+- 2026-12-06_cierre_auditoria_seguridad_72_hallazgos.md
 - export/route.ts
 - savedJobsStorage.ts
 - compilerOptions
 - FakeCursor
-- urlSafety.ts
-- [sector]/opengraph-image.tsx
+- TurnstileWidget
+- parse_salary
 - track-click/route.ts
 - talento-premium/page.tsx
 - empresas-remotas/[tech]/page.tsx
-- run_sandbox_dryrun_and_tests
+- sendTransactionalEmail
 - server.js
-- paymentsLedger.ts
+- pdfGenerator.ts
 - breakUiFixtures.ts
-- WatchdogAgent
-- getClientIp
-- gsc_client.py
+- Hallazgos y Mejoras Detalladas (`M05-021`..`M05-035`)
+- userAuth.ts
+- Hallazgos Verificados
 - magic-session/route.ts
-- pop_last_remoteok_report
-- FreeLLMRouter
-- connect
+- Hallazgos y Mejoras Detalladas (`M05-001`..`M05-020`)
+- TestPhase3Agents
+- lote2cRegression.test.ts
 - Auditoría Integral Funcional, UX, SEO, Backend y Agentes — `portalempleoit.com`
 - 🚨 ARCHIVOS OBSOLETOS / SIN USO
 - actions.ts
-- empleadores/[sector]/page.tsx
-- maintainer.py
+- translator.py
+- Detalle de Mejoras (`M06-001`..`M06-020`)
 - AgentOrchestrator
 - _MockFindingsCursor
 - 🗺️ Mapa del Vault (Obsidian / Antigravity)
-- SalariosCalculator.tsx
-- SearchFilters
-- extractAnnualSalaryEur
-- classify_npm_license
+- AISearchBar
+- Resumen Ejecutivo del Módulo
+- next
+- lote2aRegression.test.ts
 - admin2fa.ts
 - manifest.json
 - scripts
 - Hoja de Ruta de Integración: Bots de Slack y Discord (Portal Trabajo IT)
-- redact_secrets
-- [nivel]/page.tsx
+- telegram_admin.py
+- extractAnnualSalaryEur
 - CookieBanner
-- tdm.py
+- admin/page.tsx
 - Product
 - 5. Pilar 2 — Arquitectura del Orquestador 24/7 y Catálogo de los 8 Agentes
 - 📈 Estrategia de Link Building para Portal Trabajo IT
-- comparar/[slug]/opengraph-image.tsx
-- .process_item
-- en/page.tsx
+- send_welcome_onboarding.py
+- register/route.ts
+- OrientacionQuizClient.tsx
 - [id]/opengraph-image.tsx
-- scraper_infoempleo.py
+- main.py
 - Task Maestro de Ejecución — 273 Hallazgos de Auditoría
 - sendSafeGAEvent
 - _DummyCursor
 - maint_inspector.py
 - 📱 Compatibilidad Multi-Dispositivo (iOS, Android, iPad y Escritorio)
-- blog/[slug]/opengraph-image.tsx
-- 🧭 Arquitectura del Orquestador 24/7 (`portal-agents.service`)
-- _FakeAsyncClient
-- ssrf.py
-- ref_crypto
-- seguridad-legal/action/route.ts
-- recursos/page.tsx
+- Bloque 2 · Pool de Conexiones, Caché Redis e Invalidación por Tags (`M09-012`..`M09-019`)
+- widget/route.ts
+- Hallazgos y Mejoras Detalladas (`M05-036`..`M05-050`)
+- Detalle de Mejoras (`M06-021`..`M06-035`)
+- streak/route.ts
+- securityLowBatch5.test.ts
+- affiliates.ts
 - Playbook de Respuesta a Incidentes y Brechas de Datos Personales (Art. 33–34 RGPD)
-- app/layout.tsx
+- noticias/page.tsx
 - 8. Pilar 5 — Esquema de Observabilidad, Moderación y Curación SEO en MySQL
-- LoadMoreJobs.tsx
+- Resumen Ejecutivo del Módulo
 - add_bluesky_column.py
 - RateLimiter
-- TestScrapers
+- trackPortalMetric
 - 🔌 Contratos de Endpoints y Server Actions
-- tailwindcss
+- getSharedAuthState
 - 🛡️ Oficina de Cumplimiento (Seguridad y Legal 24/7)
-- revalidate/route.ts
+- redis.ts
 - updates
 - 🚀 Kit de Lanzamiento en Product Hunt — Portal Trabajo IT
 - 🗄️ Modelo de Datos MySQL — Fuente de Verdad
-- @hookform/resolvers
-- Breadcrumbs
+- FaqClient
+- test-nivel.ts
 - _run_migration_steps
 - AmazonBooksWidget.tsx
 - tendencias/opengraph-image.tsx
-- add_company_email_to_jobs.py
+- SalariosCalculator.tsx
 - app/opengraph-image.tsx
-- mi-perfil/layout.tsx
+- health/route.ts
 - apply_medias_s3_server.sh
-- StickyMobileAd
+- render_email_html
 - add_featured_column.py
 - add_social_columns.py
 - apply_indexes.py
-- baja/page.tsx
-- Módulo 04 — UX/UI, Accesibilidad (WCAG 2.2 AA), Móvil, PWA y Rendimiento Web
-- 🚀 CI/CD Autónomo y Backups 3-2-1 (`0,00 €`)
-- en/entrevistas/[tech]/page.tsx
+- Bloque 1 · Base de Datos MySQL 8, Índices, Queries y Retención (`M09-001`..`M09-011`)
+- api/jobs/route.ts
+- re
+- Detalle de Mejoras (`M06-036`..`M06-050`)
 - 🖥️ Topología Real de `ecosierraserver`
 - 🚨 Runbooks de Emergencia (`ecosierraserver`)
 - add_stripe_columns_to_subscribers.py
@@ -178,34 +178,35 @@
 - add_pinterest_threads_columns.py
 - Skill: Revisar Servidor (`ecosierraserver`)
 - fix_networkd_wait_online.sh
-- ofertas-guardadas/layout.tsx
+- app/layout.tsx
 - apply_security_legal_grants.sh
 - migrate_v2.py
 - ✍️ Motor Editorial y Poda SEO
 - 🛡️ Protocolo de Mantenimiento Seguro (Modo B vs Modo A)
-- preferencias/page.tsx
+- jobs.ts
 - Documentación Orgánica RGPD — Portal Trabajo IT
 - add_referrals_notified_count.py
-- 10. Pilar 7 — Roadmap de Implementación Paso a Paso (Fases 1 a 4)
-- verificar-email/page.tsx
+- ApplyButton.tsx
+- vacantes-count/route.ts
 - ✉️ Plantillas de Comunicación y Outreach — Portal Trabajo IT
 - migrate_tiered_pricing.py
-- guardados/page.tsx
+- trackPortalMetric
 - backend/package.json
-- login/layout.tsx
-- 🔄 Ciclo de Vida de Ofertas IT
-- registro/layout.tsx
-- 💳 Monetización y Moderación
-- 2. Radiografía Real Auditada de Producción y Deuda Inicial
+- recruiterSession.ts
+- lote2bRegression.test.ts
+- extractAnnualSalaryEur
+- 5. Hoja de Ruta de Ejecución en 4 Olas (y Dependencias Cruzadas)
+- searchIntent.ts
 - README.md
 - apply_bajas_s4_server.sh
 - backup_mysql.sh
-- add_b2b_monetization_tables.py
+- email_transport.py
 - 📌 Contexto de Desarrollo y Arquitectura — `portalempleoit.com`
 - Matriz de Fuentes de Empleo y Cumplimiento Sui Generis (`LEG-026`)
+- InAppNotification
 - app/loading.tsx
 - [sector]/loading.tsx
-- overrides
+- _FakeMySQLCursor
 - Surface Brief: Contenido Editorial, Guías, Glosario y Entrevistas (`blog/**`, `noticias/**`, `glosario/**`, `entrevistas/**`, `convertirse-en/**`, `orientacion-profesional`, `informe-mercado-it`, `certificaciones/**`, `recursos/**`)
 - Surface Brief: Home (`app/page.tsx` y `app/en/page.tsx`)
 - Surface Brief: Expediente de Oferta (`app/job/[id]/page.tsx`)
@@ -219,345 +220,396 @@
 - apply_altas_s1_server.sh
 - run_scrapers.sh
 - send_weekly_email.sh
+- maintainer.py
 - create_stripe_events_table.py
 - setup_newsletter.py
-- ssrf.py
-- health/route.ts
-- darse-de-baja/layout.tsx
+- is_safe_public_url
+- middleware.ts
+- TestScrapers
 - 🧠 Estrategia de IA 100 % Gratuita (`FreeLLMRouter`)
+- ._run_with_mapped_errors
+- next
+- PostgresPipeline
+- _get_robot_parser
+- Auditoría 03 — Monetización B2B, Stripe y Productos (`portalempleoit.com`)
+- send_streak_reminder.py
+- app/entrevistas/[tech]/page.tsx
+- send_saved_jobs_reminder.py
+- Task Maestro de Ejecución — 500 Mejoras de Auditoría
+- verify_backup_restore.sh
+- ConnectionWrapper
+- send_instant_featured_alerts.py
+- 6. Checklist Ejecutable por Lotes (500 / 500)
+- buildJobPostingJsonLd
+- pop_last_remoteok_report
+- blog/[slug]/opengraph-image.tsx
+- _FakeCur
+- 🔄 Ciclo de Vida de Ofertas IT
+- entrevistas/[tech]/opengraph-image.tsx
+- run_retention_cleanup
+- Auditoría 05 — Herramientas Interactivas, Salarios y Directorio
+- deep/route.ts
+- ThirdPartyScriptsLoader.tsx
+- metricas_y_kpis.md
+- InterviewPracticeControls
+- trabajo-remoto-europa/page.tsx
+- blog-clusters.ts
+- 🚀 CI/CD Autónomo y Backups 3-2-1 (`0,00 €`)
+- tailwindcss
+- add_b2b_monetization_tables.py
+- add_company_email_to_jobs.py
+- ScopeTabs
+- baja/page.tsx
+- darse-de-baja/layout.tsx
+- en/entrevistas/[tech]/page.tsx
 - en/glosario/[term]/page.tsx
 - gracias/page.tsx
+- guardados/page.tsx
+- login/layout.tsx
+- mi-perfil/layout.tsx
+- ofertas-guardadas/layout.tsx
+- preferencias/page.tsx
 - recuperar-password/layout.tsx
+- registro/layout.tsx
 - restablecer-password/page.tsx
+- verificar-email/page.tsx
+- frontend/package.json
+- 6. Pilar 3 — Estrategia de IA 100 % Gratuita (`0,00 €`), Modelos Vigentes y Juez Calibrado
+- [M04-009] Hacer accesible por teclado y evento `blur` el mega-menú "Recursos" de escritorio en `Header.tsx`
+- [M04-026] Corregir bucle `/offline` → `/` en `offline/page.tsx`, añadir listener `online` y mostrar salario/enlace de ofertas cacheadas
 
 ## God Nodes (most connected - your core abstractions)
-1. `next` - 280 edges
-2. `AdBanner()` - 149 edges
+1. `next` - 300 edges
+2. `AdBanner()` - 152 edges
 3. `Breadcrumbs()` - 136 edges
-4. `safeJsonLdString()` - 124 edges
-5. `BASE_URL` - 123 edges
-6. `pool` - 113 edges
-7. `AgentContext` - 112 edges
-8. `getClientIp()` - 102 edges
-9. `react` - 99 edges
-10. `getJobSlug()` - 71 edges
+4. `AgentContext` - 133 edges
+5. `BASE_URL` - 130 edges
+6. `getClientIp()` - 128 edges
+7. `safeJsonLdString()` - 126 edges
+8. `pool` - 125 edges
+9. `react` - 116 edges
+10. `FreeLLMRouter` - 100 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `[M08-013] Enviar `SIGTERM` gracioso antes de `SIGKILL` al vencer `timeout_sec` en `_reap_finished`` --references--> `BaseAgentRunner`  [INFERRED]
+  docs/auditoria_500/08_OFICINA_16_AGENTES_IA_Y_LLM_ROUTER.md → backend/agents/base.py
+- `[M08-046] Soporte `--force` (ignorar circuit breaker), inspector completo de `error_trace`/`metrics` y vista de post-mortem en `/admin/oficina`` --references--> `BaseAgentRunner`  [INFERRED]
+  docs/auditoria_500/08_OFICINA_16_AGENTES_IA_Y_LLM_ROUTER.md → backend/agents/base.py
+- `[M10-044] Añadir `flock` y `PORTAL_RUNTIME_DIR` explícito en `scripts/run_scrapers.sh` y `scripts/send_weekly_email.sh`` --references--> `BaseAgentRunner`  [INFERRED]
+  docs/auditoria_500/10_ADMIN_METRICAS_INFRA_CICD_Y_TESTING.md → backend/agents/base.py
 - `2. Contrato `BaseAgentRunner`` --references--> `BaseAgentRunner`  [INFERRED]
   docs/cerebro/03_OFICINA_AGENTES/arquitectura_orquestador.md → backend/agents/base.py
 - `Fase 2: Núcleo Determinista 24/7 (0 Tokens), Mensajero `12:00–20:00` y Pulido Multi-Dispositivo` --references--> `BaseAgentRunner`  [INFERRED]
   plan_arquitectura.md → backend/agents/base.py
-- ``AGT-007` — [Severidad: P1] Cuotas LLM multiplicadas 3x por perfil, carrera TOCTOU y spam de eventos de presupuesto agotado` --references--> `FreeLLMRouter`  [INFERRED]
-  docs/auditoria_funcional/08_ORQUESTADOR_15_AGENTES_IA_CI_CD_E_INFRAESTRUCTURA.md → backend/agents/llm_router.py
-- `4. Claves Configurables en `agent_registry.config_json`` --references--> `FreeLLMRouter`  [INFERRED]
-  docs/cerebro/03_OFICINA_AGENTES/agentes_seguridad_legal.md → backend/agents/llm_router.py
-- `6.2 Arquitectura del `FreeLLMRouter` (Multi-Proveedor a Coste 0,00 €)` --references--> `FreeLLMRouter`  [INFERRED]
-  plan_arquitectura.md → backend/agents/llm_router.py
 
 ## Import Cycles
 - None detected.
 
-## Communities (227 total, 82 thin omitted)
+## Communities (275 total, 81 thin omitted)
 
 ### Community 0 - "Finding"
-Cohesion: 0.11
-Nodes (9): scan_nextjs_rules(), evaluate_http_headers(), parse_ss_listening(), compute_fingerprint(), Finding, FindingSink, InMemoryFindingsDB, TestSecurityLegalAgents (+1 more)
+Cohesion: 0.03
+Nodes (37): is_regulatory_noise(), delete_sql_to_count_sql(), _extract_third_party_domains_from_frontend(), _is_public_ipv4(), LegalPrivacyAgent, _scan_text_for_pii(), classify_npm_license(), classify_pypi_license() (+29 more)
 
-### Community 1 - "constants.ts"
+### Community 1 - "robots.ts"
+Cohesion: 0.33
+Nodes (4): RFC-9309, ALLOW_PUBLIC_ASSETS, DISALLOW_FACET_PARAMS, DISALLOW_PRIVATE_ROUTES
+
+### Community 2 - "AdBanner"
 Cohesion: 0.02
-Nodes (71): RFC-9309, `CAND-018` — [Severidad: P1] CompareClientHelper borra toda la comparación al quitar 1 ítem de URL compartida y provoca hidratación #418, metadata, Page(), Props, CompareClientHelper(), getDaysAgo(), CompareClientHelperProps (+63 more)
+Nodes (130): [M05-026] Unificar SQL de `/glosario/[term]` con `getTechSalaryTitleFilter` y corregir fechas estáticas de actualización, AccesibilidadPage(), metadata, DynamicMarketAlert, getMarketAlertsData(), MarketAlertsPage(), metadata, revalidate (+122 more)
 
-### Community 2 - "FakeCursor"
-Cohesion: 0.10
-Nodes (6): ScoutAgent, DummySuccessAgent, FakeConnection, FakeCursor, TestBaseAgentRunner, TestMessengerAndWatchdogAndScout
+### Community 3 - "mi-perfil/page.tsx"
+Cohesion: 0.07
+Nodes (36): [M02-013] Toggles de contraseña, validación previa y guardrail de botón en Seguridad de `/mi-perfil`, [M02-014] Sincronización multi-pestaña de autenticación (`BroadcastChannel`) y refresco tras `?verified=true`, [M02-041] Landing contextual en `/ref/[code]` y separación real candidato vs empresa en `/referidos`, `CAND-023` — [Severidad: P1] Enlace mágico en /mi-perfil pierde sesión al recargar tras replaceState y falla ante doble ejecución StrictMode, getReferralLink(), getReferralStats(), ActiveSessionInfo, MiPerfilContent() (+28 more)
 
-### Community 3 - "get_runtime_dir"
+### Community 4 - "Catálogo de Mejoras (`M04-001` .. `M04-020`)"
+Cohesion: 0.05
+Nodes (42): Catálogo de Mejoras (`M04-001` .. `M04-020`), [M04-001] Corregir contraste 2.15:1 en modo oscuro por uso de `text-white` sobre `--accent-primary`, [M04-003] Desbloquear renderizado estático/ISR en rutas públicas eliminando `await headers()` incondicional de `RootLayout`, [M04-004] Resolver conflicto de scope raíz (`/`) entre Service Worker PWA (`sw.js`) y `OneSignalSDKWorker.js`, [M04-006] Completar accesibilidad modal en el drawer móvil de `Header.tsx` (dialog, focus trap, retorno de foco e `inert`), [M04-007] Corregir regla `Cache-Control: /public/:path*` inoperante en `next.config.ts`, [M04-008] Externalizar `third-party-lazy-load` fuera de `<head>` y diferir AdSense/OneSignal tras interacción o idle real, [M04-010] Añadir nombre accesible (`aria-label`), `aria-haspopup="menu"` y navegación por teclado al menú de usuario en `Header.tsx` (+34 more)
+
+### Community 6 - "getClientIp"
 Cohesion: 0.09
-Nodes (15): extract_osv_fixed_version(), _major_version(), map_osv_severity(), parse_package_lock_deps(), _same_major(), SecCodeguardAgent, save_state(), _state_path() (+7 more)
+Nodes (39): `CAND-041` — [Severidad: P2] userAuth.ts ejecuta DDL en runtime, duplica opciones de cookie, no purga sesiones y oculta errores de BD como 401, ActiveDisplaySponsor, dynamic, GET(), dynamic, POST(), dynamic, exportRateLimiter (+31 more)
 
-### Community 4 - "save_jobs"
-Cohesion: 0.16
-Nodes (9): classify_job(), compute_dedup_hash(), normalize_company(), normalize_title_core(), _strip_accents(), token_jaccard_similarity(), is_safe_scraper_url(), save_jobs() (+1 more)
+### Community 7 - "urlSafety.ts"
+Cohesion: 0.08
+Nodes (47): RFC-1918, POST(), POST(), dynamic, POST(), dynamic, POST(), GET() (+39 more)
 
-### Community 6 - "[sector]/empresas/page.tsx"
-Cohesion: 0.21
-Nodes (12): categoryMap, CompanyRow, CONTRACT_TYPES, displayNameMap, displayNameMapEn, EXPERIENCE_SUFFIXES, generateMetadata(), getCompaniesBySector (+4 more)
-
-### Community 7 - "getClientIp"
-Cohesion: 0.06
-Nodes (52): RFC-1918, dynamic, enforceConstantMinLatency(), forgotSchema, POST(), dynamic, POST(), POST() (+44 more)
-
-### Community 8 - "stripe/route.ts"
-Cohesion: 0.09
-Nodes (30): escapeHtml(), getCanonicalEmail(), maskEmail(), POST(), JobFormValues, jobSchema, GET(), getGoogleIndexingAccessToken() (+22 more)
+### Community 8 - "paymentsLedger.ts"
+Cohesion: 0.18
+Nodes (17): RFC-4180, [M03-005] Corregir clasificación contable y cancelación en Stripe ante reembolsos/disputas de renovaciones recurrentes y reembolsos parciales, [M03-007] Registrar comisiones reales de Stripe (`balance_transaction.fee`) y propagar estado de escritura en `paymentsLedger.ts`, [M03-021] Añadir exportación CSV/JSON de métricas de campaña en `/empresa-dashboard` reutilizando `escapeCsvCell`, [M10-006] Invalidar caché Redis `admin:metricas:v2:*` al registrar apuntes manuales y corregir embudo de pagos, [M10-012] Mejorar exportaciones CSV en `/admin/metricas`: manejo de errores 401/429, columna `nota` y aviso de truncado, `B2B-024` — [Severidad: P1] /api/checkout/report/download incumple el CSV histórico de 12 meses y el desglose por ciudades prometidos, `B2B-035` — [Severidad: P2] paymentsLedger mapea tipos vacíos como sponsored_job y silencia fallos de escritura contable (+9 more)
 
 ### Community 9 - "EmailTransportClient"
+Cohesion: 0.16
+Nodes (8): EmailTransportClient, send_email_with_fallback(), get_custom_udemy_link(), send_newsletter(), send_custom_alerts(), run_reactivation(), send_streak_reminders(), [M07-035] Centralizar `generate_unsubscribe_link` en `logic/legal.py`, migrar los 6 mailers a `_base.html` y añadir parte `text/plain` en `email_transport.py`
+
+### Community 10 - "Resumen Ejecutivo del Módulo"
+Cohesion: 0.07
+Nodes (33): is_it_job(), _score_categories(), infer_work_mode(), [M07-003] Aislar fallos por oferta con `try/finally` y rollback parcial en `main.py:save_jobs()`, usando `sources_registry.py`, [M07-005] Ampliar cobertura IT en `remotive.py` e ingesta incremental con ventana de antigüedad (`pubDate` <= 30 días) en `himalayas.py`, `wwr.py` y `pythonorg.py`, [M07-007] Blindar parsing XML y división de título/empresa multi-coma en `scrapers/pythonorg.py`, [M07-010] Desacoplar migraciones DDL de `run_all.py` y modularizar fases con timeouts diferenciados, [M07-011] Poblar `skills_json`, `seniority_level` y `normalized_city` de forma determinista (`0 €`) durante la ingesta (+25 more)
+
+### Community 11 - "run-tests.mjs"
+Cohesion: 0.17
+Nodes (8): allTests, __dirname, discoverTests(), __filename, filters, FRONTEND_DIR, TESTS_DIR, tmpDir
+
+### Community 12 - "job/[id]/page.tsx"
 Cohesion: 0.05
-Nodes (51): render_email_html(), EmailTransportClient, PermanentEmailBounce, send_email_with_fallback(), build_unsubscribe_headers(), get_legal_footer_identity(), sanitize_header(), mask_email() (+43 more)
+Nodes (78): [M01-041] Deduplicar `getJob` entre `generateMetadata` y `JobPage`, y paralelizar `getIndexableSectorSlugsSet` + `getRelatedBlogPost`, [M02-029] Control de borrado, insignia de "Ya guardada" y deduplicación de escritura en `RecentlyViewed.tsx`, [M04-024] Corregir saltos de jerarquía (`<h4>` sin `<h3>`) y slugificación rota con tildes en `Widgets.tsx`, [M09-039] Unificar política de fuentes *sui generis* (`sources_registry.py` ↔ `sourcePolicy.ts`) y persistir `jobs.source_key`, Fase 2 · Lote 2A — Crecimiento P1: Home, Búsqueda y Candidato/Retención (`60/60`), cleanCdata(), dynamic, escapeXmlAttr() (+70 more)
 
-### Community 10 - "parse_salary"
-Cohesion: 0.10
-Nodes (6): GoogleTranslator, _is_valid_translation(), _run_translate_once(), translate_text(), translate_text_strict(), TestTranslationAndSalary
-
-### Community 11 - "feed.xml/route.ts"
-Cohesion: 0.09
-Nodes (28): GET(), dynamic, GET(), parseJsonSafe(), cleanCdata(), dynamic, escapeXmlAttr(), GET() (+20 more)
-
-### Community 12 - "app/page.tsx"
-Cohesion: 0.20
-Nodes (19): generateMetadata(), Home(), Props, revalidate, RecentlyViewedList(), Job, JobOfTheDayWidget(), ReferralWidget() (+11 more)
-
-### Community 13 - "main.py"
-Cohesion: 0.27
-Nodes (12): is_eligible_eu_location(), is_it_job(), _score_categories(), is_scraping_allowed(), truncate_snippet(), main(), get_himalayas_jobs(), get_jobfluent_jobs() (+4 more)
+### Community 13 - "ssrf.py"
+Cohesion: 0.11
+Nodes (25): _timed_python_source(), is_eligible_eu_location(), extract_language_and_visa(), is_recent_pubdate(), _parse_retry_after(), ScraperHttpClient, get_source_policy(), safe_http_get() (+17 more)
 
 ### Community 14 - "Hallazgos Verificados"
 Cohesion: 0.04
 Nodes (45): `BACK-001` — [Severidad: P0] Ingesta sin filtro IT ni geografía España/Europa en Himalayas y main.py, `BACK-002` — [Severidad: P0] classify_job carece de puerta de rechazo no-IT y sufre falsos positivos por tokens genéricos, `BACK-003` — [Severidad: P0] Scrapers Remotive, WWR y Python.org aceptan vacantes restringidas a EE.UU. sin filtro en location, `BACK-004` — [Severidad: P0] Badge 'Traducido' sobre textos en inglés: scout salta traducción y enricher omite description_snippet_es, `BACK-005` — [Severidad: P0] Valor por defecto 'todas' en tech_keywords/location_pref devuelve 0 ofertas en todos los mailers, `BACK-006` — [Severidad: P0] Expiración inconsistente (45d/85d vs 100d en saved-jobs), LIMIT 40 y purga por updated_at mutable, `BACK-007` — [Severidad: P0] least_privilege_users.sql omite permisos necesarios en scraper/mailer/migrator y usa *.* global, `BACK-008` — [Severidad: P1] BeautifulSoup.get_text() sin separador pega palabras entre bloques HTML (+37 more)
 
 ### Community 15 - "OficinaClient.tsx"
-Cohesion: 0.14
-Nodes (17): `ADM-028` — [Severidad: P2] OficinaClient oculta fallos HTTP en polling/acciones, permite doble envío en botones sin disabled y muestra conteo erróneo de agentes, formatStatusBadge(), OficinaClient(), triggerAction(), OficinaPixelScene, AGENT_SLOTS, DeskSlot, drawPixelRect() (+9 more)
+Cohesion: 0.11
+Nodes (21): [M08-047] Reducir bucle canvas de `OficinaPixelScene` de 60 FPS a 4 FPS con pausa por visibilidad y `prefers-reduced-motion`, `ADM-028` — [Severidad: P2] OficinaClient oculta fallos HTTP en polling/acciones, permite doble envío en botones sin disabled y muestra conteo erróneo de agentes, formatStatusBadge(), OficinaClient(), triggerAction(), OficinaPixelScene, AGENT_SLOTS, DeskSlot (+13 more)
 
 ### Community 16 - "Hallazgos Verificados"
-Cohesion: 0.07
-Nodes (34): `B2B-003` — [Severidad: P0] Patrocinios de newsletter pagados (newsletter_sponsors) nunca se envían en mailer.py ni notifican al admin, `B2B-004` — [Severidad: P0] Altas nuevas de Candidato Premium en webhook quedan sin confirmed_at ni marketing_accepted y no reciben alertas, `B2B-005` — [Severidad: P0] Suscripción Candidato Premium (4,99 €/mes) carece de beneficios funcionales y de portal de autocancelación, `B2B-006` — [Severidad: P0] Idempotencia de stripe_processed_events bloquea reintentos de Stripe tras errores 500 en cancelaciones, impagos y reembolsos, `B2B-009` — [Severidad: P1] Reembolso de market_report no revoca descargas si no había descarga previa y /verify sigue emitiendo tokens, `B2B-010` — [Severidad: P1] Reembolso/disputa en webhook desactiva is_premium en compras B2B y no revierte sponsored_jobs ni comisiones, `B2B-011` — [Severidad: P1] getRecruiterJobs lee views_count en lugar de impressions_count dejando en 0 las métricas de /empresa-dashboard, `B2B-012` — [Severidad: P1] generateRecruiterLoginLink bloquea el login de empresas con ofertas pendientes/gratuitas y de afiliados B2B (+26 more)
-
-### Community 17 - "blog/[slug]/page.tsx"
 Cohesion: 0.06
-Nodes (45): BlogPostPage(), detectPostTechnology(), extractFaqsFromContent(), generateMetadata(), generateStaticParams(), getRelatedJobs(), Props, revalidate (+37 more)
+Nodes (39): [M03-018] Incorporar serie temporal diaria (14/30 días) de impresiones, clics y CTR con benchmark sectorial en `/empresa-dashboard`, [M03-020] Mostrar vacantes gratuitas (`basico` / `pending_ai` / `flagged_ai`) en `/empresa-dashboard` con upsell directo a Destacado (9€), `B2B-003` — [Severidad: P0] Patrocinios de newsletter pagados (newsletter_sponsors) nunca se envían en mailer.py ni notifican al admin, `B2B-004` — [Severidad: P0] Altas nuevas de Candidato Premium en webhook quedan sin confirmed_at ni marketing_accepted y no reciben alertas, `B2B-005` — [Severidad: P0] Suscripción Candidato Premium (4,99 €/mes) carece de beneficios funcionales y de portal de autocancelación, `B2B-006` — [Severidad: P0] Idempotencia de stripe_processed_events bloquea reintentos de Stripe tras errores 500 en cancelaciones, impagos y reembolsos, `B2B-009` — [Severidad: P1] Reembolso de market_report no revoca descargas si no había descarga previa y /verify sigue emitiendo tokens, `B2B-010` — [Severidad: P1] Reembolso/disputa en webhook desactiva is_premium en compras B2B y no revierte sponsored_jobs ni comisiones (+31 more)
+
+### Community 17 - "slugify"
+Cohesion: 0.05
+Nodes (75): Fase 2 · Lote 2C — Crecimiento P1: UX/UI, CWV y SEO Técnico/pSEO (`46/46`), BlogPostPage(), generateMetadata(), generateStaticParams(), Props, revalidate, InterviewTechPage(), CITY_HUBS (+67 more)
 
 ### Community 18 - "tdm.py"
-Cohesion: 0.18
-Nodes (3): JobSpider, has_html_tdm_reservation(), TestJobSpider
+Cohesion: 0.12
+Nodes (8): JobSpider, has_html_tdm_reservation(), truncate_snippet(), TestJobSpider, [M07-004] Unificar atribución `[Fuente: ...]` y redacción RGPD de emails PII en `remotive.py`, `workingnomads.py`, `wwr.py` y `jobfluent.py`, [M07-006] Parada temprana (early-stop) en paginación de `job_spider.py` y extracción estructurada de modalidad en Tecnoempleo, [M07-016] Extraer requisitos de idioma (`english_level`) y visado/permiso (`visa_sponsorship`) antes de truncar snippets, [M09-040] Ampliar `backend/logic/tdm.py` con soporte `TDM-Policy`, `nosnippet`, meta `robots` `noai` y límite `max_bytes`
 
 ### Community 19 - "Hallazgos Verificados"
 Cohesion: 0.06
-Nodes (33): Hallazgos Verificados, Módulo 05 — SEO Técnico, pSEO, Sitemaps, Feeds y Motor Editorial, Resumen Cuantitativo, `SEO-001` — [Severidad: P0] Colisión y divergencia entre sitemap.ts y sitemap.xml/route.ts, `SEO-003` — [Severidad: P0] Emisión duplicada de JSON-LD BreadcrumbList en 20 rutas públicas, `SEO-004` — [Severidad: P0] Enlaces internos rotos (404) por slugs sin normalización NFD en mapa-del-sitio, empresas y tendencias, `SEO-006` — [Severidad: P1] JobPosting marca ofertas híbridas como TELECOMMUTE y asigna postalCode 28001 por defecto, `SEO-007` — [Severidad: P1] JobPosting incompleto en /empleo-del-dia y FAQPage contradictorio en ofertas expiradas (+25 more)
+Nodes (31): Hallazgos Verificados, Módulo 05 — SEO Técnico, pSEO, Sitemaps, Feeds y Motor Editorial, Resumen Cuantitativo, `SEO-001` — [Severidad: P0] Colisión y divergencia entre sitemap.ts y sitemap.xml/route.ts, `SEO-003` — [Severidad: P0] Emisión duplicada de JSON-LD BreadcrumbList en 20 rutas públicas, `SEO-004` — [Severidad: P0] Enlaces internos rotos (404) por slugs sin normalización NFD en mapa-del-sitio, empresas y tendencias, `SEO-008` — [Severidad: P1] Contradicción sitemap vs X-Robots-Tag noindex en /afiliados-empresa, `SEO-009` — [Severidad: P1] categories-pseo.xml envía URLs /empresas-remotas/[tech] que sirven noindex (+23 more)
 
 ### Community 20 - "error_sentinel.py"
-Cohesion: 0.06
-Nodes (31): check_app_logs(), check_journal_errors(), check_mysql_health(), check_nginx_5xx_rate(), check_nginx_error_log(), check_oom_kills(), check_route_smoke(), check_system_resources() (+23 more)
+Cohesion: 0.08
+Nodes (32): check_app_logs(), check_journal_errors(), check_mysql_health(), check_nginx_5xx_rate(), check_nginx_error_log(), check_oom_kills(), check_route_smoke(), check_system_resources() (+24 more)
 
 ### Community 21 - "requests"
-Cohesion: 0.07
-Nodes (40): build_bsky_facets(), post_to_bluesky(), run_bluesky_bot(), index_new_jobs(), get_sector_slug(), run_linkedin_bot(), upload_image_to_linkedin(), draw_gradient() (+32 more)
+Cohesion: 0.03
+Nodes (93): migrate(), migrate(), migrate(), post_to_bluesky(), run_bluesky_bot(), check_list(), get_executor(), get_db_connection() (+85 more)
 
 ### Community 22 - "RemoteCountryLandingPage"
-Cohesion: 0.07
-Nodes (36): generateMetadata(), Props, RemoteGermanyPage(), sqlParams, generateMetadata(), Props, RemoteArgentinaPage(), sqlParams (+28 more)
+Cohesion: 0.08
+Nodes (33): [M06-015] Sustituir año `[2026]` hardcoded por año dinámico en >15 rutas pSEO/editoriales, [M06-034] Pasar `lang` a `JobCard` en `RemoteCountryLandingPage` y traducir `Occupation` en `trabajos/[sector]`, generateMetadata(), Props, RemoteGermanyPage(), sqlParams, generateMetadata(), Props (+25 more)
 
 ### Community 23 - "Hallazgos Verificados"
+Cohesion: 0.06
+Nodes (33): `CAND-002` — [Severidad: P0] Desincronización localStorage vs BD entre SaveJobButton, mi-perfil y offline, y evento erróneo en borrado, `CAND-003` — [Severidad: P0] Bucle infinito /mi-perfil ↔ /login con sesiones revocadas en BD y pérdida de ?next= en middleware, `CAND-006` — [Severidad: P1] GET /api/auth/saved-jobs devuelve HTTP 401 en cada carga anónima por consulta incondicional, `CAND-007` — [Severidad: P1] Toast de SaveJobButton autocierra en 5s, colisiona en móvil y tiene botones menores de 44px, `CAND-008` — [Severidad: P1] /ofertas-guardadas bloquea usuarios sin sesión, pierde ?next= en /login y no valida res.ok, `CAND-009` — [Severidad: P1] Pérdida del parámetro ?next= en la navegación entre /login, /registro y /recuperar-password, `CAND-011` — [Severidad: P1] Múltiples instancias de UserStreak disparan POST /api/streak duplicados provocando HTTP 429, `CAND-013` — [Severidad: P1] CSS unlayered en .btn-primary anula 'hidden' en Header móvil 390px y recorta el botón hamburguesa (+25 more)
+
+### Community 24 - "Resumen Ejecutivo del Módulo"
 Cohesion: 0.05
-Nodes (42): `CAND-003` — [Severidad: P0] Bucle infinito /mi-perfil ↔ /login con sesiones revocadas en BD y pérdida de ?next= en middleware, `CAND-004` — [Severidad: P0] /api/auth/register pierde preferencias de alerta, desactiva suscriptores previos y filtra existencia de cuenta, `CAND-005` — [Severidad: P0] PATCH /api/auth/me devuelve emailNotificationsEnabled: true a usuarios sin verificar aunque emailSync lo revierte a FALSE, `CAND-006` — [Severidad: P1] GET /api/auth/saved-jobs devuelve HTTP 401 en cada carga anónima por consulta incondicional, `CAND-007` — [Severidad: P1] Toast de SaveJobButton autocierra en 5s, colisiona en móvil y tiene botones menores de 44px, `CAND-008` — [Severidad: P1] /ofertas-guardadas bloquea usuarios sin sesión, pierde ?next= en /login y no valida res.ok, `CAND-009` — [Severidad: P1] Pérdida del parámetro ?next= en la navegación entre /login, /registro y /recuperar-password, `CAND-011` — [Severidad: P1] Múltiples instancias de UserStreak disparan POST /api/streak duplicados provocando HTTP 429 (+34 more)
-
-### Community 24 - "UserStreak.tsx"
-Cohesion: 0.23
-Nodes (13): `CAND-012` — [Severidad: P1] UserStreak oculta fallos 403/4xx de /api/subscribe y marca el recordatorio como activado en catch, `UX-006` — [Severidad: P1] Doble `POST /api/streak` en cada carga por montaje duplicado de `UserStreak` en Header causando HTTP 429, fetchDailyStreakOnce(), getMadridTodayStr(), getMilestoneReached(), getNextMilestone(), hasFunctionalCookieConsent(), MILESTONE_REWARDS (+5 more)
-
-### Community 25 - "CursorWrapper"
-Cohesion: 0.09
-Nodes (12): ConnectionWrapper, CursorWrapper, DatabaseError, DataError, Error, IntegrityError, InterfaceError, InternalError (+4 more)
+Nodes (39): Auditoría 10 — Admin, Métricas, Infraestructura, CI/CD y Testing (`M10-001`..`M10-050`), [M10-001] Exigir sesión válida y rate limiting en `DELETE /api/admin/auth` (evitar revocación global no autenticada), [M10-002] Proteger `/api/admin/session-check` con secreto interno y eliminar fallback silencioso en `middleware.ts`, [M10-005] Añadir motivo de rechazo editable, contexto IA (`moderation_status` / `moderation_notes`) y acciones en lote en `/admin`, [M10-007] Filtrar `prevViewsRes` por `routeGroup` y alinear límites horarios `Europe/Madrid` en `analytics_events_raw`, [M10-008] Mejorar accesibilidad, gestión de Turnstile y reenvío 2FA en `AdminLoginForm.tsx`, [M10-011] Paralelizar consultas en `/admin/page.tsx`, visibilizar errores de BD y adaptar `newsletterSponsors` a móvil, [M10-015] Incluir `legalConfigOk` en el cómputo de `healthy` de `/api/health/deep` (cierre completo de `ADM-017`) (+31 more)
 
 ### Community 26 - "mysql"
 Cohesion: 0.05
-Nodes (40): context, mysql, redis, DATABASE_URL, MYSQL_DATABASE, MYSQL_ROOT_PASSWORD, NEXT_PUBLIC_BASE_URL, REDIS_URL (+32 more)
+Nodes (42): context, mysql, redis, DATABASE_URL, MYSQL_DATABASE, MYSQL_PASSWORD, MYSQL_ROOT_PASSWORD, MYSQL_USER (+34 more)
 
-### Community 27 - "Hallazgos Verificados"
-Cohesion: 0.08
-Nodes (24): `AGT-002` — [Severidad: P0] freshness borra ofertas de pago expiradas sin tombstone y elimina jobs sin límite tras LIMIT 500, `AGT-003` — [Severidad: P0] Los 8 scripts de email lanzados por messenger fallan por permiso denegado sobre users.email en portal_agents, `AGT-004` — [Severidad: P1] Timeouts y señales en orchestrator no disparan el circuit breaker ni matan grupos de procesos hijos, `AGT-005` — [Severidad: P1] Orchestrator dispara messenger tras scout sin comprobar new_jobs ni esperar a enricher, `AGT-006` — [Severidad: P1] Conexión MySQL obsoleta tras ejecuciones largas impide liberar lock_token y cerrar agent_runs, `AGT-007` — [Severidad: P1] Cuotas LLM multiplicadas 3x por perfil, carrera TOCTOU y spam de eventos de presupuesto agotado, `AGT-010` — [Severidad: P1] LIMIT 40 innecesario en freshness acumula ofertas expiradas >45 días como activas, `AGT-011` — [Severidad: P1] blog_pruner inserta texto plano en columna JSON judge_rubric_json provocando error SQL 3140 (+16 more)
+### Community 27 - "Catálogo de Mejoras (`M03-001` .. `M03-050`)"
+Cohesion: 0.05
+Nodes (44): ensure_column(), Catálogo de Mejoras (`M03-001` .. `M03-050`), [M03-001] Corregir lectura de `metadata.jobId` vs `job_id` en `/api/checkout/verify` y enlazar a la oferta activa tras el pago, [M03-002] Verificar el pago real en Stripe en `/publicidad?success=true` e incluir `session_id` en `/api/checkout/newsletter`, [M03-003] Soportar extensión y renovación de ofertas ya destacadas (`is_featured = TRUE`) en el webhook de Stripe, [M03-004] Limpiar `sponsored_jobs` ante fallo de Stripe en `/api/checkout` y validar fiscalidad antes del `INSERT` en `/api/checkout/newsletter`, [M03-006] Manejar `checkout.session.expired` en el webhook de Stripe para cerrar borradores `pendiente`, [M03-008] Habilitar Apple Pay, Google Pay, Link y SEPA Débito en Stripe Checkout eliminando `payment_method_types: ['card']` (+36 more)
 
 ### Community 28 - "Hallazgos Verificados"
-Cohesion: 0.05
-Nodes (42): `CAT-001` — [Severidad: P0] Renderizado de "0" literal en JobCard y Hero por coerción de is_featured (TINYINT), `CAT-002` — [Severidad: P0] Reseñas de empresas, denuncias DSA y ApplyButton fallan siempre en producción por falta de token Turnstile, `CAT-003` — [Severidad: P1] Salarios en USD/GBP mostrados en EUR y comparados sin conversión contra medianas españolas, `CAT-004` — [Severidad: P1] Catálogo de Home omite filtro moderation_status y expone vacantes no-IT de EE.UU. en cabecera, `CAT-005` — [Severidad: P1] Badge "Traducido" falso en /job/[id] cuando description_snippet_es es NULL, `CAT-006` — [Severidad: P1] generateMetadata de Home lee .count inexistente (siempre 0) y retorna antes de fijar title/description en búsquedas, `CAT-007` — [Severidad: P1] Llamada a headers() en Home anula revalidate=300 (ISR) y desincroniza idioma con metadatos, `CAT-008` — [Severidad: P1] SearchFilters reescribe la URL al montar borrando ?page= y LoadMoreJobs pierde with_salary/sort en rel=next (+34 more)
-
-### Community 29 - "job/[id]/page.tsx"
-Cohesion: 0.03
-Nodes (114): `SEO-005` — [Severidad: P1] JobPosting JSON-LD con industry hardcoded y description truncada, getCompanyReviews(), getJobReactions(), EmpleoDelDiaPage(), getRecentJobs(), revalidate, calculateCategoryStats(), categoryNamesEn (+106 more)
-
-### Community 31 - "db.ts"
-Cohesion: 0.05
-Nodes (54): dynamic, cityNamesMap, CityPage(), getCityData(), Job, Props, revalidate, fetchLocalNews() (+46 more)
-
-### Community 32 - "3. Fichas Detalladas por Zona de Seguridad"
 Cohesion: 0.06
-Nodes (33): 1. Diagrama Conceptual de Zonas y Límites de Confianza (Trust Boundaries), 2. Reconocimiento y Cartografía de Superficie de Ataque (Puntos de Entrada Externos), 3. Fichas Detalladas por Zona de Seguridad, 4. Tabla Resumen de Planificación y Hoja de Ruta de Auditoría, 📂 Componentes y Rutas de Archivos Incluidos:, 📂 Componentes y Rutas de Archivos Incluidos:, 📂 Componentes y Rutas de Archivos Incluidos:, 📂 Componentes y Rutas de Archivos Incluidos: (+25 more)
+Nodes (30): `CAT-001` — [Severidad: P0] Renderizado de "0" literal en JobCard y Hero por coerción de is_featured (TINYINT), `CAT-002` — [Severidad: P0] Reseñas de empresas, denuncias DSA y ApplyButton fallan siempre en producción por falta de token Turnstile, `CAT-003` — [Severidad: P1] Salarios en USD/GBP mostrados en EUR y comparados sin conversión contra medianas españolas, `CAT-004` — [Severidad: P1] Catálogo de Home omite filtro moderation_status y expone vacantes no-IT de EE.UU. en cabecera, `CAT-005` — [Severidad: P1] Badge "Traducido" falso en /job/[id] cuando description_snippet_es es NULL, `CAT-006` — [Severidad: P1] generateMetadata de Home lee .count inexistente (siempre 0) y retorna antes de fijar title/description en búsquedas, `CAT-007` — [Severidad: P1] Llamada a headers() en Home anula revalidate=300 (ISR) y desincroniza idioma con metadatos, `CAT-008` — [Severidad: P1] SearchFilters reescribe la URL al montar borrando ?page= y LoadMoreJobs pierde with_salary/sort en rel=next (+22 more)
+
+### Community 29 - "safeJsonLdString"
+Cohesion: 0.04
+Nodes (70): [M01-032] Corregir riesgo de hidratación y enriquecer `FeaturedJobCard` con snippet, stack y acciones de retención, [M01-048] Añadir filtros rápidos, soporte `lang=en` en metadata, paginación y `ItemList` JSON-LD en `/ofertas-hoy` y `/mejores-ofertas-semana`, dynamic, revalidate, BestJobsWeekPage(), getBestJobsOfTheWeek(), Props, revalidate (+62 more)
+
+### Community 31 - "[profesion]/page.tsx"
+Cohesion: 0.27
+Nodes (6): ConvertirseEnPage(), getProfessionStats(), Props, revalidate, ProfessionDetail, PROFESSIONS
+
+### Community 32 - "🛡️ Arquitectura de Seguridad y Zonas de Confianza (`ecosierraserver`)"
+Cohesion: 0.40
+Nodes (4): 1. Diagrama de Zonas y Límites de Confianza (Trust Boundaries), 2. Reglas de Aislamiento y Controles Transversales, 3. Superficies Clave de Verificación Continua, 🛡️ Arquitectura de Seguridad y Zonas de Confianza (`ecosierraserver`)
 
 ### Community 33 - "steps"
 Cohesion: 0.05
 Nodes (36): concurrency, cancel-in-progress, group, if, runs-on, steps, timeout-minutes, DEPLOY_HOST (+28 more)
 
-### Community 34 - "re"
+### Community 34 - "json"
 Cohesion: 0.04
-Nodes (35): AgentRunResult, BaseAgentRunner, compute_level(), compute_xp_gain(), BlogPrunerAgent, _jaccard(), _title_tokens(), build_agent_database_url() (+27 more)
+Nodes (46): AgentRunResult, BaseAgentRunner, _handle_sigterm(), compute_level(), compute_xp_gain(), _GracefulTimeoutSignal, BlogPrunerAgent, _jaccard() (+38 more)
 
-### Community 36 - "SecThreatwatchAgent"
-Cohesion: 0.12
-Nodes (4): analyze_nginx_lines(), scan_text_for_secrets(), SecThreatwatchAgent, truncate_ip_24()
+### Community 35 - "save_state"
+Cohesion: 0.10
+Nodes (9): LegalContentAgent, extract_osv_fixed_version(), map_osv_severity(), parse_package_lock_deps(), SecCodeguardAgent, load_state(), save_state(), _state_path() (+1 more)
+
+### Community 36 - "rate-limit.ts"
+Cohesion: 0.08
+Nodes (31): ALLOWED_RASTER_MIME_TYPES, buildDeterministicMonogramSvg(), GET(), MONOGRAM_PALETTE, dynamic, freshAlertsCache, GET(), readSharedFreshCount() (+23 more)
 
 ### Community 37 - "app/trabajos/[sector]/page.tsx"
-Cohesion: 0.11
-Nodes (23): EnSectorPage(), generateMetadata(), Params, SearchParams, adMap, calculateStats(), categoryMap, CITY_DISPLAY_NAMES (+15 more)
+Cohesion: 0.06
+Nodes (48): categoryMap, CompanyRow, displayNameMap, displayNameMapEn, EmpleadoresPage(), generateMetadata(), getCompaniesBySector, parseSector() (+40 more)
 
 ### Community 38 - "collect/route.ts"
 Cohesion: 0.11
-Nodes (40): 1. Fuentes para ti (Panel Privado con 2FA), 2. Cómo deben consultar las IAs los datos (Cero PII), 3. Parte Semanal en Telegram, 📊 Métricas Privadas, KPIs y Puente Seguro para IAs, GET(), dynamic, isDuplicateMetricEvent(), POST() (+32 more)
+Nodes (43): [M10-019] Evitar divergencia de `visitor_day_hash` entre workers y corregir `isSameSiteBrowserOrigin` en `metricsCollect.ts`, [M10-021] Unificar deduplicación Redis+RAM y añadir límite de tamaño de payload en `/api/metrics/content`, dynamic, manualLedgerSchema, METRICS_CACHE_GROUPS, METRICS_CACHE_RANGES, POST(), dynamic (+35 more)
 
-### Community 39 - "LegalContentAgent"
-Cohesion: 0.14
-Nodes (3): is_regulatory_noise(), LegalContentAgent, scan_job_discrimination()
+### Community 39 - "FreeLLMRouter"
+Cohesion: 0.07
+Nodes (17): FreeLLMRouter, select_next_topic(), 1. Tabla Resumen Consolidada (500 Mejoras Verificadas), 2. Distribución Visual de las 500 Mejoras, 3. Top 30 Quick Wins de Mayor ROI (`P0`/`P1` con Esfuerzo `XS`/`S`/`M`), 4. Top 15 Apuestas Estratégicas (Esfuerzo `L` e Iniciativas Estructurales `M`), Distribución por Prioridad y Esfuerzo, Mapa de Dependencias entre Capas (+9 more)
 
 ### Community 40 - "JobAggregatorSpiderMiddleware"
 Cohesion: 0.11
 Nodes (3): JobItem, JobAggregatorDownloaderMiddleware, JobAggregatorSpiderMiddleware
 
 ### Community 41 - "readCookieWithLegacyFallback"
-Cohesion: 0.06
-Nodes (37): MetricasClient(), MetricasPayload, RANGE_OPTIONS, RangeKey, ROUTE_GROUP_OPTIONS, TabKey, AdminMetricasPage(), dynamic (+29 more)
+Cohesion: 0.07
+Nodes (37): [M10-010] Panel de gestión de dispositivos confiables (`admin_trusted_devices`) y auditoría de accesos en `/admin`, [M10-027] Añadir tests unitarios/integración para `adminAuth.ts`, `adminJobModeration.ts` y API `/api/admin/*`, MetricasClient(), MetricasPayload, RANGE_OPTIONS, RangeKey, ROUTE_GROUP_OPTIONS, TabKey (+29 more)
 
 ### Community 42 - "Design System: Portal Trabajo IT"
 Cohesion: 0.08
 Nodes (25): Buttons, Cards / Containers (`JobCard` & Ledger Rows), Chips & Badges, Colors, Components, Design System: Portal Trabajo IT, Do:, Do's and Don'ts (+17 more)
 
-### Community 43 - "react"
-Cohesion: 0.06
-Nodes (19): AISearchBar(), ClientOnlyWidgets(), CompareFloatingPill, CookieBanner, DevBreakUiToggle, ExitIntentPopup, InAppNotification, SiteMetricsTracker (+11 more)
+### Community 43 - "ClientOnlyWidgets.tsx"
+Cohesion: 0.19
+Nodes (12): ClientOnlyWidgets(), ClientOnlyWidgetsProps, CompareFloatingPill, CookieBanner, ExitIntentPopup, InAppNotification, SiteMetricsTracker, StickyMobileAd (+4 more)
 
 ### Community 44 - "steps"
-Cohesion: 0.09
-Nodes (25): runs-on, steps, runs-on, steps, jobs, backend-tests, build-and-test, name (+17 more)
+Cohesion: 0.10
+Nodes (24): runs-on, steps, runs-on, steps, jobs, backend-tests, build-and-test, name (+16 more)
 
 ### Community 45 - "Hallazgos Verificados"
-Cohesion: 0.06
-Nodes (36): `ADM-001` — [Severidad: P0] Borrado RGPD falla silenciosamente en subscriber_job_notifications por columna inexistente subscriber_id, `ADM-004` — [Severidad: P0] Middleware CSRF bloquea con 403 las peticiones servidor-a-servidor RFC 8058 One-Click en /api/unsubscribe, `ADM-005` — [Severidad: P1] Exportación ARSOLP devuelve [] silenciosamente en saved_jobs_reminders y streak_reminders por columnas inexistentes, `ADM-006` — [Severidad: P1] Ocultación de reseñas en /api/admin/gdpr falla silenciosamente por ausencia de company_reviews.is_hidden en el esquema, `ADM-007` — [Severidad: P1] AdminLogoutButton ignora res.ok, carece de manejo de errores y ejecuta revocación global sin confirmación, `ADM-010` — [Severidad: P1] Filtro 'Hoy' en /api/admin/metricas suma ingresos y suscriptores de 2 días por Math.max(lookbackDays, 1), `ADM-011` — [Severidad: P1] 19 consultas SQL simultáneas por petición en /api/admin/metricas sin caché ni agregación diaria de checkout_start, `ADM-013` — [Severidad: P1] Middleware Edge no verifica sesiones admin revocadas ni versión global tras logout o revocación total (+28 more)
+Cohesion: 0.07
+Nodes (29): `ADM-001` — [Severidad: P0] Borrado RGPD falla silenciosamente en subscriber_job_notifications por columna inexistente subscriber_id, `ADM-004` — [Severidad: P0] Middleware CSRF bloquea con 403 las peticiones servidor-a-servidor RFC 8058 One-Click en /api/unsubscribe, `ADM-005` — [Severidad: P1] Exportación ARSOLP devuelve [] silenciosamente en saved_jobs_reminders y streak_reminders por columnas inexistentes, `ADM-006` — [Severidad: P1] Ocultación de reseñas en /api/admin/gdpr falla silenciosamente por ausencia de company_reviews.is_hidden en el esquema, `ADM-007` — [Severidad: P1] AdminLogoutButton ignora res.ok, carece de manejo de errores y ejecuta revocación global sin confirmación, `ADM-010` — [Severidad: P1] Filtro 'Hoy' en /api/admin/metricas suma ingresos y suscriptores de 2 días por Math.max(lookbackDays, 1), `ADM-011` — [Severidad: P1] 19 consultas SQL simultáneas por petición en /api/admin/metricas sin caché ni agregación diaria de checkout_start, `ADM-013` — [Severidad: P1] Middleware Edge no verifica sesiones admin revocadas ni versión global tras logout o revocación total (+21 more)
 
 ### Community 46 - "🏛️ Plan Maestro de Arquitectura y Evolución Autónoma — Portal Trabajo IT (`portalempleoit.com`)"
-Cohesion: 0.11
-Nodes (17): 1. Visión Ejecutiva y Principios Innegociables, 3.1 Separación Estricta: Antigravity vs. Servidor Autónomo 24/7, 3.2 Salvaguardas de Seguridad y Normativa Vigente (Heredadas y Reforzadas), 3. Frontera de Responsabilidades, Seguridad y Cumplimiento Legal (UE/España), 4.1 Árbol Exacto de Archivos y Propósito de Cada Documento, 4. Pilar 1 — El "Cerebro" Compartido (`docs/cerebro/` compatible con Obsidian), 6.1 Higiene Tecnológica: Retirada Total de Modelos y SDKs Obsoletos, 6.2 Arquitectura del `FreeLLMRouter` (Multi-Proveedor a Coste 0,00 €) (+9 more)
+Cohesion: 0.09
+Nodes (22): 10. Pilar 7 — Roadmap de Implementación Paso a Paso (Fases 1 a 4), 1. Visión Ejecutiva y Principios Innegociables, 2.1 Hardware y Almacenamiento Real de `ecosierraserver`, 2.2 Topología Activa Real (Stack Nativo vs. Documentación Antigua), 2.3 Hallazgos Críticos e Incidentes Silenciosos a Corregir en Fase 1, 2. Radiografía Real Auditada de Producción y Deuda Inicial, 3.1 Separación Estricta: Antigravity vs. Servidor Autónomo 24/7, 3.2 Salvaguardas de Seguridad y Normativa Vigente (Heredadas y Reforzadas) (+14 more)
 
 ### Community 47 - "app/glosario/[term]/page.tsx"
-Cohesion: 0.20
-Nodes (8): alt, contentType, revalidate, size, CompactGlossarySeed, EXTRA_GLOSSARY_SEEDS, GLOSSARY_TERMS, GlossaryTerm
+Cohesion: 0.14
+Nodes (13): GlossaryIndexPage(), metadata, alt, contentType, revalidate, size, GlossaryFilterClient(), matchesTopic() (+5 more)
 
 ### Community 48 - "Hallazgos Verificados"
-Cohesion: 0.10
-Nodes (22): Hallazgos Verificados, `UX-001` — [Severidad: P0] Error de hidratación React #418 (args[]=text) en todas las rutas por uso de hora/reloj en render SSR vs cliente, `UX-002` — [Severidad: P0] Botón hamburguesa del Header recortado fuera del viewport en móvil (390px) porque `.btn-primary` sin `@layer` anula `hidden`, `UX-003` — [Severidad: P0] Colisión total entre `CookieBanner` (z-50) y `WelcomeToast` (z-[85]) que impide leer y pulsar el consentimiento RGPD, `UX-005` — [Severidad: P0] Script `email-decode.min.js` de Cloudflare bloqueado por CSP `'strict-dynamic'` y mutación de texto SSR, `UX-007` — [Severidad: P1] Doble flecha `→ →` en todos los CTAs de bloques patrocinados/afiliados de `AdBanner`, `UX-008` — [Severidad: P1] `Permissions-Policy` con directiva `browsing-topics` no reconocida y bloqueos CSP en Turnstile, `UX-009` — [Severidad: P1] `text-[var(--t-h1)]` / `text-[var(--t-h2)]` en Tailwind v4 compilan como `color` y degradan los `<h1>` a `16px` (+14 more)
+Cohesion: 0.07
+Nodes (27): [M09-023] Restringir `connect-src 'self' https:` en la CSP pública de `middleware.ts` a una allowlist explícita, Hallazgos Verificados, Módulo 04 — UX/UI, Accesibilidad (WCAG 2.2 AA), Móvil, PWA y Rendimiento Web, Resumen Cuantitativo, `UX-001` — [Severidad: P0] Error de hidratación React #418 (args[]=text) en todas las rutas por uso de hora/reloj en render SSR vs cliente, `UX-002` — [Severidad: P0] Botón hamburguesa del Header recortado fuera del viewport en móvil (390px) porque `.btn-primary` sin `@layer` anula `hidden`, `UX-003` — [Severidad: P0] Colisión total entre `CookieBanner` (z-50) y `WelcomeToast` (z-[85]) que impide leer y pulsar el consentimiento RGPD, `UX-004` — [Severidad: P0] Barra sticky "Solicitar empleo" en `/job/[id]` (z-40) queda 100% oculta tras `StickyMobileAd` (z-50) en móvil (+19 more)
 
-### Community 49 - "MessengerAgent"
-Cohesion: 0.11
-Nodes (6): get_due_queued_digest_slot(), is_in_active_window(), MessengerAgent, send_telegram_admin(), _send_telegram_with_ref(), fake_send()
+### Community 49 - "AgentContext"
+Cohesion: 0.05
+Nodes (18): AgentContext, _is_soft_404_response(), get_due_queued_digest_slot(), is_in_active_window(), MessengerAgent, send_telegram_admin(), _send_telegram_with_ref(), ScoutAgent (+10 more)
 
-### Community 50 - "os"
-Cohesion: 0.04
-Nodes (42): migrate(), migrate(), migrate(), get_agents_db_connection(), migrate_categories(), check_list(), run_retention_cleanup(), get_executor() (+34 more)
-
-### Community 51 - "[tech]/layout.tsx"
-Cohesion: 0.18
-Nodes (6): Props, TestRunnerPage(), getQuiz(), QuizQuestion, QUIZZES, TechQuiz
-
-### Community 52 - "app/entrevistas/[tech]/page.tsx"
-Cohesion: 0.06
-Nodes (40): jsonLd, metadata, TIPS, alt, contentType, Image(), revalidate, size (+32 more)
-
-### Community 53 - "LegalPrivacyAgent"
+### Community 50 - "adminAuth.ts"
 Cohesion: 0.12
-Nodes (6): delete_sql_to_count_sql(), _extract_third_party_domains_from_frontend(), _is_public_ipv4(), LegalPrivacyAgent, _scan_text_for_pii(), `AGT-021` — [Severidad: P1] legal_privacy omite components/app en terceros, oculta fallos SQL y auto-cierra hallazgos si falla /privacy
+Nodes (38): [M10-003] Cachear `admin_security_state` y `revoked_admin_sessions` en Redis y reducir escrituras de `last_used_at`, `ADM-012` — [Severidad: P1] DDL en caliente (CREATE TABLE IF NOT EXISTS) en runtime web dentro de adminAuth.ts falla en loops bajo mínimo privilegio, DELETE(), dynamic, GET(), issueAdminSessionResponse(), POST(), notifyTelegramBackupTotpUsed() (+30 more)
+
+### Community 51 - ".generate_structured"
+Cohesion: 0.09
+Nodes (12): record_active_llm_usage(), DecisionOutcome, extract_json_payload(), LLMCallMeta, [M08-001] Caché de respuestas LLM en Redis por hash determinista para `generate_structured` y `decide`, [M08-002] Connection pooling HTTP (`httpx.Client`) y reutilización de `genai.Client` en `FreeLLMRouter`, [M08-003] Cooldown compartido en Redis por proveedor ante HTTP `429` o timeout entre subprocesos CLI, [M08-005] Structured Outputs nativos (`json_schema`) en proveedores OpenAI-compat soportados (+4 more)
+
+### Community 52 - "InterviewsCatalogClient.tsx"
+Cohesion: 0.67
+Nodes (3): CATEGORY_BUCKETS, InterviewsCatalogClient(), matchesBucket()
+
+### Community 53 - "isSafeStripeRedirectUrl"
+Cohesion: 0.11
+Nodes (24): `B2B-001` — [Severidad: P0] Checkout de ofertas destacadas desvía a PayPal sin verificación ni activación y deja muerto /api/checkout, `B2B-008` — [Severidad: P0] Checkout de informes de pago desvía a PayPal ignorando /api/checkout/report y omite Turnstile y payments_ledger, handleOneClickRenew(), InformeMercadoContent(), handlePaidCheckout(), InformeMercadoPage(), handleOpenBillingPortal(), PreciosContent() (+16 more)
 
 ### Community 54 - "database_optimization.sql"
 Cohesion: 0.09
 Nodes (22): blog_posts, companies, company_reviews, email_tracking, email_tracking_daily, job_reactions, jobs, newsletter_sponsors (+14 more)
 
 ### Community 55 - "dependencies"
-Cohesion: 0.12
-Nodes (16): dependencies, isomorphic-dompurify@^3.19.0, mysql2@^3.11.0, next@^15.5.29, @next/third-parties@^15.1.3, react@19.0.0, react-dom@19.0.0, react-hook-form@^7.88.0 (+8 more)
+Cohesion: 0.13
+Nodes (15): dependencies, mysql2@^3.11.0, next@^15.5.29, @next/third-parties@^15.1.3, react@19.0.0, react-dom@19.0.0, react-hook-form@^7.88.0, stripe@^14.0.0 (+7 more)
 
 ### Community 56 - "frontend/package.json"
-Cohesion: 0.14
-Nodes (19): devDependencies, eslint@^9, eslint-config-next@15.1.3, @tailwindcss/postcss@^4, @types/node@^20, @types/react@^19, @types/react-dom@^19, typescript@^5 (+11 more)
+Cohesion: 0.13
+Nodes (15): devDependencies, eslint@^9, eslint-config-next@15.1.3, @tailwindcss/postcss@^4, @types/node@^20, @types/react@^19, @types/react-dom@^19, typescript@^5 (+7 more)
 
 ### Community 57 - "00_INDICE.md"
-Cohesion: 0.15
-Nodes (6): Instrucciones de Workspace para Antigravity y Agentes, 🤖 Catálogo de los 16 Agentes Autónomos, ADR-001: Mantener Stack Nativo (`systemd` + `PM2` + `Nginx` + `cloudflared`) frente a Coolify, ADR-002: Orquestador `systemd` con Subprocesos Aislados frente a Contenedores Permanentes, ADR-XXX: Título de la Decisión, Post-Mortem: Título Breve del Incidente
+Cohesion: 0.12
+Nodes (10): Instrucciones de Workspace para Antigravity y Agentes, 1. Diseño Supervisor + Subprocesos Aislados, 2. Contrato `BaseAgentRunner`, 3. Circuit Breaker Anti-Bucle, 🧭 Arquitectura del Orquestador 24/7 (`portal-agents.service`), 🤖 Catálogo de los 16 Agentes Autónomos, ADR-001: Mantener Stack Nativo (`systemd` + `PM2` + `Nginx` + `cloudflared`) frente a Coolify, ADR-002: Orquestador `systemd` con Subprocesos Aislados frente a Contenedores Permanentes (+2 more)
 
 ### Community 58 - "metrics_rollup.py"
-Cohesion: 0.09
-Nodes (17): load_agent_environment(), backfill_nginx_logs(), _classify_device(), _classify_route_group(), export_ai_snapshot(), _is_excluded_path(), _iter_nginx_lines(), main() (+9 more)
-
-### Community 59 - "PooledLocalRedisClient"
-Cohesion: 0.24
-Nodes (5): Post-Mortem: Cierre de Auditoría de Seguridad y Hardening en Producción (SEC-2026-001..072), encodeRespCommand(), parseRespValues(), readOne(), PooledLocalRedisClient
+Cohesion: 0.05
+Nodes (29): get_agents_db_connection(), load_agent_environment(), backfill_nginx_logs(), _classify_device(), _classify_route_group(), export_ai_snapshot(), flush_redis_job_impressions(), _is_excluded_path() (+21 more)
 
 ### Community 60 - "export/route.ts"
-Cohesion: 0.09
-Nodes (22): AGENT_OPTIONS, ApiPayload, PendingReviewReport, SEV_BADGE, STATUS_LABEL, dynamic, GET(), parseJsonSafe() (+14 more)
+Cohesion: 0.08
+Nodes (31): [M10-014] No limpiar `telegram_message_id` en `frontend/lib/telegramAdmin.ts` cuando `deleteTelegramAdminMessage` falla, Fase 3 · Lote 3D — Escala y Refactor P2: API/BD/Seguridad y Admin/Infra/Tests (`0/33`), `ADM-008` — [Severidad: P1] Divergencia funcional entre /api/admin/jobs y /api/admin/oficina/action al moderar la misma cola de ofertas, AGENT_OPTIONS, ApiPayload, SEV_BADGE, STATUS_LABEL, ACTION_TO_STATUS (+23 more)
 
 ### Community 61 - "savedJobsStorage.ts"
 Cohesion: 0.06
-Nodes (58): `CAND-001` — [Severidad: P0] SaveJobButton bloquea el guardado anónimo en lugar de persistir en localStorage y sincronizar tras login, `CAND-002` — [Severidad: P0] Desincronización localStorage vs BD entre SaveJobButton, mi-perfil y offline, y evento erróneo en borrado, checkRateLimit(), generateCandidateLoginLink(), getReferralLink(), getReferralStats(), LoginContent(), handleLogin() (+50 more)
+Nodes (47): [M02-019] Conversión en 1 paso de sesión Magic Link (`authMode === 'magic'`) a cuenta completa en `/mi-perfil`, [M02-038] Completar huecos vacíos del comparador directamente desde Ofertas Guardadas y Vistas Recientemente, `CAND-001` — [Severidad: P0] SaveJobButton bloquea el guardado anónimo en lugar de persistir en localStorage y sincronizar tras login, `CAND-016` — [Severidad: P1] CompareFloatingPill permanece visible en /comparar-ofertas y colisiona con CookieBanner/WelcomeToast, `CAND-036` — [Severidad: P2] CompareJobButton usa JSON.parse sin try/catch, alert() bloqueante y carece de sync entre pestañas, CompareClientHelper(), handleClearAll(), handleQuickAddId() (+39 more)
 
 ### Community 62 - "compilerOptions"
 Cohesion: 0.11
 Nodes (18): compilerOptions, allowJs, esModuleInterop, incremental, isolatedModules, jsx, lib, module (+10 more)
 
 ### Community 63 - "FakeCursor"
-Cohesion: 0.17
-Nodes (3): FakeConnection, FakeCursor, TestPhase4Maintainer
+Cohesion: 0.12
+Nodes (5): ForensicDiagnosisPayload, ScraperPatchPayload, FakeConnection, FakeCursor, TestPhase4Maintainer
 
-### Community 64 - "urlSafety.ts"
-Cohesion: 0.06
-Nodes (38): `CAND-030` — [Severidad: P1] Atribución de referidos rota entre /ref/[code], SubscribeForm, /api/auth/register y referrals_count, `B2B-001` — [Severidad: P0] Checkout de ofertas destacadas desvía a PayPal sin verificación ni activación y deja muerto /api/checkout, `B2B-007` — [Severidad: P0] Informe gratuito de /informe-mercado-it no envía el PDF prometido y falla por falta de TurnstileWidget, `B2B-008` — [Severidad: P0] Checkout de informes de pago desvía a PayPal ignorando /api/checkout/report y omite Turnstile y payments_ledger, subscribeUser(), ChallengeMeta, UnsubscribeContent(), UnsubscribePage() (+30 more)
+### Community 64 - "TurnstileWidget"
+Cohesion: 0.07
+Nodes (25): `CAND-032` — [Severidad: P1] darse-de-baja elimina ?email=&token= antes de completar el POST y omite manejo de errores accesible, `ADM-009` — [Severidad: P1] Token Turnstile de un solo uso no se resetea al reintentar login en AdminLoginForm y widget muerto en paso 2FA, getRecruiterJobDraft(), AdminLoginForm(), handleOtpSubmit(), handlePasswordSubmit(), ChallengeMeta, UnsubscribeContent() (+17 more)
 
-### Community 65 - "[sector]/opengraph-image.tsx"
-Cohesion: 0.19
-Nodes (13): alt, contentType, getJobsData(), Image(), Props, revalidate, size, CONTRACT_TYPES (+5 more)
+### Community 65 - "parse_salary"
+Cohesion: 0.08
+Nodes (11): extract_salary_from_text(), _normalize_numeric_tokens(), parse_salary(), parse_salary_eur(), TestCoreBackendLogic, TestTranslationAndSalary, [M07-014] Corregir `parse_salary()` ante rangos mixtos (`45.000 - 60k`), tarifa semanal (`/week`) y divisas `CHF`/`CAD`/`AUD`/`PLN`, [M07-015] Ampliar `extract_salary_from_text()` para importes sin separador de miles, guion largo (`–`) y divisa prefijada (+3 more)
 
 ### Community 66 - "track-click/route.ts"
 Cohesion: 0.10
-Nodes (30): `ADM-017` — [Severidad: P1] /api/health/deep falla fuera de try/catch si MySQL cae, omite Redis, ignora legalConfigOk en healthy y carece de rate limit, dynamic, GET(), safeCompareSecret(), cleanupRecentClicks(), dynamic, GET(), getSanitizedRedirect() (+22 more)
+Nodes (29): [M09-027] Centralizar resolución de secretos en `secrets.ts` y exigir expiración (`exp`) en `trackingAuth.ts`, dynamic, dynamic, POST(), cleanupRecentClicks(), dynamic, GET(), getSanitizedRedirect() (+21 more)
 
 ### Community 67 - "talento-premium/page.tsx"
 Cohesion: 0.33
 Nodes (4): BENEFITS, metadata, Props, STACK_TAGS
 
 ### Community 68 - "empresas-remotas/[tech]/page.tsx"
-Cohesion: 0.11
-Nodes (18): generateMetadata(), Props, revalidate, generateMetadata(), Props, revalidate, generateMetadata(), Props (+10 more)
+Cohesion: 0.09
+Nodes (25): [M06-026] Reducir de 4 a 2 queries en `pseoMatrix.ts` y validar destino de enlaces cruzados, CuantoGanaRolPage(), generateMetadata(), Props, revalidate, EmpresasRemotasTechPage(), generateMetadata(), Props (+17 more)
 
-### Community 69 - "run_sandbox_dryrun_and_tests"
-Cohesion: 0.16
-Nodes (5): _build_clean_sandbox_env(), _build_sandbox_cmd(), _is_safe_scraper_relpath(), run_sandbox_dryrun_and_tests(), _validate_patched_python()
+### Community 69 - "sendTransactionalEmail"
+Cohesion: 0.10
+Nodes (26): RFC-8058, [M02-005] Latencia mínima constante en `POST /api/unsubscribe` (`action: 'request_link'`) contra canal lateral, [M02-008] Limpieza transaccional en `/api/subscribe` ante fallo de envío Double Opt-In, `CAND-026` — [Severidad: P1] forgot-password mantiene múltiples tokens activos simultáneos e ignora fallos de envío de Resend, `ADM-003` — [Severidad: P0] /api/subscribe bloquea resuscripción/reenvío DOI a bajas o pendientes y oculta fallos de sendTransactionalEmail, `ADM-018` — [Severidad: P1] /api/unsubscribe falla SQL sobre columna inexistente premium_leads.status y omite users en request_link, dynamic, enforceConstantMinLatency() (+18 more)
 
 ### Community 70 - "server.js"
-Cohesion: 0.12
-Nodes (10): compat, __dirname, eslintConfig, __filename, nextConfig, app, { createServer }, handle (+2 more)
+Cohesion: 0.20
+Nodes (5): compat, __dirname, eslintConfig, __filename, nextConfig
 
-### Community 71 - "paymentsLedger.ts"
-Cohesion: 0.15
-Nodes (19): RFC-4180, `B2B-024` — [Severidad: P1] /api/checkout/report/download incumple el CSV histórico de 12 meses y el desglose por ciudades prometidos, `B2B-035` — [Severidad: P2] paymentsLedger mapea tipos vacíos como sponsored_job y silencia fallos de escritura contable, dynamic, manualLedgerSchema, POST(), dynamic, RANGE_DAYS (+11 more)
+### Community 71 - "pdfGenerator.ts"
+Cohesion: 0.23
+Nodes (15): [M03-034] Mejorar maquetación de `pdfGenerator.ts` con cabecera corporativa, tablas alineadas, pie numerado y gráficos vectoriales A4, `B2B-025` — [Severidad: P1] La cuota de 5 descargas de report_downloads se consume antes de generar el PDF/JSON y se pierde ante errores 500, `B2B-031` — [Severidad: P2] pdfGenerator.ts convierte guiones Unicode en espacios y desborda títulos a 13pt fuera del margen A4, buildSimplePdfBuffer(), buildStructuredReportPdfBuffer(), ensureSpace(), pushPageAndNext(), startPage() (+7 more)
 
 ### Community 72 - "breakUiFixtures.ts"
-Cohesion: 0.15
-Nodes (13): DevBreakUiToggle(), OPTIONS, BREAK_UI_COMPARISON, BREAK_UI_DASHBOARD, BREAK_UI_JOBS_ONE, BREAK_UI_JOBS_WORST, BreakUiComparisonRow, BreakUiDashboardStats (+5 more)
+Cohesion: 0.16
+Nodes (12): DevBreakUiToggle(), OPTIONS, BREAK_UI_COMPARISON, BREAK_UI_DASHBOARD, BREAK_UI_JOBS_ONE, BREAK_UI_JOBS_WORST, BreakUiComparisonRow, BreakUiDashboardStats (+4 more)
 
-### Community 74 - "getClientIp"
-Cohesion: 0.09
-Nodes (45): `CAND-010` — [Severidad: P1] Divergencia de secretos HMAC en producción entre middleware.ts y lib/userAuth.ts, `CAND-041` — [Severidad: P2] userAuth.ts ejecuta DDL en runtime, duplica opciones de cookie, no purga sesiones y oculta errores de BD como 401, dynamic, POST(), dynamic, loginSchema, POST(), dynamic (+37 more)
+### Community 73 - "Hallazgos y Mejoras Detalladas (`M05-021`..`M05-035`)"
+Cohesion: 0.17
+Nodes (12): Hallazgos y Mejoras Detalladas (`M05-021`..`M05-035`), [M05-021] Sincronizar `LABELS` de `/comparar/[slug]/opengraph-image.tsx` con `comparar.ts` y eliminar fallback `41000`, [M05-024] Enriquecer `/entrevistas/[tech]/opengraph-image.tsx` con datos vivos de MySQL y enlazar a `/test-nivel/[tech]`, [M05-025] Buscador instantáneo y filtro temático en `/glosario` + términos relacionados dinámicos en `/glosario/[term]`, [M05-027] Conectar `/certificaciones/[slug]` a demanda explícita de certificaciones en MySQL y calculadora ROI, [M05-028] Deduplicar `fullstack` vs `fullstack-developer`, añadir `moderation_status` y corregir `techKey` en `/convertirse-en`, [M05-029] Checklist de progreso persistente por fase y enlace a `/test-nivel` en `/convertirse-en/[profesion]`, [M05-032] Buscador en vivo, ordenación multicriterio, paginación, `CompanyLogo` y rating en `/empresas` y `/ranking-empresas-it` (+4 more)
 
-### Community 75 - "gsc_client.py"
-Cohesion: 0.21
-Nodes (6): _b64url(), _build_signed_jwt(), _candidate_site_urls(), fetch_gsc_editorial_metrics(), GscPageMetric, _load_service_account_info()
+### Community 74 - "userAuth.ts"
+Cohesion: 0.11
+Nodes (34): dynamic, loginSchema, POST(), dynamic, POST(), DELETE(), dynamic, GET() (+26 more)
+
+### Community 75 - "Hallazgos Verificados"
+Cohesion: 0.06
+Nodes (28): deterministic_free_job_checks(), `AGT-002` — [Severidad: P0] freshness borra ofertas de pago expiradas sin tombstone y elimina jobs sin límite tras LIMIT 500, `AGT-003` — [Severidad: P0] Los 8 scripts de email lanzados por messenger fallan por permiso denegado sobre users.email en portal_agents, `AGT-004` — [Severidad: P1] Timeouts y señales en orchestrator no disparan el circuit breaker ni matan grupos de procesos hijos, `AGT-005` — [Severidad: P1] Orchestrator dispara messenger tras scout sin comprobar new_jobs ni esperar a enricher, `AGT-006` — [Severidad: P1] Conexión MySQL obsoleta tras ejecuciones largas impide liberar lock_token y cerrar agent_runs, `AGT-007` — [Severidad: P1] Cuotas LLM multiplicadas 3x por perfil, carrera TOCTOU y spam de eventos de presupuesto agotado, `AGT-008` — [Severidad: P1] scout enmascara fallos de Stratos y subestima new_jobs si la corrida supera 10 minutos (+20 more)
 
 ### Community 76 - "magic-session/route.ts"
-Cohesion: 0.33
-Nodes (9): dynamic, fetchSubscriberRow(), GET(), POST(), getMagicCookieSecret(), MAGIC_SESSION_COOKIE, MAGIC_SESSION_TTL_MS, signMagicCookie() (+1 more)
+Cohesion: 0.19
+Nodes (17): dynamic, fetchSubscriberRow(), GET(), POST(), dynamic, escapeHtmlAttr(), GET(), POST() (+9 more)
 
-### Community 77 - "pop_last_remoteok_report"
-Cohesion: 0.23
-Nodes (6): get_last_remoteok_report(), get_remoteok_jobs(), get_remoteok_jobs_report(), _normalize_spain_display_location(), pop_last_remoteok_report(), Post-Mortem: Falso positivo `scraper_failing_2x` y apertura de PR Modo A en `RemoteOK`
+### Community 77 - "Hallazgos y Mejoras Detalladas (`M05-001`..`M05-020`)"
+Cohesion: 0.12
+Nodes (21): Hallazgos y Mejoras Detalladas (`M05-001`..`M05-020`), [M05-002] Motor fiscal Bruto → Neto real (IRPF 2026 + Seguridad Social + 12/14 pagas) en `SalariosCalculator` y `/cuanto-gana/[rol]`, [M05-003] Simulador Cuenta Ajena vs Autónomo / Contractor Remoto Internacional (EUR/USD/GBP) en `SalariosCalculator`, [M05-004] Caché Redis compartida en `/api/salarios` y eliminación de doble fetch inicial en `SalariosCalculator`, [M05-005] Completar selectores de `SalariosCalculator` con `mid`, 25 tecnologías y 12 ciudades de `salarios.ts`, [M05-006] OG dinámico personalizado con comparativa salarial y compartibilidad viral en `/salarios` y `/salarios/resultado`, [M05-008] Corregir clasificación de senioridad por defecto en `/salarios/por-nivel` y exponer mediana + P25–P75, [M05-010] Añadir `opengraph-image.tsx` en `/salarios/[tecnologia]/[ciudad]/[nivel]` y eliminar cifras sintéticas en OG sin muestra (+13 more)
 
-### Community 78 - "FreeLLMRouter"
-Cohesion: 0.05
-Nodes (21): EnrichBatchResponse, EnrichedJobItem, DecisionOutcome, extract_json_payload(), FreeLLMRouter, get_provider_limits(), is_model_allowed(), LLMCallMeta (+13 more)
+### Community 78 - "TestPhase3Agents"
+Cohesion: 0.08
+Nodes (11): EnrichBatchResponse, EnrichedJobItem, GscPageMetric, FallbackJudgePayload, ArticleDraftPayload, FakeConnection, FakeCursor, TestFreeLLMRouter (+3 more)
+
+### Community 79 - "lote2cRegression.test.ts"
+Cohesion: 0.29
+Nodes (6): [M06-008] Validar dominio propio, backoff y trazabilidad en `indexNow.ts`, CONSENT_MODE_INIT_SCRIPT, THEME_INITIALIZER_SCRIPT, filterCanonicalIndexNowUrls(), submitUrlsToIndexNow(), FE_DIR
 
 ### Community 80 - "Auditoría Integral Funcional, UX, SEO, Backend y Agentes — `portalempleoit.com`"
 Cohesion: 0.17
@@ -568,64 +620,72 @@ Cohesion: 0.14
 Nodes (13): 🔍 Análisis Completo del Proyecto - Portal Empleo IT, 🚨 ARCHIVOS OBSOLETOS / SIN USO, Categoría 1 — Duplicados Críticos (ELIMINAR con seguridad), Categoría 2 — Componentes Huérfanos (no se importan en ningún sitio), Categoría 3 — Scrapers sin llamar (Backend), Categoría 4 — Workflows de GitHub Actions Duplicados, Categoría 5 — Scripts de Utilidad / One-Shot (no son código de producción), Categoría 6 — Archivos Huérfanos del Frontend (`public/`) (+5 more)
 
 ### Community 82 - "actions.ts"
-Cohesion: 0.07
-Nodes (61): `CAND-019` — [Severidad: P1] ReactionButton impide cambiar/retirar voto y no sincroniza ni deduplica por usuario en BD, `CAND-029` — [Severidad: P1] magicTokens.ts ignora REDIS_URL local, tiene TOCTOU en MySQL y acepta suscriptores inactivos/dados de baja, `B2B-002` — [Severidad: P0] Atribución de afiliados B2B (?ref=RECR-...) rota de extremo a extremo en /publicar-oferta, `B2B-013` — [Severidad: P1] Condición de carrera en login mágico de /empresa-dashboard y /afiliados-empresa por replaceState prematuro, `B2B-015` — [Severidad: P1] Falta restricción UNIQUE en recruiter_affiliates provocando códigos duplicados por concurrencia, `B2B-018` — [Severidad: P1] Inconsistencias de validación Zod y falta de verificación server-side de privacidad/desistimiento en /api/checkout, `B2B-019` — [Severidad: P1] Datos fiscales obligatorios (NIF y domicilio fiscal) en PublishForm se descartan sin guardarse en BD, `B2B-026` — [Severidad: P1] /talento-premium redirige incondicionalmente a / mientras mailer.py lo sigue enviando en cada newsletter (+53 more)
+Cohesion: 0.08
+Nodes (58): Bloque 2 · Pool de Conexiones, Caché Redis e Invalidación por Tags (`M09-012`..`M09-019`), [M09-012] Dotar a `PooledLocalRedisClient` de helper de caché JSON con TTL, pipelining seguro y reconexión resiliente, [M09-013] Migrar la caché de consultas estáticas de `frontend/lib/db.ts` de RAM local a Redis con invalidación por tag, [M09-014] Integrar invalidación automática de rutas y tags en `/api/internal/revalidate` desde `deactivate_expired_jobs.py` y `build_seo_metrics.py`, [M09-015] Persistir `salary_min` y `salary_max` al crear ofertas gratuitas en `submitSponsoredJob`, [M09-016] Sincronizar la tabla normalizada `subscriber_skills` en alta y actualización de preferencias, [M09-017] Evitar el doble salto HTTP en `middleware.ts` para `/login` y `/registro` mediante caché Redis / comprobación ligera, [M09-018] Cachear en Redis `getJobReactions` y validar formato `jobId` en lectura (+50 more)
 
-### Community 83 - "empleadores/[sector]/page.tsx"
-Cohesion: 0.21
-Nodes (10): categoryMap, CompanyRow, displayNameMap, displayNameMapEn, EmpleadoresPage(), generateMetadata(), getCompaniesBySector, parseSector() (+2 more)
+### Community 83 - "translator.py"
+Cohesion: 0.11
+Nodes (16): _get_redis_client(), GoogleTranslator, _is_valid_translation(), _looks_spanish(), _read_translation_cache(), _run_translate_once(), translate_text(), translate_text_strict() (+8 more)
 
-### Community 84 - "maintainer.py"
-Cohesion: 0.13
-Nodes (14): _capture_scraper_sample(), _consume_autofix_budget(), detect_failing_scrapers(), execute_mode_a_postmortem(), execute_mode_b_for_scraper(), ForensicDiagnosisPayload, _forensics_dir(), _has_pending_autofix_event() (+6 more)
+### Community 84 - "Detalle de Mejoras (`M06-001`..`M06-020`)"
+Cohesion: 0.11
+Nodes (19): Detalle de Mejoras (`M06-001`..`M06-020`), [M06-001] Completar cobertura pSEO en `editorial.xml` y excluir `/afiliados-empresa`, [M06-002] Aislar noticias reales en `sitemap-news.xml` y evitar XML vacío, [M06-003] Conectar `sitemap-images.xml` a `getBlogPosts()`, moderación y `seo_category_metrics`, [M06-004] Filtrar thin content y moderación en `sitemaps/companies.xml`, [M06-005] Excluir ofertas no moderadas y estabilizar paginación en `jobs-today.xml` y `jobs-active`, [M06-006] Alinear umbral real de `categories-pseo.xml` con `empresas-remotas/[tech]`, [M06-007] Cola Redis, batching y cuota diaria 200/día en `googleIndexing.ts` (+11 more)
 
 ### Community 85 - "AgentOrchestrator"
-Cohesion: 0.13
-Nodes (5): AgentOrchestrator, AgentScheduleRule, TestPhase5PrepMetrics, `AGT-014` — [Severidad: P1] messenger ignora TELEGRAM_BOT_TOKEN, lanza /run fuera del supervisor y sobrescribe config_json, `AGT-033` — [Severidad: P2] Fallos de ejecución (exit != 0) en metrics_rollup pasan completamente silenciosos en orchestrator
+Cohesion: 0.12
+Nodes (6): AgentOrchestrator, AgentScheduleRule, [M08-010] Semáforo de concurrencia para agentes pesados y guardia de carga CPU en `ecosierraserver` (2C/4T), [M08-011] Persistencia de `last_slot_dispatched` en MySQL para evitar re-disparos tras reinicio de `portal-agents`, [M08-012] Optimizar el ciclo de 60s de `messenger` para evitar 1.440 spawns de Python/día en 2C/4T, [M08-019] Sustituir `subprocess.Popen` huérfanos entre agentes por cola supervisada en `AgentOrchestrator`
 
 ### Community 87 - "🗺️ Mapa del Vault (Obsidian / Antigravity)"
-Cohesion: 0.29
-Nodes (7): 1. Arquitectura e Infraestructura, 2. Negocio, SEO y Monetización, 4. Memoria Operativa, ADRs y Auditorías, 🧠 Cerebro Institucional — `portalempleoit.com`, 📚 Documentación Histórica y Legal Conservada, 🗺️ Mapa del Vault (Obsidian / Antigravity), 📍 Verdad Actual de Producción (Resumen 10 segundos)
-
-### Community 88 - "SalariosCalculator.tsx"
-Cohesion: 0.24
-Nodes (10): EXPERIENCE_OPTIONS, formatEur(), LOCATION_OPTIONS, SalariosCalculator(), calculate(), triggerCalculate(), SalariosCalculatorProps, SalaryData (+2 more)
-
-### Community 89 - "SearchFilters"
 Cohesion: 0.25
-Nodes (4): `UX-024` — [Severidad: P2] Botón "Buscar /" del Header apunta a selectores (`#search-q`, `input[name="q"]`) inexistentes en `SearchFilters`, LOC_OPTIONS, SearchFilters(), TECH_OPTIONS
+Nodes (8): 1. Arquitectura e Infraestructura, 2. Negocio, SEO y Monetización, 3. Oficina Autónoma de Agentes (24/7), 4. Memoria Operativa, ADRs y Auditorías, 🧠 Cerebro Institucional — `portalempleoit.com`, 📚 Documentación Histórica y Legal Conservada, 🗺️ Mapa del Vault (Obsidian / Antigravity), 📍 Verdad Actual de Producción (Resumen 10 segundos)
 
-### Community 90 - "extractAnnualSalaryEur"
-Cohesion: 0.05
-Nodes (42): GET(), revalidate, ConvertirseEnPage(), getProfessionStats(), Props, revalidate, CompanyItem, CompanyRow (+34 more)
+### Community 88 - "AISearchBar"
+Cohesion: 0.19
+Nodes (11): [M01-022] Unificar taxonomía y ampliar capacidades de `AISearchBar` (seniority, modalidad híbrida, salarios `25k–80k`, `AI/IA`), [M01-023] Convertir la barra simulada del Hero en Home en un buscador funcional above-the-fold, [M01-024] Unificar parámetro `?location=` vs `?ubicacion=` y resetear `?page=` en `Search.tsx` y `LocationFilter.tsx`, [M01-027] Corregir lógica de `canonical` y `robots` en `generateMetadata` de `app/page.tsx` para filtros combinados, AISearchBar(), handleSearch(), LocationFilter(), applyLocation() (+3 more)
+
+### Community 89 - "Resumen Ejecutivo del Módulo"
+Cohesion: 0.09
+Nodes (20): Auditoría 08 — Oficina de 16 Agentes IA y LLM Router (`M08-001`..`M08-050`), [M08-004] Circuit breaker y reordenamiento dinámico por latencia/tasa de fallo (EWMA en Redis), [M08-007] Cuota diaria reservada por agente crítico en `FreeLLMRouter._reserve_budget`, [M08-008] Reembolso atómico de `used_requests` ante errores transitorios y saneo de proveedores sin credenciales, [M08-013] Enviar `SIGTERM` gracioso antes de `SIGKILL` al vencer `timeout_sec` en `_reap_finished`, [M08-014] Registrar `duration_ms` y actualizar atómicamente `consecutive_failures` en `_finalize_aborted_run`, [M08-020] Mejorar detección de títulos en inglés y drenaje completo de colas en `enricher.py`, [M08-024] Pre-chequeo anti-canibalización e inyección de `v_ai_search_gaps_30d` antes del LLM en `seo_writer.py` (+12 more)
+
+### Community 90 - "next"
+Cohesion: 0.03
+Nodes (73): metadata, Page(), Props, metadata, Page(), Props, metadata, metadata (+65 more)
+
+### Community 91 - "lote2aRegression.test.ts"
+Cohesion: 0.14
+Nodes (21): buildBooleanQueryParts(), cleanupRevokedMagicTokens(), _clearRevokedMagicTokensForTest(), consumeSecureToken(), ensureMagicTokenTable(), extractMagicJti(), getMagicLinkSecret(), _getRevokedMagicTokensSizeForTest() (+13 more)
 
 ### Community 92 - "admin2fa.ts"
-Cohesion: 0.07
-Nodes (59): `ADM-012` — [Severidad: P1] DDL en caliente (CREATE TABLE IF NOT EXISTS) en runtime web dentro de adminAuth.ts falla en loops bajo mínimo privilegio, `ADM-033` — [Severidad: P2] Estado 2FA y anti-replay TOTP degradan silenciosamente a memoria local ante fallos de Redis, 2. Contención Inmediata (T+2h a T+6h), dynamic, issueAdminSessionResponse(), POST(), claimChallengeUsed(), claimTotpStep() (+51 more)
+Cohesion: 0.09
+Nodes (31): [M10-009] Cerrar reto 2FA ante `totp_replayed` en el 3.º intento y persistir estado inicial en Redis, [M10-013] Añadir generador CLI de secreto `ADMIN_TOTP_SECRET` y URI `otpauth://` en `scripts/`, `ADM-033` — [Severidad: P2] Estado 2FA y anti-replay TOTP degradan silenciosamente a memoria local ante fallos de Redis, claimChallengeUsed(), claimTotpStep(), cleanupLocalMaps(), createAdmin2faChallenge(), createTrustedDeviceToken() (+23 more)
 
 ### Community 93 - "manifest.json"
 Cohesion: 0.15
 Nodes (12): background_color, description, display, icons, id, lang, name, orientation (+4 more)
 
 ### Community 94 - "scripts"
-Cohesion: 0.20
-Nodes (10): scripts, build, dev, lint, start, test:2fa, test:affiliates, test:metrics (+2 more)
+Cohesion: 0.18
+Nodes (11): scripts, build, dev, lint, start, test, test:2fa, test:affiliates (+3 more)
 
 ### Community 95 - "Hoja de Ruta de Integración: Bots de Slack y Discord (Portal Trabajo IT)"
 Cohesion: 0.17
 Nodes (11): 📐 1. Arquitectura General y Flujo de Ingesta, 💬 2. Especificación de la Integración con Slack, 🎮 3. Especificación de la Integración con Discord, 🛠️ 4. Hoja de Ruta de Implementación de Código (Python), 📈 5. Beneficios de Crecimiento Orgánico (Growth Loop), A. Estructura del Payload (Block Kit), A. Estructura del Payload (Rich Embeds), Hoja de Ruta de Integración: Bots de Slack y Discord (Portal Trabajo IT) (+3 more)
 
-### Community 96 - "redact_secrets"
-Cohesion: 0.05
-Nodes (29): main(), sanitize_pii_for_llm(), export_complex_markdown(), _format_details_safe(), _sanitize_value(), write_complex_file(), redact_secrets(), get_telegram_token() (+21 more)
+### Community 96 - "telegram_admin.py"
+Cohesion: 0.09
+Nodes (17): main(), cleanup_resolved_telegram_messages(), delete_telegram_admin_message(), get_telegram_token(), notify_telegram_topic(), resolve_admin_destination(), resolve_topic_for_agent(), send_telegram_admin_message() (+9 more)
 
-### Community 97 - "[nivel]/page.tsx"
-Cohesion: 0.04
-Nodes (69): getGlossaryTechData(), Props, revalidate, alt, contentType, getAverageITSalary(), Image(), revalidate (+61 more)
+### Community 97 - "extractAnnualSalaryEur"
+Cohesion: 0.03
+Nodes (101): [M05-001] Corregir colisión de parámetros SQL para `csharp` en `getRecentJobs` y unificar `getTechSalaryTitleFilter`, [M05-007] Unificar exclusión geográfica no-española en `/salarios/[tecnologia]` y `/salarios/por-nivel` + lectura `seo_category_metrics`, [M05-009] Rediseñar `/salarios/por-empresa` con filtro por stack, `CompanyLogo`, banda P25–P75 y % transparencia salarial, [M05-043] Corregir fuga de conexión en `ccaaStats.ts`, añadir caché Redis y evitar clasificar `"España"` en `"Otros"`, CachedCsvPayload, CachedReportBundle, dynamic, getOrComputeCsvPayload() (+93 more)
 
 ### Community 98 - "CookieBanner"
-Cohesion: 0.67
-Nodes (7): CookieBanner(), handleAcceptAll(), handleRejectAll(), handleSaveCustom(), notifyConsentUpdate(), purgeNonEssentialStorage(), updateGtagConsent()
+Cohesion: 0.35
+Nodes (12): [M09-033] Purgar cookies HttpOnly de racha y variantes GA4/OneSignal al revocar consentimiento en `CookieBanner.tsx`, CookieBanner(), handleAcceptAll(), handleRejectAll(), handleSaveCustom(), notifyConsentUpdate(), purgeNonEssentialStorage(), revokeServerCookies() (+4 more)
+
+### Community 99 - "admin/page.tsx"
+Cohesion: 0.16
+Nodes (13): [M10-004] Preservar página y filtro de búsqueda en `PendingJobsModeration` tras aprobar o rechazar una oferta, `ADM-027` — [Severidad: P2] Contadores de ofertas pendientes desincronizados al moderar y truncados a 50 en la tarjeta de /admin, AdminLogoutButton(), AdminTrustedDevicesCard(), AdminPage(), metadata, PendingJobItem, PendingJobsModeration() (+5 more)
 
 ### Community 100 - "Product"
 Cohesion: 0.17
@@ -639,97 +699,109 @@ Nodes (11): SocialChannelAdapter, 1. Canal Privado de Administración (Telegram 
 Cohesion: 0.18
 Nodes (10): 🎯 1. Estrategia Principal: Link Baiting con Informes de Salarios, 👥 2. Participación en Comunidades y Foros de Programación, 🎓 3. Alianzas con Bootcamps y Academias Tech, 📝 4. Plantillas de Pitch (Email Outreach), A. Para Periodistas (Medios Tecnológicos):, Acciones Mensuales:, B. Para Bootcamps / Academias:, Comunidades Objetivo: (+2 more)
 
-### Community 103 - "comparar/[slug]/opengraph-image.tsx"
-Cohesion: 0.22
-Nodes (9): alt, CITY_KEYS, contentType, getEntityMetrics(), Image(), LABELS, Props, revalidate (+1 more)
+### Community 103 - "send_welcome_onboarding.py"
+Cohesion: 0.14
+Nodes (15): build_track_click_url(), build_track_open_url(), _get_tracking_secret(), replace_placeholder_tracking_links(), _repl_click(), _repl_open(), sign_opaque_tracking_token(), generate_unsubscribe_link() (+7 more)
 
-### Community 105 - "en/page.tsx"
-Cohesion: 0.40
-Nodes (5): EnHomePage(), generateMetadata(), revalidate, SearchParams, generateMetadata()
+### Community 104 - "register/route.ts"
+Cohesion: 0.08
+Nodes (37): Bloque A — Autenticación, Seguridad, RGPD y Ciclo de Vida (`M02-001`..`M02-020`), [M02-001] Reenvío público anti-enumeración de verificación de correo para cuentas recién registradas sin sesión, [M02-002] Sincronización de `users.email_verified` y `users.email_notifications_enabled` al confirmar Double Opt-In en `/api/subscribe/confirm`, [M02-003] Eliminación del oráculo de enumeración de suscriptores y empresas en `/referidos`, [M02-004] Reparar atribución de referidos en `/api/subscribe` y limpiar estado muerto en `SubscribeForm.tsx`, [M02-006] Validación de existencia en `jobs` y unificación de límites (`200`) en `/api/auth/saved-jobs`, [M02-007] Refactor batch en `POST /api/auth/reactions` para eliminar N+1 (hasta 300 queries) y soportar cambio de voto, [M02-009] Separar frecuencia `'once'` de recordatorio de racha frente a las preferencias de alerta de empleo (+29 more)
+
+### Community 105 - "OrientacionQuizClient.tsx"
+Cohesion: 0.12
+Nodes (14): BranchKey, ExpChoice, ModeChoice, OrientacionQuizClient(), OrientationBranchMetric, Question, QuestionOption, QUESTIONS (+6 more)
 
 ### Community 106 - "[id]/opengraph-image.tsx"
-Cohesion: 0.24
-Nodes (8): alt, contentType, extractJobId(), getJobById(), Image(), revalidate, runtime, size
+Cohesion: 0.22
+Nodes (9): [M01-045] Corregir desbordes tipográficos, iconos emoji sin fuente y estado cerrado/moderación en `opengraph-image.tsx`, alt, contentType, extractJobId(), getJobById(), Image(), revalidate, runtime (+1 more)
 
-### Community 107 - "scraper_infoempleo.py"
-Cohesion: 0.09
-Nodes (15): _needs_llm_refinement(), build_metrics(), detect_city(), detect_seniority(), detect_techs(), detect_work_mode(), extract_annual_eur(), infer_work_mode() (+7 more)
+### Community 107 - "main.py"
+Cohesion: 0.11
+Nodes (25): migrate_categories(), classify_job(), extract_skills(), infer_seniority(), match_keywords_boundary(), normalize_city(), compute_dedup_hash(), normalize_company() (+17 more)
 
 ### Community 108 - "Task Maestro de Ejecución — 273 Hallazgos de Auditoría"
 Cohesion: 0.15
 Nodes (12): Fase 1 · Lote 1A — Contención UX/Frontend Inmediata en Producción (`8/9`), Fase 1 · Lote 1B — Contención Monetización B2B, Stripe, Mailers y CSRF RFC 8058 (`12/12`), Fase 2 · Lote 2A — Fricción Cero Candidato, Favoritos, Comparador y Auth (`CAND-*`) (`41/41`), Fase 2 · Lote 2B — Búsqueda, Fichas, Empresas, Salarios y Herramientas (`CAT-*`) (`27/27`), Fase 2 · Lote 2C — Resto de Monetización B2B, Webhooks, PDFs y Afiliados (`B2B-*`) (`28/28`), Fase 3 · Lote 3A — UX, Accesibilidad WCAG 2.2 AA, Móvil y PWA (`UX-*`) (`16/16`), Fase 3 · Lote 3B — Paneles Admin, Métricas y Cumplimiento RGPD (`ADM-*`) (`32/32`), Fase 3 · Lote 3C — Backend Python, Scrapers, Traducción, Mailers y MySQL (`BACK-*`) (`41/41`) (+4 more)
 
 ### Community 109 - "sendSafeGAEvent"
-Cohesion: 0.13
-Nodes (20): Props, RedirectClient(), handleManualRedirect(), AccessibleModal(), AccessibleModalProps, FOCUSABLE_SELECTOR, AffiliateCourseCard(), handleCtaClick() (+12 more)
+Cohesion: 0.24
+Nodes (11): Props, RedirectClient(), handleManualRedirect(), AffiliateCourseCard(), handleCtaClick(), TECH_COURSES, udemyLink(), hasAnalyticsConsent() (+3 more)
 
 ### Community 111 - "maint_inspector.py"
 Cohesion: 0.06
-Nodes (22): _default_run_cmd(), check_chronic_failures(), check_flapping(), check_inbox_aging(), check_llm_budgets(), check_notification_queue(), check_paused_long(), check_repo_tree() (+14 more)
+Nodes (22): check_chronic_failures(), check_flapping(), check_inbox_aging(), check_llm_budgets(), check_notification_queue(), check_paused_long(), check_runtime_dir(), check_stale_agents() (+14 more)
 
 ### Community 112 - "📱 Compatibilidad Multi-Dispositivo (iOS, Android, iPad y Escritorio)"
 Cohesion: 0.50
 Nodes (3): 1. Dispositivos Objetivo, 2. Reglas Obligatorias de Implementación Frontend, 📱 Compatibilidad Multi-Dispositivo (iOS, Android, iPad y Escritorio)
 
-### Community 113 - "blog/[slug]/opengraph-image.tsx"
-Cohesion: 0.39
-Nodes (6): alt, contentType, Image(), Props, revalidate, size
+### Community 113 - "Bloque 2 · Pool de Conexiones, Caché Redis e Invalidación por Tags (`M09-012`..`M09-019`)"
+Cohesion: 0.12
+Nodes (15): Auditoría 09 — Arquitectura API, Base de Datos y Seguridad (`portalempleoit.com`), Bloque 3 · Defensa en Profundidad: Middleware, CSP, CSRF, Rate-Limiting y SSRF (`M09-020`..`M09-029`), Bloque 6 · Vistas `v_ai_*`, Observabilidad SRE, SEO Monitor y Calidad de Datos (`M09-046`..`M09-050`), Distribución por Prioridad y Esfuerzo, [M09-020] Cerrar condición *fail-OPEN* en `middleware.ts` al verificar revocación de sesión `/admin/*`, [M09-021] Corregir prioridad de `getClientIp()` tras Nginx y distribuir el rate-limit de `/opengraph-image`, [M09-024] Endurecer `sanitizeNextUrl` contra bypasses codificados (`%2f%2f`, `\`, caracteres de control), [M09-025] Alinear límites y validaciones de `track-click` (`1000` chars) y `track-open` (`email <= 255`) (+7 more)
 
-### Community 114 - "🧭 Arquitectura del Orquestador 24/7 (`portal-agents.service`)"
-Cohesion: 0.50
-Nodes (4): 1. Diseño Supervisor + Subprocesos Aislados, 2. Contrato `BaseAgentRunner`, 3. Circuit Breaker Anti-Bucle, 🧭 Arquitectura del Orquestador 24/7 (`portal-agents.service`)
-
-### Community 116 - "ssrf.py"
+### Community 114 - "widget/route.ts"
 Cohesion: 0.13
-Nodes (13): classify_free_job_checks(), _fetch_rss_headlines(), ScraperHttpClient, _is_public_ip(), is_safe_public_url(), _pin_host_ip(), resolve_and_validate_public_ips(), safe_http_get() (+5 more)
+Nodes (19): buildWidgetCorsHeaders(), dynamic, escapeWidgetHtml(), fetchWidgetData(), GET(), OPTIONS(), renderWidgetHtml(), WidgetJobRow (+11 more)
 
-### Community 117 - "ref_crypto"
-Cohesion: 0.06
-Nodes (55): RFC-8058, `ADM-003` — [Severidad: P0] /api/subscribe bloquea resuscripción/reenvío DOI a bajas o pendientes y oculta fallos de sendTransactionalEmail, `ADM-018` — [Severidad: P1] /api/unsubscribe falla SQL sobre columna inexistente premium_leads.status y omite users en request_link, dynamic, enforceRegisterMinLatency(), POST(), registerSchema, dynamic (+47 more)
+### Community 115 - "Hallazgos y Mejoras Detalladas (`M05-036`..`M05-050`)"
+Cohesion: 0.13
+Nodes (15): Hallazgos y Mejoras Detalladas (`M05-036`..`M05-050`), [M05-036] Valoración multidimensional (Salario, Remoto, Cultura, Entrevista) en `CompanyReviewForm` y `company_reviews`, [M05-037] Caché Redis en `/api/company-logo`, match exacto por dominio y ampliación de `CompanyLogo` con prop `domain`/`logoUrl`, [M05-038] Contador mínimo, validación Turnstile previa y limpieza de timer al cerrar `ReportReviewModal`, [M05-039] Alinear `VerifiedBadge` con tokens CSS, añadir soporte i18n y tooltip de criterios de verificación, [M05-040] Índice de transparencia salarial (% ofertas con sueldo visible) y metadatos en `companies` (`consolidate_production_schema.py`), [M05-041] Implementar `/api/widget/route.ts` (HTML iframe seguro + JSON) y vista previa en vivo en `/herramientas/widget-empleo`, [M05-042] Corregir contratos en `/api-docs`, añadir CORS a `/api/salarios`, probar endpoints en vivo y servir `/api-docs/openapi.json` (+7 more)
 
-### Community 118 - "seguridad-legal/action/route.ts"
+### Community 116 - "Detalle de Mejoras (`M06-021`..`M06-035`)"
 Cohesion: 0.10
-Nodes (31): `ADM-002` — [Severidad: P0] Cobertura RGPD incompleta en gdprSubject.ts frente a tablas PII del esquema (subscriber_skills, email_deliveries, referred_by, user_email_verifications, jobs.company_email), `ADM-008` — [Severidad: P1] Divergencia funcional entre /api/admin/jobs y /api/admin/oficina/action al moderar la misma cola de ofertas, dynamic, GET(), POST(), POST(), ALLOWED_AGENT_KEYS, dynamic (+23 more)
+Nodes (20): Auditoría 06 — SEO Técnico, pSEO, Editorial y Growth (`portalempleoit.com`), Detalle de Mejoras (`M06-021`..`M06-035`), [M06-018] Eliminar `getFallbackJobs` y añadir filtro de moderación en `trabajos/[sector]`, [M06-021] Añadir `noindex` dinámico y retirar relleno impropio en landings verticales, [M06-022] Validar slugs conocidos y aplicar `noindex` / `404` en `empleadores/[sector]`, [M06-023] Migrar `trabajo-remoto` e `informatica-tecnologia` de `force-dynamic` a ISR y validar links, [M06-024] Filtrar enlaces tecnológicos por ciudad en `CityLandingPage.tsx` con `getIndexableSectorSlugsSet`, [M06-025] Evitar falsos positivos en `title ILIKE '%go%'`/`'%rust%'` usando límites de palabra y `skills_json` (+12 more)
 
-### Community 119 - "recursos/page.tsx"
-Cohesion: 0.20
-Nodes (14): `B2B-036` — [Severidad: P2] affiliates.ts comparte el mismo ID Impact entre Coursera y LinkedIn Learning y CourseAffiliate duplica lógica Udemy sin ulp=, Props, RecursosPage(), revalidate, COURSE_MAP, CourseAffiliate(), DEFAULT_COURSE, getUdemyLink() (+6 more)
+### Community 117 - "streak/route.ts"
+Cohesion: 0.27
+Nodes (10): dynamic, GET(), getMadridTodayDate(), getStreakSecret(), POST(), signState(), verifyState(), streakLimiter (+2 more)
+
+### Community 118 - "securityLowBatch5.test.ts"
+Cohesion: 0.08
+Nodes (33): Bloque 4 · Privacidad, RGPD, ARSOLP, Cookies y Minimización de PII (`M09-030`..`M09-038`), [M09-030] Completar cobertura de tablas PII y reporte transaccional en `gdprSubject.ts` (`ARSOLP`), [M09-031] Implementar efectivamente `DISABLE_INDIVIDUAL_EMAIL_TRACKING` y pseudonimizar claves de tracking, [M09-032] Renderizar la información de Primera Capa RGPD (Art. 13 / Art. 11 LOPDGDD) en `RgpdFirstLayerNotice.tsx`, [M09-036] Hacer transaccional `resolve_report` en `/api/admin/gdpr` y exponer `explanation` (Art. 16 DSA) en el panel admin, [M09-037] Unificar `requireAdminSession()` y cabeceras `Cache-Control: private, no-store` en `/api/admin/seguridad-legal/*` y `/api/admin/gdpr`, [M09-038] Corregir modo oscuro roto e identidad hardcoded en `/contacto` usando tokens semánticos y `LEGAL_CONFIG`, `ADM-002` — [Severidad: P0] Cobertura RGPD incompleta en gdprSubject.ts frente a tablas PII del esquema (subscriber_skills, email_deliveries, referred_by, user_email_verifications, jobs.company_email) (+25 more)
+
+### Community 119 - "affiliates.ts"
+Cohesion: 0.47
+Nodes (7): [M03-041] Unificar `AffiliateCourseCard.tsx` y `AmazonBooksWidget.tsx` con los helpers canónicos de `affiliates.ts`, `B2B-036` — [Severidad: P2] affiliates.ts comparte el mismo ID Impact entre Coursera y LinkedIn Learning y CourseAffiliate duplica lógica Udemy sin ulp=, getAmazonBookUrl(), getDomestikaUrl(), getLinkedinLearningUrl(), getUdemyUrl(), isValidAffiliateId()
 
 ### Community 120 - "Playbook de Respuesta a Incidentes y Brechas de Datos Personales (Art. 33–34 RGPD)"
-Cohesion: 0.33
-Nodes (5): 1. Detección y Triaje Inicial (T+0h a T+2h), 3. Evaluación de Riesgo y Alcance (T+6h a T+24h), 4. Notificación Oficial a la AEPD (< 72 horas, Art. 33 RGPD), 5. Comunicación a los Afectados (Art. 34 RGPD), Playbook de Respuesta a Incidentes y Brechas de Datos Personales (Art. 33–34 RGPD)
+Cohesion: 0.29
+Nodes (6): 1. Detección y Triaje Inicial (T+0h a T+2h), 2. Contención Inmediata en `ecosierraserver` (T+2h a T+6h), 3. Evaluación de Riesgo y Alcance (T+6h a T+24h), 4. Notificación Oficial a la AEPD (< 72 horas, Art. 33 RGPD), 5. Comunicación a los Afectados (Art. 34 RGPD), Playbook de Respuesta a Incidentes y Brechas de Datos Personales (Art. 33–34 RGPD)
 
-### Community 121 - "app/layout.tsx"
-Cohesion: 0.06
-Nodes (27): `CAND-015` — [Severidad: P1] /mi-perfil no escucha auth_state_changed y retiene datos privados en pantalla tras logout desde Header, `SEO-002` — [Severidad: P0] Etiquetas <title> con marca duplicada por conflicto con title.template global, metadata, CookiesPage(), metadata, geistMono, geistSans, metadata (+19 more)
+### Community 121 - "noticias/page.tsx"
+Cohesion: 0.31
+Nodes (8): [M06-045] Excluir `blog_tombstones` en `noticias/page.tsx` y `getLatestBlogPosts` + timeout RSS, fetchLocalNews(), fetchRssFeed(), LocalNewsItem, metadata, NewsItem, NoticiasPage(), revalidate
 
 ### Community 122 - "8. Pilar 5 — Esquema de Observabilidad, Moderación y Curación SEO en MySQL"
 Cohesion: 0.50
 Nodes (4): 8.1 Nuevas Tablas del Sistema de Agentes y Curación SEO, 8.2 Columnas Aditivas sobre Tablas Existentes (`jobs` y `blog_posts`), 8.3 Matriz Exacta de Privilegios MySQL (`portal_agents`) y Corrección de Consulta en `/admin`, 8. Pilar 5 — Esquema de Observabilidad, Moderación y Curación SEO en MySQL
 
-### Community 123 - "LoadMoreJobs.tsx"
-Cohesion: 0.47
-Nodes (4): JobCardSkeleton(), Job, LoadMoreJobs(), LoadMoreJobsProps
+### Community 123 - "Resumen Ejecutivo del Módulo"
+Cohesion: 0.07
+Nodes (31): Auditoría 01 — Home, Búsqueda y Catálogo de Ofertas (`M01-001`..`M01-050`), [M01-008] Normalizar el ordenamiento `sort=salary` en EUR y descartar outliers horarios/mensuales, [M01-009] Permitir búsquedas mixtas con palabras cortas (`"React JS"`, `"Python AI"`, `"Go Dev"`) sin desactivar `FULLTEXT`, [M01-012] Endurecer validación de parámetros y soporte `lang`/`cursor` explícito en `GET /api/jobs`, [M01-013] Corregir gestión de errores, deduplicación por `id` y estabilidad del `IntersectionObserver` en `LoadMoreJobs`, [M01-015] Consolidar `types/job.ts` y retirar código legacy sin uso (`lib/mockJobs.ts`), [M01-016] Eliminar condición de carrera y subconteo en telemetría `search` / `zeroResults` de Home, [M01-018] Rediseñar estado `Zero-Results` en Home con relajación de filtros y alternativas inmediatas (+23 more)
 
 ### Community 125 - "RateLimiter"
-Cohesion: 0.21
-Nodes (6): `ADM-009` — [Severidad: P1] Token Turnstile de un solo uso no se resetea al reintentar login en AdminLoginForm y widget muerto en paso 2FA, AdminLoginForm(), handleOtpSubmit(), handlePasswordSubmit(), normalizeIp(), RateLimiter
+Cohesion: 0.31
+Nodes (3): isFailClosedEnabled(), normalizeIp(), RateLimiter
+
+### Community 126 - "trackPortalMetric"
+Cohesion: 0.36
+Nodes (7): [M03-042] Unificar atribución `trackPortalMetric` (clics/impresiones de afiliados) en todos los widgets comerciales, [M03-047] Soportar patrocinadores display directos (`79€/mes`) en `AdBanner.tsx` con prioridad sobre AdSense y sin ad-blockers, [M10-017] Preservar atribución `utm_source`/`utm_medium` en sesión de pestaña y evitar pérdida de pageviews con querystring en `SiteMetricsTracker.tsx`, [M10-024] Implementar suite E2E con Playwright para flujos críticos (Admin 2FA, Búsqueda, Cookies y Checkout), SiteMetricsTracker(), TrackerInner(), trackPortalMetric()
 
 ### Community 127 - "🔌 Contratos de Endpoints y Server Actions"
 Cohesion: 0.40
 Nodes (4): 1. Rutas `/api/*` Existentes en Next.js (`frontend/app/api/`), 2. Endpoints Planificados en Fases Siguientes, 3. Sitemaps y Feeds XML (`frontend/app/`), 🔌 Contratos de Endpoints y Server Actions
 
-### Community 128 - "tailwindcss"
-Cohesion: 0.50
-Nodes (3): tailwindcss@^4, config, tailwindcss
+### Community 128 - "getSharedAuthState"
+Cohesion: 0.06
+Nodes (33): Auditoría 02 — Candidato, Auth, Perfil y Retención (`M02-001`..`M02-050`), Bloque B — Retención Recurrente, Onboarding Progresivo y Personalización de Alertas (`M02-021`..`M02-035`), Bloque C — Comparador Avanzado, Loops de Referidos, SEO, Rendimiento y Refactor (`M02-036`..`M02-050`), [M02-021] Segmentación de notificaciones Push OneSignal por stack tecnológico y modalidad remota, [M02-022] Limpieza de listener y manejo de permisos bloqueados en `PushSubscribe.tsx`, [M02-023] Escudo de racha semanal ("Freeze" automático) y sincronización en vivo de `/api/streak` con `/mi-perfil`, [M02-024] Recordatorio de racha en 1 clic para usuarios autenticados y gestión del email capturado en `UserStreak.tsx`, [M02-025] Buscador, filtros rápidos (Activas / Salario / Remoto) y comparador directo en `/ofertas-guardadas` (+25 more)
 
 ### Community 129 - "🛡️ Oficina de Cumplimiento (Seguridad y Legal 24/7)"
 Cohesion: 0.29
 Nodes (6): 1. Catálogo y Responsabilidades, 2. Política de Estados, Alertas y Bootstrap, 3. Exportación de Hallazgos Complejos (`PENDIENTES_COMPLEJOS.md`), 4. Claves Configurables en `agent_registry.config_json`, 5. Privilegios Mínimos en Producción, 🛡️ Oficina de Cumplimiento (Seguridad y Legal 24/7)
 
-### Community 130 - "revalidate/route.ts"
-Cohesion: 0.47
-Nodes (5): dynamic, isLoopbackRequest(), LOOPBACK_IPS, POST(), safeCompareSecret()
+### Community 130 - "redis.ts"
+Cohesion: 0.11
+Nodes (17): Fase 2 · Lote 2E — Crecimiento P1: Arquitectura API/BD/Seguridad y Admin/Infra/Testing (`52/52`), dynamic, isLoopbackRequest(), LOOPBACK_IPS, POST(), safeCompareSecret(), clearLocalDbQueryCache(), cacheGetJson() (+9 more)
 
 ### Community 131 - "updates"
 Cohesion: 0.25
@@ -740,32 +812,52 @@ Cohesion: 0.25
 Nodes (7): 📝 Descripciones para la Ficha, Descripción Corta (Máx 260 caracteres), Descripción Larga, 📋 Información Básica del Producto, 🚀 Kit de Lanzamiento en Product Hunt — Portal Trabajo IT, 🎨 Lista de Comprobación Visual (Assets), 💬 Maker's Comment (Primer Comentario del Creador)
 
 ### Community 133 - "🗄️ Modelo de Datos MySQL — Fuente de Verdad"
-Cohesion: 0.29
-Nodes (6): ensure_column(), 1. Reglas de Migración, 2. Catálogo de Tablas Existentes (27 Tablas de Negocio), 3. Tablas de Observabilidad, Agentes, SEO y Cumplimiento (8 Tablas), 4. Usuarios MySQL de Mínimo Privilegio, 🗄️ Modelo de Datos MySQL — Fuente de Verdad
+Cohesion: 0.19
+Nodes (7): 2. Catálogo de Tablas Existentes (27 Tablas de Negocio), 3. Tablas de Observabilidad, Agentes, SEO y Cumplimiento (8 Tablas), 4. Usuarios MySQL de Mínimo Privilegio, 🗄️ Modelo de Datos MySQL — Fuente de Verdad, 1. Líneas de Monetización Activas (Stripe), 2. Flujo de Moderación de Ofertas (`/publicar-oferta` y `/admin`), 💳 Monetización y Moderación
 
-### Community 135 - "Breadcrumbs"
-Cohesion: 0.03
-Nodes (129): AccesibilidadPage(), metadata, DynamicMarketAlert, getMarketAlertsData(), MarketAlertsPage(), metadata, revalidate, ApiDocsPage() (+121 more)
+### Community 134 - "FaqClient"
+Cohesion: 0.29
+Nodes (5): [M05-030] Buscador en vivo, anclaje por URL y migración a tokens CSS en `FaqClient.tsx`, [M05-049] Retirar código muerto `ResourceCard.tsx` y reemplazar heurística `text.includes()` en `FaqClient.tsx`, AccordionItem(), FaqClient(), FaqItem
+
+### Community 135 - "test-nivel.ts"
+Cohesion: 0.11
+Nodes (15): Props, alt, contentType, Image(), revalidate, size, TestRunnerPage(), computeWeightedQuizScore() (+7 more)
 
 ### Community 137 - "AmazonBooksWidget.tsx"
-Cohesion: 0.50
-Nodes (4): AmazonBooksWidget(), BookItem, DEFAULT_BOOKS, selectBooks()
+Cohesion: 0.23
+Nodes (10): AmazonBooksWidget(), BookItem, DEFAULT_BOOKS, selectBooks(), COURSE_MAP, CourseAffiliate(), DEFAULT_COURSE, getUdemyLink() (+2 more)
 
 ### Community 138 - "tendencias/opengraph-image.tsx"
 Cohesion: 0.33
 Nodes (6): alt, contentType, getMarketSnapshot(), Image(), revalidate, size
 
+### Community 139 - "SalariosCalculator.tsx"
+Cohesion: 0.13
+Nodes (22): SalariosCalculatorProps, SalaryData, SALARY_CITY_OPTIONS, SALARY_EXPERIENCE_OPTIONS, SALARY_TECH_OPTIONS, SelectOptionItem, FX_TO_EUR, calculateContractorVsEmployeeComparison() (+14 more)
+
 ### Community 140 - "app/opengraph-image.tsx"
 Cohesion: 0.33
 Nodes (6): alt, contentType, getJobsCount(), Image(), revalidate, size
 
-### Community 143 - "StickyMobileAd"
-Cohesion: 0.40
-Nodes (5): `UX-004` — [Severidad: P0] Barra sticky "Solicitar empleo" en `/job/[id]` (z-40) queda 100% oculta tras `StickyMobileAd` (z-50) en móvil, StickyMobileAd(), 9.1 Corrección de los 8 Puntos Críticos Detectados en Móvil y Tablet, 9.2 Diseño del Panel Privado `/admin/oficina` (Doble Vista Integrada), 9. Pilar 6 — Optimización Multi-Dispositivo (iPhone, Android, iPad y Tablets) + Dashboard "La Oficina"
+### Community 143 - "render_email_html"
+Cohesion: 0.19
+Nodes (8): _render_base_fallback(), render_email_html(), generate_unsubscribe_link(), get_legal_footer_identity(), build_email_html(), build_referral_progress_email(), build_referral_success_email(), run_referral_notifications()
 
-### Community 149 - "🚀 CI/CD Autónomo y Backups 3-2-1 (`0,00 €`)"
-Cohesion: 0.50
-Nodes (3): 1. Pipeline CI/CD (`.github/workflows/`), 2. Estrategia de Backups 3-2-1 (`scripts/backup_mysql.sh`), 🚀 CI/CD Autónomo y Backups 3-2-1 (`0,00 €`)
+### Community 147 - "Bloque 1 · Base de Datos MySQL 8, Índices, Queries y Retención (`M09-001`..`M09-011`)"
+Cohesion: 0.13
+Nodes (15): Bloque 1 · Base de Datos MySQL 8, Índices, Queries y Retención (`M09-001`..`M09-011`), [M09-001] Eliminar predicados no-sargables `COALESCE(expired_at, created_at)` en la purga de ofertas expiradas, [M09-002] Reemplazar `ORDER BY RAND()` en el dead-link checker por muestreo indexado y tolerancia a fallos transitorios, [M09-004] Añadir índices compuestos faltantes para referidos, patrocinios B2B y purgas de retención, [M09-005] Optimizar filtrado, búsqueda y ordenación en `GET /api/admin/seguridad-legal`, [M09-006] Eliminar escaneo completo sobre `JSON_EXTRACT` en `POST /api/admin/seguridad-legal/action`, [M09-007] Garantizar consistencia atómica entre `expired_jobs_tombstones` y el borrado de `jobs` en `deactivate_expired_jobs.py`, [M09-008] Corregir bug `NaN` en estadísticas SQL de `/sobre-nosotros` (alias `COUNT(*)`) (+7 more)
+
+### Community 148 - "api/jobs/route.ts"
+Cohesion: 0.14
+Nodes (18): [M01-001] Incluir `title_es` y `description_snippet_es` en el índice `FULLTEXT` y en `buildJobFiltersWhere`, [M01-002] Sustituir `LIKE '%sr%'`/`'%jr%'` en el filtro de experiencia por columna indexada `seniority_level` y límites de palabra, [M01-005] Corregir precedencia lógica en filtro `modality = 'presencial'` que mezcla ofertas `remote`, [M01-006] Aprovechar columna indexada `normalized_city` en búsquedas de ubicación y normalizar tildes/alias, [M01-007] Unificar filtro `min_salary` con columna estimada en EUR (`salary_min_eur_est`) y conversión de divisa, [M01-010] Tokenizar búsquedas multi-palabra con caracteres especiales (`"Node.js Madrid"`, `"C# Senior"`) en lugar de `LIKE` contiguo, [M01-011] Limitar el fallback en `queryJobsWithFilterFallback` a códigos de error de esquema (`1054`, `1191`) para evitar doble carga en MySQL, ALLOWED_DATE_RANGES (+10 more)
+
+### Community 149 - "re"
+Cohesion: 0.10
+Nodes (17): deterministic_article_checks(), _jaccard_similarity(), _major_version(), _same_major(), build_bsky_facets(), build_metrics(), detect_city(), detect_seniority() (+9 more)
+
+### Community 150 - "Detalle de Mejoras (`M06-036`..`M06-050`)"
+Cohesion: 0.14
+Nodes (15): Detalle de Mejoras (`M06-036`..`M06-050`), [M06-036] Corregir `autoLinkHtml` en `markdown.tsx` para enlazar a `/en/trabajos/[slug]` sin `?lang=en`, [M06-039] Separar `BlogPosting`/`TechArticle` de `NewsArticle` y extraer pasos reales `HowTo` en `blog/[slug]`, [M06-040] Corregir `dateModified` falso en `noticias/[slug]` y conflicto `Person`/`Organization` en `AuthorBox`, [M06-041] Actualizar dinámicamente `EventStatus` (`EventCompleted`) y `url` en `eventos-it`, [M06-042] Enriquecer `Dataset` JSON-LD en `alertas-mercado` y añadir `BreadcrumbList`/`<main>` faltantes, [M06-043] Añadir `image` y `mainEntityOfPage` al `NewsArticle` de `newsletter/archivo/[slug]`, [M06-044] Filtrar `tendencias-*` fuera de `/blog` y corregir sus enlaces en `mapa-del-sitio` (+7 more)
 
 ### Community 151 - "🖥️ Topología Real de `ecosierraserver`"
 Cohesion: 0.33
@@ -780,8 +872,8 @@ Cohesion: 0.38
 Nodes (3): migrate_metrics_columns(), migrate_onboarding(), run_migration()
 
 ### Community 157 - "comparar/[slug]/page.tsx"
-Cohesion: 0.15
-Nodes (11): ComparisonPage(), getTechStats(), Props, revalidate, ALL_COMPARE_SLUGS, buildCompareSlugs(), CITY_LIST, COMPARE_CITY_KEYS (+3 more)
+Cohesion: 0.08
+Nodes (25): [M05-019] Sustituir `REGEXP` full-scan en `/comparar/[slug]` y corregir filtro roto de `csharp` y slugs duplicados, [M05-020] Constructor interactivo "A vs B" en `/comparar` y mediana/percentiles P25–P75 en `/comparar/[slug]`, `CAT-017` — [Severidad: P1] Markdown "**...**" literal renderizado en /comparar/[slug] y falsos positivos en búsqueda de Go/Java, CITY_ENTRIES, TECH_ENTRIES, alt, CITY_KEYS, contentType (+17 more)
 
 ### Community 158 - "📊 Informe del Mercado Laboral IT en España — Junio 2026"
 Cohesion: 0.33
@@ -791,6 +883,10 @@ Nodes (5): 📈 1. Las Tecnologías más Demandadas, 💰 2. Salarios Medios por
 Cohesion: 0.40
 Nodes (4): 1. Ejecución en Solo Lectura (vía Tailscale SSH), 2. Cómo Interpretar y Responder, Códigos de salida de `server_doctor`, Skill: Revisar Servidor (`ecosierraserver`)
 
+### Community 162 - "app/layout.tsx"
+Cohesion: 0.07
+Nodes (28): [M04-002] Corregir contraste de `:focus-visible` y enlaces en bandas oscuras invertidas (`2.40:1` → `9.11:1`), [M04-049] Auditar dependencia `@next/third-parties` sin uso y propagar correctamente `ca`/`eu` entre `layout.tsx` y `Header.tsx`, [M09-034] Corregir contraste y semántica de `CookiePreferencesButton` en `/privacy` y `/cookies`, Fase 4 · Lote 4A — Apuestas Estratégicas (L) y Mejoras Estructurales (P3) (`0/28`), `CAND-015` — [Severidad: P1] /mi-perfil no escucha auth_state_changed y retiene datos privados en pantalla tras logout desde Header, `SEO-002` — [Severidad: P0] Etiquetas <title> con marca duplicada por conflicto con title.template global, CookiesPage(), metadata (+20 more)
+
 ### Community 165 - "✍️ Motor Editorial y Poda SEO"
 Cohesion: 0.40
 Nodes (4): 1. Redacción con Datos Reales (`seo_writer`), 2. Validación Antes de Publicar (`quality_gate`), 3. Podador Adaptativo con Search Console (`blog_pruner`), ✍️ Motor Editorial y Poda SEO
@@ -799,65 +895,213 @@ Nodes (4): 1. Redacción con Datos Reales (`seo_writer`), 2. Validación Antes d
 Cohesion: 0.33
 Nodes (5): 1. Regla de Oro, 2. Modo B — Autoreparación Acotada (Solo `backend/scrapers/*`), 3. Modo A — Diagnóstico Forense + Pull Request en GitHub, 4. Jefe de Mantenimiento (`maint_inspector`), 🛡️ Protocolo de Mantenimiento Seguro (Modo B vs Modo A)
 
+### Community 167 - "jobs.ts"
+Cohesion: 0.15
+Nodes (18): [M01-003] Corregir desincronización de `getJobsCount(filters)` con `withSalary` y alinear conteos con `getFilteredJobsCount`, [M01-004] Cerrar fuga de `moderation_status` en `/ofertas-hoy`, `/mejores-ofertas-semana`, `/empleo-del-dia` y `getSimilarJobs` (`CAT-004` incompleto), [M01-014] Seleccionar `description_snippet_es`, `work_mode`, `skills_json` y `seniority_level` en `getJobs` / `getFeaturedJobs` y mostrar traducción en `JobCard`, [M01-017] Evitar queries redundantes en `app/page.tsx` durante búsquedas y deduplicar contra `generateMetadata` con `React.cache`, [M01-050] Corregir regresión salarial, JSON-LD estático, soft-404 y selección determinista en `/empleo-del-dia`, Fase 1 · Lote 1D — Home, Búsqueda, Moderación, UX/UI, A11y y CWV (`11/11`), generateMetadata(), FilterOptions (+10 more)
+
 ### Community 168 - "Documentación Orgánica RGPD — Portal Trabajo IT"
 Cohesion: 0.40
 Nodes (4): 1. Registro de Actividades de Tratamiento (RAT — Art. 30 RGPD), 2. Evaluación de Impacto en Protección de Datos (EIPD — Art. 35 RGPD), 3. Protocolo de Gestión y Notificación de Brechas de Seguridad (Arts. 33–34 RGPD), Documentación Orgánica RGPD — Portal Trabajo IT
 
-### Community 170 - "10. Pilar 7 — Roadmap de Implementación Paso a Paso (Fases 1 a 4)"
-Cohesion: 0.40
-Nodes (5): 10. Pilar 7 — Roadmap de Implementación Paso a Paso (Fases 1 a 4), Fase 1: Saneamiento Operativo, Backups 3-2-1, CI/CD Autónomo y "Cerebro", Fase 2: Núcleo Determinista 24/7 (0 Tokens), Mensajero `12:00–20:00` y Pulido Multi-Dispositivo, Fase 3: Capa de Inteligencia `0,00 €` (Enriquecedor, Redactor SEO, Validador IA y Podador con Search Console), Fase 4: Agente de Mantenimiento Híbrido (Modo B / Modo A) y Panel `/admin/oficina` (Móvil + Pixel-Art)
+### Community 170 - "ApplyButton.tsx"
+Cohesion: 0.08
+Nodes (28): [M04-011] Corregir bug `offsetParent !== null` y añadir bloqueo de scroll + `inert` en `AccessibleModal.tsx`, [M04-045] Evitar triple montaje en DOM de `<UserStreak />` dentro de `Header.tsx`, `CAND-012` — [Severidad: P1] UserStreak oculta fallos 403/4xx de /api/subscribe y marca el recordatorio como activado en catch, `UX-006` — [Severidad: P1] Doble `POST /api/streak` en cada carga por montaje duplicado de `UserStreak` en Header causando HTTP 429, AccessibleModal(), AccessibleModalProps, FOCUSABLE_SELECTOR, isElementVisible() (+20 more)
+
+### Community 171 - "vacantes-count/route.ts"
+Cohesion: 0.32
+Nodes (6): dynamic, GET(), readSharedWidgetCache(), WidgetVacancyData, writeSharedWidgetCache(), vacantesWidgetLimiter
 
 ### Community 172 - "✉️ Plantillas de Comunicación y Outreach — Portal Trabajo IT"
 Cohesion: 0.40
 Nodes (4): 1. 📧 Plantilla para Editores de Newsletters Técnicas (Oportunidad 6.4), 2. 🤝 Plantilla para Comunidades y Meetups de Desarrolladores (Oportunidad 6.1), 3. 📝 Propuesta de Post Invitado (Guest Posting) (Oportunidad 6.5), ✉️ Plantillas de Comunicación y Outreach — Portal Trabajo IT
 
+### Community 174 - "trackPortalMetric"
+Cohesion: 0.29
+Nodes (9): [M01-036] Indicar en `JobCard` si una oferta ya fue vista o solicitada localmente para orientar al candidato, [M01-039] Evitar bloqueo de popups tras `await subscribeUser` en `ApplyButton` y eliminar doble fricción a usuarios ya suscritos, [M01-040] Evitar triple montaje de `ApplyButton` en `/job/[id]` y ampliar detección de tecnologías al suscribirse desde la ficha, [M01-046] Reducir fricción en `/redirect/[id]`, añadir fallback `<noscript>`/`<a>` y botón de reporte de enlace roto, ApplyButton(), handleCloseModal(), handleDirectRedirect(), handleSubscribeAndRedirect() (+1 more)
+
 ### Community 175 - "backend/package.json"
 Cohesion: 0.67
 Nodes (3): dependencies, pg@^8.16.3, pg
 
-### Community 177 - "🔄 Ciclo de Vida de Ofertas IT"
+### Community 176 - "recruiterSession.ts"
+Cohesion: 0.17
+Nodes (16): getRecruiterAffiliateSession(), logoutRecruiterSession(), AfiliadosEmpresaContent(), getAffiliateLink(), handleCopy(), handleRegister(), AfiliadosEmpresaPage(), handleLogout() (+8 more)
+
+### Community 177 - "lote2bRegression.test.ts"
+Cohesion: 0.24
+Nodes (7): getHeatColors(), MapMetricMode, RegionTile, SPAIN_GRID_TILES, SpainEmploymentMap(), CCAA_CODES, CcaaStat
+
+### Community 178 - "extractAnnualSalaryEur"
+Cohesion: 0.04
+Nodes (59): [M05-031] Eliminar N+1 (31 queries) en `/ranking-empresas-it` y full-scan en JS de `/empresas` con query agregada + Redis, [M06-019] Suprimir salarios ficticios hardcoded (`38.500€`/`48.000€`/`44.500€`/`42.000€`) en pSEO, getCompanyReviews(), CompanyDirectoryClient(), DirectoryCompanyItem, SortKey, CompanyItem, CompanyRow (+51 more)
+
+### Community 179 - "5. Hoja de Ruta de Ejecución en 4 Olas (y Dependencias Cruzadas)"
 Cohesion: 0.40
-Nodes (4): 1. Ingesta Determinista (`scout` — 0 tokens), 2. Enriquecimiento (`enricher`), 3. Frescura, Expiración y Tombstones (`freshness` — 0 tokens), 🔄 Ciclo de Vida de Ofertas IT
+Nodes (5): 5. Hoja de Ruta de Ejecución en 4 Olas (y Dependencias Cruzadas), Ola 1 — Contención `P0`, Seguridad, Veracidad y Quick Wins Críticos (`58` mejoras), Ola 2 — Crecimiento `P1`: Monetización, Retención, SEO/GEO y Observabilidad (`265` mejoras), Ola 3 — Escala, Pulido UX y Refactorización `P2` (`149` mejoras), Ola 4 — Apuestas Estratégicas `L` y Mejoras Estructurales `P3` (`28` mejoras)
 
-### Community 179 - "💳 Monetización y Moderación"
-Cohesion: 0.50
-Nodes (3): 1. Líneas de Monetización Activas (Stripe), 2. Flujo de Moderación de Ofertas (`/publicar-oferta` y `/admin`), 💳 Monetización y Moderación
-
-### Community 180 - "2. Radiografía Real Auditada de Producción y Deuda Inicial"
-Cohesion: 0.50
-Nodes (4): 2.1 Hardware y Almacenamiento Real de `ecosierraserver`, 2.2 Topología Activa Real (Stack Nativo vs. Documentación Antigua), 2.3 Hallazgos Críticos e Incidentes Silenciosos a Corregir en Fase 1, 2. Radiografía Real Auditada de Producción y Deuda Inicial
+### Community 180 - "searchIntent.ts"
+Cohesion: 0.15
+Nodes (14): EnHomePage(), generateMetadata(), revalidate, SearchParams, generateMetadata(), normalizeCitySearchTerms(), stripSpanishAccents(), INTENT_CITY_PATTERNS (+6 more)
 
 ### Community 181 - "README.md"
 Cohesion: 0.50
 Nodes (3): Deploy on Vercel, Getting Started, Learn More
 
-### Community 216 - "ssrf.py"
-Cohesion: 0.15
-Nodes (7): check_single_url_status(), _worker(), async_safe_http_get(), async_safe_http_head(), async_safe_http_request(), TestFreshnessAgent, run_cases()
+### Community 184 - "email_transport.py"
+Cohesion: 0.17
+Nodes (5): html_to_plain_text(), PermanentEmailBounce, build_unsubscribe_headers(), sanitize_header(), [M07-036] Añadir `Reply-To`, pacing cooperativo anti-429 en Resend y detección ampliada de supresión en `email_transport.py`
+
+### Community 188 - "InAppNotification"
+Cohesion: 0.29
+Nodes (6): Auditoría 04 — UX/UI, Sistema de Diseño, Accesibilidad y Core Web Vitals (CWV), Distribución del Módulo (50 Mejoras), [M04-005] Eliminar colisión espacial y de estado entre `WelcomeToast`, `InAppNotification` y `CompareFloatingPill`, [M04-047] Unificar tokens de banda inversa (`--p-inv-emerald`, `--p-inv-border`) eliminando literales `#34d399` y `white/12`, Resumen Ejecutivo, InAppNotification()
+
+### Community 211 - "maintainer.py"
+Cohesion: 0.07
+Nodes (21): sanitize_pii_for_llm(), _build_clean_sandbox_env(), _build_sandbox_cmd(), _capture_scraper_sample(), _consume_autofix_budget(), detect_failing_scrapers(), execute_mode_a_postmortem(), execute_mode_b_for_scraper() (+13 more)
+
+### Community 216 - "is_safe_public_url"
+Cohesion: 0.05
+Nodes (25): check_single_url_status(), _probe(), _worker(), _fetch_rss_headlines(), async_safe_http_get(), async_safe_http_head(), async_safe_http_request(), _build_pinned_httpx_url() (+17 more)
+
+### Community 217 - "middleware.ts"
+Cohesion: 0.23
+Nodes (14): `CAND-010` — [Severidad: P1] Divergencia de secretos HMAC en producción entre middleware.ts y lib/userAuth.ts, allowOgImageRequest(), applySecurityHeaders(), buildAdminCsp(), CANONICAL_PROD_BASE, computeInternalSessionCheckTokenEdge(), config, generateNonce() (+6 more)
 
 ### Community 219 - "🧠 Estrategia de IA 100 % Gratuita (`FreeLLMRouter`)"
-Cohesion: 0.33
+Cohesion: 0.25
 Nodes (5): 1. Higiene de Modelos y SDKs, 2. Perfiles Lógicos y Cadena de Failover (`0,00 €/mes`), 3. Guardarraíles Anti-Gasto, Anti-Bucle y Seguridad, 4. Estado Operativo en `ecosierraserver`, 🧠 Estrategia de IA 100 % Gratuita (`FreeLLMRouter`)
 
+### Community 220 - "._run_with_mapped_errors"
+Cohesion: 0.24
+Nodes (11): DatabaseError, DataError, Error, IntegrityError, InterfaceError, InternalError, NotSupportedError, OperationalError (+3 more)
+
+### Community 221 - "next"
+Cohesion: 0.04
+Nodes (32): LOC_OPTIONS, TECH_OPTIONS, RankedCompanyClientItem, SortMode, getTrendsData(), metadata, revalidate, TrendsPage() (+24 more)
+
+### Community 224 - "PostgresPipeline"
+Cohesion: 0.21
+Nodes (3): PostgresPipeline, TestSecurityMediumBatch4, [M07-009] Normalización canónica de `url_source` (eliminación de UTMs/tracking) y caché DNS SSRF en `pipelines.py`
+
+### Community 225 - "_get_robot_parser"
+Cohesion: 0.18
+Nodes (4): _cache_set(), get_crawl_delay(), _get_robot_parser(), TestLote2ERegression
+
+### Community 226 - "Auditoría 03 — Monetización B2B, Stripe y Productos (`portalempleoit.com`)"
+Cohesion: 0.50
+Nodes (3): Auditoría 03 — Monetización B2B, Stripe y Productos (`portalempleoit.com`), Resumen Ejecutivo, Tabla Resumen del Módulo
+
+### Community 227 - "send_streak_reminder.py"
+Cohesion: 0.18
+Nodes (5): generate_unsubscribe_link(), get_streak_reminder_subscribers(), mark_sent(), send_streak_email(), [M07-038] Filtrar por `last_activity_at` y límite consecutivo en `send_streak_reminder.py` para evitar envíos tras visitar hoy
+
+### Community 228 - "app/entrevistas/[tech]/page.tsx"
+Cohesion: 0.14
+Nodes (16): Fase 2 · Lote 2B — Crecimiento P1: Monetización B2B y Herramientas/Salarios (`50/50`), formatAnswerLineHtml(), generateMetadata(), LEVEL_COLOR, LEVEL_LABEL, Props, revalidate, ALL_INTERVIEW_TECHS (+8 more)
+
+### Community 229 - "send_saved_jobs_reminder.py"
+Cohesion: 0.25
+Nodes (6): mask_email(), get_pending_subscribers(), get_user_saved_or_suggested_jobs(), mark_sent(), send_saved_jobs_reminders(), [M07-037] Personalizar `send_saved_jobs_reminder.py` con las vacantes activas reales de `user_saved_jobs`
+
+### Community 230 - "Task Maestro de Ejecución — 500 Mejoras de Auditoría"
+Cohesion: 0.20
+Nodes (10): [M01-042] Añadir bloque visual de Stack Técnico, formato de listas seguro y soporte `.net`/`c++` en `detectTechnology` y `autoLinkDescription`, Fase 1 · Lote 1A — Base de Datos MySQL, Runner de Tests e Infra/Deploy (`7/7`), Fase 1 · Lote 1B — Seguridad Crítica, Admin Auth, Middleware, SSRF y RGPD (`9/9`), Fase 1 · Lote 1C — Monetización B2B, Stripe y Candidato/Auth (`8/8`), Fase 1 · Lote 1F — Backend Scrapers, NLP, Mailers, Indexación y Agentes (`12/12`), Fase 3 · Lote 3A — Escala y Refactor P2: Catálogo, Candidato, B2B y Herramientas (`0/57`), Progreso Global por Fases y Lotes, Task Maestro de Ejecución — 500 Mejoras de Auditoría (+2 more)
+
+### Community 234 - "send_instant_featured_alerts.py"
+Cohesion: 0.33
+Nodes (5): build_alert_email(), build_consolidated_alert_email(), location_matches_preference(), _render_job_card(), send_instant_featured_alerts()
+
+### Community 235 - "6. Checklist Ejecutable por Lotes (500 / 500)"
+Cohesion: 0.40
+Nodes (5): 6. Checklist Ejecutable por Lotes (500 / 500), Ola 1 — Contención `P0` y Quick Wins Críticos (`58` mejoras), Ola 2 — Crecimiento `P1`: Conversión, SEO, Retención y Eficiencia (`265` mejoras), Ola 3 — Escala, Pulido UX y Refactorización `P2` (`149` mejoras), Ola 4 — Apuestas Estratégicas `L` y Mejoras `P3` (`28` mejoras)
+
+### Community 236 - "buildJobPostingJsonLd"
+Cohesion: 0.25
+Nodes (8): [M06-037] Mejorar `applicantLocationRequirements` (UE/Global) y validación salarial en `jobPosting.ts`, [M06-038] Usar `seniority_level` real y excluir becas de `12 monthsOfExperience` en `jobPosting.ts`, `SEO-005` — [Severidad: P1] JobPosting JSON-LD con industry hardcoded y description truncada, `SEO-006` — [Severidad: P1] JobPosting marca ofertas híbridas como TELECOMMUTE y asigna postalCode 28001 por defecto, `SEO-007` — [Severidad: P1] JobPosting incompleto en /empleo-del-dia y FAQPage contradictorio en ofertas expiradas, buildJobPostingJsonLd(), cleanJobTitleForSchema(), formatJobDescriptionHtml()
+
+### Community 237 - "pop_last_remoteok_report"
+Cohesion: 0.25
+Nodes (4): get_last_remoteok_report(), pop_last_remoteok_report(), [M08-018] Paralelismo acotado (`max_workers=3`) y telemetría de latencia por fuente en `scout.py`, Post-Mortem: Falso positivo `scraper_failing_2x` y apertura de PR Modo A en `RemoteOK`
+
+### Community 238 - "blog/[slug]/opengraph-image.tsx"
+Cohesion: 0.39
+Nodes (6): alt, contentType, Image(), Props, revalidate, size
+
+### Community 240 - "🔄 Ciclo de Vida de Ofertas IT"
+Cohesion: 0.40
+Nodes (4): 1. Ingesta Determinista (`scout` — 0 tokens), 2. Enriquecimiento (`enricher`), 3. Frescura, Expiración y Tombstones (`freshness` — 0 tokens), 🔄 Ciclo de Vida de Ofertas IT
+
+### Community 241 - "entrevistas/[tech]/opengraph-image.tsx"
+Cohesion: 0.29
+Nodes (7): [M05-022] Activar las 40+ tecnologías de `getExpandedInterviewTech` con filtro Junior/Mid/Senior y modo práctica en `/entrevistas`, alt, contentType, Image(), revalidate, size, getInterviewTech()
+
+### Community 242 - "run_retention_cleanup"
+Cohesion: 0.40
+Nodes (3): _delete_in_chunks(), run_retention_cleanup(), [M09-003] Purga por lotes acotados (`LIMIT 5000`) y cobertura completa de retención en `cleanup_retention.py`
+
+### Community 243 - "Auditoría 05 — Herramientas Interactivas, Salarios y Directorio"
+Cohesion: 0.33
+Nodes (5): Auditoría 05 — Herramientas Interactivas, Salarios y Directorio, [M05-023] Corregir `url`/`image` vacíos y `NEXT_PUBLIC_BASE_URL` en `generateHowToSteps` (`howto.ts`), Resumen Ejecutivo, Tabla Resumen de Mejoras (`M05-001`..`M05-050`), generateHowToSteps()
+
+### Community 244 - "deep/route.ts"
+Cohesion: 0.60
+Nodes (4): dynamic, GET(), safeCompareSecret(), isLegalConfigComplete()
+
+### Community 245 - "ThirdPartyScriptsLoader.tsx"
+Cohesion: 0.47
+Nodes (5): isSensitiveAnalyticsRoute(), Props, readValidConsent(), ThirdPartyScriptsLoader(), Window
+
+### Community 246 - "metricas_y_kpis.md"
+Cohesion: 0.40
+Nodes (4): 1. Fuentes para ti (Panel Privado con 2FA), 2. Cómo deben consultar las IAs los datos (Cero PII), 3. Parte Semanal en Telegram, 📊 Métricas Privadas, KPIs y Puente Seguro para IAs
+
+### Community 248 - "trabajo-remoto-europa/page.tsx"
+Cohesion: 0.40
+Nodes (4): generateMetadata(), Props, RemoteEuropePage(), sqlParams
+
+### Community 249 - "blog-clusters.ts"
+Cohesion: 0.50
+Nodes (4): BLOG_CLUSTERS, BlogCluster, getClusterBySlug(), getRelatedClusterSlugs()
+
+### Community 251 - "🚀 CI/CD Autónomo y Backups 3-2-1 (`0,00 €`)"
+Cohesion: 0.50
+Nodes (3): 1. Pipeline CI/CD (`.github/workflows/`), 2. Estrategia de Backups 3-2-1 (`scripts/backup_mysql.sh`), 🚀 CI/CD Autónomo y Backups 3-2-1 (`0,00 €`)
+
+### Community 252 - "tailwindcss"
+Cohesion: 0.50
+Nodes (3): tailwindcss@^4, config, tailwindcss
+
+### Community 255 - "ScopeTabs"
+Cohesion: 1.00
+Nodes (3): [M01-025] Añadir semántica `tablist`/`tab`, navegación por teclado y reset de `?page=` en `ScopeTabs`, ScopeTabs(), handleTabChange()
+
+### Community 271 - "frontend/package.json"
+Cohesion: 0.18
+Nodes (10): @hookform/resolvers@^5.9.1, isomorphic-dompurify@^3.19.0, name, overrides, postcss, private, type, version (+2 more)
+
+### Community 272 - "6. Pilar 3 — Estrategia de IA 100 % Gratuita (`0,00 €`), Modelos Vigentes y Juez Calibrado"
+Cohesion: 0.50
+Nodes (4): 6.1 Higiene Tecnológica: Retirada Total de Modelos y SDKs Obsoletos, 6.2 Arquitectura del `FreeLLMRouter` (Multi-Proveedor a Coste 0,00 €), 6.3 Mecanismos Anti-Gasto y Anti-Bucle, 6. Pilar 3 — Estrategia de IA 100 % Gratuita (`0,00 €`), Modelos Vigentes y Juez Calibrado
+
 ## Knowledge Gaps
-- **6 isolated node(s):** `RFC-9309`, `RFC-8058`, `RFC-4180`, `RFC-1918`, `RFC-6238` (+1 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1903 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **82 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **6 isolated node(s):** `RFC-9309`, `RFC-8058`, `RFC-1918`, `RFC-4180`, `RFC-6238` (+1 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2339 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **81 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `next` connect `constants.ts` to `revalidate/route.ts`, `[sector]/empresas/page.tsx`, `Breadcrumbs`, `getClientIp`, `stripe/route.ts`, `tendencias/opengraph-image.tsx`, `feed.xml/route.ts`, `app/opengraph-image.tsx`, `mi-perfil/layout.tsx`, `app/page.tsx`, `OficinaClient.tsx`, `Hallazgos Verificados`, `blog/[slug]/page.tsx`, `baja/page.tsx`, `en/entrevistas/[tech]/page.tsx`, `RemoteCountryLandingPage`, `UserStreak.tsx`, `Hallazgos Verificados`, `comparar/[slug]/page.tsx`, `job/[id]/page.tsx`, `db.ts`, `ofertas-guardadas/layout.tsx`, `app/trabajos/[sector]/page.tsx`, `collect/route.ts`, `preferencias/page.tsx`, `readCookieWithLegacyFallback`, `react`, `verificar-email/page.tsx`, `Hallazgos Verificados`, `guardados/page.tsx`, `app/glosario/[term]/page.tsx`, `login/layout.tsx`, `registro/layout.tsx`, `[tech]/layout.tsx`, `app/entrevistas/[tech]/page.tsx`, `dependencies`, `frontend/package.json`, `export/route.ts`, `savedJobsStorage.ts`, `urlSafety.ts`, `[sector]/opengraph-image.tsx`, `track-click/route.ts`, `talento-premium/page.tsx`, `empresas-remotas/[tech]/page.tsx`, `server.js`, `paymentsLedger.ts`, `breakUiFixtures.ts`, `getClientIp`, `magic-session/route.ts`, `actions.ts`, `empleadores/[sector]/page.tsx`, `SalariosCalculator.tsx`, `health/route.ts`, `extractAnnualSalaryEur`, `SearchFilters`, `admin2fa.ts`, `darse-de-baja/layout.tsx`, `en/glosario/[term]/page.tsx`, `gracias/page.tsx`, `recuperar-password/layout.tsx`, `[nivel]/page.tsx`, `restablecer-password/page.tsx`, `comparar/[slug]/opengraph-image.tsx`, `en/page.tsx`, `[id]/opengraph-image.tsx`, `sendSafeGAEvent`, `blog/[slug]/opengraph-image.tsx`, `ref_crypto`, `seguridad-legal/action/route.ts`, `recursos/page.tsx`, `app/layout.tsx`, `LoadMoreJobs.tsx`?**
-  _High betweenness centrality (0.268) - this node is a cross-community bridge._
-- **Are the 2 inferred relationships involving `AdBanner()` (e.g. with ``UX-007` — [Severidad: P1] Doble flecha `→ →` en todos los CTAs de bloques patrocinados/afiliados de `AdBanner`` and ``UX-021` — [Severidad: P2] Textos de 12px (`text-xs`) en `AdBanner`, `offline` y widgets incumplen el suelo mínimo de 13px`) actually correct?**
-  _`AdBanner()` has 2 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `RFC-9309`, `RFC-8058`, `RFC-4180` to the rest of the system?**
+- **Why does `next` connect `next` to `robots.ts`, `AdBanner`, `mi-perfil/page.tsx`, `getClientIp`, `urlSafety.ts`, `job/[id]/page.tsx`, `OficinaClient.tsx`, `Hallazgos Verificados`, `slugify`, `RemoteCountryLandingPage`, `safeJsonLdString`, `[profesion]/page.tsx`, `rate-limit.ts`, `app/trabajos/[sector]/page.tsx`, `collect/route.ts`, `readCookieWithLegacyFallback`, `ClientOnlyWidgets.tsx`, `app/glosario/[term]/page.tsx`, `adminAuth.ts`, `InterviewsCatalogClient.tsx`, `isSafeStripeRedirectUrl`, `dependencies`, `export/route.ts`, `savedJobsStorage.ts`, `TurnstileWidget`, `track-click/route.ts`, `talento-premium/page.tsx`, `empresas-remotas/[tech]/page.tsx`, `sendTransactionalEmail`, `server.js`, `breakUiFixtures.ts`, `userAuth.ts`, `magic-session/route.ts`, `actions.ts`, `AISearchBar`, `next`, `extractAnnualSalaryEur`, `admin/page.tsx`, `register/route.ts`, `OrientacionQuizClient.tsx`, `[id]/opengraph-image.tsx`, `sendSafeGAEvent`, `widget/route.ts`, `streak/route.ts`, `securityLowBatch5.test.ts`, `noticias/page.tsx`, `trackPortalMetric`, `redis.ts`, `test-nivel.ts`, `tendencias/opengraph-image.tsx`, `SalariosCalculator.tsx`, `app/opengraph-image.tsx`, `health/route.ts`, `api/jobs/route.ts`, `comparar/[slug]/page.tsx`, `app/layout.tsx`, `jobs.ts`, `ApplyButton.tsx`, `vacantes-count/route.ts`, `recruiterSession.ts`, `lote2bRegression.test.ts`, `extractAnnualSalaryEur`, `searchIntent.ts`, `middleware.ts`, `app/entrevistas/[tech]/page.tsx`, `blog/[slug]/opengraph-image.tsx`, `entrevistas/[tech]/opengraph-image.tsx`, `deep/route.ts`, `trabajo-remoto-europa/page.tsx`, `baja/page.tsx`, `darse-de-baja/layout.tsx`, `en/entrevistas/[tech]/page.tsx`, `en/glosario/[term]/page.tsx`, `gracias/page.tsx`, `guardados/page.tsx`, `login/layout.tsx`, `mi-perfil/layout.tsx`, `ofertas-guardadas/layout.tsx`, `preferencias/page.tsx`, `recuperar-password/layout.tsx`, `registro/layout.tsx`, `restablecer-password/page.tsx`, `verificar-email/page.tsx`, `frontend/package.json`?**
+  _High betweenness centrality (0.176) - this node is a cross-community bridge._
+- **Are the 3 inferred relationships involving `AdBanner()` (e.g. with `Fase 2 · Lote 2B — Crecimiento P1: Monetización B2B y Herramientas/Salarios (`50/50`)` and ``UX-007` — [Severidad: P1] Doble flecha `→ →` en todos los CTAs de bloques patrocinados/afiliados de `AdBanner``) actually correct?**
+  _`AdBanner()` has 3 INFERRED edges - model-reasoned connections that need verification._
+- **What connects `RFC-9309`, `RFC-8058`, `RFC-1918` to the rest of the system?**
   _6 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Finding` be split into smaller, more focused modules?**
-  _Cohesion score 0.10588235294117647 - nodes in this community are weakly interconnected._
-- **Why does `react` connect `react` to `constants.ts`, `[sector]/empresas/page.tsx`, `Breadcrumbs`, `stripe/route.ts`, `AmazonBooksWidget.tsx`, `app/page.tsx`, `OficinaClient.tsx`, `Hallazgos Verificados`, `blog/[slug]/page.tsx`, `Hallazgos Verificados`, `UserStreak.tsx`, `job/[id]/page.tsx`, `app/trabajos/[sector]/page.tsx`, `readCookieWithLegacyFallback`, `Hallazgos Verificados`, `[tech]/layout.tsx`, `app/entrevistas/[tech]/page.tsx`, `dependencies`, `frontend/package.json`, `export/route.ts`, `savedJobsStorage.ts`, `urlSafety.ts`, `actions.ts`, `empleadores/[sector]/page.tsx`, `SalariosCalculator.tsx`, `SearchFilters`, `extractAnnualSalaryEur`, `[nivel]/page.tsx`, `sendSafeGAEvent`, `recursos/page.tsx`, `app/layout.tsx`, `LoadMoreJobs.tsx`?**
-  _High betweenness centrality (0.052) - this node is a cross-community bridge._
-- **Should `constants.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.023255813953488372 - nodes in this community are weakly interconnected._
-- **Why does `pool` connect `db.ts` to `constants.ts`, `[sector]/empresas/page.tsx`, `Breadcrumbs`, `getClientIp`, `stripe/route.ts`, `tendencias/opengraph-image.tsx`, `feed.xml/route.ts`, `app/opengraph-image.tsx`, `app/page.tsx`, `blog/[slug]/page.tsx`, `Hallazgos Verificados`, `comparar/[slug]/page.tsx`, `job/[id]/page.tsx`, `app/trabajos/[sector]/page.tsx`, `collect/route.ts`, `readCookieWithLegacyFallback`, `Hallazgos Verificados`, `app/entrevistas/[tech]/page.tsx`, `export/route.ts`, `[sector]/opengraph-image.tsx`, `track-click/route.ts`, `empresas-remotas/[tech]/page.tsx`, `paymentsLedger.ts`, `getClientIp`, `magic-session/route.ts`, `actions.ts`, `empleadores/[sector]/page.tsx`, `extractAnnualSalaryEur`, `admin2fa.ts`, `[nivel]/page.tsx`, `comparar/[slug]/opengraph-image.tsx`, `[id]/opengraph-image.tsx`, `ref_crypto`, `seguridad-legal/action/route.ts`, `app/layout.tsx`?**
-  _High betweenness centrality (0.037) - this node is a cross-community bridge._
+  _Cohesion score 0.028661479365704717 - nodes in this community are weakly interconnected._
+- **Why does `redact_secrets()` connect `maintainer.py` to `Finding`, `telegram_admin.py`, `json`, `save_state`, `Bloque 2 · Pool de Conexiones, Caché Redis e Invalidación por Tags (`M09-012`..`M09-019`)`, `.generate_structured`, `error_sentinel.py`, `requests`, `export/route.ts`?**
+  _High betweenness centrality (0.084) - this node is a cross-community bridge._
+- **Are the 26 inferred relationships involving `AgentContext` (e.g. with `BlogPrunerAgent` and `EnricherAgent`) actually correct?**
+  _`AgentContext` has 26 INFERRED edges - model-reasoned connections that need verification._
+- **Should `AdBanner` be split into smaller, more focused modules?**
+  _Cohesion score 0.023948760790866053 - nodes in this community are weakly interconnected._

@@ -17,6 +17,17 @@ export function sanitizeNextUrl(rawNext: string | null | undefined, fallback = '
   if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
     return fallback;
   }
+  if (/[\x00-\x1f\x7f]/.test(trimmed) || /%(?:0d|0a|2f|5c)/i.test(trimmed)) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(trimmed, 'https://portalempleoit.com');
+    if (parsed.origin !== 'https://portalempleoit.com') {
+      return fallback;
+    }
+  } catch {
+    return fallback;
+  }
   return trimmed;
 }
 

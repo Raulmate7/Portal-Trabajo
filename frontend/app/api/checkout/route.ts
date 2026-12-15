@@ -88,6 +88,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'La URL de la oferta no es válida o apunta a una dirección no permitida' }, { status: 400 });
     }
 
+    // M03-004: Validar configuración fiscal B2B antes de cualquier INSERT en BD
+    const b2bTaxRateId = (process.env.STRIPE_B2B_TAX_RATE_ID || '').trim();
+    if (process.env.NODE_ENV === 'production' && process.env.STRIPE_AUTOMATIC_TAX !== 'true' && !b2bTaxRateId) {
+      console.error('[TAX] Configuración fiscal B2B incompleta: falta STRIPE_AUTOMATIC_TAX=true o STRIPE_B2B_TAX_RATE_ID.');
+      return NextResponse.json(
+        { error: 'Pasarela B2B temporalmente indisponible por configuración fiscal pendiente.' },
+        { status: 503 }
+      );
+    }
+
     // Validación de código de afiliado seguro y existencia real en la base de datos (VULN-25)
     let cleanAffiliateCode = '';
     if (affiliate_code && typeof affiliate_code === 'string') {
@@ -203,20 +213,12 @@ export async function POST(request: Request) {
     const unitAmount = planConfig.unitAmountCents;
     const planName = `${planConfig.name} - Portal Trabajo IT`;
     const planDesc = `${planConfig.description} (Oferta: "${title.trim()}" · +21% IVA aplicable).`;
-    const b2bTaxRateId = (process.env.STRIPE_B2B_TAX_RATE_ID || '').trim();
-    if (process.env.NODE_ENV === 'production' && process.env.STRIPE_AUTOMATIC_TAX !== 'true' && !b2bTaxRateId) {
-      console.error('[TAX] Configuración fiscal B2B incompleta: falta STRIPE_AUTOMATIC_TAX=true o STRIPE_B2B_TAX_RATE_ID.');
-      return NextResponse.json(
-        { error: 'Pasarela B2B temporalmente indisponible por configuración fiscal pendiente.' },
-        { status: 503 }
-      );
-    }
 
     // 4. Crear la sesión de checkout en Stripe usando BASE_URL seguro
     let session;
     try {
       session = await stripe.checkout.sessions.create({
-        payment_method_types: ['card'],
+        allow_promotion_codes: true,
         billing_address_collection: 'required',
         tax_id_collection: { enabled: true },
         invoice_creation: { enabled: true },
@@ -251,12 +253,14 @@ export async function POST(request: Request) {
         },
       });
     } catch (stripeErr) {
-      // VULN-13: Limpieza garantizada de registro huérfano si Stripe rechaza la sesión
+      // VULN-13 & M03-004: Limpieza garantizada de jobs y sponsored_jobs huérfanos si Stripe rechaza la sesión
       const cleanupClient = await pool.connect();
       try {
+        await cleanupClient.query("DELETE FROM sponsored_jobs WHERE job_id = $1 AND status = 'pendiente'", [jobId]);
         await cleanupClient.query("DELETE FROM jobs WHERE id = $1 AND is_active = FALSE", [jobId]);
       } catch (cleanErr) {
         try {
+          await cleanupClient.query("DELETE FROM sponsored_jobs WHERE job_id = $1 AND status = 'pendiente'", [jobId]);
           await cleanupClient.query("UPDATE jobs SET is_active = FALSE, plan = 'abandoned' WHERE id = $1", [jobId]);
         } catch {}
       } finally {

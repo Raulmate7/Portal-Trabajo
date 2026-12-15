@@ -1,11 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
+import { z } from 'zod';
 import pool from '@/lib/db';
 import { verifyAdminSessionTokenAsync } from '@/lib/adminAuth';
 import { moderateAdminJob } from '@/lib/adminJobModeration';
 import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
 import { escapeLikePattern } from '@/lib/sqlUtils';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
+
+const adminJobModerationSchema = z
+  .object({
+    jobId: z.string().trim().regex(/^[a-zA-Z0-9_-]{1,255}$/).optional(),
+    jobIds: z.array(z.string().trim().regex(/^[a-zA-Z0-9_-]{1,255}$/)).min(1).max(25).optional(),
+    action: z.enum(['approve', 'reject']),
+    reason: z.string().trim().max(240).optional(),
+  })
+  .refine((d) => Boolean(d.jobId) || Boolean(d.jobIds && d.jobIds.length > 0), {
+    message: 'Debes indicar al menos una oferta para moderar.',
+  });
 
 export async function GET(req: NextRequest) {
   try {
@@ -40,7 +52,7 @@ export async function GET(req: NextRequest) {
 
     const limitIdx = params.length + 1;
     const offsetIdx = params.length + 2;
-    const listSql = `SELECT id, title, company, location, salary, url_source, description_snippet, created_at
+    const listSql = `SELECT id, title, company, location, salary, category, moderation_status, moderation_notes, url_source, description_snippet, created_at
        FROM jobs
        ${whereClause}
        ORDER BY created_at DESC
@@ -54,6 +66,9 @@ export async function GET(req: NextRequest) {
         company: String(row.company || ''),
         location: row.location ? String(row.location) : null,
         salary: row.salary ? String(row.salary) : null,
+        category: row.category ? String(row.category) : null,
+        moderation_status: row.moderation_status ? String(row.moderation_status) : null,
+        moderation_notes: row.moderation_notes ? String(row.moderation_notes) : null,
         url_source: row.url_source ? String(row.url_source) : null,
         description_snippet: row.description_snippet ? String(row.description_snippet) : null,
         created_at: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
@@ -82,32 +97,84 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
     // BUG-003 & SEC-2026-040: jobs.id es un identificador de texto; ignorar title/company del cliente y leer los reales de BD.
-    const jobId = typeof body?.jobId === 'string' ? body.jobId.trim() : '';
-    const action = body?.action;
-
-    if (!/^[a-zA-Z0-9_-]{1,255}$/.test(jobId) || (action !== 'approve' && action !== 'reject')) {
-      return NextResponse.json({ error: 'Parámetros inválidos' }, { status: 400 });
+    const parsed = adminJobModerationSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Parámetros inválidos' },
+        { status: 400 }
+      );
     }
+
+    const { action, reason } = parsed.data;
+    const targetIds = Array.from(
+      new Set([
+        ...(parsed.data.jobIds || []),
+        ...(parsed.data.jobId ? [parsed.data.jobId] : []),
+      ])
+    ).slice(0, 25);
+
+    const moderationNote =
+      action === 'approve'
+        ? 'Aprobada desde /admin'
+        : (reason && reason.trim()) || 'Descartada desde /admin';
 
     const ip = getClientIp(req);
     const client = await pool.connect();
     try {
-      const outcome = await moderateAdminJob({
-        client,
-        jobId,
-        action,
-        moderationNote: action === 'approve' ? 'Aprobada desde /admin' : 'Descartada desde /admin',
-        allowAnyStatus: true,
-        ip,
-        userAgent: req.headers.get('user-agent'),
-        auditPrefix: 'Admin',
-      });
-      if (!outcome.ok) {
-        return NextResponse.json({ error: outcome.error }, { status: outcome.status });
+      if (targetIds.length === 1 && parsed.data.jobId && !parsed.data.jobIds) {
+        const singleId = targetIds[0];
+        const outcome = await moderateAdminJob({
+          client,
+          jobId: singleId,
+          action,
+          moderationNote,
+          allowAnyStatus: true,
+          ip,
+          userAgent: req.headers.get('user-agent'),
+          auditPrefix: 'Admin',
+        });
+        if (!outcome.ok) {
+          return NextResponse.json({ error: outcome.error }, { status: outcome.status });
+        }
+        return NextResponse.json({
+          success: true,
+          action,
+          jobId: singleId,
+          message: outcome.message,
+        });
       }
-      return NextResponse.json({ success: true, action, jobId, message: outcome.message });
+
+      const processed: string[] = [];
+      const failed: Array<{ jobId: string; error: string }> = [];
+      for (const id of targetIds) {
+        const outcome = await moderateAdminJob({
+          client,
+          jobId: id,
+          action,
+          moderationNote,
+          allowAnyStatus: true,
+          ip,
+          userAgent: req.headers.get('user-agent'),
+          auditPrefix: 'Admin lote',
+        });
+        if (outcome.ok) {
+          processed.push(id);
+        } else {
+          failed.push({ jobId: id, error: outcome.error });
+        }
+      }
+      if (processed.length === 0 && failed.length > 0) {
+        return NextResponse.json({ error: failed[0].error, failed }, { status: 404 });
+      }
+      return NextResponse.json({
+        success: true,
+        action,
+        processed,
+        failed,
+        message: `${processed.length} ofertas ${action === 'approve' ? 'aprobadas' : 'rechazadas'}.`,
+      });
     } finally {
       client.release();
     }

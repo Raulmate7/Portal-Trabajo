@@ -144,6 +144,20 @@ def send_telegram_admin_message_with_id(
                     retry_after = 1.5
                 time.sleep(max(0.2, min(retry_after, 5.0)))
                 continue
+            if (
+                resp.status_code == 400
+                and message_thread_id is not None
+                and any(tok in (resp.text or "").lower() for tok in ("thread not found", "topic_closed", "message thread not found"))
+            ):
+                dm_fallback = os.getenv("TELEGRAM_ADMIN_ID", "").strip()
+                if dm_fallback and str(payload["chat_id"]) != dm_fallback:
+                    dm_payload = dict(payload)
+                    dm_payload.pop("message_thread_id", None)
+                    dm_payload["chat_id"] = dm_fallback
+                    dm_resp = requests.post(url, json=dm_payload, timeout=timeout)
+                    if dm_resp.status_code == 200 and bool((dm_resp.json() or {}).get("ok")):
+                        raw_msg_id = ((dm_resp.json() or {}).get("result") or {}).get("message_id")
+                        return True, int(raw_msg_id) if raw_msg_id is not None else None
             if resp.status_code != 200:
                 safe_err = redact_secrets(f"Telegram sendMessage HTTP {resp.status_code}: {resp.text[:180]}")
                 print(f"⚠️ {safe_err}", file=sys.stderr)
@@ -237,10 +251,14 @@ def notify_telegram_topic(
     """Atajo de alto nivel para enviar una alerta a una sección concreta con fallback al DM."""
     bot_token = (token or get_telegram_token()).strip()
     target_chat_id, thread_id = resolve_admin_destination(fallback_admin_id, topic=topic)
+    final_html = str(text_html or "")
+    if topic == "security" and "/admin/oficina" not in final_html:
+        base_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com").rstrip("/")
+        final_html = f"{final_html}\n🔗 <a href=\"{base_url}/admin/oficina\">Abrir La Oficina Admin</a>"
     return send_telegram_admin_message(
         bot_token,
         target_chat_id,
-        text_html,
+        final_html,
         reply_markup=reply_markup,
         message_thread_id=thread_id,
         parse_mode=parse_mode,

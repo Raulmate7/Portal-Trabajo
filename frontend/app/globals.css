@@ -96,6 +96,7 @@
   /* Semantic Status & Compensation Tokens */
   --accent-primary: var(--p-accent);
   --accent-hover: var(--p-accent-hover);
+  --accent-ink: var(--p-accent-ink);
   --accent-tint: #e6e8fc;
   --status-emerald: #0f7d45;
   --status-emerald-tint: #e3f3ea;
@@ -133,6 +134,12 @@
   }
 }
 
+@media (max-width: 374px) {
+  :root {
+    --gut: 16px;
+  }
+}
+
 .dark {
   /* Evening Technical Grade: Blue-Black & Cornflower */
   --p-bg: #0a0d14;
@@ -161,6 +168,7 @@
 
   --accent-primary: var(--p-accent);
   --accent-hover: var(--p-accent-hover);
+  --accent-ink: var(--p-accent-ink);
   --accent-tint: rgba(90, 185, 252, 0.14);
   --status-emerald: #34d399;
   --status-emerald-tint: rgba(52, 211, 153, 0.14);
@@ -177,6 +185,7 @@
 /* Mobile-Native Platform Baseline (/aaaDiseño2 mobile-native) */
 html {
   box-sizing: border-box;
+  scrollbar-gutter: stable;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   scroll-padding-top: var(--nav-total);
@@ -259,10 +268,19 @@ button, [role="button"], .chip, .tab {
   outline-offset: 2px;
 }
 
+/* M04-002: Bandas oscuras invertidas preservan contraste 9.11:1 para foco y enlaces también en modo claro */
+.closing,
+[data-band="inverse"] {
+  --accent-primary: var(--p-inv-accent);
+  --accent-hover: #7cc8fd;
+  --accent-ink: var(--p-inv-accent-ink);
+  --text-primary: var(--p-inv-ink);
+}
+
 .skip-link {
   position: absolute;
   left: -9999px;
-  top: 12px;
+  top: calc(12px + var(--safe-top));
   z-index: 60;
   display: inline-flex;
   align-items: center;

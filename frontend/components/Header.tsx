@@ -7,6 +7,30 @@ import dynamic from 'next/dynamic';
 import { getSharedAuthState, resetSharedAuthState } from '@/lib/clientAuthState';
 import { readLocalSavedJobs } from '@/lib/savedJobsStorage';
 import { buildAuthHref, isAuthFlowPath } from '@/lib/urlSafety';
+import ThemeSwitcher from './ThemeSwitcher';
+
+function AdminNavIcon({ kind }: { kind: 'shield' | 'office' | 'chart' }) {
+  if (kind === 'shield') {
+    return (
+      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l7 3v5c0 4.5-2.9 8.4-7 9.9C7.9 19.4 5 15.5 5 11V6l7-3z" />
+      </svg>
+    );
+  }
+  if (kind === 'office') {
+    return (
+      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+        <rect x="4" y="4" width="16" height="16" rx="2" />
+        <path strokeLinecap="round" d="M8 9h3M13 9h3M8 13h3M13 13h3M9 20v-3h6v3" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+      <path strokeLinecap="round" d="M4 20h16M7 16v-5M12 16V7M17 16v-8" />
+    </svg>
+  );
+}
 
 const UserStreak = dynamic(() => import('./UserStreak'), {
   ssr: false,
@@ -47,6 +71,13 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
+  const megaTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const megaPanelRef = useRef<HTMLDivElement | null>(null);
+  const userMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const userMenuPopoverRef = useRef<HTMLDivElement | null>(null);
+  const wasMobileOpenRef = useRef(false);
 
   const loadAuthState = useCallback(async (force = false) => {
     try {
@@ -98,11 +129,88 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
   }, [pathname]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      if (wasMobileOpenRef.current) {
+        wasMobileOpenRef.current = false;
+        if (menuTriggerRef.current && menuTriggerRef.current.isConnected) {
+          menuTriggerRef.current.focus();
+        }
+      }
+      return;
+    }
+    wasMobileOpenRef.current = true;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+
+    const inertTargets = [
+      document.getElementById('top'),
+      document.getElementById('global-footer'),
+    ].filter((el): el is HTMLElement => Boolean(el));
+    const prevInert = inertTargets.map((el) => ({ el, hadInert: el.hasAttribute('inert') }));
+    for (const el of inertTargets) {
+      el.inert = true;
+      el.setAttribute('inert', '');
+    }
+
+    const FOCUSABLE_SEL =
+      'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+    const focusTimer = window.requestAnimationFrame(() => {
+      const drawer = mobileDrawerRef.current;
+      if (!drawer) return;
+      const focusables = Array.from(drawer.querySelectorAll<HTMLElement>(FOCUSABLE_SEL)).filter(
+        (el) => el.offsetParent !== null
+      );
+      if (focusables.length > 0) {
+        focusables[0].focus();
+      } else {
+        drawer.focus();
+      }
+    });
+
+    const handleDrawerKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setIsOpen(false);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const drawer = mobileDrawerRef.current;
+      if (!drawer) return;
+      const drawerFocusables = Array.from(drawer.querySelectorAll<HTMLElement>(FOCUSABLE_SEL)).filter(
+        (el) => el.offsetParent !== null
+      );
+      const trigger = menuTriggerRef.current;
+      const loopEls = trigger && trigger.offsetParent !== null ? [trigger, ...drawerFocusables] : drawerFocusables;
+      if (loopEls.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = loopEls[0];
+      const last = loopEls[loopEls.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || !loopEls.includes(active as HTMLElement)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !loopEls.includes(active as HTMLElement)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleDrawerKeyDown);
     return () => {
+      window.cancelAnimationFrame(focusTimer);
+      document.removeEventListener('keydown', handleDrawerKeyDown);
       document.body.style.overflow = prevOverflow;
+      for (const { el, hadInert } of prevInert) {
+        if (!hadInert) {
+          el.inert = false;
+          el.removeAttribute('inert');
+        }
+      }
     };
   }, [isOpen]);
 
@@ -255,14 +363,26 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
       onMouseLeave={closeMegaWithDelay}
     >
       <div className="wrap h-full flex items-center justify-between gap-4 relative">
-        <a className="skip-link" href="#top">
+        <a
+          className="skip-link"
+          href="#top"
+          onClick={(e) => {
+            const mainEl = document.querySelector('main') as HTMLElement | null;
+            const target = mainEl || (document.getElementById('top') as HTMLElement | null);
+            if (target) {
+              e.preventDefault();
+              if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+              target.focus({ preventScroll: false });
+            }
+          }}
+        >
           {isEnglish ? 'Skip to content' : 'Saltar al contenido'}
         </a>
 
         {/* Left: Geometric Stack Mark + Wordmark */}
         <Link
           href={`/${queryParam}`}
-          className="flex items-center gap-2.5 shrink-0 min-h-[44px] pr-2 text-[var(--text-primary)] no-underline"
+          className="flex items-center gap-2 min-w-0 shrink min-h-[44px] pr-1 sm:pr-2 text-[var(--text-primary)] no-underline"
         >
           <svg
             className="w-6 h-6 shrink-0"
@@ -275,7 +395,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
             <rect x="6" y="10.25" width="16" height="3.5" rx="1" fill="var(--text-primary)" />
             <rect x="2" y="16.5" width="12" height="3.5" rx="1" fill="var(--text-primary)" />
           </svg>
-          <span className="text-[18px] font-medium tracking-[-0.025em] leading-none whitespace-nowrap">
+          <span className="text-[16px] sm:text-[18px] font-medium tracking-[-0.025em] leading-none whitespace-nowrap truncate">
             Portal Trabajo IT
           </span>
         </Link>
@@ -292,12 +412,24 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
                 key={link.href}
                 className="relative h-full flex items-center"
                 onMouseEnter={link.hasMega ? openMegaWithDelay : undefined}
+                onBlur={
+                  link.hasMega
+                    ? (e) => {
+                        const related = e.relatedTarget as Node | null;
+                        if (
+                          !e.currentTarget.contains(related) &&
+                          !megaPanelRef.current?.contains(related)
+                        ) {
+                          setMegaOpen(false);
+                        }
+                      }
+                    : undefined
+                }
               >
                 <Link
                   href={link.href}
                   prefetch={true}
                   aria-current={active ? 'page' : undefined}
-                  aria-expanded={link.hasMega ? megaOpen : undefined}
                   onClick={(e) => {
                     if (
                       link.hasMega &&
@@ -309,7 +441,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
                       setMegaOpen(true);
                     }
                   }}
-                  className={`relative h-full inline-flex items-center px-3 text-[15px] font-medium whitespace-nowrap transition-colors duration-150 ${
+                  className={`relative h-full inline-flex items-center ${link.hasMega ? 'pl-3 pr-1.5' : 'px-3'} text-[15px] font-medium whitespace-nowrap transition-colors duration-150 ${
                     active
                       ? 'text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -323,6 +455,33 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
                     />
                   )}
                 </Link>
+                {link.hasMega && (
+                  <button
+                    ref={megaTriggerRef}
+                    type="button"
+                    aria-expanded={megaOpen}
+                    aria-controls="desktop-mega-resources"
+                    aria-label={isEnglish ? 'Toggle resources menu' : 'Desplegar herramientas y recursos'}
+                    onClick={() => setMegaOpen((prev) => !prev)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setMegaOpen(true);
+                        window.requestAnimationFrame(() => {
+                          megaPanelRef.current?.querySelector<HTMLAnchorElement>('a')?.focus();
+                        });
+                      } else if (e.key === 'Escape' && megaOpen) {
+                        e.preventDefault();
+                        setMegaOpen(false);
+                      }
+                    }}
+                    className="inline-flex items-center justify-center min-h-[44px] min-w-[36px] -ml-0.5 rounded-[var(--r-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <svg className={`w-3.5 h-3.5 transition-transform ${megaOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
+                    </svg>
+                  </button>
+                )}
               </div>
             );
           })}
@@ -365,15 +524,37 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
               title="Acceso privado a Administración"
               className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-[var(--r-md)] border border-[var(--border-accent)] bg-[var(--accent-tint)] text-[14px] font-medium text-[var(--accent-primary)] hover:opacity-90 whitespace-nowrap"
             >
-              <span>🛡️ Admin</span>
+              <AdminNavIcon kind="shield" />
+              <span>Admin</span>
             </a>
           )}
 
           {authUser ? (
             <div className="relative" ref={userMenuRef}>
               <button
+                ref={userMenuButtonRef}
                 type="button"
-                onClick={() => setUserMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  const next = !userMenuOpen;
+                  setUserMenuOpen(next);
+                  if (next) {
+                    window.requestAnimationFrame(() => {
+                      userMenuPopoverRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+                    });
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown' && !userMenuOpen) {
+                    e.preventDefault();
+                    setUserMenuOpen(true);
+                    window.requestAnimationFrame(() => {
+                      userMenuPopoverRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+                    });
+                  }
+                }}
+                aria-label={isEnglish ? 'Account menu' : 'Menú de cuenta'}
+                aria-haspopup="menu"
+                aria-controls="header-user-menu"
                 aria-expanded={userMenuOpen}
                 className="inline-flex items-center gap-2 min-h-[44px] px-3 rounded-[var(--r-md)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[14px] font-medium text-[var(--text-primary)] cursor-pointer"
               >
@@ -386,7 +567,41 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
               </button>
 
               {userMenuOpen && (
-                <div className="absolute right-0 mt-2 w-60 origin-top-right rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[var(--shadow-overlay)] p-1.5 z-50">
+                <div
+                  ref={userMenuPopoverRef}
+                  id="header-user-menu"
+                  role="menu"
+                  aria-label={isEnglish ? 'Account options' : 'Opciones de cuenta'}
+                  onKeyDown={(e) => {
+                    const items = Array.from(
+                      userMenuPopoverRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') || []
+                    );
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setUserMenuOpen(false);
+                      userMenuButtonRef.current?.focus();
+                      return;
+                    }
+                    if (items.length === 0) return;
+                    const idx = items.indexOf(document.activeElement as HTMLElement);
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      items[(idx + 1) % items.length]?.focus();
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      items[(idx - 1 + items.length) % items.length]?.focus();
+                    } else if (e.key === 'Home') {
+                      e.preventDefault();
+                      items[0]?.focus();
+                    } else if (e.key === 'End') {
+                      e.preventDefault();
+                      items[items.length - 1]?.focus();
+                    } else if (e.key === 'Tab') {
+                      setUserMenuOpen(false);
+                    }
+                  }}
+                  className="absolute right-0 mt-2 w-64 origin-top-right rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[var(--shadow-overlay)] p-1.5 z-50"
+                >
                   <div className="px-3 py-2.5 border-b border-[var(--border-subtle)] mb-1">
                     <p className="text-[14px] font-medium text-[var(--text-primary)] truncate">
                       {authUser.fullName || authUser.email}
@@ -405,29 +620,36 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
                     <div className="mb-1 pb-1 border-b border-[var(--border-subtle)] space-y-0.5">
                       <a
                         href="/admin"
+                        role="menuitem"
                         onClick={() => setUserMenuOpen(false)}
-                        className="flex items-center min-h-[44px] px-3 rounded-[var(--r-sm)] text-[14px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-tint)]"
+                        className="flex items-center gap-2 min-h-[44px] px-3 rounded-[var(--r-sm)] text-[14px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-tint)]"
                       >
-                        🛡️ Panel Admin
+                        <AdminNavIcon kind="shield" />
+                        <span>Panel Admin</span>
                       </a>
                       <a
                         href="/admin/oficina"
+                        role="menuitem"
                         onClick={() => setUserMenuOpen(false)}
-                        className="flex items-center min-h-[44px] px-3 rounded-[var(--r-sm)] text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                        className="flex items-center gap-2 min-h-[44px] px-3 rounded-[var(--r-sm)] text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                       >
-                        🏢 La Oficina 24/7
+                        <AdminNavIcon kind="office" />
+                        <span>La Oficina 24/7</span>
                       </a>
                       <a
                         href="/admin/metricas"
+                        role="menuitem"
                         onClick={() => setUserMenuOpen(false)}
-                        className="flex items-center min-h-[44px] px-3 rounded-[var(--r-sm)] text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                        className="flex items-center gap-2 min-h-[44px] px-3 rounded-[var(--r-sm)] text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                       >
-                        📊 Métricas y Pagos
+                        <AdminNavIcon kind="chart" />
+                        <span>Métricas y Pagos</span>
                       </a>
                     </div>
                   )}
                   <Link
                     href={`/mi-perfil${queryParam}`}
+                    role="menuitem"
                     onClick={() => setUserMenuOpen(false)}
                     className="flex items-center min-h-[44px] px-3 rounded-[var(--r-sm)] text-[14px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                   >
@@ -435,13 +657,19 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
                   </Link>
                   <Link
                     href={`/ofertas-guardadas${queryParam}`}
+                    role="menuitem"
                     onClick={() => setUserMenuOpen(false)}
                     className="flex items-center min-h-[44px] px-3 rounded-[var(--r-sm)] text-[14px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                   >
                     {isEnglish ? 'Saved jobs' : 'Ofertas guardadas'}
                   </Link>
+                  <div className="px-3 py-2 border-t border-[var(--border-subtle)] mt-1 flex items-center justify-between gap-2">
+                    <span className="font-mono text-[12px] text-[var(--text-muted)]">Tema</span>
+                    <ThemeSwitcher />
+                  </div>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={handleLogout}
                     className="w-full text-left flex items-center min-h-[44px] px-3 rounded-[var(--r-sm)] text-[14px] font-medium text-[var(--status-danger)] hover:bg-[var(--status-danger-tint)] cursor-pointer"
                   >
@@ -476,19 +704,19 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
               title="Panel Administración"
               className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[var(--accent-primary)] text-[16px]"
             >
-              🛡️
+              <AdminNavIcon kind="shield" />
             </a>
           )}
           <Link
             href={`/ofertas-guardadas${queryParam}`}
             aria-label={isEnglish ? 'Saved jobs' : 'Ofertas guardadas'}
-            className="sm:hidden relative w-11 h-11 flex items-center justify-center rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+            className="lg:hidden relative w-11 h-11 flex items-center justify-center rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
             </svg>
             {savedCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[20px] h-[20px] px-1 rounded-full bg-[var(--accent-primary)] text-white font-mono text-[13px] flex items-center justify-center tabular-nums">
+              <span className="absolute -top-1 -right-1 min-w-[20px] h-[20px] px-1 rounded-full bg-[var(--accent-primary)] text-[var(--accent-ink)] font-mono text-[13px] flex items-center justify-center tabular-nums">
                 {savedCount > 99 ? '99+' : savedCount}
               </span>
             )}
@@ -506,9 +734,11 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
           </Link>
 
           <button
+            ref={menuTriggerRef}
             type="button"
             onClick={() => setIsOpen((prev) => !prev)}
             aria-expanded={isOpen}
+            aria-controls="mobile-nav-drawer"
             aria-label={
               isOpen
                 ? isEnglish
@@ -533,12 +763,27 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
         {/* Desktop Flat Mega Panel for "Recursos" */}
         {megaOpen && (
           <div
+            ref={megaPanelRef}
+            id="desktop-mega-resources"
             className="hidden lg:block absolute top-full inset-x-0 mt-[1px] rounded-b-[var(--r-lg)] bg-[var(--bg-surface)] border border-t-0 border-[var(--border-subtle)] dark:shadow-[var(--shadow-overlay)] p-6 z-50"
             style={{ transformOrigin: 'top center' }}
             onMouseEnter={() => {
               if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
             }}
             onMouseLeave={closeMegaWithDelay}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setMegaOpen(false);
+                megaTriggerRef.current?.focus();
+              }
+            }}
+            onBlur={(e) => {
+              const related = e.relatedTarget as Node | null;
+              if (!e.currentTarget.contains(related) && related !== megaTriggerRef.current) {
+                setMegaOpen(false);
+              }
+            }}
           >
             <div className="grid-12 items-start">
               {megaColumns.map((col) => (
@@ -585,7 +830,15 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
 
       {/* Mobile & Tablet Full-Screen Sheet (100dvh + overscroll-contain) */}
       {isOpen && (
-        <div className="lg:hidden fixed inset-x-0 top-[var(--nav-total)] h-[calc(100dvh-var(--nav-total))] z-50 bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] overflow-y-auto overscroll-y-contain">
+        <div
+          ref={mobileDrawerRef}
+          id="mobile-nav-drawer"
+          role="dialog"
+          aria-modal="true"
+          aria-label={isEnglish ? 'Mobile navigation menu' : 'Menú de navegación móvil'}
+          tabIndex={-1}
+          className="lg:hidden fixed inset-x-0 top-[var(--nav-total)] h-[calc(100dvh-var(--nav-total))] z-50 bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] overflow-y-auto overscroll-y-contain"
+        >
           <div className="wrap py-4 flex flex-col min-h-full justify-between pb-[calc(24px+var(--safe-bottom))]">
             <div>
               <nav aria-label={isEnglish ? 'Mobile navigation' : 'Navegación móvil'}>
@@ -655,29 +908,35 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
                   <a
                     href="/admin"
                     onClick={() => setIsOpen(false)}
-                    className="inline-flex items-center justify-center min-h-[44px] px-2 rounded-[var(--r-md)] bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[var(--accent-primary)] text-[13px] font-medium"
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-2 rounded-[var(--r-md)] bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[var(--accent-primary)] text-[13px] font-medium"
                   >
-                    🛡️ Admin
+                    <AdminNavIcon kind="shield" />
+                    <span>Admin</span>
                   </a>
                   <a
                     href="/admin/oficina"
                     onClick={() => setIsOpen(false)}
-                    className="inline-flex items-center justify-center min-h-[44px] px-2 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[13px] font-medium"
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-2 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[13px] font-medium"
                   >
-                    🏢 Oficina
+                    <AdminNavIcon kind="office" />
+                    <span>Oficina</span>
                   </a>
                   <a
                     href="/admin/metricas"
                     onClick={() => setIsOpen(false)}
-                    className="inline-flex items-center justify-center min-h-[44px] px-2 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[13px] font-medium"
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-2 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[13px] font-medium"
                   >
-                    📊 Métricas
+                    <AdminNavIcon kind="chart" />
+                    <span>Métricas</span>
                   </a>
                 </div>
               )}
 
-              <div className="flex items-center justify-between gap-2 sm:hidden">
-                <UserStreak lang={lang} />
+              <div className="flex items-center justify-between gap-2">
+                <div className="sm:hidden">
+                  <UserStreak lang={lang} />
+                </div>
+                <ThemeSwitcher />
               </div>
 
               <Link

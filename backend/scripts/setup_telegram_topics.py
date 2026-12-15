@@ -151,6 +151,19 @@ def main() -> int:
     created_env: dict[str, int] = {}
     for topic_key, title, color, desc in TOPIC_DEFINITIONS:
         env_var = ADMIN_TOPICS[topic_key][0]
+        existing_raw = os.getenv(env_var, "").strip()
+        if existing_raw.isdigit() and int(existing_raw) > 0:
+            existing_tid = int(existing_raw)
+            probe = _tg_call(
+                token,
+                "sendChatAction",
+                {"chat_id": chat_id, "message_thread_id": existing_tid, "action": "typing"},
+            )
+            if probe.get("ok"):
+                created_env[env_var] = existing_tid
+                print(f"  ♻️ Reutilizado ({topic_key}): {title} -> {env_var}={existing_tid}")
+                continue
+
         res = _tg_call(
             token,
             "createForumTopic",

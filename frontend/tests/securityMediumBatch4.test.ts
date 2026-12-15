@@ -108,3 +108,19 @@ test('SQLi & XSS defense: buildJobFiltersWhere parametriza payloads y sanitizeMa
   assert.equal(cleanHtml.includes('javascript:'), false);
   assert.match(cleanHtml, /<p>Hola<\/p>/);
 });
+
+test('M01-001 & M01-002: búsqueda incluye title_es/description_snippet_es y experiencia usa seniority_level + límites de palabra', () => {
+  const ft = buildJobFiltersWhere({ query: 'desarrollador', experience: 'senior' });
+  assert.match(ft.whereSql, /MATCH\(title, title_es, company, description_snippet, description_snippet_es\)/);
+  assert.match(ft.whereSql, /seniority_level IN \('senior', 'lead'\)/);
+  assert.equal(ft.whereSql.includes("LIKE '%sr%'"), false);
+
+  const likeFallback = buildJobFiltersWhere({ query: 'desarrollador', experience: 'junior' }, 1, false, false);
+  assert.match(likeFallback.whereSql, /LOWER\(COALESCE\(title_es, ''\)\) LIKE/);
+  assert.match(likeFallback.whereSql, /LOWER\(COALESCE\(description_snippet_es, ''\)\) LIKE/);
+  assert.equal(likeFallback.whereSql.includes('seniority_level'), false);
+  assert.equal(likeFallback.whereSql.includes("LIKE '%jr%'"), false);
+
+  const onsite = buildJobFiltersWhere({ modality: 'presencial' });
+  assert.match(onsite.whereSql, /work_mode = 'onsite' OR \(work_mode IS NULL AND/);
+});

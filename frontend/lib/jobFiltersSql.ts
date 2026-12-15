@@ -1,4 +1,14 @@
+import { normalizeCitySearchTerms } from './constants';
 import { escapeLikePattern } from './sqlUtils';
+
+export const ACTIVE_MODERATED_JOB_SQL =
+  "is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected'))";
+
+export const EXCLUDED_ANONYMOUS_COMPANIES_SQL =
+  "company IS NOT NULL AND LOWER(TRIM(company)) NOT IN ('desconocida', 'confidencial', 'confidential', 'startup', 'n/a', 'unknown', 'empresa', '')";
+
+export const RELEVANT_IT_SCOPE_SQL =
+  "LOWER(COALESCE(category, '')) != 'otros' AND LOWER(COALESCE(location, '')) NOT LIKE '%united states%' AND LOWER(COALESCE(location, '')) NOT LIKE '%, us%'";
 
 export interface FilterOptions {
   query?: string;
@@ -13,52 +23,166 @@ export interface FilterOptions {
   beforeId?: string;
 }
 
-function buildBooleanFulltextQuery(raw: string): string {
-  const trimmed = raw.trim();
-  // Términos cortos (< 3 chars como Go/AI/QA) o con símbolos especiales (C++, C#, .NET, Node.js)
-  // fallan con InnoDB FULLTEXT (min_token_size=3 / operadores booleanos); usar LIKE exacto (BUG-058).
-  if (/[+#.]/.test(trimmed)) return '';
-  const rawWords = trimmed.split(/\s+/).filter(Boolean);
-  if (rawWords.some((w) => w.length < 3)) return '';
+const SHORT_TOKEN_ALIASES: Record<string, { regex: string; categoryHint?: string }> = {
+  go: { regex: '(^|[^a-z0-9])(go|golang)([^a-z0-9]|$)', categoryHint: 'backend' },
+  ai: { regex: '(^|[^a-z0-9])(ai|ia|artificial intelligence|inteligencia artificial)([^a-z0-9]|$)', categoryHint: 'data' },
+  ia: { regex: '(^|[^a-z0-9])(ia|ai|inteligencia artificial|artificial intelligence)([^a-z0-9]|$)', categoryHint: 'data' },
+  js: { regex: '(^|[^a-z0-9])(js|javascript)([^a-z0-9]|$)', categoryHint: 'frontend' },
+  ts: { regex: '(^|[^a-z0-9])(ts|typescript)([^a-z0-9]|$)' },
+  qa: { regex: '(^|[^a-z0-9])(qa|tester|test engineer)([^a-z0-9]|$)' },
+  ui: { regex: '(^|[^a-z0-9])(ui|ux|ui/ux)([^a-z0-9]|$)' },
+  ux: { regex: '(^|[^a-z0-9])(ux|ui/ux)([^a-z0-9]|$)' },
+};
 
-  const tokens = rawWords
-    .map((t) => t.replace(/[+\-><()~*"@]+/g, '').trim())
-    .filter((t) => t.length >= 3);
-  if (tokens.length === 0) return '';
-  return tokens.map((t) => `+${t}*`).join(' ');
+function buildBooleanQueryParts(raw: string): {
+  fulltext: string;
+  shortTokens: string[];
+  specialMultiTerms: string[];
+  isRawFallbackPhrase: boolean;
+} {
+  const trimmed = raw.trim();
+  const rawWords = trimmed.split(/\s+/).filter(Boolean).slice(0, 6);
+  // Queries con puntuación/operadores SQL potencian errores de sintaxis en FULLTEXT BOOLEAN MODE -> fallback seguro a LIKE
+  if (/[;'=\\]/.test(trimmed)) {
+    return { fulltext: '', shortTokens: [], specialMultiTerms: [], isRawFallbackPhrase: true };
+  }
+  // Términos con símbolos especiales (C++, C#, .NET, Node.js) se tokenizan palabra por palabra en modo LIKE
+  if (/[+#.]/.test(trimmed)) {
+    return { fulltext: '', shortTokens: [], specialMultiTerms: rawWords.slice(0, 4), isRawFallbackPhrase: false };
+  }
+
+  const longTokens: string[] = [];
+  const shortTokens: string[] = [];
+
+  for (const word of rawWords) {
+    const clean = word.replace(/[+\-><()~*"@]+/g, '').trim();
+    if (!clean) continue;
+    if (clean.length >= 3) {
+      longTokens.push(`+${clean}*`);
+    } else {
+      shortTokens.push(clean.toLowerCase());
+    }
+  }
+
+  return {
+    fulltext: longTokens.join(' '),
+    shortTokens: shortTokens.slice(0, 3),
+    specialMultiTerms: [],
+    isRawFallbackPhrase: false,
+  };
 }
 
+function escapeMysqlRegexp(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export { buildBooleanQueryParts };
 export function buildJobFiltersWhere(
   filters: FilterOptions,
   startParamIndex: number = 1,
-  useFulltext: boolean = true
+  useFulltext: boolean = true,
+  useSeniorityCol: boolean = true,
+  useExtendedSchemaCols: boolean = true
 ): { whereSql: string; params: any[]; nextIndex: number } {
   let whereSql = '';
   const params: any[] = [];
   let paramIndex = startParamIndex;
 
   if (filters.query && filters.query.trim()) {
-    const ft = useFulltext ? buildBooleanFulltextQuery(filters.query) : '';
-    if (ft) {
-      whereSql += ` AND MATCH(title, company, description_snippet) AGAINST ($${paramIndex} IN BOOLEAN MODE)`;
-      params.push(ft);
+    const trimmed = filters.query.trim();
+    const parts = buildBooleanQueryParts(trimmed);
+
+    if (useFulltext && parts.fulltext) {
+      whereSql += ` AND MATCH(title, title_es, company, description_snippet, description_snippet_es) AGAINST ($${paramIndex} IN BOOLEAN MODE)`;
+      params.push(parts.fulltext);
       paramIndex++;
-    } else {
-      const qLike = `%${escapeLikePattern(filters.query.trim().toLowerCase())}%`;
-      whereSql += ` AND (LOWER(title) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(company) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(COALESCE(description_snippet, '')) LIKE $${paramIndex} ESCAPE '\\\\')`;
+
+      for (const shortTok of parts.shortTokens) {
+        const alias = SHORT_TOKEN_ALIASES[shortTok];
+        const rx = alias ? alias.regex : `(^|[^a-z0-9])${escapeMysqlRegexp(shortTok)}([^a-z0-9]|$)`;
+        const textCond = `(LOWER(title) REGEXP $${paramIndex} OR LOWER(COALESCE(title_es, '')) REGEXP $${paramIndex})`;
+        if (alias?.categoryHint) {
+          whereSql += ` AND (${textCond} OR LOWER(COALESCE(category, '')) LIKE $${paramIndex + 1})`;
+          params.push(rx, `%${alias.categoryHint}%`);
+          paramIndex += 2;
+        } else {
+          whereSql += ` AND ${textCond}`;
+          params.push(rx);
+          paramIndex++;
+        }
+      }
+    } else if (parts.specialMultiTerms.length > 0) {
+      for (const rawTerm of parts.specialMultiTerms) {
+        const term = rawTerm.toLowerCase();
+        const variants = [term];
+        if (term === 'node.js') variants.push('nodejs');
+        if (term === 'c#') variants.push('csharp', '.net');
+        if (term === '.net') variants.push('dotnet');
+
+        const orClauses: string[] = [];
+        for (const variant of variants) {
+          const likeParam = `%${escapeLikePattern(variant)}%`;
+          orClauses.push(
+            `(LOWER(title) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(COALESCE(title_es, '')) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(company) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(COALESCE(description_snippet, '')) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(COALESCE(description_snippet_es, '')) LIKE $${paramIndex} ESCAPE '\\\\')`
+          );
+          params.push(likeParam);
+          paramIndex++;
+        }
+        whereSql += ` AND (${orClauses.join(' OR ')})`;
+      }
+    } else if (parts.shortTokens.length > 0 && !/[+#.]/.test(trimmed)) {
+      for (const shortTok of parts.shortTokens) {
+        const alias = SHORT_TOKEN_ALIASES[shortTok];
+        const rx = alias ? alias.regex : `(^|[^a-z0-9])${escapeMysqlRegexp(shortTok)}([^a-z0-9]|$)`;
+        if (alias?.categoryHint) {
+          whereSql += ` AND (LOWER(title) REGEXP $${paramIndex} OR LOWER(COALESCE(title_es, '')) REGEXP $${paramIndex} OR LOWER(COALESCE(category, '')) LIKE $${paramIndex + 1})`;
+          params.push(rx, `%${alias.categoryHint}%`);
+          paramIndex += 2;
+        } else {
+          whereSql += ` AND (LOWER(title) REGEXP $${paramIndex} OR LOWER(COALESCE(title_es, '')) REGEXP $${paramIndex} OR LOWER(COALESCE(description_snippet, '')) REGEXP $${paramIndex})`;
+          params.push(rx);
+          paramIndex++;
+        }
+      }
+    } else if (parts.isRawFallbackPhrase) {
+      const qLike = `%${escapeLikePattern(trimmed.toLowerCase())}%`;
+      whereSql += ` AND (LOWER(title) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(COALESCE(title_es, '')) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(company) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(COALESCE(description_snippet, '')) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(COALESCE(description_snippet_es, '')) LIKE $${paramIndex} ESCAPE '\\\\')`;
       params.push(qLike);
       paramIndex++;
+    } else {
+      const words = trimmed.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 4);
+      for (const word of words) {
+        const qLike = `%${escapeLikePattern(word)}%`;
+        whereSql += ` AND (LOWER(title) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(COALESCE(title_es, '')) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(company) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(COALESCE(description_snippet, '')) LIKE $${paramIndex} ESCAPE '\\\\' OR LOWER(COALESCE(description_snippet_es, '')) LIKE $${paramIndex} ESCAPE '\\\\')`;
+        params.push(qLike);
+        paramIndex++;
+      }
     }
   }
 
   if (filters.location && filters.location.trim()) {
-    whereSql += ` AND LOWER(location) LIKE $${paramIndex} ESCAPE '\\\\'`;
-    params.push(`%${escapeLikePattern(filters.location.trim().toLowerCase())}%`);
-    paramIndex++;
+    const { canonicalSlug, likeTerms } = normalizeCitySearchTerms(filters.location);
+    const orParts: string[] = [];
+    if (useExtendedSchemaCols && canonicalSlug) {
+      orParts.push(`normalized_city = $${paramIndex}`);
+      params.push(canonicalSlug);
+      paramIndex++;
+    }
+    for (const term of likeTerms.slice(0, 4)) {
+      orParts.push(`LOWER(location) LIKE $${paramIndex} ESCAPE '\\\\'`);
+      params.push(`%${escapeLikePattern(term)}%`);
+      paramIndex++;
+    }
+    if (orParts.length > 0) {
+      whereSql += ` AND (${orParts.join(' OR ')})`;
+    }
   }
 
   if (filters.minSalary) {
-    whereSql += ` AND (salary_min >= $${paramIndex} OR (salary_min IS NULL AND salary_max >= $${paramIndex}))`;
+    const eurFallbackExpr = `CASE WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'USD' THEN ROUND(COALESCE(salary_min, salary_max) * 0.92) WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'GBP' THEN ROUND(COALESCE(salary_min, salary_max) * 1.17) ELSE COALESCE(salary_min, salary_max) END`;
+    whereSql += useExtendedSchemaCols
+      ? ` AND COALESCE(salary_min_eur, ${eurFallbackExpr}, 0) >= $${paramIndex}`
+      : ` AND (${eurFallbackExpr}) >= $${paramIndex}`;
     params.push(filters.minSalary);
     paramIndex++;
   }
@@ -71,9 +195,9 @@ export function buildJobFiltersWhere(
     if (filters.modality === 'remoto') {
       whereSql += ` AND (work_mode = 'remote' OR LOWER(location) LIKE '%remoto%' OR LOWER(location) LIKE '%remote%' OR LOWER(location) LIKE '%teletrabajo%')`;
     } else if (filters.modality === 'hibrido') {
-      whereSql += ` AND (work_mode = 'hybrid' OR LOWER(location) LIKE '%hibrido%' OR LOWER(location) LIKE '%híbrido%' OR LOWER(location) LIKE '%hybrid%')`;
+      whereSql += ` AND (work_mode = 'hybrid' OR (work_mode IS NULL AND (LOWER(location) LIKE '%hibrido%' OR LOWER(location) LIKE '%híbrido%' OR LOWER(location) LIKE '%hybrid%')))`;
     } else if (filters.modality === 'presencial') {
-      whereSql += ` AND (work_mode = 'onsite' OR (LOWER(location) NOT LIKE '%remoto%' AND LOWER(location) NOT LIKE '%remote%' AND LOWER(location) NOT LIKE '%teletrabajo%' AND LOWER(location) NOT LIKE '%hibrido%' AND LOWER(location) NOT LIKE '%híbrido%' AND LOWER(location) NOT LIKE '%hybrid%'))`;
+      whereSql += ` AND (work_mode = 'onsite' OR (work_mode IS NULL AND COALESCE(LOWER(location), '') NOT LIKE '%remoto%' AND COALESCE(LOWER(location), '') NOT LIKE '%remote%' AND COALESCE(LOWER(location), '') NOT LIKE '%teletrabajo%' AND COALESCE(LOWER(location), '') NOT LIKE '%hibrido%' AND COALESCE(LOWER(location), '') NOT LIKE '%híbrido%' AND COALESCE(LOWER(location), '') NOT LIKE '%hybrid%'))`;
     }
   }
 
@@ -89,11 +213,20 @@ export function buildJobFiltersWhere(
 
   if (filters.experience) {
     if (filters.experience === 'junior') {
-      whereSql += ` AND (LOWER(title) LIKE '%junior%' OR LOWER(title) LIKE '%jr%' OR LOWER(title) LIKE '%sin experiencia%' OR LOWER(COALESCE(description_snippet, '')) LIKE '%junior%' OR LOWER(COALESCE(description_snippet, '')) LIKE '%jr%' OR LOWER(COALESCE(description_snippet, '')) LIKE '%sin experiencia%')`;
+      const rx = `(LOWER(COALESCE(title_es, title)) REGEXP '\\\\b(junior|jr\\\\.?|trainee|becario|entry[- ]level|sin experiencia)\\\\b' OR LOWER(title) REGEXP '\\\\b(junior|jr\\\\.?|trainee|entry[- ]level)\\\\b')`;
+      whereSql += useSeniorityCol
+        ? ` AND (seniority_level = 'junior' OR (seniority_level IS NULL AND ${rx}))`
+        : ` AND ${rx}`;
     } else if (filters.experience === 'mid') {
-      whereSql += ` AND (LOWER(title) LIKE '%mid%' OR LOWER(title) LIKE '%semi-senior%' OR LOWER(title) LIKE '%semisenior%' OR LOWER(COALESCE(description_snippet, '')) LIKE '%mid%' OR LOWER(COALESCE(description_snippet, '')) LIKE '%semi-senior%' OR LOWER(COALESCE(description_snippet, '')) LIKE '%semisenior%')`;
+      const rx = `(LOWER(COALESCE(title_es, title)) REGEXP '\\\\b(mid|mid-level|middle|semi[- ]?senior|pleno)\\\\b' OR LOWER(title) REGEXP '\\\\b(mid|mid-level|middle|semi[- ]?senior)\\\\b')`;
+      whereSql += useSeniorityCol
+        ? ` AND (seniority_level = 'mid' OR (seniority_level IS NULL AND ${rx}))`
+        : ` AND ${rx}`;
     } else if (filters.experience === 'senior') {
-      whereSql += ` AND (LOWER(title) LIKE '%senior%' OR LOWER(title) LIKE '%sr%' OR LOWER(title) LIKE '%lead%' OR LOWER(title) LIKE '%principal%' OR LOWER(COALESCE(description_snippet, '')) LIKE '%senior%' OR LOWER(COALESCE(description_snippet, '')) LIKE '%sr%' OR LOWER(COALESCE(description_snippet, '')) LIKE '%lead%' OR LOWER(COALESCE(description_snippet, '')) LIKE '%principal%')`;
+      const rx = `(LOWER(COALESCE(title_es, title)) REGEXP '\\\\b(senior|sr\\\\.?|lead|principal|staff)\\\\b' OR LOWER(title) REGEXP '\\\\b(senior|sr\\\\.?|lead|principal|staff)\\\\b')`;
+      whereSql += useSeniorityCol
+        ? ` AND (seniority_level IN ('senior', 'lead') OR (seniority_level IS NULL AND ${rx}))`
+        : ` AND ${rx}`;
     }
   }
 

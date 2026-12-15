@@ -15,28 +15,47 @@ interface Job {
   location: string;
   url_source?: string;
   description_snippet?: string | null;
+  description_snippet_es?: string | null;
+  work_mode?: string | null;
+  skills_json?: string | string[] | null;
+  seniority_level?: string | null;
   category?: string | null;
   salary?: string | null;
   salary_min?: number | null;
   salary_max?: number | null;
+  salary_currency?: string | null;
   created_at: string;
 }
 
 interface LoadMoreJobsProps {
   lang?: string;
   initiallyHasMore: boolean;
+  initialPage?: number;
 }
 
-export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMoreJobsProps) {
+export default function LoadMoreJobs({
+  lang = 'es',
+  initiallyHasMore,
+  initialPage = 1,
+}: LoadMoreJobsProps) {
   const isEnglish = lang === 'en';
   const searchParams = useSearchParams();
 
+  const startNextPage = Math.max(2, initialPage + 1);
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [page, setPage] = useState(2);
+  const [page, setPage] = useState(startNextPage);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [hasMore, setHasMore] = useState(initiallyHasMore);
+
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const jobsRef = useRef<Job[]>([]);
+  const pageRef = useRef<number>(startNextPage);
+  const loadingRef = useRef<boolean>(false);
+
+  jobsRef.current = jobs;
+  pageRef.current = page;
 
   const q = searchParams.get('q') || '';
   const location = searchParams.get('location') || '';
@@ -47,19 +66,27 @@ export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMore
   const withSalary = searchParams.get('with_salary') || '';
   const sort = searchParams.get('sort') || '';
 
-  // Resetear estados cuando cambian los filtros principales en la URL
+  // Resetear estados cuando cambian los filtros o página SSR inicial en la URL
   useEffect(() => {
+    const nextStart = Math.max(2, initialPage + 1);
     setJobs([]);
-    setPage(2);
+    setPage(nextStart);
+    pageRef.current = nextStart;
     setHasMore(initiallyHasMore);
-  }, [q, location, minSalary, modality, dateRange, experience, withSalary, sort, initiallyHasMore]);
+    setLoadError(false);
+  }, [q, location, minSalary, modality, dateRange, experience, withSalary, sort, initiallyHasMore, initialPage]);
 
   const loadMore = useCallback(async () => {
-    if (loading) return;
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
     setLoading(true);
+    setLoadError(false);
+
+    const currentPage = pageRef.current;
+    const currentJobs = jobsRef.current;
 
     try {
       const params = new URLSearchParams();
@@ -71,10 +98,11 @@ export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMore
       if (experience) params.set('experience', experience);
       if (withSalary) params.set('with_salary', withSalary);
       if (sort) params.set('sort', sort);
-      params.set('page', page.toString());
+      params.set('page', String(currentPage));
+      params.set('meta', '1');
       if (lang === 'en') params.set('lang', 'en');
-      if (sort !== 'salary' && jobs.length > 0) {
-        const lastJob = jobs[jobs.length - 1];
+      if (sort !== 'salary' && currentJobs.length > 0) {
+        const lastJob = currentJobs[currentJobs.length - 1];
         if (lastJob?.created_at && lastJob?.id) {
           const isoDate = new Date(lastJob.created_at).toISOString().slice(0, 19).replace('T', ' ');
           params.set('before_created_at', isoDate);
@@ -86,35 +114,39 @@ export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMore
         signal: controller.signal,
       });
       if (!response.ok) throw new Error('Failed to fetch jobs');
-      
-      const newJobs: Job[] = await response.json();
-      
+
+      const data = await response.json();
+      const newJobs: Job[] = Array.isArray(data) ? data : (data.jobs || []);
+      const serverHasMore = Array.isArray(data) ? newJobs.length >= 20 : Boolean(data.hasMore);
+
       if (newJobs.length === 0) {
         setHasMore(false);
       } else {
-        setJobs((prev) => [...prev, ...newJobs]);
-        setPage((prev) => prev + 1);
+        setJobs((prev) => Array.from(new Map([...prev, ...newJobs].map((j) => [String(j.id), j])).values()));
+        const nextP = currentPage + 1;
+        setPage(nextP);
+        pageRef.current = nextP;
         if (typeof window !== 'undefined') {
           const nextUrl = new URL(window.location.href);
-          nextUrl.searchParams.set('page', String(page));
+          nextUrl.searchParams.set('page', String(currentPage));
           window.history.replaceState(null, '', nextUrl.toString());
         }
-        if (newJobs.length < 20) {
-          setHasMore(false);
-        }
+        setHasMore(serverHasMore);
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         return;
       }
       console.error('Error loading more jobs:', error);
+      setLoadError(true);
     } finally {
       if (abortControllerRef.current === controller) {
         abortControllerRef.current = null;
       }
+      loadingRef.current = false;
       setLoading(false);
     }
-  }, [loading, q, location, minSalary, modality, dateRange, experience, withSalary, sort, page, lang, jobs]);
+  }, [q, location, minSalary, modality, dateRange, experience, withSalary, sort, lang]);
 
   // Cancelar peticiones en vuelo si cambian filtros o al desmontar
   useEffect(() => {
@@ -123,9 +155,9 @@ export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMore
     };
   }, [q, location, minSalary, modality, dateRange, experience, withSalary, sort, lang]);
 
-  // Scroll infinito automático usando IntersectionObserver
+  // Scroll infinito automático usando IntersectionObserver estable
   useEffect(() => {
-    if (!hasMore || loading) return;
+    if (!hasMore || loading || loadError) return;
 
     const sentinel = sentinelRef.current;
     if (!sentinel) return;
@@ -138,7 +170,7 @@ export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMore
         }
       },
       {
-        rootMargin: '400px', // Precarga ofertas cuando falten 400px para llegar al final de la lista
+        rootMargin: '400px',
       }
     );
 
@@ -146,14 +178,12 @@ export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMore
     return () => {
       observer.disconnect();
     };
-  }, [hasMore, loading, loadMore]);
+  }, [hasMore, loading, loadError, loadMore]);
 
   return (
     <div className="space-y-4">
-      {/* Listado de ofertas adicionales cargadas por el cliente */}
       {jobs.map((job, index) => (
         <React.Fragment key={job.id}>
-          {/* Intercalar anuncios cada 10 ofertas (índice 9, 19, etc.) */}
           {index > 0 && index % 10 === 0 && (
             <div className="my-4">
               <AdBanner variant="inline" />
@@ -168,12 +198,10 @@ export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMore
         </React.Fragment>
       ))}
 
-      {/* Centinela invisible para scroll infinito */}
-      {hasMore && (
+      {hasMore && !loadError && (
         <div ref={sentinelRef} id="infinite-scroll-sentinel" className="h-1 w-full" />
       )}
 
-      {/* Skeleton Loading — se muestra mientras se carga la siguiente página */}
       {loading && (
         <div className="space-y-4">
           {Array.from({ length: 4 }).map((_, i) => (
@@ -182,8 +210,22 @@ export default function LoadMoreJobs({ lang = 'es', initiallyHasMore }: LoadMore
         </div>
       )}
 
-      {/* Botón de Cargar Más + enlace de paginación rastreable (SEO-049 / CAT-008) */}
-      {hasMore && !loading && (() => {
+      {loadError && !loading && (
+        <div role="alert" className="ledger-card p-4 flex flex-wrap items-center justify-between gap-3 border-[var(--border-featured)]">
+          <span className="text-[14px] text-[var(--text-secondary)]">
+            {isEnglish ? 'Could not load more job offers right now.' : 'No se pudieron cargar más ofertas en este momento.'}
+          </span>
+          <button
+            type="button"
+            onClick={loadMore}
+            className="btn-secondary text-[14px] min-h-[44px]"
+          >
+            {isEnglish ? 'Retry' : 'Reintentar carga'}
+          </button>
+        </div>
+      )}
+
+      {hasMore && !loading && !loadError && (() => {
         const nextParams = new URLSearchParams();
         if (q) nextParams.set('q', q);
         if (location) nextParams.set('location', location);

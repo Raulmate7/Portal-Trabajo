@@ -9,22 +9,30 @@ type Props = {
 const CITY_SLUG = "barcelona";
 const CITY_NAME = "Barcelona";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const title = `Feina d'Informàtica i Programació a Barcelona [2026]`;
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const resolvedSearchParams = await searchParams;
+  const page = typeof resolvedSearchParams.page === 'string' ? parseInt(resolvedSearchParams.page, 10) : 1;
+  const isPaged = !isNaN(page) && page > 1;
 
-  const description = `Trobada de les millors ofertes de feina d'informàtica i desenvolupament de programari a Barcelona. Oportunitats en React, Java, Python, DevOps i més.`;
+  const title = `Feina d'Informàtica i Programació a Barcelona${isPaged ? ` - Pàgina ${page}` : ''} [2026]`;
 
-  return {
+  const description = `Trobada de les millors ofertes de feina d'informàtica i desenvolupament de programari a Barcelona. Oportunitats en React, Java, Python, DevOps i més.${isPaged ? ` (Pàgina ${page})` : ''}`;
+
+  const metadata: Metadata = {
     title: { absolute: `${title} | Portal Treball IT` },
     description,
     alternates: {
       canonical: `${BASE_URL}/ca/trabajo-barcelona`,
-      languages: {
-        'es-ES': `${BASE_URL}/trabajo-barcelona`,
-        'ca': `${BASE_URL}/ca/trabajo-barcelona`,
-        'en': `${BASE_URL}/trabajo-barcelona?lang=en`,
-        'x-default': `${BASE_URL}/trabajo-barcelona`,
-      }
+      ...(isPaged
+        ? {}
+        : {
+            languages: {
+              'es-ES': `${BASE_URL}/trabajo-barcelona`,
+              ca: `${BASE_URL}/ca/trabajo-barcelona`,
+              en: `${BASE_URL}/trabajo-barcelona?lang=en`,
+              'x-default': `${BASE_URL}/trabajo-barcelona`,
+            },
+          }),
     },
     openGraph: {
       title: `Ofertes de Feina IT a Barcelona — Hub Tecnològic`,
@@ -32,6 +40,12 @@ export async function generateMetadata(): Promise<Metadata> {
       url: `${BASE_URL}/ca/trabajo-barcelona`,
     },
   };
+
+  if (isPaged) {
+    metadata.robots = { index: false, follow: true };
+  }
+
+  return metadata;
 }
 
 export default async function Page({ searchParams }: Props) {

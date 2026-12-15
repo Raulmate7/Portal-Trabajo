@@ -6,23 +6,31 @@ import SubscribeForm from '@/components/SubscribeForm';
 import AdBanner from '@/components/AdBanner';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
 
 export const revalidate = 7200; // Cache de 2 horas (ISR)
 
-export const metadata: Metadata = {
-  title: 'Trabajo Freelance de Programador y Sistemas',
-  description: 'Encuentra ofertas de empleo freelance, autónomo y contractor para desarrolladores de software y técnicos en España.',
-  alternates: {
-    canonical: '/trabajo-freelance-it',
-  }
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const jobs = await getFreelanceJobs();
+  return {
+    title: 'Trabajo Freelance de Programador y Sistemas',
+    description: 'Encuentra ofertas de empleo freelance, autónomo y contractor para desarrolladores de software y técnicos en España.',
+    alternates: {
+      canonical: `${BASE_URL}/trabajo-freelance-it`,
+    },
+    robots: {
+      index: jobs.length >= 3,
+      follow: true,
+    },
+  };
+}
 
 async function getFreelanceJobs() {
   const client = await pool.connect();
   try {
     const sql = `
-      SELECT * FROM jobs 
-      WHERE is_active = TRUE 
+      SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, category, is_featured FROM jobs 
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
         AND (title ILIKE '%freelance%' 
              OR title ILIKE '%autonomo%' 
              OR title ILIKE '%autónomo%' 

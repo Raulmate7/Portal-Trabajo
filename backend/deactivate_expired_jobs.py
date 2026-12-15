@@ -5,6 +5,8 @@ import unicodedata
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
 from db_helper import get_db_connection
+from logic.privacy import DEFAULT_USER_AGENT
+from logic.revalidate import trigger_revalidate
 from logic.slug import get_job_slug
 from logic.ssrf import safe_http_head, safe_http_get
 
@@ -47,27 +49,39 @@ def deactivate_expired_jobs():
 
     # 3. Buscar ofertas que llevan activas más de 45 días y desactivarlas por lotes hasta agotar pendientes (BACK-006)
     expiration_limit = datetime.now() - timedelta(days=45)
+    total_expired = 0
+    total_mutated = 0
+    indexing_budget = 40
+    url_list = []
 
-    try:
-        cur.execute("""
-            SELECT id, title, title_es, company, location
-            FROM jobs
-            WHERE is_active = 1 AND created_at < %s
-            ORDER BY created_at ASC
-            LIMIT 500
-        """, (expiration_limit,))
-        expired_jobs = cur.fetchall()
-    except Exception as e:
-        print(f"❌ Error consultando ofertas expiradas: {e}")
-        conn.close()
-        return
+    headers = {
+        "Authorization": f"Bearer {cron_secret}",
+        "Content-Type": "application/json",
+    }
+    success_count = 0
+    error_count = 0
 
-    if not expired_jobs:
-        print("💤 No hay ofertas expiradas para procesar.")
-    else:
-        print(f"📦 Encontradas {len(expired_jobs)} ofertas expiradas para desactivar y desindexar.")
+    for _ in range(25):
+        try:
+            cur.execute("""
+                SELECT id, title, title_es, company, location
+                FROM jobs
+                WHERE is_active = 1 AND created_at < %s
+                ORDER BY created_at ASC
+                LIMIT 500
+            """, (expiration_limit,))
+            expired_jobs = cur.fetchall()
+        except Exception as e:
+            print(f"❌ Error consultando ofertas expiradas: {e}")
+            conn.close()
+            return
 
-        # 4. Marcar como inactivas en la base de datos primero (rápido e idempotente)
+        if not expired_jobs:
+            if total_expired == 0:
+                print("💤 No hay ofertas expiradas para procesar.")
+            break
+
+        print(f"📦 Lote de {len(expired_jobs)} ofertas expiradas para desactivar y desindexar.")
         expired_ids = [job[0] for job in expired_jobs]
         try:
             for i in range(0, len(expired_ids), 200):
@@ -79,22 +93,15 @@ def deactivate_expired_jobs():
                     WHERE id IN ({placeholders})
                 """, tuple(chunk_ids))
             conn.commit()
+            total_expired += len(expired_ids)
+            total_mutated += len(expired_ids)
             print(f"💾 Base de Datos: {len(expired_ids)} ofertas marcadas como is_active = 0 (inactivas).")
         except Exception as e:
             print(f"❌ Error inactivando ofertas en base de datos: {e}")
             conn.rollback()
+            break
 
-        headers = {
-            "Authorization": f"Bearer {cron_secret}",
-            "Content-Type": "application/json"
-        }
-
-        success_count = 0
-        error_count = 0
-        url_list = []
-
-        # 5. Enviar desindexación a Google (máximo 40 por ejecución para respetar cuota y evitar timeouts)
-        for job in expired_jobs[:40]:
+        for job in expired_jobs:
             job_id = job[0]
             title = job[1]
             title_es = job[2] if len(job) > 2 else None
@@ -104,14 +111,10 @@ def deactivate_expired_jobs():
             job_url = f"{frontend_url}/job/{job_slug}"
             url_list.append(job_url)
 
-            if not can_notify_indexing:
+            if not can_notify_indexing or indexing_budget <= 0:
                 continue
-            
-            payload = {
-                "url": job_url,
-                "type": "URL_DELETED"
-            }
-
+            indexing_budget -= 1
+            payload = {"url": job_url, "type": "URL_DELETED"}
             try:
                 response = requests.post(f"{frontend_url}/api/index-job", json=payload, headers=headers, timeout=6)
                 if response.status_code == 200:
@@ -121,14 +124,17 @@ def deactivate_expired_jobs():
             except Exception:
                 error_count += 1
 
-        if success_count or error_count:
-            print(f"📉 Google De-indexing: {success_count} OK, {error_count} fallos.")
+        if len(expired_jobs) < 500:
+            break
 
-        # 6. Enviar a IndexNow (Bing/Yandex) para desindexar en lote usando INDEXNOW_KEY de entorno (SEC-047)
-        if url_list:
-            print(f"\n🚀 Enviando {len(url_list)} URLs inactivas a IndexNow para de-indexación...")
-            from logic.indexnow import submit_urls_to_indexnow
-            submit_urls_to_indexnow(url_list, frontend_url, timeout=10)
+    if success_count or error_count:
+        print(f"📉 Google De-indexing: {success_count} OK, {error_count} fallos.")
+
+    if url_list:
+        print(f"\n🚀 Enviando {len(url_list[:1000])} URLs inactivas a IndexNow para de-indexación...")
+        from logic.indexnow import submit_urls_to_indexnow
+        for i in range(0, len(url_list), 1000):
+            submit_urls_to_indexnow(url_list[i : i + 1000], frontend_url, timeout=10)
 
     # 7. PURGA: Eliminar ofertas inactivas con más de 90 días de antigüedad
     # y ofertas de pago huérfanas/abandonadas en checkout con más de 48 horas (Vulnerabilidad 5).
@@ -162,7 +168,7 @@ def deactivate_expired_jobs():
             except Exception:
                 conn.rollback()
 
-        # A.5. Detector activo de enlaces muertos (dead-link checker, FUNC-054) sobre muestra rotativa
+        # A.5. Detector activo de enlaces muertos (dead-link checker, M09-002) sin ORDER BY RAND()
         try:
             cur.execute("""
                 SELECT id, url_source
@@ -171,35 +177,58 @@ def deactivate_expired_jobs():
                   AND url_source IS NOT NULL
                   AND url_source LIKE 'http%'
                   AND created_at < NOW() - INTERVAL 7 DAY
-                ORDER BY RAND()
+                ORDER BY COALESCE(last_link_check_at, '1970-01-01 00:00:00') ASC, created_at ASC
                 LIMIT 50
             """)
             sample_rows = cur.fetchall()
             dead_ids = []
+            alive_ids = []
+            checked_ids = []
             for job_id, src_url in sample_rows:
+                checked_ids.append(job_id)
                 try:
-                    resp = safe_http_head(src_url, headers={"User-Agent": "PortalTrabajoIT-Bot/1.0"}, timeout=(4, 6))
+                    resp = safe_http_head(src_url, headers={"User-Agent": DEFAULT_USER_AGENT}, timeout=(4, 6))
                     if resp.status_code in (403, 405, 501):
                         get_resp = safe_http_get(
                             src_url,
-                            headers={"User-Agent": "PortalTrabajoIT-Bot/1.0"},
+                            headers={"User-Agent": DEFAULT_USER_AGENT},
                             timeout=(4, 6),
                             max_bytes=16384,
                         )
                         if get_resp.status_code in (404, 410):
                             dead_ids.append(job_id)
+                        elif 200 <= get_resp.status_code < 400:
+                            alive_ids.append(job_id)
                     elif resp.status_code in (404, 410):
                         dead_ids.append(job_id)
+                    elif 200 <= resp.status_code < 400:
+                        alive_ids.append(job_id)
                 except (requests.RequestException, ValueError):
                     pass
+            if alive_ids:
+                ph_alive = ",".join(["%s"] * len(alive_ids))
+                cur.execute(
+                    f"UPDATE jobs SET link_fail_count = 0, last_link_check_at = NOW() WHERE id IN ({ph_alive})",
+                    tuple(alive_ids),
+                )
+            elif checked_ids:
+                ph_chk = ",".join(["%s"] * len(checked_ids))
+                cur.execute(f"UPDATE jobs SET last_link_check_at = NOW() WHERE id IN ({ph_chk})", tuple(checked_ids))
             if dead_ids:
                 placeholders = ",".join(["%s"] * len(dead_ids))
                 cur.execute(
-                    f"UPDATE jobs SET is_active = 0, expired_at = COALESCE(expired_at, NOW()) WHERE id IN ({placeholders})",
+                    f"UPDATE jobs SET link_fail_count = COALESCE(link_fail_count, 0) + 1, last_link_check_at = NOW() WHERE id IN ({placeholders})",
                     tuple(dead_ids),
                 )
-                conn.commit()
-                print(f"🔗 Dead-link checker: desactivadas {len(dead_ids)} ofertas con 404/410 en origen.")
+                cur.execute(
+                    f"UPDATE jobs SET is_active = 0, expired_at = COALESCE(expired_at, NOW()) WHERE id IN ({placeholders}) AND link_fail_count >= 2",
+                    tuple(dead_ids),
+                )
+                deactivated_dl = int(cur.rowcount or 0)
+                total_mutated += deactivated_dl
+                if deactivated_dl:
+                    print(f"🔗 Dead-link checker: desactivadas {deactivated_dl} ofertas tras 2x 404/410 en origen.")
+            conn.commit()
         except Exception as dl_err:
             print(f"⚠️ Dead-link checker omitido: {dl_err}")
 
@@ -207,68 +236,94 @@ def deactivate_expired_jobs():
         recirculation_cutoff = datetime.now() - timedelta(days=30)
         grace_recirculation_cutoff = datetime.now() - timedelta(days=40)
 
-        # Registrar tombstones (301 para ofertas con tracción, 410 para el resto) antes de purgar
-        try:
+        # M09-001: Normalizar expired_at en filas inactivas heredadas sin fecha antes de purgar (predicados sargables)
+        for _ in range(10):
             cur.execute("""
-                SELECT id, category, normalized_city, company, impressions_count, clicks_count
-                FROM jobs
+                UPDATE jobs
+                SET expired_at = created_at
                 WHERE is_active = 0
-                  AND COALESCE(expired_at, created_at) < %s
-                  AND (is_featured = 0 OR is_featured IS NULL)
-                LIMIT 500
-            """, (recirculation_cutoff,))
-            tomb_rows = cur.fetchall()
-            if tomb_rows:
-                tomb_inserts = []
-                for j_id, j_cat, j_city, j_comp, imp_cnt, clk_cnt in tomb_rows:
-                    has_equity = (imp_cnt or 0) >= 500 or (clk_cnt or 0) >= 50
-                    if has_equity:
-                        cat_slug = re.sub(r'[^a-z0-9]+', '-', (j_cat or 'informatica-tecnologia').lower()).strip('-') or 'informatica-tecnologia'
-                        if j_city == 'remoto':
-                            redir = f"/trabajos/{cat_slug}-remoto"
-                        elif j_city:
-                            redir = f"/trabajos/{cat_slug}-en-{j_city}"
-                        else:
-                            redir = f"/trabajos/{cat_slug}"
-                        tomb_inserts.append((str(j_id), '301', redir))
-                    else:
-                        tomb_inserts.append((str(j_id), '410', None))
-                cur.executemany("""
-                    INSERT IGNORE INTO expired_jobs_tombstones (job_id, action, redirect_path)
-                    VALUES (%s, %s, %s)
-                """, tomb_inserts)
-                conn.commit()
-        except Exception as tomb_err:
-            print(f"⚠️ Registro de tombstones omitido: {tomb_err}")
-            conn.rollback()
+                  AND expired_at IS NULL
+                LIMIT 5000
+            """)
+            updated_legacy = cur.rowcount or 0
+            conn.commit()
+            if updated_legacy < 5000:
+                break
 
         cur.execute("SHOW TABLES LIKE 'user_saved_jobs'")
         has_saved_table = cur.fetchone() is not None
 
+        def _insert_tombstones_batch(rows_batch: list) -> list:
+            tomb_inserts = []
+            ids_batch = []
+            for j_id, j_cat, j_city, _j_comp, imp_cnt, clk_cnt in rows_batch:
+                ids_batch.append(j_id)
+                has_equity = (imp_cnt or 0) >= 500 or (clk_cnt or 0) >= 50
+                if has_equity:
+                    cat_slug = re.sub(r'[^a-z0-9]+', '-', (j_cat or 'informatica-tecnologia').lower()).strip('-') or 'informatica-tecnologia'
+                    if j_city == 'remoto':
+                        redir = f"/trabajos/{cat_slug}-remoto"
+                    elif j_city:
+                        redir = f"/trabajos/{cat_slug}-en-{j_city}"
+                    else:
+                        redir = f"/trabajos/{cat_slug}"
+                    tomb_inserts.append((str(j_id), '301', redir))
+                else:
+                    tomb_inserts.append((str(j_id), '410', None))
+            if tomb_inserts:
+                cur.executemany("""
+                    INSERT IGNORE INTO expired_jobs_tombstones (job_id, action, redirect_path)
+                    VALUES (%s, %s, %s)
+                """, tomb_inserts)
+            return ids_batch
+
+        deleted_unsaved = 0
+        deleted_grace = 0
         if has_saved_table:
-            # 1) Eliminar ofertas inactivas con >= 30 días de recirculación que NINGÚN usuario tenga guardadas
-            cur.execute("""
-                DELETE FROM jobs
-                WHERE is_active = 0
-                  AND COALESCE(expired_at, created_at) < %s
-                  AND (is_featured = 0 OR is_featured IS NULL)
-                  AND NOT EXISTS (
-                      SELECT 1 FROM user_saved_jobs usj
-                      WHERE usj.job_id = CAST(jobs.id AS CHAR)
-                  )
-            """, (recirculation_cutoff,))
-            deleted_unsaved = cur.rowcount
+            for _ in range(25):
+                cur.execute("""
+                    SELECT j.id, j.category, j.normalized_city, j.company, j.impressions_count, j.clicks_count
+                    FROM jobs j
+                    WHERE j.is_active = 0
+                      AND j.expired_at < %s
+                      AND (j.is_featured = 0 OR j.is_featured IS NULL)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM user_saved_jobs usj
+                          WHERE usj.job_id = CAST(j.id AS CHAR)
+                      )
+                    LIMIT 500
+                """, (recirculation_cutoff,))
+                batch_rows = cur.fetchall()
+                if not batch_rows:
+                    break
+                del_ids = _insert_tombstones_batch(batch_rows)
+                ph = ",".join(["%s"] * len(del_ids))
+                cur.execute(f"DELETE FROM jobs WHERE id IN ({ph})", tuple(del_ids))
+                deleted_unsaved += int(cur.rowcount or 0)
+                conn.commit()
+                if len(batch_rows) < 500:
+                    break
 
-            # 2) Eliminar ofertas inactivas con >= 40 días de recirculación aunque estuvieran guardadas
-            cur.execute("""
-                DELETE FROM jobs
-                WHERE is_active = 0
-                  AND COALESCE(expired_at, created_at) < %s
-                  AND (is_featured = 0 OR is_featured IS NULL)
-            """, (grace_recirculation_cutoff,))
-            deleted_grace = cur.rowcount
+            for _ in range(25):
+                cur.execute("""
+                    SELECT id, category, normalized_city, company, impressions_count, clicks_count
+                    FROM jobs
+                    WHERE is_active = 0
+                      AND expired_at < %s
+                      AND (is_featured = 0 OR is_featured IS NULL)
+                    LIMIT 500
+                """, (grace_recirculation_cutoff,))
+                batch_grace = cur.fetchall()
+                if not batch_grace:
+                    break
+                del_ids = _insert_tombstones_batch(batch_grace)
+                ph = ",".join(["%s"] * len(del_ids))
+                cur.execute(f"DELETE FROM jobs WHERE id IN ({ph})", tuple(del_ids))
+                deleted_grace += int(cur.rowcount or 0)
+                conn.commit()
+                if len(batch_grace) < 500:
+                    break
 
-            # 3) Limpiar referencias huérfanas en user_saved_jobs
             cur.execute("""
                 DELETE usj FROM user_saved_jobs usj
                 LEFT JOIN jobs j ON CAST(j.id AS CHAR) = usj.job_id
@@ -276,22 +331,41 @@ def deactivate_expired_jobs():
             """)
             deleted_refs = cur.rowcount
             conn.commit()
+            total_mutated += deleted_unsaved + deleted_grace
             print(f"🗑️ Purga BD: {deleted_unsaved} sin guardar (>30d inactivas), {deleted_grace} fin de gracia (>40d inactivas), {deleted_refs} refs guardadas limpiadas.")
         else:
-            cur.execute("""
-                DELETE FROM jobs
-                WHERE is_active = 0
-                  AND COALESCE(expired_at, created_at) < %s
-                  AND (is_featured = 0 OR is_featured IS NULL)
-            """, (recirculation_cutoff,))
-            conn.commit()
-            deleted_rows = cur.rowcount
-            print(f"🗑️ Purga BD: Se eliminaron {deleted_rows} ofertas inactivas con más de 30 días de recirculación.")
+            for _ in range(25):
+                cur.execute("""
+                    SELECT id, category, normalized_city, company, impressions_count, clicks_count
+                    FROM jobs
+                    WHERE is_active = 0
+                      AND expired_at < %s
+                      AND (is_featured = 0 OR is_featured IS NULL)
+                    LIMIT 500
+                """, (recirculation_cutoff,))
+                batch_rows = cur.fetchall()
+                if not batch_rows:
+                    break
+                del_ids = _insert_tombstones_batch(batch_rows)
+                ph = ",".join(["%s"] * len(del_ids))
+                cur.execute(f"DELETE FROM jobs WHERE id IN ({ph})", tuple(del_ids))
+                deleted_unsaved += int(cur.rowcount or 0)
+                conn.commit()
+                if len(batch_rows) < 500:
+                    break
+            total_mutated += deleted_unsaved
+            print(f"🗑️ Purga BD: Se eliminaron {deleted_unsaved} ofertas inactivas con más de 30 días de recirculación.")
     except Exception as e:
         print(f"❌ Error purgando ofertas antiguas de la base de datos: {e}")
         conn.rollback()
     finally:
         conn.close()
+
+    if total_mutated > 0:
+        trigger_revalidate(
+            paths=["/", "/ofertas-hoy", "/sobre-nosotros"],
+            tags=["jobs"],
+        )
 
     print("\n🎉 Limpieza y purga completadas.")
 

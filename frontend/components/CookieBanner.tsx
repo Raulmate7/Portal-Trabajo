@@ -346,10 +346,17 @@ export default function CookieBanner() {
     setShowConfig(false);
   };
 
+  const revokeServerCookies = () => {
+    if (typeof window !== 'undefined') {
+      fetch('/api/streak', { method: 'DELETE', keepalive: true }).catch(() => {});
+    }
+  };
+
   const handleRejectAll = () => {
     const onlyEssential: CookiePreferences = { essential: true, analytics: false, advertising: false, notifications: false, updatedAt: Date.now() };
     localStorage.setItem('cookies_consent', JSON.stringify(onlyEssential));
     purgeNonEssentialStorage();
+    revokeServerCookies();
     setPreferences(onlyEssential);
     updateGtagConsent(false, false);
     notifyConsentUpdate(onlyEssential);
@@ -368,6 +375,7 @@ export default function CookieBanner() {
     localStorage.setItem('cookies_consent', JSON.stringify(customConsents));
     if (!preferences.analytics || !preferences.advertising || !preferences.notifications) {
       purgeNonEssentialStorage();
+      revokeServerCookies();
     }
     updateGtagConsent(preferences.analytics, preferences.advertising);
     notifyConsentUpdate(customConsents);

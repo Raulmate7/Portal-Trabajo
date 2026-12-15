@@ -4,130 +4,177 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL } from '@/lib/constants';
+import { WIDGET_CITIES, WIDGET_TECHS } from '@/lib/widgetCatalog';
 
 export default function WidgetGeneratorPage() {
   const [tech, setTech] = useState('python');
   const [city, setCity] = useState('madrid');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [mode, setMode] = useState<'full' | 'compact'>('full');
   const [copied, setCopied] = useState(false);
 
-  const iframeCode = `<iframe src="${BASE_URL}/api/widget?tech=${tech}&city=${city}&theme=${theme}" width="100%" height="400" frameborder="0" style="border-radius:16px; border:1px solid #e2e8f0;"></iframe>`;
+  const iframeHeight = mode === 'compact' ? 220 : 400;
+  const query = `tech=${encodeURIComponent(tech)}&city=${encodeURIComponent(city)}&theme=${theme}&mode=${mode}`;
+  const previewSrc = `/api/widget?${query}`;
+  const iframeCode = `<iframe src="${BASE_URL}/api/widget?${query}" width="100%" height="${iframeHeight}" frameborder="0" loading="lazy" title="Ofertas IT en Portal Empleo IT" style="border-radius:16px; border:1px solid ${theme === 'dark' ? '#334155' : '#e2e8f0'};"></iframe>`;
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(iframeCode);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   return (
-    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
-      {/* Operate Header */}
-      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
-        <div className="wrap">
-          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
-            Integración Externa
-          </span>
-          <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] tracking-tight leading-tight mb-3">
-            Widget de Empleo Embebible
+    <main className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] py-10 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-5xl mx-auto space-y-8">
+        <Breadcrumbs
+          items={[
+            { label: 'Herramientas', href: '/herramientas/widget-empleo' },
+            { label: 'Widget Empleo IT' },
+          ]}
+        />
+
+        <header className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent-primary)]">
+            Embed gratuito para blogs, bootcamps y universidades
+          </p>
+          <h1 className="text-3xl font-bold tracking-tight">
+            Generador de Widget de Ofertas IT
           </h1>
-          <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
-            Incrusta de forma gratuita el widget interactivo de vacantes de Portal Trabajo IT en tu blog, web de universidad o comunidad técnica.
+          <p className="text-[var(--text-secondary)] max-w-2xl">
+            Inserta ofertas reales y actualizadas de programación en España directamente en tu web con un único iframe sin JavaScript de terceros.
           </p>
-        </div>
-      </header>
+        </header>
 
-      <div className="wrap pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Herramientas', href: '/herramientas' },
-          { label: 'Widget Embebible' }
-        ]} />
-      </div>
-
-      <div className="wrap py-8 grid grid-cols-1 md:grid-cols-2 gap-8">
-        
-        {/* Generator Controls */}
-        <div className="ledger-card p-6 space-y-5">
-          <h2 className="text-lg font-medium text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
-            Personalizar Widget
-          </h2>
-
-          <div>
-            <label className="block font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-1.5">
-              Tecnología
-            </label>
-            <select 
-              value={tech} 
-              onChange={(e) => setTech(e.target.value)}
-              className="w-full min-h-[48px] px-3.5 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-[16px] font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-            >
-              <option value="python">Python</option>
-              <option value="react">React</option>
-              <option value="java">Java</option>
-              <option value="javascript">JavaScript</option>
-              <option value="aws">AWS</option>
-              <option value="docker">Docker</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-1.5">
-              Ciudad / Ubicación
-            </label>
-            <select 
-              value={city} 
-              onChange={(e) => setCity(e.target.value)}
-              className="w-full min-h-[48px] px-3.5 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-[16px] font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-            >
-              <option value="madrid">Madrid</option>
-              <option value="barcelona">Barcelona</option>
-              <option value="valencia">Valencia</option>
-              <option value="remoto">100% Remoto</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-2">
-              Tema Visual
-            </label>
-            <div className="flex gap-6">
-              <label className="flex items-center gap-2 text-[14px] font-medium text-[var(--text-primary)] cursor-pointer min-h-[44px]">
-                <input type="radio" name="theme" value="light" checked={theme === 'light'} onChange={() => setTheme('light')} className="accent-[var(--accent-primary)]" />
-                Claro (Light)
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Configuración + Código */}
+          <section className="lg:col-span-5 ledger-card p-6 space-y-5">
+            <div>
+              <label htmlFor="widget-tech" className="block text-sm font-medium mb-1.5">
+                Tecnología / Especialidad
               </label>
-              <label className="flex items-center gap-2 text-[14px] font-medium text-[var(--text-primary)] cursor-pointer min-h-[44px]">
-                <input type="radio" name="theme" value="dark" checked={theme === 'dark'} onChange={() => setTheme('dark')} className="accent-[var(--accent-primary)]" />
-                Oscuro (Dark)
-              </label>
+              <select
+                id="widget-tech"
+                value={tech}
+                onChange={(e) => setTech(e.target.value)}
+                className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-3 py-2 text-sm"
+              >
+                <option value="all">Todas las tecnologías IT</option>
+                {WIDGET_TECHS.map((t) => (
+                  <option key={t.slug} value={t.slug}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
             </div>
-          </div>
-        </div>
 
-        {/* Code Output */}
-        <div className="ledger-card p-6 space-y-4 flex flex-col justify-between">
-          <div>
-            <h2 className="text-lg font-medium text-[var(--text-primary)] mb-2">Código HTML para copiar</h2>
-            <p className="text-[14px] text-[var(--text-secondary)] mb-3">
-              Copia y pega este código en tu web o CMS (WordPress, Webflow, Ghost):
-            </p>
-            <textarea
-              readOnly
-              rows={5}
-              value={iframeCode}
-              className="w-full p-3.5 bg-[var(--bg-inverse)] text-[#a5b4fc] font-mono text-[13px] rounded-[var(--r-md)] border border-[var(--border-subtle)] focus:outline-none select-all"
+            <div>
+              <label htmlFor="widget-city" className="block text-sm font-medium mb-1.5">
+                Ciudad o Modalidad
+              </label>
+              <select
+                id="widget-city"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-3 py-2 text-sm"
+              >
+                <option value="all">Toda España</option>
+                {WIDGET_CITIES.map((c) => (
+                  <option key={c.slug} value={c.slug}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <span className="block text-sm font-medium mb-1.5">Tema visual</span>
+                <div className="flex gap-2">
+                  {(['light', 'dark'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setTheme(t)}
+                      className={`flex-1 py-2 px-3 rounded-lg border text-xs font-semibold transition-colors ${
+                        theme === t
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)] border-[var(--accent-primary)]'
+                          : 'border-[var(--border-default)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {t === 'light' ? 'Claro' : 'Oscuro'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <span className="block text-sm font-medium mb-1.5">Formato</span>
+                <div className="flex gap-2">
+                  {(['full', 'compact'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setMode(m)}
+                      className={`flex-1 py-2 px-3 rounded-lg border text-xs font-semibold transition-colors ${
+                        mode === m
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)] border-[var(--accent-primary)]'
+                          : 'border-[var(--border-default)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {m === 'full' ? 'Lista (400px)' : 'Compacto (220px)'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
+              <div className="flex items-center justify-between">
+                <label htmlFor="widget-code" className="text-sm font-medium">
+                  Código HTML listo para copiar
+                </label>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent-primary)] text-[var(--accent-ink)] hover:opacity-90"
+                >
+                  {copied ? 'Copiado ✓' : 'Copiar código'}
+                </button>
+              </div>
+              <textarea
+                id="widget-code"
+                readOnly
+                rows={4}
+                value={iframeCode}
+                className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] p-3 font-mono text-xs text-[var(--text-primary)]"
+              />
+            </div>
+
+            <div className="text-xs text-[var(--text-muted)] flex items-center justify-between pt-1">
+              <span>También disponible en JSON vía API</span>
+              <Link href="/api-docs" className="text-[var(--accent-primary)] hover:underline font-medium">
+                Ver /api-docs →
+              </Link>
+            </div>
+          </section>
+
+          {/* Vista previa en vivo */}
+          <section className="lg:col-span-7 ledger-card p-6 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold">Vista previa en vivo</h2>
+              <span className="text-xs text-[var(--text-muted)] font-mono">GET /api/widget</span>
+            </div>
+            <iframe
+              key={previewSrc}
+              src={previewSrc}
+              width="100%"
+              height={iframeHeight}
+              title="Vista previa del widget de empleo IT"
+              className="w-full rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)]"
             />
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              navigator.clipboard?.writeText(iframeCode).catch(() => {});
-              setCopied(true);
-              window.setTimeout(() => setCopied(false), 2500);
-            }}
-            className="btn-primary w-full min-h-[44px] text-[14px] cursor-pointer"
-          >
-            {copied ? 'Código copiado ✓' : 'Copiar Código HTML'}
-          </button>
-          <p role="status" aria-live="polite" className="text-[13px] text-[var(--status-emerald)] text-center min-h-[20px] m-0">
-            {copied ? 'Código HTML del widget copiado al portapapeles.' : ''}
-          </p>
+          </section>
         </div>
-
       </div>
     </main>
   );

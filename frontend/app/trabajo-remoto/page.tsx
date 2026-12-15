@@ -7,28 +7,47 @@ import Link from "next/link";
 import { Metadata } from "next";
 import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { getJobSlug } from "@/lib/slug";
+import { ACTIVE_MODERATED_JOB_SQL } from "@/lib/jobFiltersSql";
+import { extractAnnualSalaryEur } from "@/lib/salary";
+import { execLocalRedisCommands } from "@/lib/rate-limit";
+import { getIndexableSectorSlugsSet } from "@/lib/seoInsights";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 900; // ISR 15 min + caché Redis en rutas paginadas
 
 type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
 
-// 1. Obtener ofertas remotas de la BD con paginación
+// 1. Obtener ofertas remotas de la BD con paginación y caché Redis 900s
 async function getRemoteJobs(page: number = 1) {
+  const redisUrl = process.env.REDIS_URL;
+  const cacheKey = `cache:trabajo_remoto:jobs:p${page}:v1`;
+  if (redisUrl) {
+    try {
+      const [cached] = await execLocalRedisCommands(redisUrl, [['GET', cacheKey]]);
+      if (typeof cached === 'string' && cached) return JSON.parse(cached);
+    } catch {}
+  }
+
   const limit = 30;
   const offset = (page - 1) * limit;
   const client = await pool.connect();
   try {
     const sql = `
       SELECT id, title, title_es, company, location, salary, salary_min, salary_max, created_at, url_source, description_snippet, category, is_featured FROM jobs 
-      WHERE is_active = TRUE 
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
         AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%')
       ORDER BY created_at DESC 
       LIMIT $1 OFFSET $2
     `;
     const result = await client.query(sql, [limit, offset]);
-    return result.rows;
+    const rows = result.rows || [];
+    if (redisUrl && rows.length > 0) {
+      try {
+        await execLocalRedisCommands(redisUrl, [['SET', cacheKey, JSON.stringify(rows), 'EX', '900']]);
+      } catch {}
+    }
+    return rows;
   } catch (error) {
     console.error("Error fetching remote jobs:", error);
     return [];
@@ -44,24 +63,30 @@ async function getRemoteStats() {
     const totalRes = await client.query(`
       SELECT COUNT(*) as count
       FROM jobs 
-      WHERE is_active = TRUE 
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
         AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%')
     `);
 
-    // Calcular salario medio en remoto
+    // Calcular salario medio real en EUR (con conversión FX vía extractAnnualSalaryEur)
     const salaryRes = await client.query(`
-      SELECT AVG((salary_min + salary_max) / 2) as avg_sal
+      SELECT salary, salary_min, salary_max, salary_currency
       FROM jobs
-      WHERE is_active = TRUE
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
         AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%')
-        AND salary_min IS NOT NULL
-        AND salary_max IS NOT NULL
-        AND salary_min >= 15000
-        AND salary_max <= 150000
+        AND (salary IS NOT NULL OR salary_min IS NOT NULL OR salary_max IS NOT NULL)
+      ORDER BY created_at DESC
+      LIMIT 400
     `);
+
+    const salaries = (salaryRes.rows || [])
+      .map((r: any) => extractAnnualSalaryEur(r, { minEur: 15000, maxEur: 180000 }))
+      .filter((v: number | null): v is number => v !== null);
 
     const count = parseInt(totalRes.rows[0]?.count || '0', 10);
-    const avgSalary = salaryRes.rows[0]?.avg_sal ? Math.round(parseFloat(salaryRes.rows[0].avg_sal)) : null;
+    const avgSalary =
+      salaries.length >= 2
+        ? Math.round(salaries.reduce((sum: number, v: number) => sum + v, 0) / salaries.length)
+        : null;
 
     return {
       total: count,
@@ -201,9 +226,14 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
             </div>
             <div className="ledger-card p-4 bg-[var(--bg-canvas)]">
               <p className="text-2xl font-medium font-mono tabular-nums text-[var(--text-primary)]">
-                {stats.avgSalary ? `${stats.avgSalary.toLocaleString('es-ES')}€` : '42.000€'}
+                {stats.avgSalary ? `${stats.avgSalary.toLocaleString('es-ES')}€` : 'N/D'}
               </p>
               <p className="text-[13px] text-[var(--text-muted)] mt-1 font-mono uppercase tracking-wider">Salario Medio Remoto Anual</p>
+              {!stats.avgSalary && (
+                <Link href="/salarios" className="text-[12px] text-[var(--accent-primary)] hover:underline mt-1 inline-block">
+                  Consultar Calculadora Salarial →
+                </Link>
+              )}
             </div>
             <div className="ledger-card p-4 bg-[var(--bg-canvas)]">
               <p className="text-2xl font-medium font-mono text-[var(--text-primary)]">Cada 6h</p>
@@ -222,27 +252,33 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
           </p>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {[
-            { name: 'React Remoto', href: '/trabajos/react-remoto' },
-            { name: 'Node.js Remoto', href: '/trabajos/node-remoto' },
-            { name: 'Python Remoto', href: '/trabajos/python-remoto' },
-            { name: 'TypeScript Remoto', href: '/trabajos/typescript-remoto' },
-            { name: 'Java Remoto', href: '/trabajos/java-remoto' },
-            { name: 'DevOps Remoto', href: '/trabajos/devops-engineer-remoto' },
-            { name: 'Backend Remoto', href: '/trabajos/backend-remoto' },
-            { name: 'Frontend Remoto', href: '/trabajos/frontend-remoto' },
-          ].map((tech) => (
-            <Link
-              key={tech.name}
-              href={tech.href}
-              className="ledger-card ledger-card-interactive flex items-center justify-between p-4 min-h-[44px] group"
-            >
-              <span className="text-[14px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
-                {tech.name}
-              </span>
-              <span className="text-[var(--text-muted)] group-hover:text-[var(--accent-primary)]">→</span>
-            </Link>
-          ))}
+          {await (async () => {
+            const techLinks = [
+              { name: 'React Remoto', slug: 'react-remoto', href: '/trabajos/react-remoto' },
+              { name: 'Node.js Remoto', slug: 'node-remoto', href: '/trabajos/node-remoto' },
+              { name: 'Python Remoto', slug: 'python-remoto', href: '/trabajos/python-remoto' },
+              { name: 'TypeScript Remoto', slug: 'typescript-remoto', href: '/trabajos/typescript-remoto' },
+              { name: 'Java Remoto', slug: 'java-remoto', href: '/trabajos/java-remoto' },
+              { name: 'DevOps Remoto', slug: 'devops-engineer-remoto', href: '/trabajos/devops-engineer-remoto' },
+              { name: 'Backend Remoto', slug: 'backend-remoto', href: '/trabajos/backend-remoto' },
+              { name: 'Frontend Remoto', slug: 'frontend-remoto', href: '/trabajos/frontend-remoto' },
+            ];
+            const indexable = await getIndexableSectorSlugsSet(techLinks.map((t) => t.slug));
+            const filtered = indexable ? techLinks.filter((t) => indexable.has(t.slug)) : techLinks;
+            const visible = filtered.length > 0 ? filtered : techLinks.slice(0, 4);
+            return visible.map((tech) => (
+              <Link
+                key={tech.name}
+                href={tech.href}
+                className="ledger-card ledger-card-interactive flex items-center justify-between p-4 min-h-[44px] group"
+              >
+                <span className="text-[14px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
+                  {tech.name}
+                </span>
+                <span className="text-[var(--text-muted)] group-hover:text-[var(--accent-primary)]">→</span>
+              </Link>
+            ));
+          })()}
         </div>
       </section>
 

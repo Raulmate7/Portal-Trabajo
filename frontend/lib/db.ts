@@ -1,6 +1,7 @@
 import mysql from 'mysql2/promise';
 import crypto from 'crypto';
 import fs from 'fs';
+import { cacheGetJson, cacheSetJson } from './redis';
 
 /**
  * Pool de conexiones MySQL con capa de traducción y soporte opcional de proxy HTTP
@@ -18,7 +19,8 @@ if (useProxy && !proxyToken) {
 // El TTL por defecto es de 5 minutos. La caché se comparte dentro del mismo
 // proceso serverless mientras Vercel mantenga la instancia activa.
 
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
+const CACHE_TTL_MS = 30 * 1000; // 30 segundos en L1 RAM + L2 Redis 5 min (M09-013)
+const REDIS_CACHE_TTL_SEC = 300;
 
 interface CacheEntry {
   data: any;
@@ -37,7 +39,7 @@ function normalizeSql(sql: string): string {
  * Solo se cachean SELECTs de tablas de catálogo estáticas públicas (ej. sectors)
  * que no contengan PII ni dependan de estados mutables de usuario/administración.
  */
-const CACHEABLE_STATIC_TABLES = ['sectors'];
+const CACHEABLE_STATIC_TABLES = ['sectors', 'seo_category_metrics'];
 
 function isCacheable(sql: string, params: any[]): boolean {
   const s = sql.trim().toLowerCase();
@@ -66,15 +68,31 @@ function getCached(key: string): any | null {
   return entry.data;
 }
 
-function setCache(key: string, data: any): void {
-  // Limpiar entradas expiradas si la caché crece demasiado
-  if (queryCache.size > 200) {
-    const now = Date.now();
-    for (const [k, v] of queryCache.entries()) {
-      if (now > v.expiresAt) queryCache.delete(k);
-    }
+function getCacheTagForSql(sql: string): string {
+  const low = sql.toLowerCase();
+  if (/\bseo_category_metrics\b/.test(low)) return 'seo-metrics';
+  return 'sectors';
+}
+
+export function clearLocalDbQueryCache(): void {
+  queryCache.clear();
+}
+
+export async function cachedQuery<T = any>(
+  tag: string,
+  key: string,
+  ttlSeconds: number,
+  sql: string,
+  params: any[] = []
+): Promise<{ rows: T[]; rowCount: number }> {
+  const redisKey = `dbcache:${tag}:${key}`;
+  const cached = await cacheGetJson<{ rows: T[]; rowCount: number }>(redisKey);
+  if (cached && Array.isArray(cached.rows)) {
+    return cached;
   }
-  queryCache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+  const result = await executeQuery(poolConnection, sql, params);
+  await cacheSetJson(redisKey, result, ttlSeconds, [tag]);
+  return result;
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -321,18 +339,35 @@ async function executeQuery(conn: mysql.Pool | mysql.PoolConnection | null, sql:
   return { rows: [], rowCount: 0 };
 }
 
+function setCache(key: string, data: any): void {
+  if (queryCache.size > 200) {
+    const now = Date.now();
+    for (const [k, v] of queryCache.entries()) {
+      if (now > v.expiresAt) queryCache.delete(k);
+    }
+  }
+  queryCache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+}
+
 const pool = {
-  // Método directo de consulta en el pool
+  // Método directo de consulta en el pool con L1 30s + L2 Redis 5m por tag (M09-013)
   async query(sql: string, params: any[] = []) {
-    // Intentar servir desde caché in-memory para queries frecuentes sin parámetros
     if (isCacheable(sql, params)) {
       const cacheKey = normalizeSql(sql);
-      const cached = getCached(cacheKey);
-      if (cached) {
-        return cached;
+      const cachedL1 = getCached(cacheKey);
+      if (cachedL1) {
+        return cachedL1;
+      }
+      const tag = getCacheTagForSql(cacheKey);
+      const redisKey = `dbq:${tag}:${crypto.createHash('sha1').update(cacheKey).digest('hex').slice(0, 16)}`;
+      const cachedL2 = await cacheGetJson<any>(redisKey);
+      if (cachedL2 && Array.isArray(cachedL2.rows)) {
+        setCache(cacheKey, cachedL2);
+        return cachedL2;
       }
       const result = await executeQuery(poolConnection, sql, params);
       setCache(cacheKey, result);
+      await cacheSetJson(redisKey, result, REDIS_CACHE_TTL_SEC, [tag]);
       return result;
     }
 

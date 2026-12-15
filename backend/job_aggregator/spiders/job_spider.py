@@ -30,9 +30,37 @@ class JobSpider(scrapy.Spider):
         import os
         max_pages = max(1, min(20, int(os.getenv("TECNOEMPLEO_MAX_PAGES", "8"))))
         url_base = "https://www.tecnoempleo.com/ofertas-trabajo/informatica-telecomunicaciones"
-        for i in range(1, max_pages + 1):
-            url = f"{url_base}?pagina={i}"
-            yield scrapy.Request(url=url, callback=self.parse)
+        yield scrapy.Request(
+            url=f"{url_base}?pagina=1",
+            callback=self.parse,
+            meta={"page": 1, "max_pages": max_pages, "url_base": url_base, "_chain_pagination": True},
+        )
+
+    @staticmethod
+    def _filter_unseen_urls(page_urls: list[str]) -> list[str]:
+        import os
+        if not page_urls:
+            return []
+        redis_url = (os.getenv("REDIS_URL") or "").strip()
+        if not redis_url:
+            return page_urls
+        try:
+            import redis
+            r = redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=1.0, socket_connect_timeout=1.0)
+            unseen = []
+            pipe = r.pipeline()
+            for u in page_urls:
+                pipe.sismember("seen:tecnoempleo:urls", u)
+            results = pipe.execute()
+            for u, seen in zip(page_urls, results):
+                if not seen:
+                    unseen.append(u)
+            if unseen:
+                r.sadd("seen:tecnoempleo:urls", *unseen)
+                r.expire("seen:tecnoempleo:urls", 14 * 86400)
+            return unseen
+        except Exception:
+            return page_urls
 
     def parse(self, response):
         statuses = getattr(self, "_http_statuses", None)
@@ -57,6 +85,7 @@ class JobSpider(scrapy.Spider):
         if not enlaces_ofertas:
             self.logger.warning(f"⚠️ Alerta DOM (FUNC-020): 0 ofertas detectadas en {response.url} (HTTP {response.status})")
 
+        page_urls: list[str] = []
         for link in enlaces_ofertas:
             raw_title = link.css('::text').get() or ''
             title = raw_title.strip()
@@ -80,6 +109,15 @@ class JobSpider(scrapy.Spider):
                 for t in container.css('p::text, div.d-none::text, span.badge::text, a.badge::text').getall()
                 if t and t.strip()
             ]
+            badge_text = " ".join(t.strip().lower() for t in container.css('span.badge::text, a.badge::text, span::text').getall() if t and t.strip())
+            structured_work_mode = None
+            if any(tok in badge_text for tok in ('híbrido', 'hibrido', 'hybrid')):
+                structured_work_mode = 'hybrid'
+            elif any(tok in badge_text for tok in ('teletrabajo', '100% remoto', 'remoto', 'remote')):
+                structured_work_mode = 'remote'
+            elif any(tok in badge_text for tok in ('presencial', 'on-site', 'en oficina')):
+                structured_work_mode = 'onsite'
+
             snippet_raw = " ".join(snippet_parts)
             snippet_body = truncate_snippet(snippet_raw, 210) if snippet_raw.strip() else f"Oferta en Tecnoempleo: {title}"
             snippet_val = truncate_snippet(f"[Fuente: Tecnoempleo] {snippet_body}", 240)
@@ -132,17 +170,33 @@ class JobSpider(scrapy.Spider):
                 location = "España"
             # --------------------------------------
 
+            page_urls.append(full_url)
             self._raw_items_count = getattr(self, "_raw_items_count", 0) + 1
             yield {
                 'title': title,
                 'company': company.strip(),
                 'location': location.strip(),
                 'salary': salary_val,
+                'work_mode': structured_work_mode,
                 'description_snippet': snippet_val,
                 'url_source': full_url,
                 'sector_slug': 'informatica-tecnologia',
                 'created_at': datetime.now().isoformat()
             }
+
+        # Parada temprana (M07-006): encadenar siguiente página solo si hubo ítems no vistos y queda cuota
+        meta = getattr(response, "meta", {}) or {}
+        if meta.get("_chain_pagination"):
+            page = int(meta.get("page") or 1)
+            max_pages = int(meta.get("max_pages") or 8)
+            url_base = str(meta.get("url_base") or "https://www.tecnoempleo.com/ofertas-trabajo/informatica-telecomunicaciones")
+            if page < max_pages and page_urls and self._filter_unseen_urls(page_urls):
+                next_page = page + 1
+                yield scrapy.Request(
+                    url=f"{url_base}?pagina={next_page}",
+                    callback=self.parse,
+                    meta={"page": next_page, "max_pages": max_pages, "url_base": url_base, "_chain_pagination": True},
+                )
 
     def closed(self, reason):
         """Expone métricas agregadas a stdout para que ScoutAgent distinga 0 nuevos vs fallo real."""

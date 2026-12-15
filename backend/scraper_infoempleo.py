@@ -1,16 +1,18 @@
+import json
 import os
 from urllib.parse import urljoin
 import requests
 import psycopg2
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
-from logic.classifier import classify_job
-from logic.dedup import compute_dedup_hash
+from logic.classifier import classify_job, extract_skills, infer_seniority, is_it_job, normalize_city
+from logic.dedup import compute_dedup_hash, normalize_company, token_jaccard_similarity
 from logic.job_identity import new_job_id, infer_work_mode
+from logic.job_ingestor import build_prepared_job_record, insert_job_record
 from logic.salary_parser import parse_salary, extract_salary_from_text
 from logic.scraper_http import ScraperHttpClient
 from logic.ssrf import is_safe_public_url
-from logic.tdm import is_scraping_allowed, truncate_snippet
+from logic.tdm import format_source_snippet, is_scraping_allowed
 
 
 load_dotenv()
@@ -106,40 +108,54 @@ def guardar_en_bd(ofertas) -> int:
         except Exception:
             pass
 
+        recent_by_company: list[tuple[str, str, str, str]] = []
+        try:
+            cur.execute(
+                "SELECT company, COALESCE(normalized_company, ''), COALESCE(work_mode, ''), title FROM jobs WHERE created_at > NOW() - INTERVAL 14 DAY LIMIT 400"
+            )
+            recent_by_company = list(cur.fetchall())
+        except Exception:
+            pass
+
         for o in ofertas:
             if o['url_source'] in existing:
                 continue
 
-            desc = f"[Fuente: Stratos] {o['title']}"
-            category = classify_job(o['title'], desc)
-            s_min, s_max, s_curr = parse_salary(o['salary'])
-            work_mode = infer_work_mode(o['title'], o['location'], desc)
-            dedup_hash = compute_dedup_hash(o['company'], o['title'], work_mode or '')
-            if o['company'] != 'Desconocida' and dedup_hash in existing_hashes:
+            desc = format_source_snippet('stratos', o.get('description_snippet') or o['title'])
+            if not is_it_job(o['title'], desc):
                 continue
 
-            # BUG-007: id (PK sin DEFAULT), dedup_hash y work_mode explícitos
-            cur.execute("""
-                INSERT INTO jobs (id, title, company, location, salary, description_snippet, url_source, category, created_at, salary_min, salary_max, salary_currency, dedup_hash, work_mode, is_active)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s, %s, %s, %s, %s, TRUE)
-            """, (
-                new_job_id(),
-                o['title'],
-                o['company'],
-                o['location'],
-                o['salary'],
-                desc,
-                o['url_source'],
-                category,
-                s_min,
-                s_max,
-                s_curr,
-                dedup_hash,
-                work_mode,
-            ))
-            existing.add(o['url_source'])
-            existing_hashes.add(dedup_hash)
-            c += 1
+            rec = build_prepared_job_record(
+                {**o, 'description_snippet': desc, 'source_key': 'stratos'},
+                'stratos',
+                default_location='España',
+                url_check_fn=lambda _u: True,
+            )
+            if rec is None:
+                continue
+
+            if rec['company'] != 'Desconocida':
+                if rec['dedup_hash'] in existing_hashes:
+                    continue
+                comp_norm = rec['normalized_company'] or ''
+                wm = rec['work_mode'] or ''
+                if any(
+                    (c_name == rec['company'] or (comp_norm and c_norm == comp_norm))
+                    and c_wm == wm
+                    and token_jaccard_similarity(rec['title'], c_title) >= 0.85
+                    for c_name, c_norm, c_wm, c_title in recent_by_company
+                ):
+                    continue
+
+            try:
+                insert_job_record(cur, rec)
+                existing.add(rec['url_source'])
+                existing_hashes.add(rec['dedup_hash'])
+                recent_by_company.append((rec['company'], rec['normalized_company'] or '', rec['work_mode'] or '', rec['title']))
+                c += 1
+            except Exception:
+                conn.rollback()
+                continue
         conn.commit()
         print(f"✅ Stratos: Guardadas {c} nuevas.")
         return c

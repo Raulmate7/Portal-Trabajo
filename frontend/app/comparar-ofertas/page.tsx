@@ -48,7 +48,7 @@ export default async function CompararOfertasPage({ searchParams }: Props) {
       const placeholders = idList.map((_, i) => `$${i + 1}`).join(',');
       const res = await pool.query(
         `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency,
-                description_snippet, description_snippet_es, category, created_at, is_active
+                description_snippet, description_snippet_es, category, created_at, is_active, work_mode, seniority_level, expired_at
          FROM jobs
          WHERE id IN (${placeholders})`,
         idList

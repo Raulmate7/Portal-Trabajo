@@ -7,12 +7,9 @@ import { getCurrentUser } from '@/lib/userAuth';
 
 export const dynamic = 'force-dynamic';
 
-const STREAK_COOKIE = 'portal_streak_sig';
+import { computeNextStreak, ServerStreakState } from '@/lib/streakPure';
 
-interface ServerStreakState {
-  lastVisitDate: string;
-  count: number;
-}
+const STREAK_COOKIE = 'portal_streak_sig';
 
 function getMadridTodayDate(): string {
   // CAND-035: Cálculo diario en zona horaria Europe/Madrid (YYYY-MM-DD)
@@ -54,34 +51,57 @@ function verifyState(raw: string | undefined): ServerStreakState | null {
       parsed.count >= 1 &&
       parsed.count <= 3650
     ) {
-      return { lastVisitDate: parsed.lastVisitDate, count: Math.floor(parsed.count) };
+      const lastFreezeDate =
+        typeof parsed.lastFreezeDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastFreezeDate)
+          ? parsed.lastFreezeDate
+          : undefined;
+      return { lastVisitDate: parsed.lastVisitDate, count: Math.floor(parsed.count), lastFreezeDate };
     }
   } catch {}
   return null;
 }
 
-function computeNextStreak(existing: ServerStreakState | null, todayStr: string): {
-  nextState: ServerStreakState;
-  milestoneReached: boolean;
-} {
-  let nextState: ServerStreakState = { lastVisitDate: todayStr, count: 1 };
-  let milestoneReached = false;
+export async function GET(request: NextRequest) {
+  const cookieState = verifyState(request.cookies.get(STREAK_COOKIE)?.value);
+  const user = await getCurrentUser().catch(() => null);
+  let baseState: ServerStreakState | null = cookieState;
 
-  if (existing && existing.lastVisitDate) {
-    const lastMs = Date.parse(`${existing.lastVisitDate}T00:00:00Z`);
-    const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
-    const diffDays = Math.floor((todayMs - lastMs) / 86400000);
-
-    if (diffDays <= 0) {
-      nextState = existing;
-    } else if (diffDays === 1) {
-      nextState = { lastVisitDate: todayStr, count: existing.count + 1 };
-      milestoneReached = [3, 7, 30].includes(nextState.count);
-    } else {
-      nextState = { lastVisitDate: todayStr, count: 1 };
-    }
+  if (user) {
+    try {
+      const res = await pool.query(
+        'SELECT streak_count, streak_last_date, streak_freeze_used_at FROM users WHERE id = $1 LIMIT 1',
+        [user.id]
+      );
+      const row = res.rows?.[0];
+      if (row && Number(row.streak_count || 0) > 0 && row.streak_last_date) {
+        const dbDate =
+          typeof row.streak_last_date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(row.streak_last_date)
+            ? row.streak_last_date.slice(0, 10)
+            : new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
+                new Date(row.streak_last_date)
+              );
+        const freezeDate = row.streak_freeze_used_at
+          ? (typeof row.streak_freeze_used_at === 'string'
+              ? row.streak_freeze_used_at.slice(0, 10)
+              : new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
+                  new Date(row.streak_freeze_used_at)
+                ))
+          : undefined;
+        if (!baseState || Number(row.streak_count) > baseState.count || dbDate > baseState.lastVisitDate) {
+          baseState = { count: Number(row.streak_count), lastVisitDate: dbDate, lastFreezeDate: freezeDate };
+        }
+      }
+    } catch {}
   }
-  return { nextState, milestoneReached };
+
+  return NextResponse.json(
+    {
+      count: baseState?.count ?? 0,
+      lastVisitDate: baseState?.lastVisitDate ?? null,
+      lastFreezeDate: baseState?.lastFreezeDate ?? null,
+    },
+    { headers: { 'Cache-Control': 'private, no-store' } }
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -100,7 +120,7 @@ export async function POST(request: NextRequest) {
   if (user) {
     try {
       const res = await pool.query(
-        'SELECT streak_count, streak_last_date FROM users WHERE id = $1 LIMIT 1',
+        'SELECT streak_count, streak_last_date, streak_freeze_used_at FROM users WHERE id = $1 LIMIT 1',
         [user.id]
       );
       const row = res.rows?.[0];
@@ -114,28 +134,36 @@ export async function POST(request: NextRequest) {
                 month: '2-digit',
                 day: '2-digit',
               }).format(new Date(row.streak_last_date));
+        const freezeDate = row.streak_freeze_used_at
+          ? (typeof row.streak_freeze_used_at === 'string'
+              ? row.streak_freeze_used_at.slice(0, 10)
+              : new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
+                  new Date(row.streak_freeze_used_at)
+                ))
+          : undefined;
         if (!baseState || Number(row.streak_count) > baseState.count || dbDate > baseState.lastVisitDate) {
-          baseState = { count: Number(row.streak_count), lastVisitDate: dbDate };
+          baseState = { count: Number(row.streak_count), lastVisitDate: dbDate, lastFreezeDate: freezeDate };
         }
       }
     } catch {}
   }
 
-  const { nextState, milestoneReached } = computeNextStreak(baseState, todayStr);
+  const { nextState, milestoneReached, freezeUsed } = computeNextStreak(baseState, todayStr);
 
   if (user) {
     pool
-      .query('UPDATE users SET streak_count = $1, streak_last_date = $2 WHERE id = $3', [
-        nextState.count,
-        nextState.lastVisitDate,
-        user.id,
-      ])
+      .query(
+        'UPDATE users SET streak_count = $1, streak_last_date = $2, streak_freeze_used_at = COALESCE($3, streak_freeze_used_at) WHERE id = $4',
+        [nextState.count, nextState.lastVisitDate, nextState.lastFreezeDate || null, user.id]
+      )
       .catch(() => {});
   }
 
   const response = NextResponse.json({
     count: nextState.count,
     lastVisitDate: nextState.lastVisitDate,
+    lastFreezeDate: nextState.lastFreezeDate || null,
+    freezeUsed,
     milestoneReached,
   });
 
@@ -151,5 +179,22 @@ export async function POST(request: NextRequest) {
     });
   }
 
+  return response;
+}
+
+export async function DELETE() {
+  const response = NextResponse.json(
+    { cleared: true },
+    { headers: { 'Cache-Control': 'private, no-store' } }
+  );
+  const expiredOpts = {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 0,
+  };
+  response.cookies.set(STREAK_COOKIE, '', expiredOpts);
+  response.cookies.set(`__Host-${STREAK_COOKIE}`, '', expiredOpts);
   return response;
 }

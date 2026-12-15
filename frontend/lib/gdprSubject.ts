@@ -31,14 +31,30 @@ async function safeQueryRows(client: DbQueryClient, sql: string, params: any[]):
   }
 }
 
-async function safeExecute(client: DbQueryClient, sql: string, params: any[]): Promise<void> {
+export interface GdprEraseResult {
+  ok: boolean;
+  tablesProcessed: string[];
+  errors: string[];
+}
+
+async function safeExecute(
+  client: DbQueryClient,
+  label: string,
+  sql: string,
+  params: any[],
+  tablesProcessed: string[],
+  errors: string[]
+): Promise<void> {
   try {
     await client.query(sql, params);
+    tablesProcessed.push(label);
   } catch (err) {
-    console.warn(
-      `[gdprSubject] Error ejecutando supresión RGPD (${isMissingSchemaObjectError(err) ? 'esquema' : 'query'}):`,
-      (err as Error)?.message || err
-    );
+    const isSchema = isMissingSchemaObjectError(err);
+    const msg = (err as Error)?.message || String(err);
+    console.warn(`[gdprSubject] Error ejecutando supresión RGPD (${label}, ${isSchema ? 'esquema' : 'query'}):`, msg);
+    if (!isSchema) {
+      errors.push(`${label}: ${msg}`);
+    }
   }
 }
 
@@ -47,6 +63,7 @@ async function safeExecute(client: DbQueryClient, sql: string, params: any[]): P
  */
 export async function exportGdprSubjectData(client: DbQueryClient, rawEmail: string) {
   const email = rawEmail.trim().toLowerCase();
+  const emailHash = crypto.createHash('sha256').update(email).digest('hex');
   const users = await safeQueryRows(
     client,
     `SELECT id, uuid, email, full_name, role, email_verified, email_notifications_enabled,
@@ -72,6 +89,7 @@ export async function exportGdprSubjectData(client: DbQueryClient, rawEmail: str
     recruiterAffiliates,
     reportDownloads,
     emailVerificationsByEmail,
+    consentAuditLog,
   ] = await Promise.all([
     safeQueryRows(
       client,
@@ -122,7 +140,7 @@ export async function exportGdprSubjectData(client: DbQueryClient, rawEmail: str
     ),
     safeQueryRows(
       client,
-      'SELECT id, company_name, company_email, company_phone, job_title, plan, status, created_at FROM sponsored_jobs WHERE company_email = $1',
+      'SELECT id, company_name, company_email, company_phone, company_nif, company_fiscal_address, job_title, plan, status, created_at FROM sponsored_jobs WHERE company_email = $1',
       [email]
     ),
     safeQueryRows(
@@ -150,14 +168,20 @@ export async function exportGdprSubjectData(client: DbQueryClient, rawEmail: str
       'SELECT token_hash, user_id, email, created_at, expires_at, used_at FROM user_email_verifications WHERE email = $1',
       [email]
     ),
+    safeQueryRows(
+      client,
+      'SELECT id, email_hash, action, policy_version, marketing_accepted, created_at FROM consent_audit_log WHERE email_hash = $1 ORDER BY created_at DESC LIMIT 200',
+      [emailHash]
+    ),
   ]);
 
   let savedJobs: any[] = [];
   let userSessions: any[] = [];
+  let jobReactions: any[] = [];
   const userEmailVerifications = emailVerificationsByEmail;
   if (userIds.length > 0) {
     const placeholders = userIds.map((_, idx) => `$${idx + 1}`).join(',');
-    const [savedRows, sessionRows, verifByIdRows] = await Promise.all([
+    const [savedRows, sessionRows, verifByIdRows, reactionRows] = await Promise.all([
       safeQueryRows(
         client,
         `SELECT user_id, job_id, saved_at FROM user_saved_jobs WHERE user_id IN (${placeholders}) ORDER BY saved_at DESC LIMIT 500`,
@@ -173,9 +197,15 @@ export async function exportGdprSubjectData(client: DbQueryClient, rawEmail: str
         `SELECT token_hash, user_id, email, created_at, expires_at, used_at FROM user_email_verifications WHERE user_id IN (${placeholders})`,
         userIds
       ),
+      safeQueryRows(
+        client,
+        `SELECT id, job_id, user_id, reaction_type, created_at FROM job_reactions WHERE user_id IN (${placeholders}) ORDER BY created_at DESC LIMIT 200`,
+        userIds
+      ),
     ]);
     savedJobs = savedRows;
     userSessions = sessionRows;
+    jobReactions = reactionRows;
     const seenVerifHashes = new Set(userEmailVerifications.map((r) => r.token_hash));
     for (const row of verifByIdRows) {
       if (!seenVerifHashes.has(row.token_hash)) {
@@ -190,6 +220,8 @@ export async function exportGdprSubjectData(client: DbQueryClient, rawEmail: str
     savedJobs,
     userSessions,
     userEmailVerifications,
+    jobReactions,
+    consentAuditLog,
     subscribers,
     subscriberSkills,
     subscriberJobNotifications,
@@ -208,7 +240,7 @@ export async function exportGdprSubjectData(client: DbQueryClient, rawEmail: str
 }
 
 /**
- * SEC-2026-038 / ADM-001 / ADM-002: Supresión/anonimización integral RGPD Art. 17 en todas las tablas con PII del titular.
+ * SEC-2026-038 / ADM-001 / ADM-002 / M09-030: Supresión/anonimización integral RGPD Art. 17 con reporte transaccional.
  */
 export async function eraseGdprSubjectData(
   client: DbQueryClient,
@@ -217,88 +249,125 @@ export async function eraseGdprSubjectData(
     ipHash?: string | null;
     suppressionReason?: 'gdpr_erasure' | 'account_deleted_gdpr';
     auditAction?: 'gdpr_erasure' | 'account_deleted_gdpr';
+    preserveFiscalRecords?: boolean;
   } = {}
-): Promise<void> {
+): Promise<GdprEraseResult> {
   const email = rawEmail.trim().toLowerCase();
   const emailHash = crypto.createHash('sha256').update(email).digest('hex');
   const suppressionReason = options.suppressionReason || 'gdpr_erasure';
   const auditAction = options.auditAction || 'gdpr_erasure';
+  const preserveFiscalRecords = options.preserveFiscalRecords !== false;
+  const tablesProcessed: string[] = [];
+  const errors: string[] = [];
 
-  await safeExecute(client, 'DELETE FROM subscriber_job_notifications WHERE subscriber_email = $1', [email]);
-  await safeExecute(client, 'DELETE FROM subscriber_skills WHERE subscriber_email = $1', [email]);
-  await safeExecute(client, 'DELETE FROM email_deliveries WHERE subscriber_email = $1', [email]);
+  await safeExecute(client, 'subscriber_job_notifications', 'DELETE FROM subscriber_job_notifications WHERE subscriber_email = $1', [email], tablesProcessed, errors);
+  await safeExecute(client, 'subscriber_skills', 'DELETE FROM subscriber_skills WHERE subscriber_email = $1', [email], tablesProcessed, errors);
+  await safeExecute(client, 'email_deliveries', 'DELETE FROM email_deliveries WHERE subscriber_email = $1', [email], tablesProcessed, errors);
 
   await safeExecute(
     client,
+    'subscribers',
     "UPDATE subscribers SET email = CONCAT('gdpr_erased_', id, '@deleted.local'), tech_keywords = NULL, tech_keywords_json = NULL, location_pref = NULL, referred_by = NULL, is_active = FALSE, marketing_accepted = FALSE, status = 'erased', unsubscribed_at = NOW() WHERE email = $1",
-    [email]
+    [email],
+    tablesProcessed,
+    errors
   );
   await safeExecute(
     client,
+    'subscribers_referred_by',
     'UPDATE subscribers SET referred_by = NULL WHERE LOWER(referred_by) = $1',
-    [email]
+    [email],
+    tablesProcessed,
+    errors
   );
-  await safeExecute(client, 'DELETE FROM email_tracking WHERE email = $1', [email]);
-  await safeExecute(client, 'DELETE FROM saved_jobs_reminders WHERE email = $1', [email]);
-  await safeExecute(client, 'DELETE FROM streak_reminders WHERE email = $1', [email]);
-  await safeExecute(client, 'DELETE FROM premium_leads WHERE email = $1', [email]);
+  await safeExecute(client, 'email_tracking', 'DELETE FROM email_tracking WHERE email = $1', [email], tablesProcessed, errors);
+  await safeExecute(client, 'saved_jobs_reminders', 'DELETE FROM saved_jobs_reminders WHERE email = $1', [email], tablesProcessed, errors);
+  await safeExecute(client, 'streak_reminders', 'DELETE FROM streak_reminders WHERE email = $1', [email], tablesProcessed, errors);
+  await safeExecute(client, 'premium_leads', 'DELETE FROM premium_leads WHERE email = $1', [email], tablesProcessed, errors);
   await safeExecute(
     client,
+    'review_reports',
     "UPDATE review_reports SET reporter_email = CONCAT('gdpr_erased_', id, '@deleted.local') WHERE reporter_email = $1",
-    [email]
+    [email],
+    tablesProcessed,
+    errors
   );
+  const sponsoredSql = preserveFiscalRecords
+    ? "UPDATE sponsored_jobs SET company_email = CONCAT('gdpr_erased_', id, '@deleted.local'), company_phone = NULL, company_nif = CASE WHEN stripe_session_id IS NOT NULL AND status = 'aprobado' THEN company_nif ELSE NULL END, company_fiscal_address = CASE WHEN stripe_session_id IS NOT NULL AND status = 'aprobado' THEN company_fiscal_address ELSE NULL END WHERE company_email = $1"
+    : "UPDATE sponsored_jobs SET company_email = CONCAT('gdpr_erased_', id, '@deleted.local'), company_phone = NULL, company_nif = NULL, company_fiscal_address = NULL WHERE company_email = $1";
+  await safeExecute(client, 'sponsored_jobs', sponsoredSql, [email], tablesProcessed, errors);
   await safeExecute(
     client,
-    "UPDATE sponsored_jobs SET company_email = CONCAT('gdpr_erased_', id, '@deleted.local'), company_phone = NULL WHERE company_email = $1",
-    [email]
-  );
-  await safeExecute(
-    client,
+    'jobs',
     "UPDATE jobs SET company_email = CONCAT('gdpr_erased_', SUBSTRING(SHA2(id, 256), 1, 16), '@deleted.local') WHERE company_email = $1",
-    [email]
+    [email],
+    tablesProcessed,
+    errors
   );
   await safeExecute(
     client,
+    'newsletter_sponsors',
     "UPDATE newsletter_sponsors SET company_email = CONCAT('gdpr_erased_', id, '@deleted.local') WHERE company_email = $1",
-    [email]
+    [email],
+    tablesProcessed,
+    errors
   );
   await safeExecute(
     client,
+    'recruiter_affiliates',
     "UPDATE recruiter_affiliates SET recruiter_email = CONCAT('gdpr_erased_', id, '@deleted.local') WHERE recruiter_email = $1",
-    [email]
+    [email],
+    tablesProcessed,
+    errors
   );
   await safeExecute(
     client,
+    'report_downloads',
     "UPDATE report_downloads SET email = CONCAT('gdpr_erased_', SUBSTRING(SHA2(session_id, 256), 1, 16), '@deleted.local') WHERE email = $1",
-    [email]
+    [email],
+    tablesProcessed,
+    errors
   );
 
   // Limpiar verificaciones de email incluso si el usuario ya fue borrado de users
-  await safeExecute(client, 'DELETE FROM user_email_verifications WHERE LOWER(email) = $1', [email]);
+  await safeExecute(client, 'user_email_verifications_by_email', 'DELETE FROM user_email_verifications WHERE LOWER(email) = $1', [email], tablesProcessed, errors);
 
   const userRes = await safeQueryRows(client, 'SELECT id FROM users WHERE email = $1', [email]);
   for (const u of userRes) {
     const userId = Number(u.id);
     if (Number.isFinite(userId) && userId > 0) {
-      await safeExecute(client, 'DELETE FROM user_sessions WHERE user_id = $1', [userId]);
-      await safeExecute(client, 'DELETE FROM user_password_resets WHERE user_id = $1', [userId]);
-      await safeExecute(client, 'DELETE FROM user_email_verifications WHERE user_id = $1', [userId]);
-      await safeExecute(client, 'DELETE FROM user_saved_jobs WHERE user_id = $1', [userId]);
-      await safeExecute(client, 'DELETE FROM users WHERE id = $1', [userId]);
+      await safeExecute(client, 'user_sessions', 'DELETE FROM user_sessions WHERE user_id = $1', [userId], tablesProcessed, errors);
+      await safeExecute(client, 'user_password_resets', 'DELETE FROM user_password_resets WHERE user_id = $1', [userId], tablesProcessed, errors);
+      await safeExecute(client, 'user_email_verifications', 'DELETE FROM user_email_verifications WHERE user_id = $1', [userId], tablesProcessed, errors);
+      await safeExecute(client, 'user_saved_jobs', 'DELETE FROM user_saved_jobs WHERE user_id = $1', [userId], tablesProcessed, errors);
+      await safeExecute(client, 'job_reactions', 'UPDATE job_reactions SET user_id = NULL, client_ip_hash = NULL WHERE user_id = $1', [userId], tablesProcessed, errors);
+      await safeExecute(client, 'users', 'DELETE FROM users WHERE id = $1', [userId], tablesProcessed, errors);
     }
   }
 
   await safeExecute(
     client,
+    'email_suppression_list',
     `INSERT INTO email_suppression_list (email_hash, reason, created_at)
      VALUES ($1, $2, NOW())
      ON DUPLICATE KEY UPDATE reason = VALUES(reason)`,
-    [emailHash, suppressionReason]
+    [emailHash, suppressionReason],
+    tablesProcessed,
+    errors
   );
   await safeExecute(
     client,
+    'consent_audit_log',
     `INSERT INTO consent_audit_log (email_hash, action, policy_version, marketing_accepted, ip_hash, created_at)
      VALUES ($1, $2, 'v2026.11', FALSE, $3, NOW())`,
-    [emailHash, auditAction, options.ipHash ?? null]
+    [emailHash, auditAction, options.ipHash ?? null],
+    tablesProcessed,
+    errors
   );
+
+  return {
+    ok: errors.length === 0,
+    tablesProcessed,
+    errors,
+  };
 }

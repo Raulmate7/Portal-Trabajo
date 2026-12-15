@@ -4,6 +4,11 @@ FX_TO_EUR = {
     'EUR': 1.0,
     'USD': 0.92,
     'GBP': 1.17,
+    'CHF': 1.05,
+    'CAD': 0.67,
+    'AUD': 0.60,
+    'PLN': 0.23,
+    'SEK': 0.088,
 }
 
 
@@ -32,9 +37,9 @@ def parse_salary(salary_str: str):
     try:
         clean_str = salary_str.lower()
 
-        # Propagar sufijo 'k' cuando solo aparece en el extremo superior ("50 - 70k" -> "50k - 70k", BACK-015)
+        # Propagar sufijo 'k' cuando solo aparece en el extremo superior ("50 - 70k" -> "50k - 70k", sin tocar "45.000 - 60k")
         expanded_for_ranges = re.sub(
-            r'\b(\d+(?:[.,]\d+)?)\s*(-|–|—|\ba\b|\bto\b)\s*(\d+(?:[.,]\d+)?\s*k\b)',
+            r'\b(\d{1,3}(?:[.,]\d{1,2}(?!\d))?)\s*(-|–|—|\ba\b|\bto\b)\s*(\d{1,3}(?:[.,]\d{1,2}(?!\d))?\s*k\b)',
             r'\1k \2 \3',
             clean_str,
             flags=re.IGNORECASE,
@@ -42,10 +47,20 @@ def parse_salary(salary_str: str):
 
         # Detectar moneda
         currency = 'EUR'
-        if any(x in clean_str for x in ['$', 'usd', 'dólar', 'dolar', 'dollar']):
-            currency = 'USD'
+        if any(x in clean_str for x in ['chf', 'sfr', 'swiss franc']):
+            currency = 'CHF'
+        elif any(x in clean_str for x in ['cad', 'c$', 'ca$']):
+            currency = 'CAD'
+        elif any(x in clean_str for x in ['aud', 'a$', 'au$']):
+            currency = 'AUD'
+        elif any(x in clean_str for x in ['pln', 'zł', 'zloty']):
+            currency = 'PLN'
+        elif any(x in clean_str for x in ['sek', 'kronor']):
+            currency = 'SEK'
         elif any(x in clean_str for x in ['£', 'gbp', 'libra', 'pound']):
             currency = 'GBP'
+        elif any(x in clean_str for x in ['$', 'usd', 'dólar', 'dolar', 'dollar']):
+            currency = 'USD'
 
         numbers = _normalize_numeric_tokens(expanded_for_ranges)
         if not numbers:
@@ -56,17 +71,25 @@ def parse_salary(salary_str: str):
         is_daily = (not is_hourly) and any(
             x in clean_str for x in ['/día', '/dia', '/day', 'daily', 'por día', 'por dia', 'al día', 'al dia']
         )
-        is_monthly = (not is_hourly) and (not is_daily) and (not has_k_suffix) and (
+        is_weekly = (not is_hourly) and (not is_daily) and any(
+            x in clean_str for x in ['/week', 'per week', 'weekly', 'semanal', '/semana', 'a week']
+        )
+        is_monthly = (not is_hourly) and (not is_daily) and (not is_weekly) and (not has_k_suffix) and (
             any(x in clean_str for x in ['mes', 'mensual', 'month', 'monthly', '/m'])
-            or (numbers[-1] > 0 and numbers[-1] < 6000)
+            or (numbers[-1] >= 400 and numbers[-1] < 6000)
         )
 
         if is_hourly:
             multiplier = 1760
         elif is_daily:
             multiplier = 220
+        elif is_weekly:
+            multiplier = 52
         elif is_monthly:
             multiplier = 12
+        elif not has_k_suffix and 18 <= numbers[-1] <= 250 and len(numbers) >= 1 and all(18 <= n <= 250 for n in numbers[:2]):
+            # Ej: "45 - 60 EUR" (k implícita)
+            multiplier = 1000
         else:
             multiplier = 1
 
@@ -133,12 +156,20 @@ def extract_salary_from_text(text: str):
     # 3. Salario mensual: ej. 2.500 €/mes
     # 4. Salario anual único: ej. 35.000 €/año
     # 5. Salario anual simple con moneda: 35.000 €
+    cur_tok = r'(?:€|euros?|\$|usd|£|gbp|chf|cad|aud|pln|dólares|dolares|dollars|brutos|anuales)'
+    sep_tok = r'(?:-|–|—|\ba\b|\bto\b|\by\b|\bhasta\b)'
     patterns = [
-        r'\b\d{2,3}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)?\s*(?:-|a|to|y|hasta)\s*\d{2,3}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)?',
-        r'\b\d{2,3}\s*k\s*(?:-|a|to|y|hasta)\s*\d{2,3}\s*k\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)?',
-        r'\b\d{1}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)?\s*(?:/|al?|per)\s*(?:mes|mensual|month|monthly)\b',
-        r'\b\d{2,3}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)?\s*(?:/|al?|per)\s*(?:año|anual|year|yearly)\b',
-        r'\b\d{2,3}[.,]\d{3}\s*(?:€|euros?|\$|usd|£|gbp|dólares|dolares|dollars)'
+        rf'\b\d{{2,3}}[.,]\d{{3}}\s*{cur_tok}?\s*{sep_tok}\s*\d{{2,3}}[.,]\d{{3}}\s*{cur_tok}?',
+        rf'\b\d{{2,3}}\s*k\s*{sep_tok}\s*\d{{2,3}}\s*k\s*{cur_tok}?',
+        rf'\b\d{{1}}[.,]\d{{3}}\s*{cur_tok}?\s*(?:/|al?|per)\s*(?:mes|mensual|month|monthly)\b',
+        rf'\b\d{{2,3}}[.,]\d{{3}}\s*{cur_tok}?\s*(?:/|al?|per)\s*(?:año|anual|year|yearly)\b',
+        rf'\b\d{{2,3}}[.,]\d{{3}}\s*{cur_tok}',
+        # M07-015: guiones largos con divisa prefijada y números enteros sin separador de miles
+        rf'(?:€|\$|£)\s*\d{{2,3}}(?:[.,]\d{{3}}|\s*k)\s*{sep_tok}\s*(?:€|\$|£)?\s*\d{{2,3}}(?:[.,]\d{{3}}|\s*k)',
+        rf'\b[1-9]\d{{4,5}}\s*{cur_tok}?\s*{sep_tok}\s*[1-9]\d{{4,5}}\s*(?:€|euros?|\$|usd|£|gbp|chf|cad|aud|pln|brutos|anuales|salary|comp)',
+        r'\b[1-9]\d{4,5}\s*(?:€|euros?|\$|usd|£|gbp|chf)(?:\s*(?:brutos|anuales|/\s*año))?',
+        r'\b[1-9]\d{3}\s*(?:€|euros?|\$|usd|£|gbp)\s*(?:/|al?|per)\s*(?:mes|mensual|month|monthly)\b',
+        rf'(?:€|\$|£)\s*\d{{2,3}}(?:[.,]\d{{3}}|\s*k)\b',
     ]
     
     for pattern in patterns:

@@ -225,20 +225,46 @@ TOPICS = [
 
 def select_next_topic(conn):
     """
-    Compara la lista predefinida de temas con los posts publicados en la base de datos
-    y devuelve el primer tema no publicado.
+    Compara TOPICS con los posts publicados y, si se agotan, consulta seo_category_metrics
+    (active_jobs_count >= 15) para proponer guías pSEO dinámicas (M07-045).
     """
     cur = conn.cursor()
     cur.execute("SELECT slug FROM blog_posts")
     published_slugs = {row[0] for row in cur.fetchall()}
-    cur.close()
 
     print(f"📊 Encontrados {len(published_slugs)} posts de blog en la base de datos.")
     
     for topic in TOPICS:
         if topic["slug"] not in published_slugs:
+            cur.close()
             return topic
-            
+
+    try:
+        cur.execute("""
+            SELECT slug, COALESCE(tech_slug, ''), COALESCE(city_slug, ''), active_count
+            FROM seo_category_metrics
+            WHERE active_count >= 15
+              AND route_type IN ('jobs_sector', 'salary', 'city_hub')
+            ORDER BY active_count DESC
+            LIMIT 25
+        """)
+        for row_slug, tech_slug, city_slug, active_cnt in cur.fetchall():
+            label_tech = (tech_slug or row_slug).replace("-", " ").title()
+            label_city = city_slug.replace("-", " ").title() if city_slug else "España"
+            dyn_slug = f"guia-mercado-it-{row_slug}-2026"[:120]
+            if dyn_slug in published_slugs:
+                continue
+            cur.close()
+            return {
+                "slug": dyn_slug,
+                "title": f"Mercado laboral de {label_tech} en {label_city} (2026): demanda, salarios y habilidades clave",
+                "excerpt": f"Análisis actualizado del empleo IT para {label_tech} en {label_city} basado en {active_cnt} vacantes activas verificadas.",
+                "keywords": [label_tech.lower(), f"empleo {label_tech.lower()}", f"salario {label_tech.lower()}"],
+                "prompt_outline": f"Analiza demanda actual ({active_cnt} ofertas activas), habilidades clave, rangos salariales y consejos prácticos para profesionales de {label_tech} en {label_city}.",
+            }
+    except Exception:
+        pass
+    cur.close()
     return None
 
 def generate_article_with_gemini(conn, topic):
@@ -308,9 +334,9 @@ def run_weekly_generator():
     try:
         conn = psycopg2.connect(db_url)
         
-        # --- Control de frecuencia (máximo 1 artículo cada 12 horas) ---
+        # --- Control de frecuencia evergreen (cada 7 días / 168h, sin chocar con noticias diarias) ---
         cur = conn.cursor()
-        cur.execute("SELECT date FROM blog_posts ORDER BY date DESC LIMIT 1")
+        cur.execute("SELECT date FROM blog_posts WHERE post_type = 'evergreen' ORDER BY date DESC LIMIT 1")
         row = cur.fetchone()
         cur.close()
         
@@ -322,9 +348,8 @@ def run_weekly_generator():
                 last_date = datetime.combine(last_date_val, datetime.min.time()) if hasattr(last_date_val, 'year') else datetime.now()
                 
             hours_since_last = (datetime.now() - last_date).total_seconds() / 3600
-            if hours_since_last < 12:
-                print(f"⏳ El último post fue publicado hace {hours_since_last:.1f} horas.")
-                print("⏭️ Aún no han pasado 12 horas desde la última publicación. Omitiendo generación.")
+            if hours_since_last < 168:
+                print(f"⏳ El último artículo evergreen fue publicado hace {hours_since_last:.1f} horas (< 168h). Omitiendo.")
                 conn.close()
                 return
         

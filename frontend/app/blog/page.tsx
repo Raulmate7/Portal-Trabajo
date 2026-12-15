@@ -14,7 +14,8 @@ export const metadata: Metadata = {
 };
 
 export default async function BlogPage() {
-  const posts = await getBlogPosts();
+  const allPosts = await getBlogPosts();
+  const posts = allPosts.filter((p) => !p.slug.startsWith('tendencias-') && p.postType !== 'news');
   
   const blogJsonLd = {
     '@context': 'https://schema.org',

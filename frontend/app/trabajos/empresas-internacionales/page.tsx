@@ -8,6 +8,7 @@ import Link from "next/link";
 import { Metadata } from "next";
 import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { getJobSlug } from "@/lib/slug";
+import { ACTIVE_MODERATED_JOB_SQL } from "@/lib/jobFiltersSql";
 
 export const revalidate = 3600; // Cache de 1 hora
 
@@ -24,14 +25,13 @@ interface Job {
   title_es?: string | null;
 }
 
-async function getInternationalJobs(): Promise<Job[]> {
+async function getInternationalJobs(): Promise<{ jobs: Job[]; fallbackJobs: Job[] }> {
   const client = await pool.connect();
   try {
-    // 1. Buscamos ofertas originadas en scrapers internacionales
     const sql = `
       SELECT id, title, title_es, company, location, url_source, description_snippet, category, created_at, salary 
       FROM jobs 
-      WHERE is_active = TRUE 
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
         AND (
           url_source ILIKE '%weworkremotely%'
           OR url_source ILIKE '%remoteok%'
@@ -45,20 +45,20 @@ async function getInternationalJobs(): Promise<Job[]> {
       LIMIT 30
     `;
     const result = await client.query(sql);
-    let jobs = result.rows;
+    const jobs = (result.rows || []) as Job[];
+    let fallbackJobs: Job[] = [];
 
-    // 2. Si no hay suficientes, complementamos con ofertas que sean 100% en remoto / global
     if (jobs.length < 12) {
-      const needed = 30 - jobs.length;
+      const needed = 12 - jobs.length;
       const excludeIds = jobs.map((j: any) => j.id);
 
       let fallbackSql = `
         SELECT id, title, title_es, company, location, url_source, description_snippet, category, created_at, salary 
         FROM jobs 
-        WHERE is_active = TRUE 
+        WHERE ${ACTIVE_MODERATED_JOB_SQL}
           AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%worldwide%')
       `;
-      const fallbackParams = [];
+      const fallbackParams: any[] = [];
       if (excludeIds.length > 0) {
         fallbackSql += ` AND id NOT IN (${excludeIds.map((_: any, i: number) => `$${i + 1}`).join(',')})`;
         fallbackParams.push(...excludeIds);
@@ -67,19 +67,20 @@ async function getInternationalJobs(): Promise<Job[]> {
       fallbackParams.push(needed);
 
       const fallbackResult = await client.query(fallbackSql, fallbackParams);
-      jobs = [...jobs, ...fallbackResult.rows];
+      fallbackJobs = (fallbackResult.rows || []) as Job[];
     }
 
-    return jobs;
+    return { jobs, fallbackJobs };
   } catch (error) {
     console.error("Error cargando empleos internacionales:", error);
-    return [];
+    return { jobs: [], fallbackJobs: [] };
   } finally {
     client.release();
   }
 }
 
 export async function generateMetadata(): Promise<Metadata> {
+  const { jobs } = await getInternationalJobs();
   const title = "Trabajar para Empresas Internacionales desde España (Remoto) [2026]";
   const description = "Guía completa para trabajar en remoto para empresas de EEUU y Europa desde España. Modelos Contractor vs EOR, fiscalidad, autónomos y ofertas activas.";
   const canonicalUrl = `${BASE_URL}/trabajos/empresas-internacionales`;
@@ -87,6 +88,10 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title,
     description,
+    robots: {
+      index: jobs.length >= 3,
+      follow: true,
+    },
     alternates: {
       canonical: canonicalUrl,
       languages: {
@@ -116,7 +121,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function EmpresasInternacionalesPage() {
-  const jobs = await getInternationalJobs();
+  const { jobs, fallbackJobs } = await getInternationalJobs();
 
   const breadcrumbItems = [
     { label: 'Inicio', href: '/' },
@@ -277,12 +282,24 @@ export default async function EmpresasInternacionalesPage() {
                   <JobCard key={job.id} job={job as any} lang="es" prefetch={index < 5} />
                 ))
               ) : (
-                <div className="col-span-full ledger-card text-center py-16 px-6">
-                  <p className="text-[var(--text-secondary)] font-medium m-0">No se han encontrado ofertas en este momento.</p>
-                  <p className="text-[13px] text-[var(--text-muted)] mt-1 mb-0">Vuelve a consultar más tarde para nuevas ofertas.</p>
+                <div className="col-span-full ledger-card text-center py-12 px-6">
+                  <p className="text-[var(--text-secondary)] font-medium m-0">No se han encontrado vacantes internacionales directas ahora.</p>
                 </div>
               )}
             </div>
+
+            {fallbackJobs.length > 0 && (
+              <div className="pt-6 space-y-4 border-t border-[var(--border-subtle)]">
+                <h3 className="text-[17px] font-medium text-[var(--text-primary)] m-0">
+                  Otras ofertas IT en remoto recomendadas
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {fallbackJobs.map((job) => (
+                    <JobCard key={`fb-${job.id}`} job={job as any} lang="es" />
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         </div>
 

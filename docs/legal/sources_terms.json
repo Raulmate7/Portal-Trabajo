@@ -2,51 +2,121 @@
   "remotive": {
     "name": "Remotive Public API",
     "scrape_url": "https://remotive.com/api/remote-jobs?category=software-dev&limit=50",
-    "terms_url": "https://remotive.com/terms-of-service"
+    "terms_url": "https://remotive.com/terms-of-service",
+    "policy": {
+      "allow_jobposting_schema": true,
+      "allow_third_party_feeds": true,
+      "allow_indexing_api": true,
+      "require_rel_nofollow": true,
+      "max_snippet_chars": 280
+    }
   },
   "remoteok": {
     "name": "Remote OK JSON Feed",
     "scrape_url": "https://remoteok.com/api",
-    "terms_url": "https://remoteok.com/terms"
+    "terms_url": "https://remoteok.com/terms",
+    "policy": {
+      "allow_jobposting_schema": true,
+      "allow_third_party_feeds": true,
+      "allow_indexing_api": true,
+      "require_rel_nofollow": false,
+      "max_snippet_chars": 280
+    }
   },
   "himalayas": {
     "name": "Himalayas Remote Jobs API",
     "scrape_url": "https://himalayas.app/jobs/api?limit=50",
-    "terms_url": "https://himalayas.app/terms"
+    "terms_url": "https://himalayas.app/terms",
+    "policy": {
+      "allow_jobposting_schema": false,
+      "allow_third_party_feeds": false,
+      "allow_indexing_api": false,
+      "require_rel_nofollow": true,
+      "max_snippet_chars": 280
+    }
   },
   "workingnomads": {
     "name": "Working Nomads Public API",
     "scrape_url": "https://www.workingnomads.com/api/exposed_jobs",
-    "terms_url": "https://www.workingnomads.com/terms"
+    "terms_url": "https://www.workingnomads.com/terms",
+    "policy": {
+      "allow_jobposting_schema": true,
+      "allow_third_party_feeds": true,
+      "allow_indexing_api": true,
+      "require_rel_nofollow": true,
+      "max_snippet_chars": 280
+    }
   },
   "wwr": {
     "name": "We Work Remotely RSS",
     "scrape_url": "https://weworkremotely.com/categories/remote-programming-jobs.rss",
-    "terms_url": "https://weworkremotely.com/terms-of-service"
+    "terms_url": "https://weworkremotely.com/terms-of-service",
+    "policy": {
+      "allow_jobposting_schema": true,
+      "allow_third_party_feeds": true,
+      "allow_indexing_api": true,
+      "require_rel_nofollow": true,
+      "max_snippet_chars": 280
+    }
   },
   "pythonorg": {
     "name": "Python.org Jobs RSS",
     "scrape_url": "https://www.python.org/jobs/feed/rss/",
-    "terms_url": "https://www.python.org/about/legal/"
+    "terms_url": "https://www.python.org/about/legal/",
+    "policy": {
+      "allow_jobposting_schema": true,
+      "allow_third_party_feeds": true,
+      "allow_indexing_api": true,
+      "require_rel_nofollow": true,
+      "max_snippet_chars": 280
+    }
   },
   "jobfluent": {
     "name": "JobFluent",
     "scrape_url": "https://www.jobfluent.com/es/empleos-startup-espana",
-    "terms_url": null
+    "terms_url": null,
+    "policy": {
+      "allow_jobposting_schema": true,
+      "allow_third_party_feeds": true,
+      "allow_indexing_api": true,
+      "require_rel_nofollow": true,
+      "max_snippet_chars": 280
+    }
   },
   "stratos": {
     "name": "Stratos AD",
     "scrape_url": "https://www.stratos-ad.com/trabajo",
-    "terms_url": null
+    "terms_url": null,
+    "policy": {
+      "allow_jobposting_schema": true,
+      "allow_third_party_feeds": true,
+      "allow_indexing_api": true,
+      "require_rel_nofollow": true,
+      "max_snippet_chars": 240
+    }
   },
   "tecnoempleo": {
     "name": "Tecnoempleo",
     "scrape_url": "https://www.tecnoempleo.com/ofertas-trabajo/informatica-telecomunicaciones",
-    "terms_url": "https://www.tecnoempleo.com/aviso_legal.php"
+    "terms_url": "https://www.tecnoempleo.com/aviso_legal.php",
+    "policy": {
+      "allow_jobposting_schema": true,
+      "allow_third_party_feeds": true,
+      "allow_indexing_api": true,
+      "require_rel_nofollow": true,
+      "max_snippet_chars": 240
+    }
   },
   "infoempleo": {
     "name": "Infoempleo",
     "scrape_url": "https://www.infoempleo.com",
-    "terms_url": "https://www.infoempleo.com/aviso-legal/"
+    "terms_url": "https://www.infoempleo.com/aviso-legal/",
+    "policy": {
+      "allow_jobposting_schema": true,
+      "allow_third_party_feeds": true,
+      "allow_indexing_api": true,
+      "require_rel_nofollow": true,
+      "max_snippet_chars": 240
+    }
   }
 }

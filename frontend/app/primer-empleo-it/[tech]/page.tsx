@@ -6,6 +6,7 @@ import JobCard from '@/components/JobCard';
 import AdBanner from '@/components/AdBanner';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { PSEO_ROLES, queryPseoMatrix } from '@/lib/pseoMatrix';
+import { getIndexableSectorSlugsSet } from '@/lib/seoInsights';
 
 export const revalidate = 3600;
 
@@ -72,7 +73,7 @@ export default async function PrimerEmpleoTechPage({ params }: Props) {
           '@type': 'Answer',
           text: data.avgSalary
             ? `El salario medio detectado en ofertas Junior de ${data.role.label} se sitúa alrededor de ${data.avgSalary.toLocaleString('es-ES')}€ brutos anuales${data.p25 ? ` (banda de entrada desde ${data.p25.toLocaleString('es-ES')}€)` : ''}.`
-            : `Las bandas iniciales para perfiles Junior de ${data.role.label} en España suelen arrancar entre 20.000€ y 28.000€ brutos anuales según ciudad y empresa.`,
+            : `Actualmente no hay muestra suficiente con salario publicado para ${data.role.label} Junior; puedes consultar las bandas reales actualizadas en nuestra Calculadora Salarial IT.`,
         },
       },
     ],
@@ -104,8 +105,13 @@ export default async function PrimerEmpleoTechPage({ params }: Props) {
             <div className="bg-[var(--bg-canvas)] rounded-[var(--r-md)] p-4 border border-[var(--border-subtle)]">
               <div className="font-mono text-[13px] text-[var(--text-muted)]">Salario medio Junior</div>
               <div className="font-mono tabular-nums text-[24px] font-medium text-[var(--accent-primary)] mt-1">
-                {data.avgSalary ? `${data.avgSalary.toLocaleString('es-ES')}€/año` : '22.000€ - 28.000€'}
+                {data.avgSalary ? `${data.avgSalary.toLocaleString('es-ES')}€/año` : 'N/D'}
               </div>
+              {!data.avgSalary && (
+                <Link href="/salarios" className="text-[11px] text-[var(--accent-primary)] hover:underline mt-0.5 inline-block">
+                  Ver bandas en /salarios →
+                </Link>
+              )}
             </div>
             <div className="bg-[var(--bg-canvas)] rounded-[var(--r-md)] p-4 border border-[var(--border-subtle)]">
               <div className="font-mono text-[13px] text-[var(--text-muted)]">Teletrabajo</div>
@@ -137,22 +143,37 @@ export default async function PrimerEmpleoTechPage({ params }: Props) {
           )}
         </section>
 
-        <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
-          <h2 className="text-xl font-bold text-slate-900">Recursos relacionados para {data.role.label}</h2>
-          <div className="flex flex-wrap gap-3">
-            <Link href={`/trabajos/${data.slug}`} className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-semibold text-slate-800">
-              Todas las ofertas {data.role.label}
-            </Link>
-            <Link href={`/salarios/${data.slug}`} className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-semibold text-slate-800">
-              Salarios {data.role.label}
-            </Link>
-            <Link href={`/cuanto-gana-un-${data.slug}-en-espana`} className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-semibold text-slate-800">
-              Guía salarial {data.role.roleTitle}
-            </Link>
-            <Link href={`/empresas-remotas/${data.slug}`} className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-semibold text-slate-800">
-              Empresas remotas {data.role.label}
-            </Link>
-          </div>
+        <section className="ledger-card p-6 space-y-4">
+          <h2 className="text-[20px] font-medium text-[var(--text-primary)] m-0">Recursos relacionados para {data.role.label}</h2>
+          {await (async () => {
+            const indexableSet = await getIndexableSectorSlugsSet([data.slug, `${data.slug}-remoto`]);
+            const showRemote = !indexableSet || indexableSet.has(`${data.slug}-remoto`);
+            const showMain = !indexableSet || indexableSet.has(data.slug);
+            return (
+              <div className="flex flex-wrap gap-3">
+                {showMain && (
+                  <Link href={`/trabajos/${data.slug}`} className="btn-secondary text-[13px]">
+                    Todas las ofertas {data.role.label}
+                  </Link>
+                )}
+                {Boolean(data.insights?.isIndexable) && (
+                  <>
+                    <Link href={`/salarios/${data.slug}`} className="btn-secondary text-[13px]">
+                      Salarios {data.role.label}
+                    </Link>
+                    <Link href={`/cuanto-gana-un-${data.slug}-en-espana`} className="btn-secondary text-[13px]">
+                      Guía salarial {data.role.roleTitle}
+                    </Link>
+                  </>
+                )}
+                {showRemote && (
+                  <Link href={`/empresas-remotas/${data.slug}`} className="btn-secondary text-[13px]">
+                    Empresas remotas {data.role.label}
+                  </Link>
+                )}
+              </div>
+            );
+          })()}
         </section>
       </div>
     </main>

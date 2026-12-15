@@ -3,6 +3,11 @@ import React from 'react';
 import Link from 'next/link';
 import { getJobSlug } from '@/lib/slug';
 import { formatSalaryEur } from '@/lib/salary';
+import {
+  computeMatchedSubscriberKeywords,
+  extractJobTechs,
+  SALARY_TECH_SLUGS,
+} from '@/lib/techExtract';
 import SaveJobButton from './SaveJobButton';
 import CompareJobButton from './CompareJobButton';
 import CompanyLogo from './CompanyLogo';
@@ -14,12 +19,17 @@ interface Job {
   location: string;
   url_source: string;
   description_snippet?: string | null;
+  description_snippet_es?: string | null;
+  work_mode?: string | null;
+  skills_json?: string | string[] | null;
+  seniority_level?: string | null;
   category?: string | null;
   created_at?: string;
   title_es?: string | null;
   salary?: string | null;
   salary_min?: number | null;
   salary_max?: number | null;
+  salary_currency?: string | null;
   is_featured?: boolean | number | null;
 }
 
@@ -56,6 +66,7 @@ function formatDeterministicShortDate(date: Date, isEnglish: boolean): string {
 export default function JobCard({ job, lang, prefetch, variant = 'default' }: JobCardProps) {
   const isEnglish = lang === 'en';
   const [compatScore, setCompatScore] = React.useState<number | null>(null);
+  const [matchedKws, setMatchedKws] = React.useState<string[]>([]);
   const [nowMs, setNowMs] = React.useState<number | null>(null);
 
   React.useEffect(() => {
@@ -67,21 +78,12 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
       const kws = readSubscriberKeywordsCached();
       if (kws.length === 0) {
         setCompatScore(null);
+        setMatchedKws([]);
         return;
       }
-      const combined = `${job.title} ${job.title_es || ''} ${job.description_snippet || ''}`.toLowerCase();
-      let matched = 0;
-      for (const kw of kws) {
-        if (combined.includes(kw)) {
-          matched++;
-        }
-      }
-      if (matched > 0) {
-        const score = kws.length === 1 ? 100 : Math.round((matched / kws.length) * 100);
-        setCompatScore(score > 0 ? Math.max(50, score) : null);
-      } else {
-        setCompatScore(null);
-      }
+      const res = computeMatchedSubscriberKeywords(job, kws);
+      setCompatScore(res.score);
+      setMatchedKws(res.matchedKeywords);
     };
 
     computeScore();
@@ -96,7 +98,7 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
       window.removeEventListener('storage', refresh);
       window.removeEventListener('subscriber_prefs_updated', refresh);
     };
-  }, [job.title, job.title_es, job.description_snippet]);
+  }, [job.title, job.title_es, job.description_snippet, job.description_snippet_es, job.skills_json]);
 
   const createdDate = job.created_at ? new Date(job.created_at) : null;
   const hasValidDate = Boolean(createdDate && !Number.isNaN(createdDate.getTime()));
@@ -165,28 +167,12 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
   };
 
   const { text: displaySalary, isKnown: hasKnownSalary } = formatSalaryEur(job, { isEnglish });
+  const displaySnippet = isEnglish
+    ? (job.description_snippet || job.description_snippet_es || null)
+    : (job.description_snippet_es || job.description_snippet || null);
 
-  const techPatterns: Array<{ label: string; query: string; regex: RegExp }> = [
-    { label: 'React', query: 'react', regex: /\breact(?:\.js|js)?\b/i },
-    { label: 'TypeScript', query: 'typescript', regex: /\btypescript\b/i },
-    { label: 'Node.js', query: 'node', regex: /\bnode(?:\.js|js)?\b/i },
-    { label: 'Python', query: 'python', regex: /\bpython\b/i },
-    { label: 'Java', query: 'java', regex: /\bjava\b/i },
-    { label: 'Next.js', query: 'nextjs', regex: /\bnext(?:\.js|js)\b/i },
-    { label: 'Angular', query: 'angular', regex: /\bangular\b/i },
-    { label: 'Vue', query: 'vue', regex: /\bvue(?:\.js|js)?\b/i },
-    { label: 'DevOps', query: 'devops', regex: /\bdevops\b/i },
-    { label: 'AWS', query: 'aws', regex: /\baws\b/i },
-    { label: 'Docker', query: 'docker', regex: /\bdocker\b/i },
-    { label: 'Kubernetes', query: 'kubernetes', regex: /\bkubernetes|k8s\b/i },
-    { label: 'PHP', query: 'php', regex: /\bphp\b/i },
-    { label: 'SQL', query: 'sql', regex: /\bsql|postgres|mysql\b/i },
-    { label: 'Go', query: 'go', regex: /\bgolang\b/i },
-    { label: 'Rust', query: 'rust', regex: /\brust\b/i },
-  ];
-  const combinedText = `${job.title} ${job.description_snippet || ''}`;
-  const detectedTechs = techPatterns.filter((t) => t.regex.test(combinedText)).slice(0, 3);
-  const detectedTech = detectedTechs[0]?.query || null;
+  const detectedTechs = extractJobTechs(job);
+  const salaryTech = detectedTechs.find((t) => SALARY_TECH_SLUGS.has(t.query))?.query || null;
 
   return (
     <article
@@ -258,6 +244,7 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
         {visibleBadges.map((badge) => (
           <span
             key={badge.key}
+            title={badge.key === 'match' && matchedKws.length > 0 ? `Coincide con: ${matchedKws.join(', ')}` : undefined}
             className={`font-mono tabular-nums text-[13px] font-medium px-2.5 py-1 rounded-[var(--r-sm)] border shrink-0 ${badgeToneClasses[badge.tone]}`}
           >
             {badge.label}
@@ -266,9 +253,9 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
       </div>
 
       {/* Snippet (máx 72ch) */}
-      {job.description_snippet && (
+      {displaySnippet && (
         <p className="text-[14px] text-[var(--text-secondary)] line-clamp-2 leading-relaxed mt-3 max-w-[72ch] [overflow-wrap:anywhere]">
-          {job.description_snippet}
+          {displaySnippet}
         </p>
       )}
 
@@ -284,9 +271,9 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
               {t.label}
             </Link>
           ))}
-          {detectedTech && (
+          {salaryTech && (
             <Link
-              href={`/salarios/${detectedTech}${queryParam}`}
+              href={`/salarios/${salaryTech}${queryParam}`}
               className="text-[13px] font-mono text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors inline-flex items-center gap-1 ml-1"
             >
               {isEnglish ? 'Salaries' : 'Salarios'}

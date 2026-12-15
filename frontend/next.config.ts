@@ -30,14 +30,19 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
-      // Cabeceras de Seguridad Globales (Vector 31)
       {
-        source: '/(.*)',
+        source: '/((?!api/widget$).*)',
         headers: [
           {
             key: 'X-Frame-Options',
             value: 'DENY',
           },
+        ],
+      },
+      // Cabeceras de Seguridad Globales (Vector 31)
+      {
+        source: '/(.*)',
+        headers: [
           {
             key: 'X-Content-Type-Options',
             value: 'nosniff',
@@ -70,13 +75,40 @@ const nextConfig: NextConfig = {
           },
         ],
       },
-      // Caché moderada para assets públicos (imágenes, fonts, og-image, etc.)
+      // Caché optimizada para assets estáticos en / (servidos desde frontend/public/)
       {
-        source: '/public/:path*',
+        source: '/:asset(icon-.*\\.png|apple-touch-icon\\.png|logo\\.png|og-image\\.png)',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=604800, stale-while-revalidate=2592000',
+          },
+        ],
+      },
+      {
+        source: '/manifest.json',
         headers: [
           {
             key: 'Cache-Control',
             value: 'public, max-age=86400, stale-while-revalidate=604800',
+          },
+        ],
+      },
+      {
+        source: '/sw.js',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=0, must-revalidate',
+          },
+        ],
+      },
+      {
+        source: '/OneSignalSDKWorker.js',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=0, must-revalidate',
           },
         ],
       },

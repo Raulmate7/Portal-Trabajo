@@ -17,7 +17,7 @@ import httpx
 from pydantic import BaseModel, Field, field_validator
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
-from agents.db import build_agent_database_url, record_agent_event, resolve_pending_agent_events
+from agents.db import build_agent_database_url, enqueue_agent_trigger, record_agent_event, resolve_pending_agent_events
 from agents.llm_router import (
     PROFILE_CALIBRATED_JUDGE,
     FreeLLMRouter,
@@ -97,6 +97,20 @@ def deterministic_article_checks(
             max_sim = round(sim, 3)
             most_similar_slug = str(ex_slug)
 
+    faq_count = len(re.findall(r"^#{2,3}\s+.*\?\s*$", content_md or "", re.MULTILINE))
+    has_ai_act_notice = "2024/1689" in (content_md or "")
+    warnings: list[str] = []
+    if words < min_words:
+        warnings.append(f"Ampliar contenido a >= {min_words} palabras (actual: {words}).")
+    if len(verified_links) < 1:
+        warnings.append("Añadir al menos 1 enlace interno verificado (/trabajos/... o /salarios).")
+    if max_sim >= 0.70:
+        warnings.append(f"Diferenciar enfoque respecto a `{most_similar_slug}` (similitud={max_sim}).")
+    if faq_count < 2:
+        warnings.append("Incluir al menos 2 preguntas FAQ H2/H3 terminadas en '?' para FAQPage.")
+    if not has_ai_act_notice:
+        warnings.append("Incluir nota de transparencia Art. 50 Reglamento (UE) 2024/1689.")
+
     passed = (
         words >= min_words
         and len(verified_links) >= 1
@@ -109,6 +123,10 @@ def deterministic_article_checks(
         "verified_internal_links": verified_links,
         "max_title_similarity": max_sim,
         "similar_slug": most_similar_slug,
+        "faq_count": faq_count,
+        "has_ai_act_notice": has_ai_act_notice,
+        "warnings": warnings,
+        "actionable_feedback": " ".join(warnings),
     }
 
 
@@ -139,7 +157,7 @@ def classify_free_job_checks(title: str, description: str, url_source: str, sala
         return "transient", f"Error de red transitorio al comprobar URL: {str(exc)[:80]}"
     except Exception as exc:
         return "transient", f"Fallo temporal verificando URL: {str(exc)[:80]}"
-    if not (salary or "").strip():
+    if os.getenv("QUALITY_REQUIRE_SALARY", "").strip().lower() == "true" and not (salary or "").strip():
         return "fail", "Falta banda salarial orientativa"
     return "ok", "ok"
 
@@ -176,6 +194,11 @@ class QualityGateAgent(BaseAgentRunner):
                     "instructions": "Evalúa si evita paja genérica de IA, responde con datos y ayuda al lector.",
                     "criteria": ["Relleno genérico IA", "Aceptable", "Buena estructura E-E-A-T", "Excelente claridad editorial"],
                 },
+                "factual_and_seo_structure": {
+                    "type": "score",
+                    "instructions": "Evalúa estructura SEO (H2/H3 claros, preguntas FAQ, citas verificables y enlazado útil).",
+                    "criteria": ["Sin estructura SEO", "Básico", "Bien estructurado con FAQs", "Óptimo E-E-A-T + FAQ"],
+                },
                 "is_spam_or_plagiarism": {
                     "type": "noul",
                     "instructions": "¿Parece spam, keyword stuffing abusivo o texto incoherente?",
@@ -185,12 +208,20 @@ class QualityGateAgent(BaseAgentRunner):
         if dec:
             td = float(dec.answers.get("technical_depth", {}).get("score") or 0.0)
             ev = float(dec.answers.get("editorial_value", {}).get("score") or 0.0)
+            fs = float(dec.answers.get("factual_and_seo_structure", {}).get("score") or 0.0)
             spam_prob = float(dec.answers.get("is_spam_or_plagiarism", {}).get("noul") or 0.0)
-            # Cada score va de 0 a 3 -> suma máxima 6 -> escala lineal a 0..100
-            raw_score = int(round(((td + ev) / 6.0) * 100))
+            # Cada score va de 0 a 3 -> suma máxima 9 -> escala lineal a 0..100
+            raw_score = int(round(((td + ev + fs) / 9.0) * 100))
             if spam_prob >= 0.65:
                 raw_score = min(raw_score, 40)
-            return raw_score, {"engine": dec.meta.model, "tokens_in": dec.meta.tokens_in, "answers": dec.answers}
+            return raw_score, {
+                "engine": dec.meta.model,
+                "tokens_in": dec.meta.tokens_in,
+                "answers": dec.answers,
+                "actionable_feedback": (
+                    "Reforzar profundidad técnica y estructura FAQ/E-E-A-T." if raw_score < MIN_PUBLISH_SCORE else "OK"
+                ),
+            }
 
         # Respaldo estructurado si Decisions API no está disponible aún
         fb, meta = router.generate_structured(
@@ -222,13 +253,19 @@ class QualityGateAgent(BaseAgentRunner):
                     "type": "noul",
                     "instructions": "¿Presenta señales de phishing, fraude laboral o discriminación ilegal?",
                 },
+                "spain_or_eu_eligible": {
+                    "type": "noul",
+                    "instructions": "¿Es elegible para candidatos residentes en España o en remoto desde la UE (sin restricción USA/UK only)?",
+                },
             },
         )
         if dec:
             p_legit = float(dec.answers.get("is_legit_it_job", {}).get("noul") or 0.0)
             p_scam = float(dec.answers.get("is_scam", {}).get("noul") or 0.0)
-            approved = p_legit >= 0.72 and p_scam < 0.30
-            return approved, f"decision-1 P(legit)={p_legit:.2f}, P(scam)={p_scam:.2f}"
+            raw_eu = dec.answers.get("spain_or_eu_eligible", {}).get("noul")
+            p_eu = float(raw_eu) if raw_eu is not None else 1.0
+            approved = p_legit >= 0.72 and p_scam < 0.30 and p_eu >= 0.35
+            return approved, f"decision-1 P(legit)={p_legit:.2f}, P(scam)={p_scam:.2f}, P(eu)={p_eu:.2f}"
 
         fb, _meta = router.generate_structured(
             profile=PROFILE_CALIBRATED_JUDGE,
@@ -288,16 +325,18 @@ class QualityGateAgent(BaseAgentRunner):
                 with conn.cursor() as cur:
                     cur.execute(
                         """
-                        INSERT INTO blog_posts (slug, title, excerpt, content, date, author, is_evergreen, post_type, quality_score)
-                        VALUES (%s, %s, %s, %s, %s, 'Raúl M. · Redacción IT', %s, %s, %s)
+                        INSERT INTO blog_posts (slug, title, excerpt, content, date, author, is_evergreen, post_type, quality_score, last_refreshed_at, refresh_count)
+                        VALUES (%s, %s, %s, %s, %s, 'Raúl M. · Redacción IT', %s, %s, %s, IF(%s = 'refresh_rewrite', NOW(), NULL), IF(%s = 'refresh_rewrite', 1, 0))
                         ON DUPLICATE KEY UPDATE
                             title = VALUES(title),
                             excerpt = VALUES(excerpt),
                             content = VALUES(content),
                             quality_score = VALUES(quality_score),
+                            last_refreshed_at = IF(%s = 'refresh_rewrite', NOW(), last_refreshed_at),
+                            refresh_count = IF(%s = 'refresh_rewrite', COALESCE(refresh_count, 0) + 1, refresh_count),
                             updated_at = NOW()
                         """,
-                        (slug, title, excerpt, clean_md, today_iso, is_evergreen, post_type, final_score),
+                        (slug, title, excerpt, clean_md, today_iso, is_evergreen, post_type, final_score, c_kind, c_kind, c_kind, c_kind),
                     )
                     cur.execute(
                         """
@@ -327,6 +366,11 @@ class QualityGateAgent(BaseAgentRunner):
                         """,
                         (final_score, rubric_blob, draft_id),
                     )
+                if context.trigger_type != "autofix_dryrun":
+                    try:
+                        enqueue_agent_trigger(conn, "seo_writer", self.agent_key, reason="rewrite_requested")
+                    except Exception:
+                        pass
                 succeeded += 1
             else:
                 with conn.cursor() as cur:
@@ -434,14 +478,7 @@ class QualityGateAgent(BaseAgentRunner):
         enricher_triggered = False
         if approved_jobs > 0 and context.trigger_type != "autofix_dryrun":
             try:
-                py_bin = str(BACKEND_DIR / "venv" / "bin" / "python3")
-                if not os.path.exists(py_bin):
-                    py_bin = sys.executable
-                subprocess.Popen(
-                    ["nice", "-n", "10", py_bin, "-m", "agents.cli", "--run", "enricher", "--trigger", "event"],
-                    cwd=str(BACKEND_DIR),
-                    start_new_session=True,
-                )
+                enqueue_agent_trigger(conn, "enricher", self.agent_key, reason="approved_jobs")
                 enricher_triggered = True
             except Exception:
                 enricher_triggered = False

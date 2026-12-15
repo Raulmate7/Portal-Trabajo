@@ -11,9 +11,11 @@ import { Metadata } from 'next';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import { getJobSlug } from '@/lib/slug';
 import { escapeLikePattern } from '@/lib/sqlUtils';
+import { execLocalRedisCommands } from '@/lib/rate-limit';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
 import Breadcrumbs from '@/components/Breadcrumbs';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 600; // ISR base + caché Redis para ruta por defecto
 
 type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
@@ -45,11 +47,21 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 }
 
 async function getJobs(scopeFilter: string, locationFilter?: string, queryFilter?: string, page: number = 1) {
+  const isDefaultQuery = !locationFilter && !queryFilter && scopeFilter === 'espana' && page <= 2;
+  const redisUrl = process.env.REDIS_URL;
+  const cacheKey = `cache:trabajos:it_general:p${page}:v1`;
+  if (isDefaultQuery && redisUrl) {
+    try {
+      const [cached] = await execLocalRedisCommands(redisUrl, [['GET', cacheKey]]);
+      if (typeof cached === 'string' && cached) return JSON.parse(cached);
+    } catch {}
+  }
+
   const limit = 20;
   const offset = (page - 1) * limit;
   const client = await pool.connect();
   try {
-    let sql = "SELECT * FROM jobs WHERE is_active = TRUE AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')";
+    let sql = `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, category, is_featured FROM jobs WHERE ${ACTIVE_MODERATED_JOB_SQL}`;
     const params: any[] = [];
     let paramIndex = 1;
 
@@ -82,7 +94,13 @@ async function getJobs(scopeFilter: string, locationFilter?: string, queryFilter
     params.push(limit, offset);
 
     const result = await client.query(sql, params);
-    return result.rows;
+    const rows = result.rows || [];
+    if (isDefaultQuery && redisUrl && rows.length > 0) {
+      try {
+        await execLocalRedisCommands(redisUrl, [['SET', cacheKey, JSON.stringify(rows), 'EX', '600']]);
+      } catch {}
+    }
+    return rows;
   } catch (error) {
     console.error("Error cargando ofertas:", error);
     return [];

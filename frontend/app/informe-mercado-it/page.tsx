@@ -69,8 +69,26 @@ function InformeMercadoContent() {
           setVerifyingPayment(false);
         });
     } else if (tokenParam) {
-      setCheckoutVerified(true);
-      setDownloadUrl(`/api/checkout/report/download?token=${encodeURIComponent(tokenParam)}`);
+      setVerifyingPayment(true);
+      setVerifyError('');
+      fetch(`/api/checkout/report/verify?token=${encodeURIComponent(tokenParam)}`, { cache: 'no-store' })
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.valid) {
+            setCheckoutVerified(true);
+            setCheckoutEmail(data.email || '');
+            setCheckoutPlan(data.plan || 'full');
+            setDownloadUrl(data.downloadUrl || `/api/checkout/report/download?token=${encodeURIComponent(tokenParam)}`);
+          } else {
+            setVerifyError(data.error || 'El enlace de descarga es inválido o ha expirado.');
+          }
+        })
+        .catch(() => {
+          setVerifyError('No se pudo validar tu token de descarga en este momento.');
+        })
+        .finally(() => {
+          setVerifyingPayment(false);
+        });
     }
   }, [sessionId, tokenParam, searchParams]);
 
@@ -355,14 +373,31 @@ function InformeMercadoContent() {
                   Hemos verificado tu compra en Stripe del <strong>Informe de Mercado IT ({checkoutPlan === 'enterprise' ? 'Empresa' : 'Completo'})</strong>.
                   {checkoutEmail && <> Se ha emitido la licencia a nombre de <strong>{checkoutEmail}</strong>.</>}
                 </p>
-                <div className="pt-2">
+                <div className="pt-2 flex flex-col sm:flex-row flex-wrap justify-center gap-2.5">
                   <a
                     href={downloadUrl}
                     className="btn-primary inline-flex items-center justify-center min-h-[44px] px-5 text-[14px]"
                   >
-                    Descargar Informe Completo (Dataset Verificado) →
+                    📥 Descargar Informe PDF →
+                  </a>
+                  {checkoutPlan === 'enterprise' && (
+                    <a
+                      href={`${downloadUrl}&format=csv`}
+                      className="btn-secondary inline-flex items-center justify-center min-h-[44px] px-5 text-[14px]"
+                    >
+                      📊 Descargar Dataset CSV (12 meses) →
+                    </a>
+                  )}
+                  <a
+                    href={`${downloadUrl}&format=json`}
+                    className="btn-secondary inline-flex items-center justify-center min-h-[44px] px-4 text-[13px] font-mono"
+                  >
+                    &#123; &#125; JSON estructurado
                   </a>
                 </div>
+                <p className="text-[12px] text-[var(--text-muted)] pt-1">
+                  Licencia válida hasta 5 descargas totales entre formatos PDF, CSV y JSON.
+                </p>
               </div>
             ) : (
               <form onSubmit={handlePaidCheckout} className="space-y-3.5">

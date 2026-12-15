@@ -27,7 +27,14 @@ export async function POST(request: Request) {
     if (!turnstileOk) {
       return NextResponse.json({ error: 'Verificación anti-bot fallida. Recarga e inténtalo de nuevo.' }, { status: 400 });
     }
-    const { company_name, company_email, plan = 'newsletter_sponsorship', privacy_accepted } = body;
+    const {
+      company_name,
+      company_email,
+      company_nif,
+      company_fiscal_address,
+      plan = 'newsletter_sponsorship',
+      privacy_accepted,
+    } = body;
 
     if (!company_name || !company_email) {
       return NextResponse.json({ error: 'Faltan campos obligatorios' }, { status: 400 });
@@ -39,26 +46,59 @@ export async function POST(request: Request) {
 
     const cleanName = (company_name || '').toString().trim().slice(0, 150);
     const cleanEmail = (company_email || '').toString().trim().toLowerCase().slice(0, 120);
+    const cleanNif = typeof company_nif === 'string' ? company_nif.trim().slice(0, 64) : '';
+    const cleanFiscalAddress = typeof company_fiscal_address === 'string' ? company_fiscal_address.trim().slice(0, 255) : '';
 
     const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
     if (!cleanName || !EMAIL_REGEX.test(cleanEmail)) {
       return NextResponse.json({ error: 'Nombre de empresa o correo electrónico inválido' }, { status: 400 });
     }
 
+    // M03-011: Cumplimiento RD 1619/2012 (facturación B2B)
+    if (cleanNif.length < 5 || cleanFiscalAddress.length < 5) {
+      return NextResponse.json(
+        { error: 'Debes indicar un NIF/CIF y domicilio fiscal válidos (mínimo 5 caracteres, RD 1619/2012).' },
+        { status: 400 }
+      );
+    }
+
     // VULN-16: Validación estricta contra lista blanca para plan de patrocinio
     const ALLOWED_NEWSLETTER_PLANS = new Set(['newsletter_sponsorship', 'newsletter_edition_sponsor']);
     const safePlan = (plan && ALLOWED_NEWSLETTER_PLANS.has(plan)) ? plan : 'newsletter_sponsorship';
+
+    // M03-004: Validar configuración fiscal B2B antes del INSERT en newsletter_sponsors
+    const b2bTaxRateId = (process.env.STRIPE_B2B_TAX_RATE_ID || '').trim();
+    if (process.env.NODE_ENV === 'production' && process.env.STRIPE_AUTOMATIC_TAX !== 'true' && !b2bTaxRateId) {
+      console.error('[TAX] Configuración fiscal B2B incompleta para patrocinio newsletter.');
+      return NextResponse.json(
+        { error: 'Pasarela B2B temporalmente indisponible por configuración fiscal pendiente.' },
+        { status: 503 }
+      );
+    }
 
     // 1. Insertar registro pendiente en newsletter_sponsors con ref única
     const client = await pool.connect();
     let sponsorId: number;
     const clientRef = `pending_${crypto.randomUUID()}`;
     try {
-      await client.query(
-        `INSERT INTO newsletter_sponsors (company_name, company_email, plan, status, stripe_session_id, created_at)
-         VALUES ($1, $2, $3, 'pendiente', $4, NOW())`,
-        [cleanName, cleanEmail, safePlan, clientRef]
-      );
+      try {
+        await client.query(
+          `INSERT INTO newsletter_sponsors (company_name, company_email, company_nif, company_fiscal_address, plan, status, stripe_session_id, created_at)
+           VALUES ($1, $2, $3, $4, $5, 'pendiente', $6, NOW())`,
+          [cleanName, cleanEmail, cleanNif, cleanFiscalAddress, safePlan, clientRef]
+        );
+      } catch (insErr: any) {
+        const msg = (insErr?.message || '').toLowerCase();
+        if (msg.includes('unknown column') || msg.includes('er_bad_field_error')) {
+          await client.query(
+            `INSERT INTO newsletter_sponsors (company_name, company_email, plan, status, stripe_session_id, created_at)
+             VALUES ($1, $2, $3, 'pendiente', $4, NOW())`,
+            [cleanName, cleanEmail, safePlan, clientRef]
+          );
+        } else {
+          throw insErr;
+        }
+      }
       const res = await client.query(
         `SELECT id FROM newsletter_sponsors WHERE stripe_session_id = $1 LIMIT 1`,
         [clientRef]
@@ -76,20 +116,11 @@ export async function POST(request: Request) {
     const planName = 'Patrocinio de Newsletter - Portal Trabajo IT';
     const planDesc = `Inclusión destacada de tu empresa/producto/oferta en la próxima edición semanal del boletín para profesionales IT (+21% IVA aplicable).`;
 
-    const b2bTaxRateId = (process.env.STRIPE_B2B_TAX_RATE_ID || '').trim();
-    if (process.env.NODE_ENV === 'production' && process.env.STRIPE_AUTOMATIC_TAX !== 'true' && !b2bTaxRateId) {
-      console.error('[TAX] Configuración fiscal B2B incompleta para patrocinio newsletter.');
-      return NextResponse.json(
-        { error: 'Pasarela B2B temporalmente indisponible por configuración fiscal pendiente.' },
-        { status: 503 }
-      );
-    }
-
     // 3. Crear sesión de Stripe Checkout usando BASE_URL seguro y vinculación garantizada
     let session;
     try {
       session = await stripe.checkout.sessions.create({
-        payment_method_types: ['card'],
+        allow_promotion_codes: true,
         customer_email: cleanEmail, // VULN-17: Vincular obligatoriamente el email de la empresa en la sesión
         billing_address_collection: 'required',
         tax_id_collection: { enabled: true },
@@ -111,11 +142,13 @@ export async function POST(request: Request) {
           },
         ],
         mode: 'payment',
-        success_url: `${BASE_URL}/publicidad?success=true&sponsor_id=${sponsorId}`,
+        success_url: `${BASE_URL}/publicidad?success=true&sponsor_id=${sponsorId}&session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${BASE_URL}/publicidad?canceled=true`,
         metadata: {
           sponsorId: String(sponsorId),
           company_email: cleanEmail,
+          company_nif: cleanNif.slice(0, 64),
+          company_fiscal_address: cleanFiscalAddress.slice(0, 200),
           type: 'newsletter_sponsor',
         },
       });

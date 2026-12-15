@@ -90,6 +90,9 @@ export async function POST(request: NextRequest) {
            VALUES ($1, $2, $3, NOW())`,
           [tokenHash, userId, expiresAt]
         );
+        if (Math.random() < 0.05) {
+          client.query('DELETE FROM user_password_resets WHERE expires_at < $1 LIMIT 250', [Date.now()]).catch(() => {});
+        }
 
         const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
         const resetUrl = `${baseUrl}/recuperar-password?token=${encodeURIComponent(rawToken)}`;

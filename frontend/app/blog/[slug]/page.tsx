@@ -1,7 +1,14 @@
 import { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
-import { getPostBySlug, getBlogPosts, getBlogTombstone } from '@/lib/blog';
+import {
+  getPostBySlug,
+  getBlogPosts,
+  getBlogTombstone,
+  extractFaqsFromContent,
+  detectPostTechnology,
+  getRelatedJobsByPost,
+} from '@/lib/blog';
 import ContentMetricsTracker from '@/components/ContentMetricsTracker';
 import { getClusterBySlug } from '@/lib/blog-clusters';
 import AdBanner from '@/components/AdBanner';
@@ -10,10 +17,10 @@ import SubscribeForm from '@/components/SubscribeForm';
 import PushSubscribe from '@/components/PushSubscribe';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import AuthorBox from '@/components/AuthorBox';
-import pool from '@/lib/db';
 import { Markdown } from '@/lib/markdown';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
-import { getJobSlug } from '@/lib/slug';
+import { getJobSlug, slugify } from '@/lib/slug';
+import { PSEO_ROLES } from '@/lib/pseoMatrix';
 import Image from 'next/image';
 import AffiliateCourseCard from '@/components/AffiliateCourseCard';
 import ReadingProgressBar from '@/components/ReadingProgressBar';
@@ -80,100 +87,6 @@ export async function generateStaticParams() {
   }));
 }
 
-async function getRelatedJobs(slug: string) {
-  const client = await pool.connect();
-  try {
-    let queryWord = '';
-    if (slug.includes('react')) {
-      queryWord = 'react';
-    } else if (slug.includes('python')) {
-      queryWord = 'python';
-    } else if (slug.includes('java')) {
-      queryWord = 'java';
-    }
-    
-    let sql = "SELECT id, title, title_es, company, location FROM jobs WHERE is_active = TRUE";
-    const params = [];
-    if (queryWord) {
-      sql += " AND title ILIKE $1";
-      params.push(`%${queryWord}%`);
-    }
-    sql += " ORDER BY created_at DESC LIMIT 3";
-    
-    const res = await client.query(sql, params);
-    return res.rows;
-  } catch (error) {
-    console.error("Error fetching related jobs:", error);
-    return [];
-  } finally {
-    client.release();
-  }
-}
-
-function extractFaqsFromContent(content: string): any {
-  const headingRegex = /\n(?:##|###)\s+([^\n]+\?)/g;
-  const faqs = [];
-  let match;
-  
-  while ((match = headingRegex.exec(content)) !== null) {
-    const question = match[1].trim();
-    const startIndex = match.index + match[0].length;
-    const nextHeadingMatch = content.slice(startIndex).match(/\n(?:##|###)\s+/);
-    const endPosition = nextHeadingMatch && nextHeadingMatch.index !== undefined
-      ? startIndex + nextHeadingMatch.index
-      : content.length;
-      
-    const answerMarkdown = content.substring(startIndex, endPosition).trim();
-    const cleanAnswer = answerMarkdown
-      .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1')
-      .replace(/[\*\_`#]/g, '')
-      .replace(/\n+/g, ' ')
-      .substring(0, 300) + '...';
-      
-    faqs.push({
-      '@type': 'Question',
-      'name': question,
-      'acceptedAnswer': {
-        '@type': 'Answer',
-        'text': cleanAnswer
-      }
-    });
-  }
-
-  if (faqs.length === 0) return null;
-
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    'mainEntity': faqs
-  };
-}
-
-function detectPostTechnology(slug: string, title: string, content: string): string {
-  const techs = [
-    'react', 'node', 'python', 'java', 'typescript', 'aws', 'docker', 
-    'flutter', 'csharp', 'php', 'sql', 'go', 'rust', 'ruby', 'scala', 
-    'elixir', 'salesforce', 'cybersecurity', 'terraform', 'cobol'
-  ];
-  
-  const slugLower = slug.toLowerCase();
-  for (const tech of techs) {
-    if (slugLower.includes(tech)) return tech;
-  }
-  
-  const titleLower = title.toLowerCase();
-  for (const tech of techs) {
-    if (titleLower.includes(tech)) return tech;
-  }
-  
-  const contentLower = content.substring(0, 500).toLowerCase();
-  for (const tech of techs) {
-    if (contentLower.includes(tech)) return tech;
-  }
-  
-  return 'general';
-}
-
 export default async function BlogPostPage({ params }: Props) {
   const resolvedParams = await params;
   if (resolvedParams.slug.startsWith('tendencias-')) {
@@ -189,15 +102,15 @@ export default async function BlogPostPage({ params }: Props) {
     notFound();
   }
 
-  const relatedJobs = await getRelatedJobs(resolvedParams.slug);
+  const relatedJobs = await getRelatedJobsByPost(resolvedParams.slug, post.title, post.content);
   const cluster = getClusterBySlug(resolvedParams.slug);
   const clusterPosts = cluster
     ? await Promise.all(
-        cluster.slugs
-          .filter(s => s !== resolvedParams.slug)
-          .slice(0, 3)
-          .map(s => getPostBySlug(s))
-      ).then(results => results.filter(Boolean))
+      cluster.slugs
+        .filter(s => s !== resolvedParams.slug)
+        .slice(0, 3)
+        .map(s => getPostBySlug(s))
+    ).then(results => results.filter(Boolean))
     : [];
 
   // Dividir el contenido del post en el primer encabezado H2 para insertar publicidad contextual en medio del artículo
@@ -208,7 +121,7 @@ export default async function BlogPostPage({ params }: Props) {
   if (match && match.index !== undefined) {
     intro = post.content.substring(0, match.index);
     const rest = post.content.substring(match.index);
-    
+
     // Buscar el segundo H2 (descartando el primero que está al inicio de `rest`)
     const secondMatch = rest.slice(1).match(/\n##\s+/);
     if (secondMatch && secondMatch.index !== undefined) {
@@ -220,30 +133,40 @@ export default async function BlogPostPage({ params }: Props) {
     }
   }
 
-  // Extraer encabezados H2 para la tabla de contenidos (TOC)
-  const headings: { id: string; text: string }[] = [];
-  const h2Regex = /\n##\s+([^\n]+)/g;
+  // Extraer encabezados H2 para la tabla de contenidos (TOC) usando slugify idéntico al renderer Markdown
+  const headings: { id: string; text: string; summaryText: string }[] = [];
+  const h2Regex = /^##\s+([^\n]+)/gm;
   let matchH2;
   while ((matchH2 = h2Regex.exec(post.content)) !== null) {
     const text = matchH2[1].trim();
-    const id = text
-      .toLowerCase()
-      .trim()
-      .replace(/\s+/g, '-')
-      .replace(/[^\w\-]+/g, '')
-      .replace(/\-\-+/g, '-')
-      .replace(/^-+/, '')
-      .replace(/-+$/, '');
-    headings.push({ id, text });
+    const cleanText = text.replace(/<[^>]*>?/gm, '');
+    const id = slugify(cleanText);
+    const startIdx = matchH2.index + matchH2[0].length;
+    const nextSection = post.content.slice(startIdx).search(/\n##\s+/);
+    const sectionBody = (nextSection >= 0 ? post.content.slice(startIdx, startIdx + nextSection) : post.content.slice(startIdx))
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/[*_`>#]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const firstSentence = sectionBody.slice(0, 240).trim();
+    if (id && text) {
+      headings.push({ id, text, summaryText: firstSentence });
+    }
   }
 
   const imageUrl = `${BASE_URL}/blog/${resolvedParams.slug}/opengraph-image`;
+  const wordCount = post.content.trim().split(/\s+/).filter(Boolean).length;
+  const isOrgAuthor = /sistema|equipo|redacci[oó]n|podcast|editorial/i.test(post.author || '');
 
   const jsonLd = {
     '@context': 'https://schema.org',
-    '@type': ['BlogPosting', 'NewsArticle'],
+    '@type': ['BlogPosting', 'TechArticle'],
     headline: post.title,
     description: post.excerpt,
+    articleSection: 'Tecnología y Empleo IT',
+    wordCount,
+    inLanguage: 'es-ES',
     image: {
       '@type': 'ImageObject',
       url: imageUrl,
@@ -251,14 +174,9 @@ export default async function BlogPostPage({ params }: Props) {
       height: 630
     },
     author: {
-      '@type': 'Person',
-      name: post.author,
-      image: {
-        '@type': 'ImageObject',
-        url: `${BASE_URL}/favicon.ico`,
-        width: 60,
-        height: 60
-      }
+      '@type': isOrgAuthor ? 'Organization' : 'Person',
+      name: post.author || 'Equipo Portal Trabajo IT',
+      url: `${BASE_URL}/sobre-nosotros`
     },
     publisher: {
       '@type': 'Organization',
@@ -278,15 +196,15 @@ export default async function BlogPostPage({ params }: Props) {
     }
   };
 
-  const isHowTo = post.title.toLowerCase().includes('cómo') || post.title.toLowerCase().includes('como');
-  let howToJsonLd = null;
-  if (isHowTo && headings.length > 0) {
-    howToJsonLd = {
+  const isHowTo = /\b(c[oó]mo|gu[ií]a|paso a paso|tutorial)\b/i.test(post.title);
+  const howToSteps = headings.filter((h) => h.summaryText.length >= 40);
+  const howToJsonLd = isHowTo && howToSteps.length >= 3
+    ? {
       '@context': 'https://schema.org',
       '@type': 'HowTo',
       name: post.title,
       description: post.excerpt,
-      step: headings.map((h, idx) => ({
+      step: howToSteps.map((h, idx) => ({
         '@type': 'HowToStep',
         position: idx + 1,
         name: h.text,
@@ -294,25 +212,41 @@ export default async function BlogPostPage({ params }: Props) {
         itemListElement: [
           {
             '@type': 'HowToDirection',
-            text: `Consulta los detalles sobre ${h.text} en nuestro artículo de empleo.`
+            text: h.summaryText
           }
         ]
       }))
-    };
-  }
+    }
+    : null;
 
-  const faqPageSchema = extractFaqsFromContent(post.content);
+  const extractedFaqs = extractFaqsFromContent(post.content);
+  const faqPageSchema = extractedFaqs.length > 0
+    ? {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: extractedFaqs.map((item) => ({
+        '@type': 'Question',
+        name: item.question,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: item.answer,
+        },
+      })),
+    }
+    : null;
   const detectedTech = detectPostTechnology(resolvedParams.slug, post.title, post.content);
+  const roleInfo = detectedTech !== 'general' ? PSEO_ROLES[detectedTech] : undefined;
+  const ctaSlug = roleInfo ? detectedTech : 'informatica-tecnologia';
   const hasLearningKeywords = /\b(aprender|curso|certificaci[oó]n|formaci[oó]n|estudiar)\b/i.test(post.content);
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] py-8 md:py-10">
       <ReadingProgressBar />
-      <link 
-        rel="alternate" 
-        type="application/rss+xml" 
-        title="Portal Trabajo IT — Feed de Noticias y Artículos Tech" 
-        href={`${BASE_URL}/feed.xml`} 
+      <link
+        rel="alternate"
+        type="application/rss+xml"
+        title="Portal Trabajo IT — Feed de Noticias y Artículos Tech"
+        href={`${BASE_URL}/feed.xml`}
       />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(jsonLd) }} />
       {howToJsonLd && (
@@ -394,7 +328,7 @@ export default async function BlogPostPage({ params }: Props) {
 
               {/* Cover image optimizada con priority para LCP */}
               <div className="relative w-full h-[240px] sm:h-[340px] rounded-[var(--r-lg)] overflow-hidden mb-10 border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center">
-                <Image 
+                <Image
                   src={`/blog/${resolvedParams.slug}/opengraph-image`}
                   alt={`Imagen de portada para ${post.title}`}
                   fill
@@ -441,7 +375,21 @@ export default async function BlogPostPage({ params }: Props) {
 
               {relatedJobs.length > 0 && (
                 <div className="mt-10 pt-8 border-t border-[var(--border-subtle)]">
-                  <h3 className="text-xl font-medium text-[var(--text-primary)] mb-4">Ofertas de empleo relacionadas</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <h3 className="text-xl font-medium text-[var(--text-primary)]">
+                      {roleInfo ? `Ofertas activas de ${roleInfo.label}` : 'Ofertas de empleo relacionadas'}
+                    </h3>
+                    <div className="flex flex-wrap gap-3 text-[13px] font-medium">
+                      <Link href={`/trabajos/${ctaSlug}`} className="link-arrow">
+                        Ver todas en {roleInfo?.label || 'IT'} →
+                      </Link>
+                      {roleInfo && (
+                        <Link href={`/salarios/${ctaSlug}`} className="link-arrow">
+                          Salarios {roleInfo.label} →
+                        </Link>
+                      )}
+                    </div>
+                  </div>
                   <div className="space-y-3">
                     {relatedJobs.map((job: any) => {
                       const jobSlug = getJobSlug(job);
@@ -468,6 +416,7 @@ export default async function BlogPostPage({ params }: Props) {
                 updatedAt={post.updatedAt}
                 slug={resolvedParams.slug}
                 readingTimeMinutes={Math.max(1, Math.ceil(post.content.split(/\s+/).length / 220))}
+                emitSchema={!isOrgAuthor}
               />
 
               {/* Bloque de artículos del mismo cluster (Pillar + Cluster linking) */}

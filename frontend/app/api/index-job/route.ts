@@ -66,7 +66,10 @@ export async function POST(req: NextRequest) {
       }
 
       // Vector 29: Restricción estricta al dominio oficial para prevenir abuso de cuota y Search Console spam
-      const allowedHostnames = new Set(['portalempleoit.com', 'www.portalempleoit.com', 'localhost']);
+      const allowedHostnames = new Set(['portalempleoit.com', 'www.portalempleoit.com']);
+      if (process.env.NODE_ENV !== 'production') {
+        allowedHostnames.add('localhost');
+      }
       if (!allowedHostnames.has(parsed.hostname.toLowerCase())) {
         return new Response(JSON.stringify({ success: false, message: "Dominio no autorizado para indexación en este portal" }), {
           status: 400,

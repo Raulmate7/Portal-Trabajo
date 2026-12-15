@@ -13,6 +13,7 @@ interface Props {
 
 const EXP_LABELS: Record<string, string> = {
   'junior': 'Junior (0-2 años)',
+  'mid': 'Mid (2-5 años)',
   'senior': 'Senior (5+ años)',
 };
 
@@ -32,6 +33,11 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 
   const title = `Sueldo de ${techNice} ${expNice} en ${locNice} [${salaryText}]`;
   const description = `Consulta los detalles salariales para perfiles de ${techNice} ${expNice} en ${locNice}. Sueldos medios brutos anuales actualizados en 2026.`;
+  const ogQs = new URLSearchParams();
+  if (tech) ogQs.set('tech', tech);
+  if (location) ogQs.set('location', location);
+  if (experience) ogQs.set('experience', experience);
+  const ogImageUrl = `${BASE_URL}/api/og/salarios?${ogQs.toString()}`;
 
   return {
     title,
@@ -47,11 +53,13 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       title,
       description,
       url: `${BASE_URL}/salarios`,
+      images: [{ url: ogImageUrl, width: 1200, height: 630, alt: title }],
     },
     twitter: {
       card: 'summary_large_image',
       title,
       description,
+      images: [ogImageUrl],
     }
   };
 }
@@ -94,8 +102,14 @@ export default async function SalaryResultPage({ searchParams }: Props) {
   ];
 
   const shareText = `El sueldo medio estimado para un programador ${techNice} (${expNice}) en ${locNice} es de ${formatEur(avg)} brutos anuales según Portal Trabajo IT. ¡Calcula el tuyo aquí!`;
-  const shareUrl = `${BASE_URL}/salarios/resultado?tech=${tech}&location=${location}&experience=${experience}`;
+  const shareQs = new URLSearchParams();
+  if (tech) shareQs.set('tech', tech);
+  if (location) shareQs.set('location', location);
+  if (experience) shareQs.set('experience', experience);
+  const shareUrl = `${BASE_URL}/salarios/resultado?${shareQs.toString()}`;
   const twitterShareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}`;
+  const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(`${shareText} ${shareUrl}`)}`;
+  const linkedinShareUrl = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`;
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pt-[calc(var(--nav)+24px)] pb-16">
@@ -148,16 +162,32 @@ export default async function SalaryResultPage({ searchParams }: Props) {
               ))}
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-[var(--border-subtle)]">
+            <div className="flex flex-wrap gap-2.5 pt-4 border-t border-[var(--border-subtle)]">
+              <a
+                href={whatsappShareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-primary flex-1 min-w-[130px] text-[14px]"
+              >
+                WhatsApp
+              </a>
+              <a
+                href={linkedinShareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-secondary flex-1 min-w-[130px] text-[14px]"
+              >
+                LinkedIn
+              </a>
               <a
                 href={twitterShareUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn-primary flex-1 text-[14px]"
+                className="btn-secondary flex-1 min-w-[130px] text-[14px]"
               >
                 Compartir en X
               </a>
-              <Link href="/salarios" className="btn-secondary flex-1 text-[14px]">
+              <Link href="/salarios" className="btn-secondary flex-1 min-w-[150px] text-[14px]">
                 Realizar nuevo cálculo
               </Link>
             </div>

@@ -1,10 +1,11 @@
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { INTERVIEW_TECHS, getInterviewTech } from '@/lib/entrevistas';
+import { ALL_INTERVIEW_TECHS, getExpandedInterviewTech, type InterviewQuestion, type InterviewTech } from '@/lib/entrevistas';
 import AdBanner from '@/components/AdBanner';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import Breadcrumbs from '@/components/Breadcrumbs';
+import InterviewPracticeControls from '../InterviewPracticeControls';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { generateHowToSteps } from '@/lib/howto';
 import { sanitizeMarkdownLinkUrl } from '@/lib/urlSafety';
@@ -17,12 +18,12 @@ type Props = {
 };
 
 export async function generateStaticParams() {
-  return INTERVIEW_TECHS.map((t) => ({ tech: t.slug }));
+  return ALL_INTERVIEW_TECHS.map((t) => ({ tech: t.slug }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { tech } = await params;
-  const item = getInterviewTech(tech);
+  const item = getExpandedInterviewTech(tech);
   if (!item) return { title: 'Preguntas de entrevista no encontradas' };
 
   const title = `${item.questions.length}+ Preguntas de Entrevista ${item.name} [2026] con Respuestas`;
@@ -79,19 +80,19 @@ function formatAnswerLineHtml(line: string): string {
 
 export default async function InterviewTechPage({ params }: Props) {
   const { tech } = await params;
-  const item = getInterviewTech(tech);
+  const item = getExpandedInterviewTech(tech);
 
   if (!item) notFound();
 
-  const juniorQs = item.questions.filter(q => q.level === 'junior');
-  const midQs = item.questions.filter(q => q.level === 'mid');
-  const seniorQs = item.questions.filter(q => q.level === 'senior');
+  const juniorQs = item.questions.filter((q: InterviewQuestion) => q.level === 'junior');
+  const midQs = item.questions.filter((q: InterviewQuestion) => q.level === 'mid');
+  const seniorQs = item.questions.filter((q: InterviewQuestion) => q.level === 'senior');
 
   // FAQ Schema — todas las preguntas
   const faqSchema = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: item.questions.map(q => ({
+    mainEntity: item.questions.map((q: InterviewQuestion) => ({
       '@type': 'Question',
       name: q.question,
       acceptedAnswer: {
@@ -114,7 +115,7 @@ export default async function InterviewTechPage({ params }: Props) {
     publisher: { '@type': 'Organization', name: 'Portal Trabajo IT', logo: { '@type': 'ImageObject', url: `${BASE_URL}/logo.png` } }
   };
 
-  const otherTechs = INTERVIEW_TECHS.filter(t => t.slug !== tech).slice(0, 4);
+  const otherTechs = ALL_INTERVIEW_TECHS.filter((t: InterviewTech) => t.slug !== tech).slice(0, 4);
 
   // Generate HowTo schema for interview steps
   const howtoSchema = generateHowToSteps(item);
@@ -164,9 +165,15 @@ export default async function InterviewTechPage({ params }: Props) {
           {/* Ad inline top */}
           <AdBanner variant="inline" />
 
+          {/* M05-022: Filtro progresivo por nivel y modo autoevaluación */}
+          <InterviewPracticeControls
+            techSlug={item.slug}
+            questionIds={item.questions.map((q: InterviewQuestion) => ({ id: q.id, level: q.level }))}
+          />
+
           {/* Questions list */}
-          {item.questions.map((q, idx) => (
-            <div key={q.id} className="w-full">
+          {item.questions.map((q: InterviewQuestion, idx: number) => (
+            <div key={q.id} id={`q-wrap-${q.id}`} className="w-full">
               {idx > 0 && idx % 4 === 0 && (
                 <div className="my-4">
                   <AdBanner variant="inline" />
@@ -193,7 +200,7 @@ export default async function InterviewTechPage({ params }: Props) {
 
                 <div className="px-5 pb-6 pt-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                   <div className="measure text-[var(--text-primary)] text-[15px] leading-[1.7] space-y-2.5 max-w-none">
-                    {q.answer.split('\n').map((line, i) => (
+                    {q.answer.split('\n').map((line: string, i: number) => (
                       <SafeHtml as="p" key={i} html={formatAnswerLineHtml(line)} />
                     ))}
                   </div>
@@ -254,7 +261,7 @@ export default async function InterviewTechPage({ params }: Props) {
           <div className="ledger-card p-5">
             <h3 className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-3">Otras entrevistas</h3>
             <div className="space-y-1.5">
-              {otherTechs.map((t) => (
+              {otherTechs.map((t: InterviewTech) => (
                 <Link
                   key={t.slug}
                   href={`/entrevistas/${t.slug}`}

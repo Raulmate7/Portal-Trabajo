@@ -6,21 +6,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { LEGAL_CONFIG } from '@/lib/legalConfig';
 import TurnstileWidget from '@/components/TurnstileWidget';
 import { buildAuthHref, sanitizeNextUrl } from '@/lib/urlSafety';
+import { SHARED_TECH_OPTIONS } from '@/lib/techOptions';
 
-const TECH_OPTIONS = [
-  { value: 'react', label: 'React' },
-  { value: 'node', label: 'Node.js' },
-  { value: 'python', label: 'Python' },
-  { value: 'java', label: 'Java' },
-  { value: 'aws', label: 'Cloud / DevOps' },
-  { value: 'angular', label: 'Angular' },
-  { value: 'vue', label: 'Vue.js' },
-  { value: 'php', label: 'PHP / Laravel' },
-  { value: 'sql', label: 'SQL' },
-  { value: 'csharp', label: 'C# / .NET' },
-  { value: 'go', label: 'Go' },
-  { value: 'flutter', label: 'Mobile' },
-];
+const TECH_OPTIONS = SHARED_TECH_OPTIONS;
 
 function RegisterContent() {
   const router = useRouter();
@@ -41,12 +29,14 @@ function RegisterContent() {
   const [privacyError, setPrivacyError] = useState(false);
   const [wantsEmails, setWantsEmails] = useState(false);
   const [selectedTechs, setSelectedTechs] = useState<string[]>([]);
+  const [operator, setOperator] = useState<'OR' | 'AND'>('OR');
   const [frequency, setFrequency] = useState<'weekly' | 'daily'>('weekly');
   const [remoteOnly, setRemoteOnly] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
+  const [verificationRequired, setVerificationRequired] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
@@ -92,6 +82,7 @@ function RegisterContent() {
           privacyAccepted: true,
           wantsEmails,
           techKeywords: selectedTechs.length > 0 ? selectedTechs.join(',') : 'todas',
+          techKeywordsJson: JSON.stringify({ techs: selectedTechs, operator, customKeywords: [] }),
           locationPref: remoteOnly ? 'remoto' : 'Remoto/España',
           frequency,
           next: safeNext,
@@ -109,6 +100,8 @@ function RegisterContent() {
       }
 
       if (data.verificationRequired) {
+        setTurnstileResetKey((k) => k + 1);
+        setVerificationRequired(true);
         setInfoMsg(
           data.message ||
             (isEnglish
@@ -152,6 +145,86 @@ function RegisterContent() {
           </p>
         </div>
 
+        {verificationRequired && infoMsg ? (
+          <div role="status" className="p-5 rounded-[var(--r-lg)] bg-[var(--bg-canvas)] border border-[var(--border-featured)] space-y-4">
+            <div className="space-y-1.5">
+              <h2 className="text-[18px] font-medium text-[var(--text-primary)] m-0">
+                {isEnglish ? 'Check your inbox' : 'Revisa tu bandeja de entrada'}
+              </h2>
+              <p className="text-[14px] text-[var(--text-secondary)] m-0">{infoMsg}</p>
+              <p className="text-[13px] text-[var(--text-muted)] m-0">
+                {isEnglish
+                  ? 'If you do not see it within a minute, check your Spam or Promotions folder.'
+                  : 'Si no lo ves en un minuto, revisa la carpeta de Spam o Promociones.'}
+              </p>
+            </div>
+
+            {errorMsg && (
+              <div role="alert" className="p-3 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)]">
+                {errorMsg}
+              </div>
+            )}
+
+            <TurnstileWidget
+              onTokenChange={setTurnstileToken}
+              resetKey={turnstileResetKey}
+              className="flex justify-center"
+            />
+
+            <div className="flex flex-wrap items-center gap-3 text-[13px]">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={async () => {
+                  if (!email.trim()) return;
+                  setLoading(true);
+                  setErrorMsg('');
+                  try {
+                    const r = await fetch('/api/auth/resend-verification', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ email: email.trim(), turnstileToken }),
+                    });
+                    const d = await r.json().catch(() => ({}));
+                    setTurnstileResetKey((k) => k + 1);
+                    if (r.ok && d.success) {
+                      setInfoMsg(d.message);
+                    } else {
+                      setErrorMsg(d.error || (isEnglish ? 'Could not resend verification.' : 'No se pudo reenviar el enlace.'));
+                    }
+                  } catch {
+                    setErrorMsg(isEnglish ? 'Network error.' : 'Error de conexión.');
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+                className="btn-secondary min-h-[44px] px-4 cursor-pointer disabled:opacity-50"
+              >
+                {isEnglish ? 'Resend verification email' : 'Reenviar enlace de verificación'}
+              </button>
+              <Link href={loginHref} className="btn-primary min-h-[44px] px-4 inline-flex items-center">
+                {isEnglish ? 'Go to Sign in →' : 'Ir a Iniciar sesión →'}
+              </Link>
+            </div>
+
+            <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[13px]">
+              <Link href={buildAuthHref('/recuperar-password', { lang, next: nextParam })} className="text-[var(--accent-primary)] hover:underline font-medium">
+                {isEnglish ? 'Already had an account? Recover password' : '¿Ya tenías cuenta? Recuperar contraseña'}
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setVerificationRequired(false);
+                  setInfoMsg('');
+                  setErrorMsg('');
+                }}
+                className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline min-h-[44px] cursor-pointer"
+              >
+                {isEnglish ? 'Use another email' : 'Usar otro correo'}
+              </button>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="reg-fullname" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
@@ -346,6 +419,27 @@ function RegisterContent() {
                     {isEnglish ? 'Remote only' : 'Solo remoto'}
                   </label>
                 </div>
+
+                <div className="flex items-center gap-2 text-[13px]">
+                  <span className="font-medium text-[var(--text-primary)]">
+                    {isEnglish ? 'Match rule:' : 'Coincidencia:'}
+                  </span>
+                  {(['OR', 'AND'] as const).map((op) => (
+                    <button
+                      key={op}
+                      type="button"
+                      onClick={() => setOperator(op)}
+                      aria-pressed={operator === op}
+                      className={`px-3 min-h-[44px] rounded-[var(--r-sm)] border font-medium cursor-pointer ${
+                        operator === op
+                          ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      {op === 'OR' ? (isEnglish ? 'Any (OR)' : 'Alguna (OR)') : (isEnglish ? 'All (AND)' : 'Todas (AND)')}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -389,14 +483,6 @@ function RegisterContent() {
               {errorMsg}
             </div>
           )}
-          {infoMsg && (
-            <div role="status" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[13px] font-medium text-[var(--status-emerald)] space-y-2">
-              <p>{infoMsg}</p>
-              <Link href={loginHref} className="inline-block underline font-medium">
-                {isEnglish ? 'Go to Sign in →' : 'Ir a Iniciar sesión →'}
-              </Link>
-            </div>
-          )}
 
           <TurnstileWidget
             onTokenChange={setTurnstileToken}
@@ -418,6 +504,7 @@ function RegisterContent() {
               : 'Crear mi cuenta'}
           </button>
         </form>
+        )}
 
         <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-muted)] leading-relaxed">
           <p>

@@ -9,6 +9,7 @@ import { getClientIp, userLoginLimiter } from '@/lib/rate-limit';
 import {
   createAndPersistUserSession,
   getCurrentUser,
+  getCurrentUserWithStatus,
   getUserSessionCookieName,
   getUserSessionCookieOptions,
   hashPassword,
@@ -27,6 +28,7 @@ const patchMeSchema = z.object({
   locationPref: z.string().max(100).optional(),
   frequency: z.enum(['daily', 'weekly', 'biweekly', 'monthly']).optional(),
   techKeywordsJson: z.string().max(4000).nullable().optional(),
+  minSalaryPref: z.number().int().min(0).max(300000).nullable().optional(),
   currentPassword: z.string().min(1).max(128).optional(),
   newPassword: z
     .string()
@@ -39,7 +41,7 @@ const patchMeSchema = z.object({
 });
 
 export async function GET(request: NextRequest) {
-  const user = await getCurrentUser();
+  const { user, status } = await getCurrentUserWithStatus();
   const cookieStore = await cookies();
   const adminSessionToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
   const trustedDeviceToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_trusted_device');
@@ -53,6 +55,13 @@ export async function GET(request: NextRequest) {
     userAgent: request.headers.get('user-agent'),
   });
 
+  if (status === 'db_error') {
+    return NextResponse.json(
+      { authenticated: false, transientError: true, user: null, showAdminShortcut },
+      { status: 503, headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  }
+
   if (!user) {
     const strict = request.nextUrl.searchParams.get('strict') === '1';
     const rawUserCookie = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'user_session');
@@ -63,7 +72,7 @@ export async function GET(request: NextRequest) {
         headers: { 'Cache-Control': 'private, no-store' },
       }
     );
-    if (rawUserCookie) {
+    if (rawUserCookie && status === 'invalid_or_revoked') {
       const { name: _n, ...clearOpts } = getUserSessionCookieOptions(0);
       for (const name of new Set([getUserSessionCookieName(), USER_SESSION_COOKIE_NAME])) {
         res.cookies.set(name, '', clearOpts);
@@ -77,7 +86,7 @@ export async function GET(request: NextRequest) {
     let subscriberPrefs: any = null;
     try {
       const subRes = await client.query(
-        `SELECT tech_keywords, location_pref, frequency, tech_keywords_json, referrals_count, is_premium, stripe_customer_id
+        `SELECT tech_keywords, location_pref, frequency, tech_keywords_json, referrals_count, is_premium, stripe_customer_id, min_salary_pref
          FROM subscribers
          WHERE email = $1
          LIMIT 1`,
@@ -236,7 +245,8 @@ export async function PATCH(request: NextRequest) {
       data.techKeywords !== undefined ||
       data.locationPref !== undefined ||
       data.frequency !== undefined ||
-      data.techKeywordsJson !== undefined
+      data.techKeywordsJson !== undefined ||
+      data.minSalaryPref !== undefined
     ) {
       await syncEmailNotificationPreference({
         client,
@@ -255,6 +265,7 @@ export async function PATCH(request: NextRequest) {
         locationPref: data.locationPref,
         frequency: data.frequency,
         techKeywordsJson: data.techKeywordsJson,
+        minSalaryPref: data.minSalaryPref,
       });
     }
 

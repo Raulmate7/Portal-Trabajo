@@ -77,6 +77,73 @@ class TestCoreBackendLogic(unittest.TestCase):
                 content = f.read()
             self.assertIn("email_notifications_enabled = FALSE", content, f"{mailer_rel} debe excluir opt-outs")
 
+    def test_lote1f_deterministic_extractors_and_bilingual_dedup(self):
+        from logic.classifier import (
+            build_keyword_sql_filter,
+            extract_skills,
+            infer_seniority,
+            match_keywords_boundary,
+            normalize_city,
+        )
+        from logic.dedup import normalize_title_core
+
+        skills = extract_skills("Senior Backend Python & React Engineer", "FastAPI PostgreSQL Docker AWS")
+        self.assertIn("python", skills)
+        self.assertIn("react", skills)
+        self.assertIn("postgresql", skills)
+        self.assertIn("docker", skills)
+        self.assertEqual(infer_seniority("Cloud Security Analyst Senior", ""), "senior")
+        self.assertEqual(infer_seniority("Becario Frontend React", ""), "junior")
+        self.assertEqual(normalize_city("Madrid, España"), "madrid")
+        self.assertEqual(normalize_city("Teletrabajo"), "remoto")
+
+        # Deduplicación bilingüe ES/EN con stripping de modalidad/género y permutación
+        self.assertEqual(
+            normalize_title_core("Desarrollador Backend Python - Remoto H/M"),
+            normalize_title_core("Backend Python Developer - Madrid/Remote"),
+        )
+        h_a = compute_dedup_hash("Acme SL", "Desarrollador Backend Python - Remoto (H/M)", "remote")
+        h_b = compute_dedup_hash("Acme Tech", "Python Backend Developer - Remote", "remote")
+        self.assertEqual(h_a, h_b)
+        h_sr = compute_dedup_hash("Acme", "Senior Python Developer", "remote")
+        h_jr = compute_dedup_hash("Acme", "Junior Python Developer", "remote")
+        self.assertNotEqual(h_sr, h_jr)
+
+        # Segmentación con límites de palabra sin falsos positivos (M07-033)
+        self.assertFalse(match_keywords_boundary("Desarrollador Django y Google Cloud", ["Go"]))
+        self.assertTrue(match_keywords_boundary("Backend Go Engineer", ["Go"]))
+        self.assertFalse(match_keywords_boundary("Frontend JavaScript React", ["Java"]))
+        self.assertTrue(match_keywords_boundary("Backend Java Spring Boot", ["Java"]))
+        self.assertFalse(match_keywords_boundary("Madrid Spain Maintainer", ["AI"]))
+        self.assertTrue(match_keywords_boundary("AI Engineer", ["AI"]))
+
+        sql_clause, sql_params = build_keyword_sql_filter(["Go", "Java"], operator="OR")
+        self.assertIn("REGEXP", sql_clause)
+        self.assertIn("skills_json", sql_clause)
+        self.assertGreaterEqual(len(sql_params), 4)
+
+    def test_lote1f_indexing_and_insert_contracts(self):
+        repo_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+        with open(os.path.join(repo_root, "backend/logic/job_ingestor.py"), encoding="utf-8") as fh:
+            ing_src = fh.read()
+        self.assertIn("skills_json", ing_src)
+        self.assertIn("seniority_level", ing_src)
+        self.assertIn("normalized_city", ing_src)
+
+        for rel in ("backend/main.py", "backend/job_aggregator/pipelines.py", "backend/scraper_infoempleo.py"):
+            with open(os.path.join(repo_root, rel), encoding="utf-8") as fh:
+                src = fh.read()
+            self.assertIn("insert_job_record", src)
+
+        with open(os.path.join(repo_root, "backend/index_new_jobs.py"), encoding="utf-8") as fh:
+            idx_src = fh.read()
+        self.assertIn("AND google_indexed_at IS NULL", idx_src)
+        self.assertNotIn("OR (google_indexed_at IS NULL", idx_src)
+
+        with open(os.path.join(repo_root, "frontend/app/api/index-job/route.ts"), encoding="utf-8") as fh:
+            api_src = fh.read()
+        self.assertIn("process.env.NODE_ENV !== 'production'", api_src)
+
 
 if __name__ == "__main__":
     unittest.main()

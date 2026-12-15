@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
-import { TECH_DETAILS, DISPLAY_CITIES } from '@/lib/salarios';
+import { TECH_DETAILS, DISPLAY_CITIES, getTechSalaryTitleFilter } from '@/lib/salarios';
 import { computeSalaryStatsSummary } from '@/lib/salary';
 
 export const alt = 'Radiografía Salarial IT por Ciudad';
@@ -21,6 +21,8 @@ async function getStats(techSlug: string, citySlug: string) {
   const techLabel = techInfo?.label || techSlug.toUpperCase();
   const locText = citySlug === 'remoto' ? 'en Remoto' : `en ${cityInfo?.label || citySlug}`;
 
+  const titleFilter = getTechSalaryTitleFilter(techSlug, techLabel, 1);
+  const pIdx = titleFilter.nextParamIndex;
   const client = await pool.connect();
   try {
     let sql = `
@@ -28,18 +30,18 @@ async function getStats(techSlug: string, citySlug: string) {
       FROM jobs
       WHERE is_active = TRUE
         AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
-        AND title ILIKE $1
+        AND ${titleFilter.clause}
         AND (
           (salary_min IS NOT NULL AND salary_min > 0)
           OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != '')
         )
     `;
-    const paramsArr = [`%${techLabel}%`];
+    const paramsArr = [...titleFilter.params];
     if (citySlug === 'remoto') {
-      sql += ` AND (location ILIKE $2 OR location ILIKE $3 OR location ILIKE $4 OR location ILIKE $5)`;
+      sql += ` AND (location ILIKE $${pIdx} OR location ILIKE $${pIdx + 1} OR location ILIKE $${pIdx + 2} OR location ILIKE $${pIdx + 3})`;
       paramsArr.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
     } else {
-      sql += ` AND location ILIKE $2`;
+      sql += ` AND location ILIKE $${pIdx}`;
       paramsArr.push(`%${citySlug}%`);
     }
     sql += ` LIMIT 400`;

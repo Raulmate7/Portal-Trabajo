@@ -34,6 +34,7 @@ export interface AgentRunRecord {
   tokens_in: number;
   tokens_out: number;
   xp_gained: number;
+  error_trace?: string | null;
   metrics: Record<string, any> | null;
 }
 

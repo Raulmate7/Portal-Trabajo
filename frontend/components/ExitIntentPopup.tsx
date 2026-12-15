@@ -15,6 +15,13 @@ export default function ExitIntentPopup() {
 
   // Garantizar que solo se muestre una única vez por persona de por vida
   useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      !window.matchMedia?.('(hover: hover) and (pointer: fine)').matches
+    ) {
+      return;
+    }
+
     // 1. Si ya se mostró antes o la persona ya está suscrita, no hacer nada jamás
     try {
       const alreadyShown = localStorage.getItem('exit_popup_already_shown');
@@ -128,9 +135,9 @@ export default function ExitIntentPopup() {
       isOpen={visible}
       onClose={handleClose}
       labelledBy="exit-intent-modal-title"
-      overlayClassName="fixed inset-0 flex items-center justify-center z-[100] backdrop-blur-sm bg-black/50 p-4 animate-in fade-in duration-200"
+      overlayClassName="fixed inset-0 flex items-center justify-center z-[100] bg-[#0b0c0e]/70 p-4 animate-in fade-in duration-200"
     >
-      <div className="bg-[var(--bg-surface)] rounded-[var(--r-lg)] shadow-2xl max-w-md w-full p-6 sm:p-8 relative border border-[var(--border-subtle)] animate-in zoom-in-95 duration-200">
+      <div className="bg-[var(--bg-surface)] rounded-[var(--r-lg)] shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-y-contain p-6 sm:p-8 relative border border-[var(--border-subtle)] animate-in zoom-in-95 duration-200">
         
         {/* Botón Cerrar */}
         <button
@@ -166,13 +173,19 @@ export default function ExitIntentPopup() {
             </p>
 
               <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+              <label htmlFor="exit-intent-email" className="text-[14px] font-medium text-[var(--text-primary)] text-left">
+                Correo electrónico
+              </label>
               <input
+                id="exit-intent-email"
                 type="email"
                 placeholder="tu@email.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={loading}
-                className="w-full min-h-[48px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] rounded-[var(--r-md)] px-4 text-[16px] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'exit-intent-error' : undefined}
+                className="w-full min-h-[48px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] rounded-[var(--r-md)] px-4 text-[16px] text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)] focus-visible:outline-offset-1 transition-colors"
                 required
               />
 
@@ -203,7 +216,7 @@ export default function ExitIntentPopup() {
               </div>
 
               {error && (
-                <p className="text-[13px] text-[var(--status-danger)] font-medium">{error}</p>
+                <p id="exit-intent-error" className="text-[13px] text-[var(--status-danger)] font-medium">{error}</p>
               )}
 
               <button

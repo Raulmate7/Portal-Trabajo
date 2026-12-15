@@ -1,0 +1,40 @@
+[Unit]
+Description=Portal Trabajo IT — Servidor Web Next.js 15
+After=network-online.target mysql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=portal-web
+Group=portal-web
+WorkingDirectory=/var/www/proyecto_empleo/frontend
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOSTNAME=127.0.0.1
+Environment=NODE_OPTIONS=--max-old-space-size=1024
+# Usa env para resolver npm desde PATH (instalación apt, nodesource o nvm); ajustar Environment=PATH si hace falta
+ExecStart=/usr/bin/env npm run start
+Restart=always
+RestartSec=5
+MemoryHigh=1280M
+MemoryMax=1792M
+StandardOutput=append:/var/log/portal_empleo/portal-web.log
+StandardError=append:/var/log/portal_empleo/portal-web.log
+
+# M10-036: Sandboxing estricto de systemd para ecosierraserver
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/www/proyecto_empleo/frontend/.next/cache /var/www/proyecto_empleo/frontend/.next/server /var/log/portal_empleo
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

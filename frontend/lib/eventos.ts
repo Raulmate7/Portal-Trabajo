@@ -13,6 +13,42 @@ export interface ITEvent {
 
 export const IT_EVENTS: ITEvent[] = [
   {
+    slug: 'bilbostack-2027',
+    name: 'Bilbostack 2027',
+    startDate: '2027-01-30',
+    endDate: '2027-01-30',
+    locationName: 'Palacio Euskalduna',
+    city: 'Bilbao',
+    description: 'Edición 2027 de la conferencia de desarrollo de software de referencia en el norte de España con 2 tracks paralelos.',
+    url: 'https://bilbostack.com/',
+    organizer: 'Comunidad Bilbostack',
+    topics: ['Fullstack', 'Arquitectura', 'DevOps']
+  },
+  {
+    slug: 't3chfest-2027',
+    name: 'T3chFest 2027',
+    startDate: '2027-03-11',
+    endDate: '2027-03-12',
+    locationName: 'Universidad Carlos III de Madrid (UC3M)',
+    city: 'Madrid',
+    description: 'Feria universitaria de informática y nuevas tecnologías con acceso abierto y ponencias de software, IA y ciberseguridad.',
+    url: 'https://t3chfest.es/',
+    organizer: 'UC3M & T3chFest Team',
+    topics: ['Desarrollo', 'IA', 'Ciberseguridad', 'Estudiantes']
+  },
+  {
+    slug: 'openexpo-europe-2027',
+    name: 'OpenExpo Europe 2027',
+    startDate: '2027-05-20',
+    endDate: '2027-05-20',
+    locationName: 'La Nave Madrid',
+    city: 'Madrid',
+    description: 'Congreso europeo de Innovación Abierta, Software Libre, Ciberseguridad y Cloud Computing.',
+    url: 'https://openexpoeurope.com/',
+    organizer: 'OpenExpo Europe',
+    topics: ['Open Source', 'Ciberseguridad', 'Cloud']
+  },
+  {
     slug: 'aws-summit-madrid-2026',
     name: 'AWS Summit Madrid 2026',
     startDate: '2026-06-15',

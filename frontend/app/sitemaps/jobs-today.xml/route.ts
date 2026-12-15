@@ -1,6 +1,7 @@
 import pool from '@/lib/db';
 import { getJobSlug } from '@/lib/slug';
 import { BASE_URL, buildUrlSetXml, xmlResponse } from '@/lib/sitemaps';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
 
 export const revalidate = 900; // 15 min
 
@@ -16,9 +17,9 @@ export async function GET(request: Request) {
     const res = await client.query(`
       SELECT id, title, title_es, company, location, created_at, updated_at
       FROM jobs
-      WHERE is_active = TRUE
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
         AND COALESCE(updated_at, created_at) >= NOW() - INTERVAL 48 HOUR
-      ORDER BY created_at DESC
+      ORDER BY created_at DESC, id DESC
       LIMIT $1 OFFSET $2
     `, [pageSize, offset]);
 

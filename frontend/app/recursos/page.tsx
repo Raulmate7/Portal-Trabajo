@@ -25,11 +25,13 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     ? 'Curated list of the best development tools, online courses, hosting services, and resume templates for software engineers.'
     : 'Lista seleccionada de los mejores cursos de programación, IDEs, hosting, libros de arquitectura y herramientas de CV para informáticos.';
 
+  const canonicalUrl = `${BASE_URL}/recursos${isEnglish ? '?lang=en' : ''}`;
+
   return {
     title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     alternates: {
-      canonical: `${BASE_URL}/recursos`,
+      canonical: canonicalUrl,
       languages: {
         'es-ES': `${BASE_URL}/recursos`,
         'en': `${BASE_URL}/recursos?lang=en`,
@@ -39,7 +41,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     openGraph: {
       title,
       description,
-      url: `${BASE_URL}/recursos`,
+      url: canonicalUrl,
     }
   };
 }

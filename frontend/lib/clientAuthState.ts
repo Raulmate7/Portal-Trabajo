@@ -25,10 +25,50 @@ let inFlightPromise: Promise<SharedAuthState> | null = null;
 let cachedState: SharedAuthState | null = null;
 let syncedForUserUuid: string | null = null;
 
-export function resetSharedAuthState(): void {
+const AUTH_CHANNEL_NAME = 'portal_auth_sync';
+let authChannel: BroadcastChannel | null = null;
+
+function getAuthBroadcastChannel(): BroadcastChannel | null {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return null;
+  if (!authChannel) {
+    try {
+      authChannel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+      authChannel.addEventListener('message', (event: MessageEvent<{ type?: string }>) => {
+        const msgType = event?.data?.type;
+        inFlightPromise = null;
+        cachedState = null;
+        if (msgType === 'auth_changed') {
+          syncedForUserUuid = null;
+          window.dispatchEvent(new Event('auth_state_changed'));
+        } else if (msgType === 'saved_changed') {
+          window.dispatchEvent(new Event('saved_jobs_changed'));
+        }
+      });
+    } catch {
+      return null;
+    }
+  }
+  return authChannel;
+}
+
+if (typeof window !== 'undefined') {
+  getAuthBroadcastChannel();
+}
+
+export function broadcastAuthSync(type: 'auth_changed' | 'saved_changed'): void {
+  try {
+    const ch = getAuthBroadcastChannel();
+    ch?.postMessage({ type });
+  } catch {}
+}
+
+export function resetSharedAuthState(options?: { broadcast?: boolean }): void {
   inFlightPromise = null;
   cachedState = null;
   syncedForUserUuid = null;
+  if (options?.broadcast !== false) {
+    broadcastAuthSync('auth_changed');
+  }
 }
 
 export async function getSharedAuthState(forceRefresh = false): Promise<SharedAuthState> {
@@ -105,4 +145,5 @@ export function mutateCachedSavedJobId(jobId: string, saved: boolean): void {
   } else {
     cachedState.savedJobIds.delete(jobId);
   }
+  broadcastAuthSync('saved_changed');
 }

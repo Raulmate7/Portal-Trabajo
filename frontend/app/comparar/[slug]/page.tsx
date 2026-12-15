@@ -6,7 +6,9 @@ import { notFound } from 'next/navigation';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { COMPARE_LABELS as labelMap, COMPARE_CITY_KEYS as CITY_KEYS, ALL_COMPARE_SLUGS } from '@/lib/comparar';
 import { KNOWN_SECTOR_SLUGS } from '@/lib/sectorParser';
-import { extractAnnualSalaryEur } from '@/lib/salary';
+import { computeSalaryStatsSummary } from '@/lib/salary';
+import { execLocalRedisCommands } from '@/lib/rate-limit';
+import { SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
 
 export const revalidate = 86400; // Cache 24h (ISR)
 
@@ -61,100 +63,182 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
+function buildCompareEntityFilter(techKey: string, techName: string, isCity: boolean): { clause: string; params: string[] } {
+  if (isCity) {
+    return {
+      clause: `(location ILIKE $1 OR title ILIKE $2)`,
+      params: [`%${techName}%`, `%${techName}%`],
+    };
+  }
+  if (techKey === 'csharp' || techKey === 'net') {
+    return {
+      clause: `(title ILIKE $1 OR title ILIKE $2 OR description_snippet ILIKE $2)`,
+      params: ['%c#%', '%.net%'],
+    };
+  }
+  if (techKey === 'go') {
+    return {
+      clause: `(title ILIKE $1 OR title ILIKE '%go %' OR title ILIKE '% go%' OR category ILIKE '%go%')`,
+      params: ['%golang%'],
+    };
+  }
+  if (techKey === 'java') {
+    return {
+      clause: `(title ILIKE $1 AND title NOT ILIKE $2)`,
+      params: ['%java%', '%javascript%'],
+    };
+  }
+  return {
+    clause: `(title ILIKE $1 OR description_snippet ILIKE $1)`,
+    params: [`%${techName}%`],
+  };
+}
+
 async function getTechStats(techKey: string) {
-  const techName = labelMap[techKey] || techKey;
-  const isCity = CITY_KEYS.has(techKey);
+  const cleanKey = techKey.toLowerCase().trim();
+  const techName = labelMap[cleanKey] || cleanKey;
+  const isCity = CITY_KEYS.has(cleanKey);
+
+  const redisUrl = process.env.REDIS_URL;
+  const cacheKey = `compare:entity:v2:${cleanKey}`;
+  if (redisUrl) {
+    try {
+      const [cachedRaw] = await execLocalRedisCommands(redisUrl, [['GET', cacheKey]]);
+      if (typeof cachedRaw === 'string' && cachedRaw) {
+        return JSON.parse(cachedRaw);
+      }
+    } catch {}
+  }
+
   const client = await pool.connect();
   try {
     const modFilter = `(moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))`;
-    let filterCondition = '';
-    let filterParams: string[] = [];
+    const { clause: filterCondition, params: filterParams } = buildCompareEntityFilter(cleanKey, techName, isCity);
 
-    if (isCity) {
-      filterCondition = `(location ILIKE $1 OR title ILIKE $2 OR description_snippet ILIKE $2)`;
-      filterParams = [`%${techName}%`, `%${techName}%`];
-    } else if (techKey === 'go') {
-      filterCondition = `(title REGEXP $1 OR description_snippet REGEXP $2)`;
-      filterParams = ['(^|[^a-zA-Z0-9])(go|golang)([^a-zA-Z0-9]|$)', '(^|[^a-zA-Z0-9])(go|golang)([^a-zA-Z0-9]|$)'];
-    } else if (techKey === 'java') {
-      filterCondition = `(title REGEXP $1 OR description_snippet REGEXP $2)`;
-      filterParams = ['(^|[^a-zA-Z0-9])java([^a-zA-Z0-9]|$)', '(^|[^a-zA-Z0-9])java([^a-zA-Z0-9]|$)'];
-    } else {
-      filterCondition = `(title ILIKE $1 OR description_snippet ILIKE $2)`;
-      filterParams = [`%${techName}%`, `%${techName}%`];
+    // 1. M05-019: Consultar seo_category_metrics primero si está fresco (<6h) para evitar full-scans
+    let preMetrics: {
+      activeCount: number;
+      remotePct: number;
+      avg: number | null;
+      median: number | null;
+      p25: number | null;
+      p75: number | null;
+      companies: string[];
+    } | null = null;
+    try {
+      const mRes = await client.query(
+        `SELECT active_count, remote_pct, salary_sample_count, salary_avg, salary_median, salary_p25, salary_p75, top_companies_json
+         FROM seo_category_metrics
+         WHERE (LOWER(tech_slug) = $1 OR LOWER(city_slug) = $1 OR LOWER(slug) = $1)
+           AND updated_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
+         ORDER BY active_count DESC
+         LIMIT 1`,
+        [cleanKey]
+      );
+      const m = mRes.rows?.[0];
+      if (m && Number(m.active_count || 0) > 0) {
+        let topCos: string[] = [];
+        try {
+          const parsed = typeof m.top_companies_json === 'string' ? JSON.parse(m.top_companies_json) : m.top_companies_json;
+          if (Array.isArray(parsed)) topCos = parsed.map(String).slice(0, 4);
+        } catch {}
+        preMetrics = {
+          activeCount: Number(m.active_count || 0),
+          remotePct: Number(m.remote_pct || 0),
+          avg: m.salary_avg !== null ? Number(m.salary_avg) : null,
+          median: m.salary_median !== null ? Number(m.salary_median) : null,
+          p25: m.salary_p25 !== null ? Number(m.salary_p25) : null,
+          p75: m.salary_p75 !== null ? Number(m.salary_p75) : null,
+          companies: topCos,
+        };
+      }
+    } catch {}
+
+    let count = preMetrics?.activeCount ?? 0;
+    let remotePct = preMetrics?.remotePct ?? 0;
+    let averageSalary = preMetrics?.avg ?? null;
+    let medianSalary = preMetrics?.median ?? null;
+    let p25Salary = preMetrics?.p25 ?? null;
+    let p75Salary = preMetrics?.p75 ?? null;
+    let companies = preMetrics?.companies ?? [];
+
+    if (!preMetrics) {
+      // Una sola consulta agregada de volumen + remoto (en lugar de 2 separadas)
+      const aggRes = await client.query(
+        `SELECT COUNT(*) AS count,
+                SUM(CASE WHEN location ILIKE '%remoto%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%remote%' THEN 1 ELSE 0 END) AS remote_cnt
+         FROM jobs
+         WHERE is_active = TRUE AND ${modFilter} AND ${filterCondition}`,
+        filterParams
+      );
+      count = parseInt(aggRes.rows[0]?.count || '0', 10);
+      const remoteCount = parseInt(aggRes.rows[0]?.remote_cnt || '0', 10);
+      remotePct = count > 0 ? Math.round((remoteCount / count) * 100) : 0;
+
+      const salaryRes = await client.query(
+        `SELECT salary, salary_min, salary_max, salary_currency FROM jobs
+         WHERE is_active = TRUE
+           AND ${modFilter}
+           AND ${filterCondition}
+           ${isCity ? '' : SPAIN_NATIONAL_SALARY_FILTER}
+           AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
+         LIMIT 250`,
+        filterParams
+      );
+      const salSummary = computeSalaryStatsSummary(salaryRes.rows, { minEur: 15000, maxEur: 180000 });
+      if (salSummary.count >= 3) {
+        averageSalary = salSummary.average;
+        medianSalary = salSummary.median;
+        p25Salary = salSummary.p25;
+        p75Salary = salSummary.p75;
+      }
     }
 
-    // 1. Total active jobs
-    const countRes = await client.query(
-      `SELECT COUNT(*) as count FROM jobs WHERE is_active = TRUE AND ${modFilter} AND ${filterCondition}`,
-      filterParams
-    );
-    const count = parseInt(countRes.rows[0]?.count || '0', 10);
-
-    // 2. Remote count
-    const remoteRes = await client.query(
-      `SELECT COUNT(*) as count FROM jobs 
-       WHERE is_active = TRUE
-         AND ${modFilter}
-         AND ${filterCondition}
-         AND (location ILIKE '%remoto%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%remote%')`,
-      filterParams
-    );
-    const remoteCount = parseInt(remoteRes.rows[0]?.count || '0', 10);
-    const remotePct = count > 0 ? Math.round((remoteCount / count) * 100) : 0;
-
-    // 3. Average salary (fetch jobs with salary)
-    const salaryRes = await client.query(
-      `SELECT salary, salary_min, salary_max, salary_currency FROM jobs 
-       WHERE is_active = TRUE
-         AND ${modFilter}
-         AND ${filterCondition}
-         AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
-       LIMIT 150`,
-      filterParams
-    );
-
-    const salaries: number[] = [];
-    for (const row of salaryRes.rows) {
-      const eur = extractAnnualSalaryEur(row, { minEur: 15000, maxEur: 180000 });
-      if (eur !== null) salaries.push(eur);
+    if (companies.length === 0) {
+      const companiesRes = await client.query(
+        `SELECT DISTINCT company FROM jobs
+         WHERE is_active = TRUE
+           AND ${modFilter}
+           AND ${filterCondition}
+           AND company IS NOT NULL
+           AND LOWER(TRIM(company)) NOT IN ('desconocida', 'startup', 'confidencial', 'confidential', 'n/a', 'unknown', 'empresa', '')
+         LIMIT 4`,
+        filterParams
+      );
+      companies = companiesRes.rows.map((row: any) => String(row.company));
     }
 
-    const averageSalary = salaries.length >= 3
-      ? Math.round(salaries.reduce((sum, val) => sum + val, 0) / salaries.length)
-      : null;
-
-    // 4. Highlighted companies
-    const companiesRes = await client.query(
-      `SELECT DISTINCT company FROM jobs 
-       WHERE is_active = TRUE
-         AND ${modFilter}
-         AND ${filterCondition}
-         AND company IS NOT NULL
-         AND LOWER(TRIM(company)) NOT IN ('desconocida', 'startup', 'confidencial', 'confidential', 'n/a', 'unknown', 'empresa', '')
-       LIMIT 4`,
-      filterParams
-    );
-    const companies = companiesRes.rows.map((row: any) => row.company);
-
-    return {
+    const payload = {
       name: techName,
-      key: techKey,
+      key: cleanKey,
       count,
       remotePct,
       averageSalary,
-      companies
+      medianSalary,
+      p25Salary,
+      p75Salary,
+      companies,
     };
 
+    if (redisUrl) {
+      await execLocalRedisCommands(redisUrl, [
+        ['SET', cacheKey, JSON.stringify(payload), 'EX', '3600'],
+      ]).catch(() => {});
+    }
+
+    return payload;
   } catch (error) {
     console.error(`Error in getTechStats for ${techName}:`, error);
     return {
       name: techName,
-      key: techKey,
+      key: cleanKey,
       count: 0,
       remotePct: 0,
       averageSalary: null,
-      companies: []
+      medianSalary: null,
+      p25Salary: null,
+      p75Salary: null,
+      companies: [],
     };
   } finally {
     client.release();
@@ -335,6 +419,28 @@ export default async function ComparisonPage({ params }: Props) {
                           Líder salarial
                         </span>
                       )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="p-4 font-medium text-[var(--text-secondary)]">Mediana salarial (P50)</td>
+                    <td className="p-4 font-mono tabular-nums font-medium text-[var(--status-emerald)]">
+                      {stats1.medianSalary ? `${stats1.medianSalary.toLocaleString('es-ES')}€ / año` : 'N/D'}
+                    </td>
+                    <td className="p-4 font-mono tabular-nums font-medium text-[var(--status-emerald)]">
+                      {stats2.medianSalary ? `${stats2.medianSalary.toLocaleString('es-ES')}€ / año` : 'N/D'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="p-4 font-medium text-[var(--text-secondary)]">Horquilla Junior–Senior (P25–P75)</td>
+                    <td className="p-4 font-mono tabular-nums text-[13px] text-[var(--text-primary)]">
+                      {stats1.p25Salary && stats1.p75Salary
+                        ? `${Math.round(stats1.p25Salary / 1000)}k – ${Math.round(stats1.p75Salary / 1000)}k €`
+                        : 'N/D'}
+                    </td>
+                    <td className="p-4 font-mono tabular-nums text-[13px] text-[var(--text-primary)]">
+                      {stats2.p25Salary && stats2.p75Salary
+                        ? `${Math.round(stats2.p25Salary / 1000)}k – ${Math.round(stats2.p75Salary / 1000)}k €`
+                        : 'N/D'}
                     </td>
                   </tr>
                   <tr>

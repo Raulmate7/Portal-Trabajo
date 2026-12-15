@@ -6,6 +6,7 @@ import JobCard from '@/components/JobCard';
 import AdBanner from '@/components/AdBanner';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { PSEO_ROLES, queryPseoMatrix } from '@/lib/pseoMatrix';
+import { calculateSpanishNetSalary } from '@/lib/spanishTax';
 
 export const revalidate = 3600;
 
@@ -70,7 +71,7 @@ export default async function CuantoGanaRolPage({ params }: Props) {
         name: `¿Cuál es el salario neto mensual aproximado de un ${data.role.roleTitle}?`,
         acceptedAnswer: {
           '@type': 'Answer',
-          text: `Con un salario bruto medio de ${avg.toLocaleString('es-ES')}€ anuales en 12 pagas, la retribución neta mensual estimada ronda los ${Math.round((avg * 0.75) / 12).toLocaleString('es-ES')}€/mes (sujeto a situación personal y comunidad autónoma).`,
+          text: `Con un salario bruto medio de ${avg.toLocaleString('es-ES')}€ anuales en 12 pagas, la retribución neta mensual estimada ronda los ${calculateSpanishNetSalary({ grossAnnual: avg, region: 'general', payments: 12 }).netMonthly.toLocaleString('es-ES')}€/mes tras IRPF y Seguridad Social (sujeto a situación personal y comunidad autónoma).`,
         },
       },
     ],

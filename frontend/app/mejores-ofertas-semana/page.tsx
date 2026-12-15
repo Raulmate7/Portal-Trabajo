@@ -6,6 +6,7 @@ import AdBanner from "@/components/AdBanner";
 import Link from "next/link";
 import { Metadata } from "next";
 import { BASE_URL } from "@/lib/constants";
+import { ACTIVE_MODERATED_JOB_SQL, RELEVANT_IT_SCOPE_SQL } from "@/lib/jobFiltersSql";
 import Breadcrumbs from "@/components/Breadcrumbs";
 
 export const revalidate = 1800; // Cache 30 minutos
@@ -14,23 +15,42 @@ type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
 
-async function getBestJobsOfTheWeek() {
+async function getBestJobsOfTheWeek(): Promise<{ jobs: any[]; windowDays: 7 | 14 }> {
   const client = await pool.connect();
   try {
-    // Ofertas destacadas o de salarios altos (>= 45k) en los últimos 7 días
-    const sql = `
-      SELECT id, title, title_es, company, location, salary, salary_min, salary_max, created_at, url_source, description_snippet, category, is_featured FROM jobs 
-      WHERE is_active = TRUE 
-        AND created_at >= NOW() - INTERVAL 7 DAY
-        AND (is_featured = TRUE OR salary_min >= 45000 OR (salary_max >= 50000 AND salary_min >= 35000))
-      ORDER BY is_featured DESC, salary_min DESC, created_at DESC
-      LIMIT 40
-    `;
-    const res = await client.query(sql);
-    return res.rows;
+    const queryWindow = async (days: number) => {
+      const sql = `
+        SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, category, is_featured
+        FROM jobs
+        WHERE ${ACTIVE_MODERATED_JOB_SQL}
+          AND ${RELEVANT_IT_SCOPE_SQL}
+          AND created_at >= NOW() - INTERVAL ${days} DAY
+          AND (
+            is_featured = TRUE
+            OR COALESCE(salary_min_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_min * 0.92 WHEN 'GBP' THEN salary_min * 1.17 ELSE salary_min END) >= 45000
+            OR (
+              COALESCE(salary_max_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_max * 0.92 WHEN 'GBP' THEN salary_max * 1.17 ELSE salary_max END) >= 50000
+              AND COALESCE(salary_min_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_min * 0.92 WHEN 'GBP' THEN salary_min * 1.17 ELSE salary_min END) >= 35000
+            )
+          )
+        ORDER BY is_featured DESC,
+          COALESCE(salary_min_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_min * 0.92 WHEN 'GBP' THEN salary_min * 1.17 ELSE salary_min END) DESC,
+          created_at DESC
+        LIMIT 40
+      `;
+      const res = await client.query(sql);
+      return res.rows;
+    };
+
+    const weekJobs = await queryWindow(7);
+    if (weekJobs.length >= 6) {
+      return { jobs: weekJobs, windowDays: 7 };
+    }
+    const twoWeekJobs = await queryWindow(14);
+    return { jobs: twoWeekJobs.length > weekJobs.length ? twoWeekJobs : weekJobs, windowDays: 14 };
   } catch (error) {
     console.error("Error loading best jobs of the week:", error);
-    return [];
+    return { jobs: [], windowDays: 7 };
   } finally {
     client.release();
   }
@@ -58,7 +78,7 @@ export default async function BestJobsWeekPage({ searchParams }: Props) {
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
-  const jobs = await getBestJobsOfTheWeek();
+  const { jobs, windowDays } = await getBestJobsOfTheWeek();
 
   const breadcrumbItems = [
     { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
@@ -72,15 +92,15 @@ export default async function BestJobsWeekPage({ searchParams }: Props) {
           <Breadcrumbs items={breadcrumbItems} />
           <div className="max-w-3xl space-y-2">
             <span className="font-mono text-[13px] font-medium text-[var(--status-amber)] block">
-              {isEnglish ? 'FEATURED SELECTION · LAST 7 DAYS' : 'SELECCIÓN DESTACADA · ÚLTIMOS 7 DÍAS'}
+              {isEnglish ? `FEATURED SELECTION · LAST ${windowDays} DAYS` : `SELECCIÓN DESTACADA · ÚLTIMOS ${windowDays} DÍAS`}
             </span>
             <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               {isEnglish ? 'Best tech jobs of the week' : 'Mejores ofertas de empleo IT de la semana'}
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
               {isEnglish
-                ? 'Hand-picked featured vacancies or high-paying roles published during the last 7 days.'
-                : 'Selección de vacantes destacadas o con bandas salariales superiores a 45.000€ publicadas en los últimos 7 días.'}
+                ? `Hand-picked featured vacancies or high-paying roles published during the last ${windowDays} days.`
+                : `Selección de vacantes destacadas o con bandas salariales superiores a 45.000€ publicadas en los últimos ${windowDays} días.`}
             </p>
           </div>
         </div>

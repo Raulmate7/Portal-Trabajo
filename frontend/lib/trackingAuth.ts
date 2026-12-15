@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import { resolveDomainSecret } from './secrets';
+import { execLocalRedisCommands } from './redis';
 
 export interface TrackingPayload {
   email: string;
@@ -7,14 +9,49 @@ export interface TrackingPayload {
   exp?: number;
 }
 
+const MAX_LOCAL_DEDUP_SIZE = 2000;
+const localTrackingDedup = new Map<string, number>();
+
+export async function isDuplicateTrackingEvent(
+  prefix: string,
+  dedupKey: string,
+  ttlSeconds = 30
+): Promise<boolean> {
+  const keyHash = crypto.createHash('sha1').update(`${prefix}:${dedupKey}`).digest('hex').slice(0, 24);
+  const redisKey = `track_dedup:${prefix}:${keyHash}`;
+  const redisUrl = (process.env.REDIS_URL || '').trim();
+  if (redisUrl) {
+    try {
+      const [res] = await execLocalRedisCommands(redisUrl, [
+        ['SET', redisKey, '1', 'EX', String(Math.max(1, Math.floor(ttlSeconds))), 'NX'],
+      ]);
+      if (res === null) return true;
+      if (res === 'OK') return false;
+    } catch {
+      // Fallback local si Redis no está disponible
+    }
+  }
+
+  const now = Date.now();
+  if (localTrackingDedup.size > MAX_LOCAL_DEDUP_SIZE) {
+    for (const [k, exp] of localTrackingDedup.entries()) {
+      if (now >= exp) localTrackingDedup.delete(k);
+    }
+  }
+  const existingExp = localTrackingDedup.get(redisKey);
+  if (existingExp && now < existingExp) {
+    return true;
+  }
+  localTrackingDedup.set(redisKey, now + ttlSeconds * 1000);
+  return false;
+}
+
 function getTrackingSecret(): string | null {
-  // SEC-2026-019: en producción solo TRACKING_HMAC_SECRET dedicado
-  const secret =
-    process.env.TRACKING_HMAC_SECRET ||
-    (process.env.NODE_ENV === 'production'
-      ? undefined
-      : process.env.UNSUBSCRIBE_SECRET || process.env.CRON_SECRET);
-  return secret && secret.trim() !== '' ? secret : null;
+  try {
+    return resolveDomainSecret('tracking-hmac', ['TRACKING_HMAC_SECRET'], { minLength: 32 });
+  } catch {
+    return null;
+  }
 }
 
 function timingSafeHexEqual(a: string, b: string): boolean {
@@ -61,7 +98,11 @@ function verifyWithSecret(token: string, secret: string): TrackingPayload | null
       if (!parsed || typeof parsed.e !== 'string' || typeof parsed.c !== 'string') {
         return null;
       }
-      if (typeof parsed.exp === 'number' && parsed.exp > 0 && Math.floor(Date.now() / 1000) > parsed.exp) {
+      // M09-027: Exigir exp explícita y no caducada en tokens cifrados v2
+      if (typeof parsed.exp !== 'number' || !Number.isFinite(parsed.exp) || parsed.exp <= 0) {
+        return null;
+      }
+      if (Math.floor(Date.now() / 1000) > parsed.exp) {
         return null;
       }
       return {

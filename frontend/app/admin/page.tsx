@@ -6,6 +6,7 @@ import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import AdminLoginForm from './AdminLoginForm';
 import AdminLogoutButton from './AdminLogoutButton';
 import PendingJobsModeration, { PendingJobItem } from './PendingJobsModeration';
+import AdminTrustedDevicesCard from './AdminTrustedDevicesCard';
 
 export const metadata = {
   title: 'Panel de Administración',
@@ -78,7 +79,7 @@ export default async function AdminPage() {
     totalPendingCount = parseInt(pendingCountRes.rows[0]?.count || '0', 10);
 
     const pendingRes = await client.query(
-      `SELECT id, title, company, location, salary, url_source, description_snippet, created_at
+      `SELECT id, title, company, location, salary, category, moderation_status, moderation_notes, url_source, description_snippet, created_at
        FROM jobs
        WHERE moderation_status IN ('pending_ai', 'flagged_ai')
        ORDER BY created_at DESC
@@ -90,6 +91,9 @@ export default async function AdminPage() {
       company: String(row.company || ''),
       location: row.location ? String(row.location) : null,
       salary: row.salary ? String(row.salary) : null,
+      category: row.category ? String(row.category) : null,
+      moderation_status: row.moderation_status ? String(row.moderation_status) : null,
+      moderation_notes: row.moderation_notes ? String(row.moderation_notes) : null,
       url_source: row.url_source ? String(row.url_source) : null,
       description_snippet: row.description_snippet ? String(row.description_snippet) : null,
       created_at: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
@@ -185,6 +189,9 @@ export default async function AdminPage() {
 
         {/* Moderación de ofertas pendientes */}
         <PendingJobsModeration initialJobs={pendingJobs} initialTotal={totalPendingCount} />
+
+        {/* Dispositivos confiables y auditoría */}
+        <AdminTrustedDevicesCard />
 
         {/* Tablas de Detalles */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">

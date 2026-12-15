@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
-import { sendSafeGAEvent as sendGAEvent } from '@/lib/analytics';
+import { sendSafeGAEvent as sendGAEvent, trackPortalMetric } from '@/lib/analytics';
 import {
   getAmazonBookUrl,
   getCourseraUrl,
@@ -10,6 +10,28 @@ import {
   getLinkedinLearningUrl,
   getUdemyUrl,
 } from '@/lib/affiliates';
+
+interface DirectDisplaySponsor {
+  id: number;
+  companyName: string;
+  headline: string;
+  description: string;
+  ctaText: string;
+  targetUrl: string;
+  slotType: string;
+}
+
+let cachedDirectSponsorsPromise: Promise<DirectDisplaySponsor[]> | null = null;
+function fetchActiveDirectSponsors(): Promise<DirectDisplaySponsor[]> {
+  if (typeof window === 'undefined') return Promise.resolve([]);
+  if (!cachedDirectSponsorsPromise) {
+    cachedDirectSponsorsPromise = fetch('/api/ads/active-sponsors', { cache: 'default' })
+      .then((r) => (r.ok ? r.json() : { sponsors: [] }))
+      .then((d) => (Array.isArray(d?.sponsors) ? d.sponsors : []))
+      .catch(() => []);
+  }
+  return cachedDirectSponsorsPromise;
+}
 
 // ─── Singleton de actividad del usuario ──────────────────────────────────────
 // En lugar de registrar 5 event listeners por cada instancia de AdBanner,
@@ -72,7 +94,7 @@ const ADS = [
     title: 'Domina las tecnologías más demandadas',
     desc: 'Cursos de programación con certificado. Aprende a tu ritmo.',
     cta: 'Ver Cursos →',
-    href: getUdemyUrl('https://www.udemy.com/course/the-web-developer-bootcamp/', 'bootcamp'),
+    href: getUdemyUrl('https://www.udemy.com/course/the-web-developer-bootcamp/', 'bootcamp', 'adbanner-bootcamp'),
   },
   {
     id: 'fullstack',
@@ -80,7 +102,7 @@ const ADS = [
     title: 'Conviértete en Fullstack Developer',
     desc: 'React, Node.js, bases de datos y despliegue. Todo en un curso.',
     cta: 'Empezar ahora →',
-    href: getUdemyUrl('https://www.udemy.com/course/the-complete-web-development-bootcamp/', 'fullstack'),
+    href: getUdemyUrl('https://www.udemy.com/course/the-complete-web-development-bootcamp/', 'fullstack', 'adbanner-fullstack'),
   },
   {
     id: 'data',
@@ -88,7 +110,7 @@ const ADS = [
     title: 'Aprende Data Science y Machine Learning',
     desc: 'El perfil más demandado de 2026. Python, SQL y más.',
     cta: 'Ver formación →',
-    href: getUdemyUrl('https://www.udemy.com/course/complete-python-bootcamp/', 'data'),
+    href: getUdemyUrl('https://www.udemy.com/course/complete-python-bootcamp/', 'data', 'adbanner-data'),
   },
   {
     id: 'cloud-cert',
@@ -140,16 +162,28 @@ const ADS = [
   },
 ];
 
-// Helper para construir URLs de afiliados con parámetros UTM para análisis de conversión
+// M03-042: Inyecta UTM dentro de ulp= cuando la URL es un wrapper de afiliados
 const getUtmUrl = (url: string, id: string, variant: string): string => {
   try {
     const parsedUrl = new URL(url);
+    const innerUlp = parsedUrl.searchParams.get('ulp');
+    if (innerUlp) {
+      try {
+        const inner = new URL(innerUlp);
+        inner.searchParams.set('utm_source', 'portalempleoit');
+        inner.searchParams.set('utm_medium', 'banner');
+        inner.searchParams.set('utm_campaign', id);
+        inner.searchParams.set('utm_content', variant);
+        parsedUrl.searchParams.set('ulp', inner.toString());
+        return parsedUrl.toString();
+      } catch {}
+    }
     parsedUrl.searchParams.set('utm_source', 'portalempleoit');
     parsedUrl.searchParams.set('utm_medium', 'banner');
     parsedUrl.searchParams.set('utm_campaign', id);
     parsedUrl.searchParams.set('utm_content', variant);
     return parsedUrl.toString();
-  } catch (e) {
+  } catch {
     const separator = url.includes('?') ? '&' : '?';
     return `${url}${separator}utm_source=portalempleoit&utm_medium=banner&utm_campaign=${id}&utm_content=${variant}`;
   }
@@ -241,15 +275,48 @@ export default function AdBanner({
   const [bookIndex, setBookIndex] = useState(0);
 
   const [hourAdIndex, setHourAdIndex] = useState(0);
+  const [directSponsor, setDirectSponsor] = useState<DirectDisplaySponsor | null>(null);
+  const sponsorImpressionTracked = useRef(false);
 
   useEffect(() => {
     setHourAdIndex(new Date().getHours() % ADS.length);
   }, []);
+
+  // M03-047: Prioridad 1 a patrocinadores Display directos activos (inmune a ad-blockers)
+  useEffect(() => {
+    let active = true;
+    fetchActiveDirectSponsors().then((sponsors) => {
+      if (!active || sponsors.length === 0) return;
+      const matching = sponsors.filter(
+        (s) =>
+          s.slotType === 'all' ||
+          s.slotType === variant ||
+          (variant === 'infeed' && s.slotType === 'inline')
+      );
+      const pool = matching.length > 0 ? matching : [];
+      if (pool.length > 0) {
+        const chosen = pool[new Date().getMinutes() % pool.length];
+        setDirectSponsor(chosen);
+        if (!sponsorImpressionTracked.current) {
+          sponsorImpressionTracked.current = true;
+          trackPortalMetric({
+            eventType: 'cta_click',
+            entitySlug: `sponsor_impression:${chosen.id}`,
+          });
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [variant]);
   
   const insRef = useRef<HTMLModElement>(null);
   const initializedRef = useRef(false);
   const refreshCountRef = useRef(0);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const adTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const mutationObserverRef = useRef<MutationObserver | null>(null);
 
   // Refs de métricas de visibilidad
   const adViewedTracked = useRef(false);
@@ -283,11 +350,9 @@ export default function AdBanner({
   }, [variant, adSlot]);
 
   useEffect(() => {
-    if (!shouldTryAdsense || adError) return;
+    if (directSponsor || !shouldTryAdsense || adError) return;
 
-    let timer: NodeJS.Timeout;
-    let observer: MutationObserver;
-    let intersectionObserver: IntersectionObserver;
+    let intersectionObserver: IntersectionObserver | undefined;
 
     try {
       const initializeAd = () => {
@@ -300,9 +365,18 @@ export default function AdBanner({
           }
         }
 
-        // MutationObserver para detectar status
+        // M03-045: Limpiar observers y timers previos antes de registrar nuevos
+        if (mutationObserverRef.current) {
+          mutationObserverRef.current.disconnect();
+          mutationObserverRef.current = null;
+        }
+        if (adTimeoutRef.current) {
+          clearTimeout(adTimeoutRef.current);
+          adTimeoutRef.current = null;
+        }
+
         if (insRef.current) {
-          observer = new MutationObserver((mutations) => {
+          const observer = new MutationObserver((mutations) => {
             mutations.forEach((mutation) => {
               if (mutation.type === 'attributes' && mutation.attributeName === 'data-ad-status') {
                 const status = insRef.current?.getAttribute('data-ad-status');
@@ -316,10 +390,10 @@ export default function AdBanner({
             });
           });
           observer.observe(insRef.current, { attributes: true });
+          mutationObserverRef.current = observer;
         }
 
-        // Timeout fallback
-        timer = setTimeout(() => {
+        adTimeoutRef.current = setTimeout(() => {
           if (insRef.current) {
             const hasIframe = insRef.current.getElementsByTagName('iframe').length > 0;
             const status = insRef.current.getAttribute('data-ad-status');
@@ -404,14 +478,20 @@ export default function AdBanner({
     }
 
     return () => {
-      if (timer) clearTimeout(timer);
-      if (observer) observer.disconnect();
+      if (adTimeoutRef.current) {
+        clearTimeout(adTimeoutRef.current);
+        adTimeoutRef.current = null;
+      }
+      if (mutationObserverRef.current) {
+        mutationObserverRef.current.disconnect();
+        mutationObserverRef.current = null;
+      }
       if (intersectionObserver) intersectionObserver.disconnect();
       if (viewTimer1s.current) clearTimeout(viewTimer1s.current);
       if (viewTimer5s.current) clearTimeout(viewTimer5s.current);
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [shouldTryAdsense, adError, refreshKey, trackViewability, enableRefresh]);
+  }, [directSponsor, shouldTryAdsense, adError, refreshKey, trackViewability, enableRefresh]);
 
   const pathname = usePathname() || '';
 
@@ -485,7 +565,7 @@ export default function AdBanner({
       title: 'Node.js: Backend de Cero a Experto',
       desc: 'Crea APIs robustas, autenticación y despliegue real en producción.',
       cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/node-de-cero-a-master/', 'node-backend'),
+      href: getUdemyUrl('https://www.udemy.com/course/node-de-cero-a-master/', 'node-backend', 'adbanner-node'),
     },
     'python': {
       id: 'python-bootcamp',
@@ -493,7 +573,7 @@ export default function AdBanner({
       title: 'Masterclass Completa de Python',
       desc: 'Aprende programación, análisis de datos y machine learning con Python.',
       cta: 'Empezar →',
-      href: getUdemyUrl('https://www.udemy.com/course/complete-python-bootcamp/', 'python-bootcamp'),
+      href: getUdemyUrl('https://www.udemy.com/course/complete-python-bootcamp/', 'python-bootcamp', 'adbanner-python'),
     },
     'java': {
       id: 'java-master',
@@ -501,7 +581,7 @@ export default function AdBanner({
       title: 'Java Master Class & Spring Boot',
       desc: 'El lenguaje corporativo más cotizado. De cero a arquitecto de software.',
       cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/java-the-complete-reference/', 'java-master'),
+      href: getUdemyUrl('https://www.udemy.com/course/java-the-complete-reference/', 'java-master', 'adbanner-java'),
     },
     'typescript': {
       id: 'typescript-master',
@@ -509,7 +589,7 @@ export default function AdBanner({
       title: 'TypeScript: Guía Completa de Programación',
       desc: 'Domina tipos, genéricos, clases y diseño de tipos seguros en frontend y backend.',
       cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/understanding-typescript/', 'typescript-master'),
+      href: getUdemyUrl('https://www.udemy.com/course/understanding-typescript/', 'typescript-master', 'adbanner-typescript'),
     },
     'aws': {
       id: 'aws-cert',
@@ -525,7 +605,7 @@ export default function AdBanner({
       title: 'Docker y Kubernetes de Cero a Héroe',
       desc: 'Automatiza, escala y administra contenedores en producción.',
       cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/docker-and-kubernetes-the-complete-guide/', 'docker-k8s'),
+      href: getUdemyUrl('https://www.udemy.com/course/docker-and-kubernetes-the-complete-guide/', 'docker-k8s', 'adbanner-docker-k8s'),
     },
     'rust': {
       id: 'rust-lang',
@@ -533,7 +613,7 @@ export default function AdBanner({
       title: 'Rust Programming: The Complete Guide',
       desc: 'Domina la gestión de memoria sin recolector y concurrencia segura en Rust.',
       cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/rust-programming/', 'rust-lang'),
+      href: getUdemyUrl('https://www.udemy.com/course/rust-programming/', 'rust-lang', 'adbanner-rust'),
     },
     'go': {
       id: 'go-lang',
@@ -541,7 +621,7 @@ export default function AdBanner({
       title: 'Desarrollo Backend con Go (Golang)',
       desc: 'Aprende el lenguaje de Google para crear microservicios ultrarrápidos.',
       cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/go-the-complete-developers-guide/', 'go-lang'),
+      href: getUdemyUrl('https://www.udemy.com/course/go-the-complete-developers-guide/', 'go-lang', 'adbanner-go'),
     },
     'php': {
       id: 'php-laravel',
@@ -549,7 +629,7 @@ export default function AdBanner({
       title: 'PHP con Laravel de Principiante a Master',
       desc: 'Crea aplicaciones dinámicas robustas y seguras usando el framework Laravel.',
       cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/php-with-laravel-for-beginners/', 'php-laravel'),
+      href: getUdemyUrl('https://www.udemy.com/course/php-with-laravel-for-beginners/', 'php-laravel', 'adbanner-php'),
     }
   };
 
@@ -559,6 +639,38 @@ export default function AdBanner({
       ad = techAd;
       break;
     }
+  }
+
+  // Prioridad 1 (M03-047): Patrocinador Display Directo nativo (79€/mes) sin ad-blockers
+  if (directSponsor) {
+    const sponsorHref = getUtmUrl(directSponsor.targetUrl, `sponsor_${directSponsor.id}`, variant);
+    const onSponsorClick = () => {
+      trackPortalMetric({ eventType: 'cta_click', entitySlug: `sponsor_click:${directSponsor.id}` });
+      sendGAEvent({ event: 'click_affiliate', value: `sponsor_${directSponsor.id}` });
+    };
+    return (
+      <div className="relative overflow-hidden ui-card ui-card-interactive rounded-xl border-[var(--border-accent)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--accent-primary)]" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 mb-1">
+            <span className="font-mono text-[13px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--border-accent)]">
+              Patrocinado · {directSponsor.companyName}
+            </span>
+          </div>
+          <h4 className="font-semibold text-[var(--text-primary)] text-sm sm:text-[15px] leading-snug">{directSponsor.headline}</h4>
+          <p className="text-[var(--text-secondary)] text-[13px] mt-0.5 line-clamp-2">{directSponsor.description}</p>
+        </div>
+        <a
+          href={sponsorHref}
+          target="_blank"
+          rel="noopener noreferrer sponsored"
+          className="ui-btn-press shrink-0 px-4 min-h-[44px] inline-flex items-center justify-center text-[13px] font-medium rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors text-center"
+          onClick={onSponsorClick}
+        >
+          {directSponsor.ctaText}
+        </a>
+      </div>
+    );
   }
 
   // Si no está configurada la variable de entorno o hay un error de carga, usar integración editorial nativa
@@ -588,7 +700,10 @@ export default function AdBanner({
             target="_blank"
             rel="noopener noreferrer sponsored"
             className="ui-card ui-card-interactive flex items-center justify-between w-full h-[60px] px-4 rounded-xl text-[13px] font-medium overflow-hidden relative"
-            onClick={() => sendGAEvent({ event: 'click_affiliate', value: ad.id })}
+            onClick={() => {
+              trackPortalMetric({ eventType: 'cta_click', entitySlug: `affiliate:banner:${ad.id}`.slice(0, 180) });
+              sendGAEvent({ event: 'click_affiliate', value: ad.id });
+            }}
           >
             <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />
             <span className="truncate mr-3 font-medium text-[var(--text-primary)]">
@@ -618,7 +733,10 @@ export default function AdBanner({
             target="_blank"
             rel="noopener noreferrer sponsored"
             className="ui-btn-press shrink-0 px-4 min-h-[44px] inline-flex items-center justify-center text-[13px] font-medium rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors text-center"
-            onClick={() => sendGAEvent({ event: 'click_affiliate', value: ad.id })}
+            onClick={() => {
+              trackPortalMetric({ eventType: 'cta_click', entitySlug: `affiliate:banner:${ad.id}`.slice(0, 180) });
+              sendGAEvent({ event: 'click_affiliate', value: ad.id });
+            }}
           >
             {ad.cta}
           </a>
@@ -647,7 +765,10 @@ export default function AdBanner({
                   target="_blank"
                   rel="noopener noreferrer sponsored"
                   className="ui-btn-press flex items-center justify-center w-full text-center px-3.5 min-h-[44px] text-[13px] font-medium rounded-lg bg-[var(--bg-surface)] hover:border-[var(--border-accent)] border border-[var(--border-subtle)] text-[var(--text-primary)] transition-colors"
-                  onClick={() => sendGAEvent({ event: 'click_affiliate', value: adItem.id })}
+                  onClick={() => {
+                    trackPortalMetric({ eventType: 'cta_click', entitySlug: `affiliate:banner:${adItem.id}`.slice(0, 180) });
+                    sendGAEvent({ event: 'click_affiliate', value: adItem.id });
+                  }}
                 >
                   {adItem.cta}
                 </a>
@@ -706,7 +827,10 @@ export default function AdBanner({
               target="_blank"
               rel="noopener noreferrer sponsored"
               className="ui-btn-press inline-flex items-center gap-1.5 px-4 min-h-[44px] rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-medium transition-colors"
-              onClick={() => sendGAEvent({ event: 'click_affiliate', value: ad.id })}
+              onClick={() => {
+              trackPortalMetric({ eventType: 'cta_click', entitySlug: `affiliate:banner:${ad.id}`.slice(0, 180) });
+              sendGAEvent({ event: 'click_affiliate', value: ad.id });
+            }}
             >
               {ad.cta}
             </a>
@@ -824,7 +948,7 @@ export default function AdBanner({
     );
   }
 
-  // Renderizado del formato Leaderboard de AdSense
+  // Renderizado del formato Leaderboard de AdSense (M03-045: responsivo sin overflow <768px)
   if (variant === 'leaderboard') {
     return (
       <div className="w-full overflow-hidden ui-card rounded-xl p-4 flex flex-col items-center">
@@ -843,17 +967,18 @@ export default function AdBanner({
           <ins
             key={refreshKey}
             ref={insRef}
-            className="adsbygoogle relative z-10"
+            className="adsbygoogle relative z-10 w-full max-w-[728px]"
             style={{
-              display: 'inline-block',
-              width: '728px',
-              height: '90px',
+              display: 'block',
+              width: '100%',
+              maxWidth: '728px',
+              minHeight: '90px',
               textAlign: 'center'
             }}
             data-ad-client={adsenseClientId}
             data-ad-slot={adSlot}
             data-ad-format="horizontal"
-            data-full-width-responsive="false"
+            data-full-width-responsive="true"
           />
         </div>
       </div>

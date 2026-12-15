@@ -2,40 +2,55 @@ import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
 import SalariosCalculator from '@/components/SalariosCalculator';
 import Breadcrumbs from '@/components/Breadcrumbs';
-import { calculateSalaryStats } from '@/lib/salarios';
+import { calculateSalaryStats, getPrecomputedTechSalaryMap } from '@/lib/salarios';
 import { Metadata } from 'next';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
-
-export const metadata: Metadata = {
-  title: 'Calculadora de Salarios IT en España [2026]',
-  description: 'Descubre cuánto cobra un desarrollador o profesional de tecnología en España. Salarios reales de React, Python, Java, Node.js, DevOps y más por ciudad y experiencia.',
-  alternates: {
-    canonical: `${BASE_URL}/salarios`,
-  },
-  openGraph: {
-    title: 'Calculadora de Salarios IT — ¿Cuánto cobran los programadores en España?',
-    description: 'Datos reales de salarios tech en España: React, Python, Java, Cloud y más. Filtra por tecnología, ciudad y experiencia.',
-    url: `${BASE_URL}/salarios`,
-    images: [
-      {
-        url: `${BASE_URL}/salarios/opengraph-image`,
-        width: 1200,
-        height: 630,
-        alt: 'Calculadora de Salarios IT en España',
-      },
-    ],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Calculadora de Salarios IT en España [2026]',
-    description: 'Descubre cuánto cobra un programador en España.',
-    images: [`${BASE_URL}/salarios/opengraph-image`],
-  },
-};
 
 type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
+
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const sp = await searchParams;
+  const tech = typeof sp.tech === 'string' ? sp.tech.trim() : '';
+  const location = typeof sp.location === 'string' ? sp.location.trim() : '';
+  const experience = typeof sp.experience === 'string' ? sp.experience.trim() : '';
+  const pct = typeof sp.pct === 'string' ? sp.pct.trim() : '';
+  const hasFilter = Boolean(tech || location || experience || pct);
+  const ogQs = new URLSearchParams();
+  if (tech) ogQs.set('tech', tech);
+  if (location) ogQs.set('location', location);
+  if (experience) ogQs.set('experience', experience);
+  if (pct) ogQs.set('pct', pct);
+  const ogImageUrl = hasFilter ? `${BASE_URL}/api/og/salarios?${ogQs.toString()}` : `${BASE_URL}/salarios/opengraph-image`;
+
+  return {
+    title: 'Calculadora de Salarios IT en España [2026]',
+    description: 'Descubre cuánto cobra un desarrollador o profesional de tecnología en España. Salarios reales de React, Python, Java, Node.js, DevOps y más por ciudad y experiencia.',
+    alternates: {
+      canonical: `${BASE_URL}/salarios`,
+    },
+    openGraph: {
+      title: 'Calculadora de Salarios IT — ¿Cuánto cobran los programadores en España?',
+      description: 'Datos reales de salarios tech en España: React, Python, Java, Cloud y más. Filtra por tecnología, ciudad y experiencia.',
+      url: `${BASE_URL}/salarios`,
+      images: [
+        {
+          url: ogImageUrl,
+          width: 1200,
+          height: 630,
+          alt: 'Calculadora de Salarios IT en España',
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: 'Calculadora de Salarios IT en España [2026]',
+      description: 'Descubre cuánto cobra un programador en España.',
+      images: [ogImageUrl],
+    },
+  };
+}
 
 const formatTableEur = (val: number | null | undefined, fallback: number, count?: number) => {
   if (val && (!count || count >= 3)) {
@@ -59,7 +74,9 @@ export default async function SalariosPage({ searchParams }: Props) {
     experience
   };
 
-  // Carga paralela de salarios por tecnología para la tabla comparativa
+  // M05-004: Leer la tabla comparativa desde seo_category_metrics en 1 sola query y caer a calculateSalaryStats solo para ausentes
+  const TABLE_TECHS = ['react', 'node', 'python', 'java', 'typescript', 'docker', 'php', 'sql'] as const;
+  const cachedMetricsMap = await getPrecomputedTechSalaryMap([...TABLE_TECHS]);
   const [
     reactStats,
     nodeStats,
@@ -69,16 +86,11 @@ export default async function SalariosPage({ searchParams }: Props) {
     devopsStats,
     phpStats,
     sqlStats
-  ] = await Promise.all([
-    calculateSalaryStats('react', '', ''),
-    calculateSalaryStats('node', '', ''),
-    calculateSalaryStats('python', '', ''),
-    calculateSalaryStats('java', '', ''),
-    calculateSalaryStats('typescript', '', ''),
-    calculateSalaryStats('docker', '', ''),
-    calculateSalaryStats('php', '', ''),
-    calculateSalaryStats('sql', '', '')
-  ]);
+  ] = await Promise.all(
+    TABLE_TECHS.map((slug) =>
+      cachedMetricsMap[slug] ? Promise.resolve(cachedMetricsMap[slug]) : calculateSalaryStats(slug, '', '')
+    )
+  );
 
   const breadcrumbItems = [
     { label: 'Inicio', href: '/' },

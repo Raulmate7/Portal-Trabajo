@@ -2,6 +2,7 @@ export type LedgerProvider = 'stripe' | 'paypal' | 'adsense' | 'affiliate' | 'ma
 export type LedgerProductLine =
   | 'sponsored_job'
   | 'newsletter_sponsor'
+  | 'display_sponsor'
   | 'market_report'
   | 'premium_candidate'
   | 'adsense'
@@ -15,6 +16,8 @@ export function mapStripeMetadataToProductLine(rawType: string | null | undefine
       return 'sponsored_job';
     case 'newsletter_sponsor':
       return 'newsletter_sponsor';
+    case 'display_sponsor':
+      return 'display_sponsor';
     case 'market_report':
       return 'market_report';
     case 'premium_candidate':

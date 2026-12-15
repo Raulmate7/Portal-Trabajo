@@ -2,10 +2,12 @@ import pool from '@/lib/db';
 import Link from 'next/link';
 import { Metadata } from 'next';
 import { getBlogPosts } from '@/lib/blog';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { BASE_URL } from '@/lib/constants';
 import { slugify } from '@/lib/slug';
+import { getIndexableSectorSlugsSet } from '@/lib/seoInsights';
+import { ACTIVE_MODERATED_JOB_SQL, EXCLUDED_ANONYMOUS_COMPANIES_SQL } from '@/lib/jobFiltersSql';
 
-export const revalidate = 3600; // Cache cache for 1 hour
+export const revalidate = 3600; // Cache for 1 hour
 
 export const metadata: Metadata = {
   title: 'Mapa del Sitio HTML - Directorio de Empleo IT',
@@ -47,15 +49,49 @@ const POPULAR_TECHS = [
   { name: 'Swift', slug: 'swift' }
 ];
 
+const CITY_HUBS = [
+  { name: 'Empleo IT en Madrid', href: '/trabajo-madrid' },
+  { name: 'Empleo IT en Barcelona', href: '/trabajo-barcelona' },
+  { name: 'Empleo IT en Valencia', href: '/trabajo-valencia' },
+  { name: 'Empleo IT en Málaga', href: '/trabajo-malaga' },
+  { name: 'Empleo IT en Sevilla', href: '/trabajo-sevilla' },
+  { name: 'Empleo IT en Bilbao', href: '/trabajo-bilbao' },
+  { name: 'Empleo IT en Zaragoza', href: '/trabajo-zaragoza' },
+  { name: 'Trabajo Remoto IT España', href: '/trabajo-remoto' },
+  { name: 'Ofertas Remotas Internacionales', href: '/empleo-remoto' },
+];
+
+const RESOURCES_AND_TOOLS = [
+  { name: 'Guía de Salarios IT 2026', href: '/recursos/guia-salarios-it' },
+  { name: 'Guía de Entrevistas Técnicas', href: '/recursos/guia-entrevistas' },
+  { name: 'Plantillas de CV Tech', href: '/recursos/plantillas-cv' },
+  { name: 'Guía de Portfolio para Devs', href: '/recursos/portfolio' },
+  { name: 'Primer Empleo IT / Junior', href: '/primer-empleo-it' },
+  { name: 'Trabajo Freelance IT', href: '/trabajo-freelance-it' },
+  { name: 'Prácticas en Informática', href: '/practicas-informatica' },
+  { name: 'Ranking de Empresas IT', href: '/ranking-empresas-it' },
+  { name: 'Tendencias del Mercado IT', href: '/tendencias' },
+  { name: 'Eventos y Congresos IT', href: '/eventos-it' },
+  { name: 'Noticias Tech', href: '/noticias' },
+  { name: 'Preguntas Frecuentes (FAQ)', href: '/faq' },
+];
+
+const REGIONAL_AND_LANG_HUBS = [
+  { name: 'Feina Tech a Barcelona (Català)', href: '/ca/trabajo-barcelona' },
+  { name: 'Teknologia Lana Bilbon (Euskara)', href: '/eu/trabajo-bilbao' },
+  { name: 'IT & Tech Jobs in Spain (English)', href: '/en' },
+];
+
 const PAGES_LEGAL = [
   { name: 'Inicio / Buscador', href: '/' },
   { name: 'Calculadora de Salarios IT', href: '/salarios' },
   { name: 'Directorio de Empresas', href: '/empresas' },
   { name: 'Blog de Consejos Profesionales', href: '/blog' },
-  // { name: 'Talento Premium', href: '/talento-premium' },
   { name: 'Publicar Oferta de Empleo', href: '/publicar-oferta' },
+  { name: 'Sobre Nosotros', href: '/sobre-nosotros' },
   { name: 'Aviso Legal', href: '/aviso-legal' },
-  { name: 'Política de Privacidad', href: '/privacy' }
+  { name: 'Política de Privacidad', href: '/privacy' },
+  { name: 'Política Editorial y Fuentes', href: '/politica-editorial' },
 ];
 
 async function getTopCompanies() {
@@ -64,10 +100,8 @@ async function getTopCompanies() {
     const res = await client.query(`
       SELECT company, COUNT(*) as count 
       FROM jobs 
-      WHERE is_active = TRUE
-        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
-        AND company IS NOT NULL
-        AND LOWER(TRIM(company)) NOT IN ('desconocida', 'startup', 'confidencial', 'confidential', 'n/a', 'unknown', 'empresa', '')
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
+        AND ${EXCLUDED_ANONYMOUS_COMPANIES_SQL}
       GROUP BY company 
       ORDER BY count DESC 
       LIMIT 20
@@ -85,22 +119,34 @@ async function getTopCompanies() {
 }
 
 export default async function SitemapPage() {
-  const [blogPosts, topCompanies] = await Promise.all([
+  const [blogPosts, topCompanies, indexableSlugs] = await Promise.all([
     getBlogPosts(),
-    getTopCompanies()
+    getTopCompanies(),
+    getIndexableSectorSlugsSet(POPULAR_TECHS.map((t) => t.slug)),
   ]);
 
+  const visibleTechs = indexableSlugs !== null
+    ? POPULAR_TECHS.filter((t) => indexableSlugs.has(t.slug))
+    : POPULAR_TECHS;
+
+  const editorialGuides = blogPosts.filter(
+    (post) => post.postType !== 'news' && !post.slug.startsWith('tendencias-')
+  );
+  const newsPosts = blogPosts.filter(
+    (post) => post.postType === 'news' || post.slug.startsWith('tendencias-')
+  );
+
   return (
-    <main className="min-h-screen bg-gray-50 py-12 px-4 md:px-8">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-12 px-4 md:px-8">
       <div className="max-w-6xl mx-auto">
         
         {/* Encabezado */}
         <div className="mb-10 text-center md:text-left">
-          <h1 id="sitemap-title" className="text-4xl font-extrabold text-gray-900 tracking-tight mb-3">
+          <h1 id="sitemap-title" className="text-4xl font-extrabold text-[var(--text-primary)] tracking-tight mb-3">
             Mapa del Sitio
           </h1>
-          <p className="text-gray-600 text-lg max-w-2xl leading-relaxed m-0">
-            Navega de forma rápida y estructurada por todas las secciones, ofertas de empleo por tecnología, guías profesionales y empresas tecnológicas de nuestro portal.
+          <p className="text-[var(--text-secondary)] text-lg max-w-2xl leading-relaxed m-0">
+            Navega de forma rápida y estructurada por todas las secciones, ofertas de empleo por tecnología, ciudades, guías profesionales y empresas tecnológicas de nuestro portal.
           </p>
         </div>
 
@@ -108,8 +154,8 @@ export default async function SitemapPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 items-stretch">
           
           {/* Columna 1: Ofertas y Sectores */}
-          <section id="sitemap-sectors-techs" className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex flex-col">
-            <h2 className="text-lg font-bold text-gray-900 mb-4 pb-2 border-b border-gray-100 flex items-center gap-2">
+          <section id="sitemap-sectors-techs" className="ledger-card p-6 flex flex-col">
+            <h2 className="text-lg font-medium text-[var(--text-primary)] mb-4 pb-2 border-b border-[var(--border-subtle)] flex items-center gap-2">
               Sectores y Tecnologías
             </h2>
             <div className="space-y-6 flex-grow">
@@ -129,9 +175,9 @@ export default async function SitemapPage() {
                 </ul>
               </div>
               <div>
-                <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-[0.04em] mb-2.5">Tecnologías Populares</h3>
+                <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-[0.04em] mb-2.5">Tecnologías Activas</h3>
                 <ul className="space-y-2 max-h-[350px] overflow-y-auto pr-2 custom-scrollbar">
-                  {POPULAR_TECHS.map((tech) => (
+                  {visibleTechs.map((tech) => (
                     <li key={tech.slug}>
                       <Link 
                         href={`/trabajos/${tech.slug}`} 
@@ -146,24 +192,47 @@ export default async function SitemapPage() {
             </div>
           </section>
 
-          {/* Columna 2: Guías del Blog */}
+          {/* Columna 2: Guías del Blog y Noticias */}
           <section id="sitemap-blog" className="ledger-card p-6 flex flex-col">
             <h2 className="text-lg font-medium text-[var(--text-primary)] mb-4 pb-2 border-b border-[var(--border-subtle)]">
-              Consejos y Guías (Blog)
+              Guías y Noticias
             </h2>
-            <ul className="space-y-3 flex-grow overflow-y-auto pr-2 max-h-[500px] custom-scrollbar">
-              {blogPosts.map((post) => (
-                <li key={post.slug} className="flex items-start gap-2">
-                  <span className="text-[var(--accent-primary)] mt-1">•</span>
-                  <Link 
-                    href={`/blog/${post.slug}`} 
-                    className="text-[14px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:underline transition-colors leading-relaxed"
-                  >
-                    {post.title}
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <div className="space-y-5 flex-grow overflow-y-auto pr-2 max-h-[540px] custom-scrollbar">
+              <div>
+                <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-[0.04em] mb-2">Blog Técnico</h3>
+                <ul className="space-y-2.5">
+                  {editorialGuides.map((post) => (
+                    <li key={post.slug} className="flex items-start gap-2">
+                      <span className="text-[var(--accent-primary)] mt-1">•</span>
+                      <Link 
+                        href={`/blog/${post.slug}`} 
+                        className="text-[14px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:underline transition-colors leading-relaxed"
+                      >
+                        {post.title}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              {newsPosts.length > 0 && (
+                <div className="pt-3 border-t border-[var(--border-subtle)]">
+                  <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-[0.04em] mb-2">Noticias y Tendencias</h3>
+                  <ul className="space-y-2.5">
+                    {newsPosts.map((post) => (
+                      <li key={post.slug} className="flex items-start gap-2">
+                        <span className="text-[var(--accent-primary)] mt-1">•</span>
+                        <Link 
+                          href={`/noticias/${post.slug}`} 
+                          className="text-[14px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:underline transition-colors leading-relaxed"
+                        >
+                          {post.title}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
           </section>
 
           {/* Columna 3: Empresas Principales */}
@@ -189,23 +258,73 @@ export default async function SitemapPage() {
             </ul>
           </section>
 
-          {/* Columna 4: Páginas y Enlaces Legales */}
-          <section id="sitemap-pages-legal" className="ledger-card p-6 flex flex-col">
-            <h2 className="text-lg font-medium text-[var(--text-primary)] mb-4 pb-2 border-b border-[var(--border-subtle)]">
-              Enlaces Corporativos
-            </h2>
-            <ul className="space-y-3 flex-grow">
-              {PAGES_LEGAL.map((page) => (
-                <li key={page.href}>
-                  <Link 
-                    href={page.href} 
-                    className="text-[14px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:underline transition-colors font-medium"
-                  >
-                    {page.name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
+          {/* Columna 4: Hubs Regionales, Recursos y Enlaces Legales */}
+          <section id="sitemap-pages-legal" className="ledger-card p-6 flex flex-col space-y-6">
+            <div>
+              <h2 className="text-lg font-medium text-[var(--text-primary)] mb-3 pb-2 border-b border-[var(--border-subtle)]">
+                Ciudades y Remoto
+              </h2>
+              <ul className="space-y-2">
+                {CITY_HUBS.map((hub) => (
+                  <li key={hub.href}>
+                    <Link
+                      href={hub.href}
+                      className="text-[14px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:underline transition-colors"
+                    >
+                      {hub.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div>
+              <h2 className="text-lg font-medium text-[var(--text-primary)] mb-3 pb-2 border-b border-[var(--border-subtle)]">
+                Recursos y Herramientas
+              </h2>
+              <ul className="space-y-2">
+                {RESOURCES_AND_TOOLS.map((item) => (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      className="text-[14px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:underline transition-colors"
+                    >
+                      {item.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div>
+              <h2 className="text-lg font-medium text-[var(--text-primary)] mb-3 pb-2 border-b border-[var(--border-subtle)]">
+                Idiomas y Corporativo
+              </h2>
+              <ul className="space-y-2 mb-3">
+                {REGIONAL_AND_LANG_HUBS.map((item) => (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      className="text-[14px] text-[var(--accent-primary)] hover:underline font-medium"
+                    >
+                      {item.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              <ul className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
+                {PAGES_LEGAL.map((page) => (
+                  <li key={page.href}>
+                    <Link 
+                      href={page.href} 
+                      className="text-[14px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:underline transition-colors font-medium"
+                    >
+                      {page.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </section>
 
         </div>

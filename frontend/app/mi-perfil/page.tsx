@@ -12,13 +12,18 @@ import {
 import AdBanner from '@/components/AdBanner';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import TurnstileWidget from '@/components/TurnstileWidget';
+import ReferralShareActions from '@/components/ReferralShareActions';
 import { getJobSlug } from '@/lib/slug';
 import { buildAuthHref, isSafeStripeRedirectUrl } from '@/lib/urlSafety';
 import { resetSharedAuthState } from '@/lib/clientAuthState';
+import { syncOneSignalNonPiiTags } from '@/lib/oneSignalTags';
+import { SHARED_TECH_OPTIONS, sanitizeCustomTechKeyword } from '@/lib/techOptions';
 import {
+  ApplicationStatus,
   purgeCandidateBrowserStorage,
   readLocalSavedJobs,
   removeLocalSavedJob,
+  updateLocalSavedJobMeta,
 } from '@/lib/savedJobsStorage';
 
 interface SubscriberData {
@@ -27,6 +32,7 @@ interface SubscriberData {
   location_pref: string;
   frequency: string;
   tech_keywords_json?: string | null;
+  min_salary_pref?: number | null;
 }
 
 interface SavedJob {
@@ -35,24 +41,28 @@ interface SavedJob {
   company: string;
   location: string;
   salary?: string | null;
+  applicationStatus?: ApplicationStatus;
   isExpired?: boolean;
   daysRemaining?: number | null;
 }
 
-const TECH_LIST = [
-  { value: 'react', label: 'React / Frontend' },
-  { value: 'node', label: 'Node.js' },
-  { value: 'python', label: 'Python' },
-  { value: 'java', label: 'Java' },
-  { value: 'aws', label: 'Cloud / DevOps' },
-  { value: 'flutter', label: 'Mobile' },
-  { value: 'angular', label: 'Angular' },
-  { value: 'vue', label: 'Vue.js' },
-  { value: 'php', label: 'PHP / Laravel' },
-  { value: 'go', label: 'Go (Golang)' },
-  { value: 'sql', label: 'SQL / Bases de Datos' },
-  { value: 'csharp', label: 'C# / .NET' },
-];
+interface ActiveSessionInfo {
+  id: string;
+  device: string;
+  createdAt: string | null;
+  expiresAt: string | null;
+  isCurrent: boolean;
+}
+
+const TECH_LIST = SHARED_TECH_OPTIONS;
+const TECH_VALUE_SET = new Set(TECH_LIST.map((t) => t.value));
+const STATUS_LABELS: Record<ApplicationStatus, string> = {
+  saved: 'Guardada',
+  applied: 'Aplicada',
+  interview: 'Entrevista',
+  offer: 'Oferta',
+  rejected: 'Descartada',
+};
 
 function MiPerfilContent() {
   const searchParams = useSearchParams();
@@ -61,6 +71,7 @@ function MiPerfilContent() {
   const emailParam = searchParams.get('email') || '';
   const tokenParam = searchParams.get('token') || '';
   const verifiedParam = searchParams.get('verified');
+  const confirmedParam = searchParams.get('confirmed');
   const lang = searchParams.get('lang') === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
   const queryParam = isEnglish ? '?lang=en' : '';
@@ -77,6 +88,7 @@ function MiPerfilContent() {
 
   // Account & Candidate Data States
   const [loadingData, setLoadingData] = useState(true);
+  const [userUuid, setUserUuid] = useState('');
   const [fullName, setFullName] = useState('');
   const [userRole, setUserRole] = useState<'candidate' | 'company' | 'recruiter'>('candidate');
   const [emailVerified, setEmailVerified] = useState(true);
@@ -87,6 +99,13 @@ function MiPerfilContent() {
   const [subData, setSubData] = useState<SubscriberData | null>(null);
   const [referralCount, setReferralCount] = useState(0);
   const [referralLink, setReferralLink] = useState('');
+  const [checklistDismissed, setChecklistDismissed] = useState(false);
+
+  // Magic Link -> Account Upgrade States (M02-019)
+  const [upgradeName, setUpgradeName] = useState('');
+  const [upgradePassword, setUpgradePassword] = useState('');
+  const [upgradeLoading, setUpgradeLoading] = useState(false);
+  const [upgradeError, setUpgradeError] = useState('');
 
   // Saved Jobs & Streak
   const [savedJobs, setSavedJobs] = useState<SavedJob[]>([]);
@@ -99,23 +118,31 @@ function MiPerfilContent() {
 
   // Alert Preferences States
   const [selectedTechs, setSelectedTechs] = useState<string[]>([]);
+  const [customKeywordInput, setCustomKeywordInput] = useState('');
   const [remoteOnly, setRemoteOnly] = useState(false);
   const [frequency, setFrequency] = useState('weekly');
   const [operator, setOperator] = useState<'OR' | 'AND'>('OR');
+  const [minSalaryPref, setMinSalaryPref] = useState<string>('');
+  const [previewCount, setPreviewCount] = useState<number | null>(null);
   const [saveLoading, setSaveLoading] = useState(false);
   const [profileSaveLoading, setProfileSaveLoading] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState('');
   const [saveError, setSaveError] = useState('');
 
-  // Security / Password / Delete Account States
+  // Security / Password / Delete Account / Active Sessions States (M02-010, M02-013)
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [showCurrPwd, setShowCurrPwd] = useState(false);
+  const [showNewPwd, setShowNewPwd] = useState(false);
+  const [showDeletePwd, setShowDeletePwd] = useState(false);
   const [passwordMsg, setPasswordMsg] = useState('');
   const [passwordErr, setPasswordErr] = useState('');
   const [deletePassword, setDeletePassword] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [activeSessions, setActiveSessions] = useState<ActiveSessionInfo[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
   const [magicTurnstileToken, setMagicTurnstileToken] = useState('');
   const [magicTurnstileReset, setMagicTurnstileReset] = useState(0);
 
@@ -125,7 +152,7 @@ function MiPerfilContent() {
     if (sub.tech_keywords_json) {
       try {
         const parsed = JSON.parse(sub.tech_keywords_json);
-        kws = parsed.keywords || [];
+        kws = parsed.keywords || parsed.techs || [];
         op = parsed.operator || 'OR';
       } catch {
         kws = sub.tech_keywords ? sub.tech_keywords.split(',').map((s: string) => s.trim()) : [];
@@ -133,11 +160,48 @@ function MiPerfilContent() {
     } else if (sub.tech_keywords && sub.tech_keywords !== 'todas') {
       kws = sub.tech_keywords.split(',').map((s: string) => s.trim()).filter(Boolean);
     }
-    setSelectedTechs(kws);
+    setSelectedTechs(kws.filter((k) => k && k !== 'todas'));
     setOperator(op);
     setFrequency(sub.frequency || 'weekly');
     setRemoteOnly((sub.location_pref || '').toLowerCase().includes('remoto'));
+    setMinSalaryPref(sub.min_salary_pref ? String(sub.min_salary_pref) : '');
   };
+
+  useEffect(() => {
+    if (verifiedParam === 'true' && typeof window !== 'undefined') {
+      resetSharedAuthState();
+      const url = new URL(window.location.href);
+      url.searchParams.delete('verified');
+      window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+    }
+  }, [verifiedParam]);
+
+  useEffect(() => {
+    if (!authenticated || (!emailNotificationsEnabled && authMode !== 'magic')) return;
+    if (selectedTechs.length === 0 && !remoteOnly && !minSalaryPref) {
+      setPreviewCount(null);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams({ countOnly: '1', op: operator });
+      if (selectedTechs.length > 0) params.set('techs', selectedTechs.join(','));
+      if (remoteOnly) params.set('remote', '1');
+      if (minSalaryPref) params.set('min_salary', minSalaryPref);
+      fetch(`/api/jobs?${params.toString()}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (active && typeof d?.count === 'number') {
+            setPreviewCount(d.count);
+          }
+        })
+        .catch(() => {});
+    }, 350);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [authenticated, emailNotificationsEnabled, authMode, selectedTechs, remoteOnly, operator, minSalaryPref]);
 
   useEffect(() => {
     let localSaved: SavedJob[] = [];
@@ -197,6 +261,13 @@ function MiPerfilContent() {
         setShowAdminShortcut(Boolean(data?.showAdminShortcut));
         setAuthMode('session');
         setAuthenticated(true);
+        const uuidStr = String(data.user.uuid || '');
+        setUserUuid(uuidStr);
+        try {
+          if (uuidStr && localStorage.getItem(`portal_onboarding_dismissed:${uuidStr}`) === '1') {
+            setChecklistDismissed(true);
+          }
+        } catch {}
         setFullName(data.user.fullName || '');
         setUserRole(data.user.role || 'candidate');
         setEmailVerified(Boolean(data.user.emailVerified));
@@ -205,12 +276,31 @@ function MiPerfilContent() {
         setIsPremium(Boolean(data.user.isPremium));
         setHasBillingPortal(Boolean(data.user.hasBillingPortal));
 
+        fetch('/api/streak', { cache: 'no-store' })
+          .then((sr) => (sr.ok ? sr.json() : null))
+          .then((sd) => {
+            if (typeof sd?.count === 'number' && sd.count > 0) {
+              setStreakCount((prev) => Math.max(prev, sd.count));
+            }
+          })
+          .catch(() => {});
+
+        fetch('/api/auth/sessions', { cache: 'no-store' })
+          .then((sr) => (sr.ok ? sr.json() : null))
+          .then((sd) => {
+            if (sd?.success && Array.isArray(sd.sessions)) {
+              setActiveSessions(sd.sessions);
+            }
+          })
+          .catch(() => {});
+
         const sub: SubscriberData = {
           email: data.user.email,
           tech_keywords: data.preferences?.tech_keywords || '',
           location_pref: data.preferences?.location_pref || 'Remoto/España',
           frequency: data.preferences?.frequency || 'weekly',
           tech_keywords_json: data.preferences?.tech_keywords_json || null,
+          min_salary_pref: data.preferences?.min_salary_pref ?? null,
         };
         setSubData(sub);
         parseTechPrefs(sub);
@@ -242,6 +332,7 @@ function MiPerfilContent() {
                 company: r.company || 'Empresa IT',
                 location: r.location || 'Remoto',
                 salary: r.salary || null,
+                applicationStatus: (r.applicationStatus || r.application_status || 'saved') as ApplicationStatus,
                 isExpired: Boolean(r.isExpired),
                 daysRemaining: typeof r.daysRemaining === 'number' ? r.daysRemaining : null,
               }));
@@ -441,6 +532,9 @@ function MiPerfilContent() {
       const techKeywords = selectedTechs.join(',');
       const locationPref = remoteOnly ? 'remoto' : 'Remoto/España';
       const techKeywordsJson = JSON.stringify({ keywords: selectedTechs, operator });
+      const parsedMinSalary = minSalaryPref ? parseInt(minSalaryPref, 10) : null;
+
+      syncOneSignalNonPiiTags({ techs: selectedTechs, remoteOnly, lang });
 
       if (authMode === 'session') {
         const res = await fetch('/api/auth/me', {
@@ -453,6 +547,7 @@ function MiPerfilContent() {
             locationPref,
             frequency,
             techKeywordsJson,
+            minSalaryPref: Number.isFinite(parsedMinSalary as number) ? parsedMinSalary : null,
           }),
         });
         const data = await res.json().catch(() => ({}));
@@ -501,6 +596,14 @@ function MiPerfilContent() {
     e.preventDefault();
     setPasswordMsg('');
     setPasswordErr('');
+    if (newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setPasswordErr(
+        isEnglish
+          ? 'New password must be at least 8 characters and include a letter and a number.'
+          : 'La nueva contraseña debe tener al menos 8 caracteres e incluir una letra y un número.'
+      );
+      return;
+    }
     try {
       const res = await fetch('/api/auth/me', {
         method: 'PATCH',
@@ -520,9 +623,73 @@ function MiPerfilContent() {
     }
   }
 
+  async function handleUpgradeMagicAccount(e: React.FormEvent) {
+    e.preventDefault();
+    if (upgradeLoading) return;
+    setUpgradeError('');
+    if (upgradeName.trim().length < 2) {
+      setUpgradeError('Introduce tu nombre completo (mínimo 2 caracteres).');
+      return;
+    }
+    if (upgradePassword.length < 8 || !/[a-zA-Z]/.test(upgradePassword) || !/\d/.test(upgradePassword)) {
+      setUpgradeError('La contraseña debe tener al menos 8 caracteres, con al menos una letra y un número.');
+      return;
+    }
+    setUpgradeLoading(true);
+    try {
+      const res = await fetch('/api/auth/upgrade-magic', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fullName: upgradeName.trim(), password: upgradePassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        setUpgradeError(data?.error || 'No se pudo activar tu cuenta.');
+        return;
+      }
+      resetSharedAuthState();
+      window.dispatchEvent(new Event('auth_state_changed'));
+      const latestLocal = readLocalSavedJobs().map((j) => ({
+        id: j.id,
+        title: j.title || 'Oferta IT guardada',
+        company: j.company || 'Empresa IT',
+        location: j.location || 'España',
+        salary: j.salary || null,
+      }));
+      await loadSessionProfile(latestLocal);
+    } catch {
+      setUpgradeError('Error de conexión al activar tu cuenta.');
+    } finally {
+      setUpgradeLoading(false);
+    }
+  }
+
+  async function handleRevokeSessions(targetId?: string) {
+    setSessionsLoading(true);
+    try {
+      const url = targetId
+        ? `/api/auth/sessions?id=${encodeURIComponent(targetId)}`
+        : '/api/auth/sessions?scope=others';
+      const res = await fetch(url, { method: 'DELETE' });
+      if (res.ok) {
+        const refreshed = await fetch('/api/auth/sessions', { cache: 'no-store' });
+        const d = await refreshed.json().catch(() => null);
+        if (d?.success && Array.isArray(d.sessions)) {
+          setActiveSessions(d.sessions);
+        }
+      }
+    } catch {} finally {
+      setSessionsLoading(false);
+    }
+  }
+
   async function handleDeleteAccount(e: React.FormEvent) {
     e.preventDefault();
     setDeleteError('');
+    if (!deletePassword.trim()) {
+      setDeleteError('Introduce tu contraseña actual para continuar.');
+      return;
+    }
     if (!confirmDeleteOpen) {
       setConfirmDeleteOpen(true);
       return;
@@ -633,6 +800,13 @@ function MiPerfilContent() {
           )}
         </div>
 
+        {confirmedParam === 'true' && (
+          <div role="status" className="mb-6 p-4 rounded-xl bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-sm font-medium text-[var(--status-emerald)]">
+            {isEnglish
+              ? 'Subscription confirmed! Customize your stack and alert frequency below.'
+              : '¡Suscripción confirmada! Ya puedes afinar tu stack, frecuencia o activar una contraseña debajo.'}
+          </div>
+        )}
         {verifiedParam === 'true' && (
           <div role="status" className="mb-6 p-4 rounded-xl bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-sm font-medium text-[var(--status-emerald)]">
             {isEnglish ? 'Your email has been verified successfully.' : '¡Tu correo electrónico ha sido verificado correctamente!'}
@@ -726,6 +900,112 @@ function MiPerfilContent() {
             {/* Columna Izquierda */}
             <div className="lg:col-span-2 space-y-6">
               <AdBanner variant="inline" />
+
+              {/* Conversión de sesión Magic Link a cuenta completa (M02-019) */}
+              {authMode === 'magic' && (
+                <div className="ui-card rounded-xl p-6 md:p-7 space-y-4 border border-[var(--border-accent)] bg-[var(--accent-tint)]/30">
+                  <div>
+                    <h2 className="text-lg font-semibold text-[var(--text-primary)] m-0">
+                      Activa tu cuenta completa en 1 clic
+                    </h2>
+                    <p className="text-[13px] text-[var(--text-secondary)] mt-1 mb-0">
+                      Como ya verificaste tu correo ({subData?.email}), elige una contraseña para guardar ofertas en la nube, gestionar dispositivos y usar el pipeline de candidaturas.
+                    </p>
+                  </div>
+                  <form onSubmit={handleUpgradeMagicAccount} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                    <div>
+                      <label htmlFor="upgrade-fullname" className="block font-mono text-[12px] uppercase text-[var(--text-muted)] mb-1">
+                        Tu nombre
+                      </label>
+                      <input
+                        id="upgrade-fullname"
+                        type="text"
+                        required
+                        value={upgradeName}
+                        onChange={(e) => setUpgradeName(e.target.value)}
+                        placeholder="Ej. Laura García"
+                        className="w-full min-h-[44px] px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="upgrade-password" className="block font-mono text-[12px] uppercase text-[var(--text-muted)] mb-1">
+                        Elige una contraseña
+                      </label>
+                      <input
+                        id="upgrade-password"
+                        type="password"
+                        required
+                        minLength={8}
+                        value={upgradePassword}
+                        onChange={(e) => setUpgradePassword(e.target.value)}
+                        placeholder="Mín. 8 chars (letra + núm.)"
+                        className="w-full min-h-[44px] px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={upgradeLoading}
+                      className="btn-primary min-h-[44px] px-4 text-[13px] cursor-pointer disabled:opacity-60"
+                    >
+                      {upgradeLoading ? 'Activando...' : 'Activar cuenta →'}
+                    </button>
+                  </form>
+                  {upgradeError && <p role="alert" className="text-[13px] text-[var(--status-danger)] m-0">{upgradeError}</p>}
+                </div>
+              )}
+
+              {/* Checklist Onboarding Progresivo (M02-030) */}
+              {authMode === 'session' && !checklistDismissed && (() => {
+                const steps = [
+                  { ok: emailVerified, label: 'Verificar tu correo electrónico', target: '#profile-email-opt' },
+                  { ok: selectedTechs.length > 0, label: 'Elegir al menos 1 tecnología de alerta', target: '#profile-alert-filters' },
+                  { ok: savedJobs.length > 0, label: 'Guardar al menos 1 oferta interesante', target: '#profile-saved-jobs' },
+                  { ok: referralCount > 0 || streakCount >= 3, label: 'Invitar a 1 compañero o lograr racha de 3 días', target: '#referral-link-input' },
+                ];
+                const doneCount = steps.filter((s) => s.ok).length;
+                if (doneCount >= 4) return null;
+                return (
+                  <div className="ui-card rounded-xl p-5 space-y-3 border border-[var(--border-featured)] bg-[var(--bg-surface)]">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-semibold text-[var(--text-primary)] m-0">
+                          Completa tu configuración ({doneCount}/4)
+                        </h2>
+                        <div className="w-48 h-1.5 rounded-full bg-[var(--bg-subtle)] mt-2 overflow-hidden">
+                          <div
+                            className="h-full bg-[var(--accent-primary)] transition-all"
+                            style={{ width: `${(doneCount / 4) * 100}%` }}
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChecklistDismissed(true);
+                          try {
+                            if (userUuid) localStorage.setItem(`portal_onboarding_dismissed:${userUuid}`, '1');
+                          } catch {}
+                        }}
+                        className="text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)] underline min-h-[36px] px-2 cursor-pointer"
+                      >
+                        Descartar guía
+                      </button>
+                    </div>
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 list-none p-0 m-0 text-[13px]">
+                      {steps.map((step, i) => (
+                        <li key={i} className="flex items-center gap-2">
+                          <span className={step.ok ? 'text-[var(--status-emerald)] font-bold' : 'text-[var(--text-muted)]'}>
+                            {step.ok ? '✓' : '○'}
+                          </span>
+                          <a href={step.target} className={step.ok ? 'line-through text-[var(--text-muted)]' : 'text-[var(--text-primary)] hover:underline'}>
+                            {step.label}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })()}
 
               {/* Control Principal de Correos Electrónicos */}
               {authMode === 'session' && (
@@ -852,7 +1132,7 @@ function MiPerfilContent() {
 
               {/* Alertas de Empleo (si emails activos o en modo magic link) */}
               {(emailNotificationsEnabled || authMode === 'magic') && (
-                <div className="ui-card rounded-xl p-6 md:p-7 space-y-5">
+                <div id="profile-alert-filters" className="ui-card rounded-xl p-6 md:p-7 space-y-5">
                   <div>
                     <h2 className="text-lg font-semibold text-[var(--text-primary)]">
                       {isEnglish ? 'Job Alert Filters' : 'Configuración de Alertas de Empleo'}
@@ -860,7 +1140,7 @@ function MiPerfilContent() {
                     <p className="text-[13px] text-[var(--text-secondary)] mt-1">
                       {isEnglish
                         ? 'Choose the technologies and frequency for your email alerts.'
-                        : 'Configura las tecnologías y la frecuencia con la que quieres recibir vacantes.'}
+                        : 'Configura las tecnologías, operador OR/AND, salario mínimo y frecuencia.'}
                     </p>
                   </div>
 
@@ -876,6 +1156,7 @@ function MiPerfilContent() {
                             <button
                               key={t.value}
                               type="button"
+                              aria-pressed={active}
                               onClick={() =>
                                 setSelectedTechs((prev) =>
                                   prev.includes(t.value) ? prev.filter((v) => v !== t.value) : [...prev, t.value]
@@ -891,10 +1172,84 @@ function MiPerfilContent() {
                             </button>
                           );
                         })}
+                        {selectedTechs
+                          .filter((k) => !TECH_VALUE_SET.has(k))
+                          .map((customKw) => (
+                            <button
+                              key={customKw}
+                              type="button"
+                              onClick={() =>
+                                setSelectedTechs((prev) => prev.filter((v) => v !== customKw))
+                              }
+                              className="min-h-[44px] font-mono text-[13px] px-3 py-2 rounded-md border bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white cursor-pointer"
+                              title="Quitar keyword personalizada"
+                            >
+                              {customKw} ×
+                            </button>
+                          ))}
+                      </div>
+
+                      <div className="mt-3 flex gap-2 max-w-md">
+                        <input
+                          type="text"
+                          value={customKeywordInput}
+                          onChange={(e) => setCustomKeywordInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const clean = sanitizeCustomTechKeyword(customKeywordInput);
+                              const currentCustom = selectedTechs.filter((k) => !TECH_VALUE_SET.has(k));
+                              if (clean && !selectedTechs.includes(clean) && currentCustom.length < 8) {
+                                setSelectedTechs((prev) => [...prev, clean]);
+                                setCustomKeywordInput('');
+                              }
+                            }
+                          }}
+                          placeholder="Añadir otra keyword (ej. Terraform, Next.js)"
+                          aria-label="Añadir keyword personalizada"
+                          className="flex-1 min-h-[44px] px-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const clean = sanitizeCustomTechKeyword(customKeywordInput);
+                            const currentCustom = selectedTechs.filter((k) => !TECH_VALUE_SET.has(k));
+                            if (clean && !selectedTechs.includes(clean) && currentCustom.length < 8) {
+                              setSelectedTechs((prev) => [...prev, clean]);
+                              setCustomKeywordInput('');
+                            }
+                          }}
+                          className="btn-secondary min-h-[44px] px-3.5 text-[13px] cursor-pointer"
+                        >
+                          + Añadir
+                        </button>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                    <div>
+                      <span className="font-mono text-[13px] font-medium uppercase text-[var(--text-muted)] tracking-wider mb-1.5 block">
+                        Regla de coincidencia
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {(['OR', 'AND'] as const).map((op) => (
+                          <button
+                            key={op}
+                            type="button"
+                            aria-pressed={operator === op}
+                            onClick={() => setOperator(op)}
+                            className={`min-h-[44px] px-4 rounded-lg border text-[13px] font-medium cursor-pointer transition-colors ${
+                              operator === op
+                                ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
+                                : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {op === 'OR' ? 'Alguna de estas tecnologías (OR)' : 'Todas a la vez (AND)'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
                       <div>
                         <label htmlFor="profile-alert-freq" className="font-mono text-[13px] font-medium uppercase text-[var(--text-muted)] tracking-wider mb-1.5 block">
                           Frecuencia
@@ -911,6 +1266,24 @@ function MiPerfilContent() {
                           <option value="monthly">Mensual</option>
                         </select>
                       </div>
+                      <div>
+                        <label htmlFor="profile-min-salary" className="font-mono text-[13px] font-medium uppercase text-[var(--text-muted)] tracking-wider mb-1.5 block">
+                          Salario mínimo (€)
+                        </label>
+                        <select
+                          id="profile-min-salary"
+                          value={minSalaryPref}
+                          onChange={(e) => setMinSalaryPref(e.target.value)}
+                          className="w-full min-h-[44px] px-3.5 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--border-accent)]"
+                        >
+                          <option value="">Cualquier salario</option>
+                          <option value="30000">Desde 30.000 €/año</option>
+                          <option value="40000">Desde 40.000 €/año</option>
+                          <option value="50000">Desde 50.000 €/año</option>
+                          <option value="60000">Desde 60.000 €/año</option>
+                          <option value="80000">Desde 80.000 €/año</option>
+                        </select>
+                      </div>
                       <div className="flex items-end pb-1">
                         <label htmlFor="profile-remote-only" className="flex items-center gap-2 min-h-[44px] cursor-pointer text-sm font-medium text-[var(--text-primary)]">
                           <input
@@ -920,10 +1293,23 @@ function MiPerfilContent() {
                             onChange={(e) => setRemoteOnly(e.target.checked)}
                             className="h-4 w-4 rounded text-[var(--accent-primary)]"
                           />
-                          Solo ofertas 100% remoto
+                          Solo 100% remoto
                         </label>
                       </div>
                     </div>
+
+                    {previewCount !== null && (
+                      <div className="p-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-1">
+                        <p className="font-mono text-[13px] text-[var(--text-primary)] m-0">
+                          ~{previewCount} ofertas activas esta semana cumplen estos criterios
+                        </p>
+                        {previewCount === 0 && operator === 'AND' && (
+                          <p className="text-[12px] text-[var(--status-amber)] m-0">
+                            Con &apos;Todas (AND)&apos; no hay vacantes activas ahora; prueba &apos;Alguna (OR)&apos; para recibir más oportunidades.
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     <button
                       type="button"
@@ -949,7 +1335,7 @@ function MiPerfilContent() {
               )}
 
               {/* Ofertas Guardadas */}
-              <div className="ui-card rounded-xl p-6 md:p-7 space-y-4">
+              <div id="profile-saved-jobs" className="ui-card rounded-xl p-6 md:p-7 space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-lg font-semibold text-[var(--text-primary)]">
                     {isEnglish ? 'Saved Jobs' : 'Ofertas Guardadas'}
@@ -995,6 +1381,33 @@ function MiPerfilContent() {
                             <p className="text-[13px] text-[var(--text-secondary)] truncate">
                               {j.company} · {j.location}
                             </p>
+                            {authMode === 'session' && (
+                              <select
+                                aria-label={`Estado de candidatura para ${j.title}`}
+                                value={j.applicationStatus || 'saved'}
+                                onChange={async (e) => {
+                                  const nextStatus = e.target.value as ApplicationStatus;
+                                  setSavedJobs((prev) =>
+                                    prev.map((item) =>
+                                      String(item.id) === String(j.id) ? { ...item, applicationStatus: nextStatus } : item
+                                    )
+                                  );
+                                  updateLocalSavedJobMeta(j.id, { applicationStatus: nextStatus });
+                                  await fetch('/api/auth/saved-jobs', {
+                                    method: 'PATCH',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ jobId: String(j.id), applicationStatus: nextStatus }),
+                                  }).catch(() => {});
+                                }}
+                                className="mt-1.5 min-h-[34px] px-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] text-[var(--text-primary)]"
+                              >
+                                {(Object.keys(STATUS_LABELS) as ApplicationStatus[]).map((st) => (
+                                  <option key={st} value={st}>
+                                    {STATUS_LABELS[st]}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <Link
@@ -1025,38 +1438,115 @@ function MiPerfilContent() {
               {/* Seguridad y Eliminación RGPD */}
               {authMode === 'session' && (
                 <div className="ui-card rounded-xl p-6 md:p-7 space-y-5">
-                  <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-                    {isEnglish ? 'Security & Data Control' : 'Seguridad de Cuenta y Privacidad'}
-                  </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="text-lg font-semibold text-[var(--text-primary)] m-0">
+                      {isEnglish ? 'Security & Data Control' : 'Seguridad de Cuenta y Privacidad'}
+                    </h2>
+                    <a
+                      href="/api/auth/export"
+                      download="portalempleoit-mis-datos.json"
+                      className="btn-secondary min-h-[44px] px-4 inline-flex items-center text-[13px] font-medium"
+                    >
+                      Descargar mis datos (JSON)
+                    </a>
+                  </div>
+
+                  {/* Dispositivos conectados (M02-010) */}
+                  {activeSessions.length > 0 && (
+                    <div className="p-4 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-semibold text-[var(--text-primary)] m-0">
+                          Dispositivos conectados ({activeSessions.length})
+                        </h3>
+                        {activeSessions.some((s) => !s.isCurrent) && (
+                          <button
+                            type="button"
+                            disabled={sessionsLoading}
+                            onClick={() => handleRevokeSessions()}
+                            className="text-[12px] font-medium text-[var(--status-danger)] hover:underline min-h-[36px] px-2 cursor-pointer disabled:opacity-50"
+                          >
+                            Cerrar otros dispositivos
+                          </button>
+                        )}
+                      </div>
+                      <ul className="space-y-2 list-none p-0 m-0 text-[13px]">
+                        {activeSessions.map((sess) => (
+                          <li key={sess.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5 border-b border-[var(--border-subtle)] last:border-b-0">
+                            <div>
+                              <span className="font-medium text-[var(--text-primary)]">{sess.device}</span>
+                              {sess.isCurrent && (
+                                <span className="ml-2 px-2 py-0.5 rounded-[var(--r-sm)] font-mono text-[11px] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)]">
+                                  Sesión actual
+                                </span>
+                              )}
+                              {sess.createdAt && (
+                                <span className="block text-[12px] text-[var(--text-muted)]">
+                                  Iniciada: {sess.createdAt.slice(0, 10)}
+                                </span>
+                              )}
+                            </div>
+                            {!sess.isCurrent && (
+                              <button
+                                type="button"
+                                disabled={sessionsLoading}
+                                onClick={() => handleRevokeSessions(sess.id)}
+                                className="btn-secondary min-h-[36px] px-3 text-[12px] text-[var(--status-danger)] cursor-pointer disabled:opacity-50"
+                              >
+                                Cerrar sesión
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
                   <form onSubmit={handleChangePassword} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                     <div>
                       <label htmlFor="profile-curr-pwd" className="block font-mono text-[13px] font-medium uppercase text-[var(--text-muted)] mb-1.5">
                         Contraseña actual
                       </label>
-                      <input
-                        id="profile-curr-pwd"
-                        type="password"
-                        required
-                        value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
-                        className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--border-accent)]"
-                      />
+                      <div className="relative flex items-center">
+                        <input
+                          id="profile-curr-pwd"
+                          type={showCurrPwd ? 'text' : 'password'}
+                          required
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
+                          className="w-full min-h-[44px] pl-3 pr-16 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--border-accent)]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowCurrPwd((v) => !v)}
+                          className="absolute right-1 min-h-[44px] px-2 text-[12px] font-mono text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                        >
+                          {showCurrPwd ? 'Ocultar' : 'Ver'}
+                        </button>
+                      </div>
                     </div>
                     <div>
                       <label htmlFor="profile-new-pwd" className="block font-mono text-[13px] font-medium uppercase text-[var(--text-muted)] mb-1.5">
                         Nueva contraseña
                       </label>
-                      <input
-                        id="profile-new-pwd"
-                        type="password"
-                        required
-                        minLength={8}
-                        maxLength={128}
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--border-accent)]"
-                      />
+                      <div className="relative flex items-center">
+                        <input
+                          id="profile-new-pwd"
+                          type={showNewPwd ? 'text' : 'password'}
+                          required
+                          minLength={8}
+                          maxLength={128}
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          className="w-full min-h-[44px] pl-3 pr-16 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--border-accent)]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowNewPwd((v) => !v)}
+                          className="absolute right-1 min-h-[44px] px-2 text-[12px] font-mono text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                        >
+                          {showNewPwd ? 'Ocultar' : 'Ver'}
+                        </button>
+                      </div>
                     </div>
                     <button
                       type="submit"
@@ -1072,26 +1562,41 @@ function MiPerfilContent() {
                     onSubmit={handleDeleteAccount}
                     className="pt-4 border-t border-[var(--border-subtle)] space-y-3"
                   >
+                    <p className="text-[12px] text-[var(--text-muted)] m-0">
+                      Esta acción eliminará permanentemente tu perfil, sesiones activas, ofertas guardadas y notas personales conforme al Art. 17 RGPD.
+                    </p>
                     <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-end justify-between">
                       <div className="flex-1 w-full sm:max-w-xs">
                         <label htmlFor="profile-delete-pwd" className="block font-mono text-[13px] font-medium uppercase text-[var(--status-danger)] mb-1.5">
                           Eliminar cuenta permanentemente (Art. 17 RGPD)
                         </label>
-                        <input
-                          id="profile-delete-pwd"
-                          type="password"
-                          required
-                          placeholder="Confirma tu contraseña"
-                          value={deletePassword}
-                          onChange={(e) => setDeletePassword(e.target.value)}
-                          className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-rose-500/30 bg-rose-500/5 text-sm text-[var(--text-primary)] focus:outline-none"
-                        />
+                        <div className="relative flex items-center">
+                          <input
+                            id="profile-delete-pwd"
+                            type={showDeletePwd ? 'text' : 'password'}
+                            required
+                            placeholder="Confirma tu contraseña"
+                            value={deletePassword}
+                            onChange={(e) => {
+                              setDeletePassword(e.target.value);
+                              if (deleteError) setDeleteError('');
+                            }}
+                            className="w-full min-h-[44px] pl-3 pr-16 py-2 rounded-lg border border-rose-500/30 bg-rose-500/5 text-sm text-[var(--text-primary)] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowDeletePwd((v) => !v)}
+                            className="absolute right-1 min-h-[44px] px-2 text-[12px] font-mono text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            {showDeletePwd ? 'Ocultar' : 'Ver'}
+                          </button>
+                        </div>
                       </div>
                       {!confirmDeleteOpen ? (
                         <button
                           type="submit"
-                          disabled={deleteLoading}
-                          className="ui-btn-press min-h-[44px] py-2 px-4 rounded-lg border border-rose-500/40 text-[var(--status-danger)] hover:bg-rose-500/10 text-[13px] font-medium cursor-pointer transition-colors"
+                          disabled={deleteLoading || !deletePassword.trim()}
+                          className="ui-btn-press min-h-[44px] py-2 px-4 rounded-lg border border-rose-500/40 text-[var(--status-danger)] hover:bg-rose-500/10 text-[13px] font-medium cursor-pointer transition-colors disabled:opacity-50"
                         >
                           Borrar mi cuenta
                         </button>
@@ -1099,7 +1604,7 @@ function MiPerfilContent() {
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="submit"
-                            disabled={deleteLoading}
+                            disabled={deleteLoading || !deletePassword.trim()}
                             className="ui-btn-press min-h-[44px] py-2 px-4 rounded-lg bg-[var(--status-danger)] text-white text-[13px] font-medium cursor-pointer disabled:opacity-60"
                           >
                             {deleteLoading ? 'Eliminando...' : 'Confirmar borrado definitivo'}
@@ -1199,17 +1704,30 @@ function MiPerfilContent() {
               </div>
 
               <div className="ui-card rounded-xl p-5 space-y-3.5">
-                <h3 className="font-semibold text-[var(--text-primary)] text-sm">Programa de Recomendación</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-semibold text-[var(--text-primary)] text-sm m-0">Programa de Recomendación</h3>
+                  {referralCount >= 3 && (
+                    <span className="px-2 py-0.5 rounded-[var(--r-sm)] font-mono text-[11px] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)]">
+                      ¡Premium desbloqueado!
+                    </span>
+                  )}
+                </div>
                 <div className="flex items-baseline gap-2">
                   <span className="font-mono tabular-nums text-3xl font-bold text-[var(--accent-primary)]">{referralCount}</span>
-                  <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider">Amigos suscritos</span>
+                  <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider">Amigos suscritos ({Math.min(referralCount, 3)}/3)</span>
                 </div>
-                <div className="text-[13px] text-[var(--text-secondary)] leading-relaxed space-y-2">
-                  <p>Consigue que 3 compañeros se unan y obtendrás acceso premium sin anuncios.</p>
-                  <div className="pt-1">
+                <div className="w-full h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                  <div
+                    className="h-full bg-[var(--accent-primary)] transition-all"
+                    style={{ width: `${Math.min(100, Math.round((referralCount / 3) * 100))}%` }}
+                  />
+                </div>
+                <div className="text-[13px] text-[var(--text-secondary)] leading-relaxed space-y-2.5">
+                  <p className="m-0">Consigue que 3 compañeros se unan y obtendrás acceso premium sin anuncios.</p>
+                  <div className="pt-1 space-y-2">
                     <label
                       htmlFor="referral-link-input"
-                      className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5 block"
+                      className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] block"
                     >
                       Tu enlace exclusivo:
                     </label>
@@ -1221,6 +1739,9 @@ function MiPerfilContent() {
                       onClick={(e) => (e.target as HTMLInputElement).select()}
                       className="w-full px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[13px] font-mono text-[var(--text-primary)] select-all focus:outline-none"
                     />
+                    {getReferralUrl() && (
+                      <ReferralShareActions url={getReferralUrl()} isEnglish={isEnglish} />
+                    )}
                   </div>
                 </div>
               </div>

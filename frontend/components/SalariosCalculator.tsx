@@ -1,42 +1,26 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
 import SalaryPercentileBar from '@/components/SalaryPercentileBar';
 import { getBreakUiSalary, normalizeBreakUiDataset } from '@/lib/breakUiFixtures';
+import {
+  SALARY_CITY_OPTIONS,
+  SALARY_EXPERIENCE_OPTIONS,
+  SALARY_TECH_OPTIONS,
+} from '@/lib/salariosOptions';
+import {
+  calculateContractorVsEmployeeComparison,
+  calculateSpanishNetSalary,
+  SPANISH_TAX_REGIONS,
+  type SpanishTaxRegion,
+} from '@/lib/spanishTax';
 
-const TECH_OPTIONS = [
-  { value: '', label: 'Todas las tecnologías' },
-  { value: 'react', label: 'React' },
-  { value: 'node', label: 'Node.js' },
-  { value: 'python', label: 'Python' },
-  { value: 'java', label: 'Java' },
-  { value: 'typescript', label: 'TypeScript' },
-  { value: 'aws', label: 'AWS / Cloud' },
-  { value: 'docker', label: 'Docker / DevOps' },
-  { value: 'flutter', label: 'Flutter / Mobile' },
-  { value: 'csharp', label: 'C# / .NET' },
-  { value: 'php', label: 'PHP' },
-  { value: 'sql', label: 'SQL / Data' },
-];
-
-const LOCATION_OPTIONS = [
-  { value: '', label: 'Toda España' },
-  { value: 'remoto', label: 'Remoto' },
-  { value: 'madrid', label: 'Madrid' },
-  { value: 'barcelona', label: 'Barcelona' },
-  { value: 'valencia', label: 'Valencia' },
-  { value: 'bilbao', label: 'Bilbao' },
-  { value: 'sevilla', label: 'Sevilla' },
-];
-
-const EXPERIENCE_OPTIONS = [
-  { value: '', label: 'Todos los niveles' },
-  { value: 'junior', label: 'Junior (0–2 años)' },
-  { value: 'senior', label: 'Senior (5+ años)' },
-];
+const TECH_OPTIONS = SALARY_TECH_OPTIONS;
+const LOCATION_OPTIONS = SALARY_CITY_OPTIONS;
+const EXPERIENCE_OPTIONS = SALARY_EXPERIENCE_OPTIONS;
 
 interface SalaryData {
   count: number;
@@ -76,12 +60,24 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
   const [loading, setLoading] = useState(false);
   const [queried, setQueried] = useState(true); // Siempre activo al iniciar con datos pre-cargados
   const [copiedShare, setCopiedShare] = useState(false);
+  const [taxRegion, setTaxRegion] = useState<SpanishTaxRegion>('madrid');
+  const [taxPayments, setTaxPayments] = useState<12 | 14>(12);
+  const [calcMode, setCalcMode] = useState<'employee' | 'contractor'>('employee');
+  const [contractorAmount, setContractorAmount] = useState('75000');
+  const [contractorCurrency, setContractorCurrency] = useState<'EUR' | 'USD' | 'GBP'>('USD');
+  const [contractorPeriod, setContractorPeriod] = useState<'annual' | 'daily' | 'hourly'>('annual');
+  const [firstYearFlatReta, setFirstYearFlatReta] = useState(true);
+  const [hideExactSalaryInShare, setHideExactSalaryInShare] = useState(true);
+  const initialSsrSigRef = useRef(
+    `${initialParams.tech}|${initialParams.location}|${initialParams.experience}`
+  );
+  const hasSkippedSsrFetchRef = useRef(false);
 
   const techLabel = TECH_OPTIONS.find(t => t.value === tech)?.label || 'IT';
   const locLabel = LOCATION_OPTIONS.find(l => l.value === location)?.label || 'España';
   const expLabel = EXPERIENCE_OPTIONS.find(e => e.value === experience)?.label || '';
 
-  // Efecto para responder a cambios en los parámetros de la URL (por ejemplo, desde enlaces externos o navegador)
+  // Efecto para responder a cambios en los parámetros de la URL evitando doble fetch inicial tras SSR (M05-004)
   useEffect(() => {
     if (process.env.NODE_ENV === 'development' && searchParams.get('debug') === 'break-ui') {
       const breakKey = normalizeBreakUiDataset(searchParams.get('data'));
@@ -94,10 +90,17 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
     const pTech = searchParams.get('tech') || '';
     const pLoc = searchParams.get('location') || '';
     const pExp = searchParams.get('experience') || '';
+    const curSig = `${pTech}|${pLoc}|${pExp}`;
 
     setTech(pTech);
     setLocation(pLoc);
     setExperience(pExp);
+
+    if (!hasSkippedSsrFetchRef.current && curSig === initialSsrSigRef.current) {
+      hasSkippedSsrFetchRef.current = true;
+      setData(initialData);
+      return;
+    }
 
     if (pTech || pLoc || pExp) {
       triggerCalculate(pTech, pLoc, pExp);
@@ -281,51 +284,294 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
                   );
                 })()}
 
-                {/* Botones de Compartir */}
-                <div className="pt-4 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const url = `${window.location.origin}/salarios?tech=${tech}&location=${location}&experience=${experience}`;
-                      const shareText = `El salario medio para ${techLabel}${expLabel ? ` ${expLabel}` : ''} en ${locLabel} es de ${formatEur(data.average)} según Portal Trabajo IT.`;
-                      if (navigator.share) {
-                        try {
-                          await navigator.share({
-                            title: 'Calculadora de Salarios IT',
-                            text: shareText,
-                            url: url,
-                          });
-                        } catch (e) {}
-                      } else {
-                        try {
-                          await navigator.clipboard.writeText(url);
-                          setCopiedShare(true);
-                          setTimeout(() => setCopiedShare(false), 2000);
-                        } catch (e) {}
+                {/* Simulador Bruto a Neto (IRPF + SS) */}
+                {(() => {
+                  const grossInput = Number(currentSalary);
+                  const grossForTax =
+                    Number.isFinite(grossInput) && grossInput > 0
+                      ? grossInput
+                      : (data.median ?? data.average ?? 0);
+                  if (!grossForTax || grossForTax <= 0) return null;
+                  const net = calculateSpanishNetSalary({
+                    grossAnnual: grossForTax,
+                    region: taxRegion,
+                    payments: taxPayments,
+                  });
+                  return (
+                    <div className="mt-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 p-4 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="inline-flex rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] p-0.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setCalcMode('employee')}
+                            className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
+                              calcMode === 'employee'
+                                ? 'bg-[var(--accent-primary)] text-white'
+                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            Cuenta Ajena (IRPF + SS)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCalcMode('contractor')}
+                            className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
+                              calcMode === 'contractor'
+                                ? 'bg-[var(--accent-primary)] text-white'
+                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            Autónomo / Contractor (USD/GBP/EUR)
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label="Comunidad autónoma fiscal"
+                            value={taxRegion}
+                            onChange={(e) => setTaxRegion(e.target.value as SpanishTaxRegion)}
+                            className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                          >
+                            {SPANISH_TAX_REGIONS.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.label}
+                              </option>
+                            ))}
+                          </select>
+                          {calcMode === 'employee' && (
+                            <div className="inline-flex rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] p-0.5 text-xs">
+                              {([12, 14] as const).map((p) => (
+                                <button
+                                  key={p}
+                                  type="button"
+                                  onClick={() => setTaxPayments(p)}
+                                  className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                                    taxPayments === p
+                                      ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                  }`}
+                                >
+                                  {p} pagas
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {calcMode === 'employee' ? (
+                        <>
+                          <p className="text-xs text-[var(--text-muted)] m-0">
+                            Estimación sueldo neto basada en {grossInput > 0 ? 'tu salario indicado' : 'la mediana del mercado'} ({grossForTax.toLocaleString('es-ES')}€/año brutos)
+                          </p>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+                            <div className="rounded-lg bg-[var(--surface-1)] p-2.5 border border-[var(--border-subtle)]">
+                              <div className="text-[11px] text-[var(--text-muted)]">Neto / mes ({taxPayments}x)</div>
+                              <div className="text-base font-bold text-[var(--text-primary)]">
+                                {net.netMonthly.toLocaleString('es-ES')}€
+                              </div>
+                            </div>
+                            <div className="rounded-lg bg-[var(--surface-1)] p-2.5 border border-[var(--border-subtle)]">
+                              <div className="text-[11px] text-[var(--text-muted)]">Neto anual</div>
+                              <div className="text-base font-bold text-[var(--text-primary)]">
+                                {net.netAnnual.toLocaleString('es-ES')}€
+                              </div>
+                            </div>
+                            <div className="rounded-lg bg-[var(--surface-1)] p-2.5 border border-[var(--border-subtle)]">
+                              <div className="text-[11px] text-[var(--text-muted)]">Retención efectiva</div>
+                              <div className="text-base font-bold text-[var(--text-primary)]">
+                                {net.effectiveTaxRatePct.toFixed(1)}%
+                              </div>
+                            </div>
+                            <div className="rounded-lg bg-[var(--surface-1)] p-2.5 border border-[var(--border-subtle)]">
+                              <div className="text-[11px] text-[var(--text-muted)]">IRPF + SS</div>
+                              <div className="text-xs font-semibold text-[var(--text-secondary)] mt-0.5">
+                                {net.irpfAnnual.toLocaleString('es-ES')}€ + {net.socialSecurityAnnual.toLocaleString('es-ES')}€
+                              </div>
+                            </div>
+                          </div>
+                        </>
+                      ) : (() => {
+                        const cmp = calculateContractorVsEmployeeComparison({
+                          employeeGrossEur: grossForTax,
+                          contractorAmount: Number(contractorAmount) || 0,
+                          contractorCurrency,
+                          contractorPeriod,
+                          region: taxRegion,
+                          firstYearFlatReta,
+                        });
+                        return (
+                          <div className="space-y-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                              <input
+                                type="number"
+                                aria-label="Importe bruto contractor"
+                                value={contractorAmount}
+                                onChange={(e) => setContractorAmount(e.target.value)}
+                                className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-3 py-1.5 text-sm font-mono text-[var(--text-primary)]"
+                              />
+                              <select
+                                aria-label="Divisa contractor"
+                                value={contractorCurrency}
+                                onChange={(e) => setContractorCurrency(e.target.value as any)}
+                                className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                              >
+                                <option value="USD">USD ($)</option>
+                                <option value="GBP">GBP (£)</option>
+                                <option value="EUR">EUR (€)</option>
+                              </select>
+                              <select
+                                aria-label="Periodicidad tarifa"
+                                value={contractorPeriod}
+                                onChange={(e) => setContractorPeriod(e.target.value as any)}
+                                className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                              >
+                                <option value="annual">Anual</option>
+                                <option value="daily">Tarifa / día (x220d)</option>
+                                <option value="hourly">Tarifa / hora (x1760h)</option>
+                              </select>
+                              <label className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={firstYearFlatReta}
+                                  onChange={(e) => setFirstYearFlatReta(e.target.checked)}
+                                />
+                                Tarifa plana 80€
+                              </label>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+                              <div className="rounded-lg bg-[var(--surface-1)] p-2.5 border border-[var(--border-subtle)]">
+                                <div className="text-[11px] text-[var(--text-muted)]">Facturación B2B (EUR)</div>
+                                <div className="text-base font-bold text-[var(--text-primary)]">
+                                  {cmp.contractorBillingAnnualEur.toLocaleString('es-ES')}€
+                                </div>
+                              </div>
+                              <div className="rounded-lg bg-[var(--surface-1)] p-2.5 border border-[var(--border-subtle)]">
+                                <div className="text-[11px] text-[var(--text-muted)]">Neto Autónomo / año</div>
+                                <div className="text-base font-bold text-[var(--status-emerald)]">
+                                  {cmp.contractorNetAnnualEur.toLocaleString('es-ES')}€
+                                </div>
+                              </div>
+                              <div className="rounded-lg bg-[var(--surface-1)] p-2.5 border border-[var(--border-subtle)]">
+                                <div className="text-[11px] text-[var(--text-muted)]">Neto / mes (RETA {cmp.contractorRetaAnnualEur}€)</div>
+                                <div className="text-base font-bold text-[var(--text-primary)]">
+                                  {cmp.contractorNetMonthlyEur.toLocaleString('es-ES')}€
+                                </div>
+                              </div>
+                              <div className="rounded-lg bg-[var(--surface-1)] p-2.5 border border-[var(--border-subtle)]">
+                                <div className="text-[11px] text-[var(--text-muted)]">Equivalente a {grossForTax.toLocaleString('es-ES')}€ c.a.</div>
+                                <div className="text-sm font-bold text-[var(--accent-primary)]">
+                                  {cmp.breakEvenBillingAnnualEur.toLocaleString('es-ES')}€/año
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  );
+                })()}
+
+                {/* Enlace contextual pSEO salarial (M05-005) + Compartibilidad viral OG (M05-006) */}
+                {tech && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-[var(--r-md)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[13px]">
+                    <span className="text-[var(--text-secondary)]">
+                      Explora el informe editorial completo de {techLabel}{location ? ` en ${locLabel}` : ''}
+                    </span>
+                    <Link
+                      href={location ? `/salarios/${tech}/${location}` : `/salarios/${tech}`}
+                      className="font-mono font-medium text-[var(--accent-primary)] hover:underline"
+                    >
+                      Ver informe pSEO completo →
+                    </Link>
+                  </div>
+                )}
+
+                <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
+                  {currentSalary && Number(currentSalary) >= 10000 && (
+                    <label className="inline-flex items-center gap-2 text-[12px] text-[var(--text-muted)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={hideExactSalaryInShare}
+                        onChange={(e) => setHideExactSalaryInShare(e.target.checked)}
+                      />
+                      Ocultar mi salario exacto al compartir tarjeta (mostrar solo % diferencial)
+                    </label>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {(() => {
+                      const shareQs = new URLSearchParams();
+                      if (tech) shareQs.set('tech', tech);
+                      if (location) shareQs.set('location', location);
+                      if (experience) shareQs.set('experience', experience);
+                      const curVal = Number(currentSalary);
+                      if (Number.isFinite(curVal) && curVal >= 10000 && curVal <= 300000 && data?.average) {
+                        if (hideExactSalaryInShare) {
+                          const pctDelta = Math.round(((curVal - data.average) / data.average) * 100);
+                          shareQs.set('pct', String(pctDelta));
+                        } else {
+                          shareQs.set('current', String(Math.round(curVal)));
+                        }
                       }
-                    }}
-                    className="btn-secondary min-h-[44px] text-[14px]"
-                  >
-                    {copiedShare ? 'Enlace copiado' : 'Compartir resultado'}
-                  </button>
-
-                  <a
-                    href={`https://wa.me/?text=${encodeURIComponent(`El salario medio para ${techLabel}${expLabel ? ` ${expLabel}` : ''} en ${locLabel} es de ${formatEur(data.average)}. ${typeof window !== 'undefined' ? window.location.origin : ''}/salarios?tech=${tech}&location=${location}&experience=${experience}`)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn-secondary min-h-[44px] text-[14px]"
-                  >
-                    WhatsApp
-                  </a>
-
-                  <a
-                    href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(`${typeof window !== 'undefined' ? window.location.origin : ''}/salarios?tech=${tech}&location=${location}&experience=${experience}`)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn-secondary min-h-[44px] text-[14px]"
-                  >
-                    LinkedIn
-                  </a>
+                      const shareUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/salarios?${shareQs.toString()}`;
+                      const ogUrl = `/api/og/salarios?${shareQs.toString()}`;
+                      const shareText = `El salario medio para ${techLabel}${expLabel ? ` ${expLabel}` : ''} en ${locLabel} es de ${formatEur(data.average)} según Portal Trabajo IT.`;
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (navigator.share) {
+                                try {
+                                  await navigator.share({ title: 'Calculadora de Salarios IT', text: shareText, url: shareUrl });
+                                } catch {}
+                              } else {
+                                try {
+                                  await navigator.clipboard.writeText(shareUrl);
+                                  setCopiedShare(true);
+                                  setTimeout(() => setCopiedShare(false), 2000);
+                                } catch {}
+                              }
+                            }}
+                            className="btn-secondary min-h-[44px] text-[14px]"
+                          >
+                            {copiedShare ? 'Enlace copiado' : 'Compartir resultado'}
+                          </button>
+                          <a
+                            href={`https://wa.me/?text=${encodeURIComponent(`${shareText} ${shareUrl}`)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn-secondary min-h-[44px] text-[14px]"
+                          >
+                            WhatsApp
+                          </a>
+                          <a
+                            href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn-secondary min-h-[44px] text-[14px]"
+                          >
+                            LinkedIn
+                          </a>
+                          <a
+                            href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn-secondary min-h-[44px] text-[14px]"
+                          >
+                            X / Twitter
+                          </a>
+                          <a
+                            href={ogUrl}
+                            download={`salario-${tech || 'it'}-${location || 'espana'}.png`}
+                            className="btn-secondary min-h-[44px] text-[14px]"
+                          >
+                            Descargar PNG
+                          </a>
+                        </>
+                      );
+                    })()}
+                  </div>
                 </div>
               </div>
 

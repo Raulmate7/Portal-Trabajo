@@ -74,15 +74,20 @@ def _extract_event_scope(details: Optional[dict[str, Any]]) -> Optional[str]:
     """Identifica el elemento concreto asociado a un evento revisable para evitar duplicados."""
     if not isinstance(details, dict):
         return None
-    finding_id = details.get("finding_id")
-    if finding_id is not None and str(finding_id).strip():
-        return f"finding:{str(finding_id).strip()}"
-    job_id = details.get("job_id")
-    if job_id is not None and str(job_id).strip():
-        return f"job:{str(job_id).strip()}"
-    target = details.get("target") or details.get("source") or details.get("component")
-    if target is not None and str(target).strip():
-        return f"target:{str(target).strip()}"
+    for prefix, keys in (
+        ("finding", ("finding_id",)),
+        ("job", ("job_id",)),
+        ("target", ("target", "source", "component")),
+        ("slug", ("slug",)),
+        ("route", ("route",)),
+        ("process", ("process",)),
+        ("package", ("package",)),
+        ("url", ("url",)),
+    ):
+        for k in keys:
+            val = details.get(k)
+            if val is not None and str(val).strip():
+                return f"{prefix}:{str(val).strip()[:100]}"
     return None
 
 
@@ -111,7 +116,7 @@ def resolve_pending_agent_events(
             clauses.append(f"event_type IN ({placeholders})")
             params.extend(types_list)
 
-    sql = f"SELECT id, details_json FROM agent_events WHERE {' AND '.join(clauses)} ORDER BY id DESC LIMIT 100"
+    sql = f"SELECT id, details_json FROM agent_events WHERE {' AND '.join(clauses)} ORDER BY id DESC LIMIT 500"
     with conn.cursor() as cur:
         cur.execute(sql, tuple(params))
         rows = cur.fetchall()
@@ -249,7 +254,7 @@ def record_agent_event(
                   AND requires_human_review = 1
                   AND review_status = 'pending'
                 ORDER BY id DESC
-                LIMIT 25
+                LIMIT 500
                 """,
                 (agent_key, safe_event_type),
             )
@@ -288,3 +293,47 @@ def record_agent_event(
         )
         last_id = getattr(cur, "lastrowid", None)
         return int(last_id) if last_id else 1
+
+
+def enqueue_agent_trigger(
+    conn: Any,
+    target_agent_key: str,
+    source_agent_key: str,
+    *,
+    reason: str = "pipeline_handoff",
+) -> bool:
+    """Encola de forma idempotente un disparo 'event_run_requested' supervisado por AgentOrchestrator (M08-019)."""
+    target = str(target_agent_key or "").strip()
+    source = str(source_agent_key or "").strip() or "unknown"
+    if not target:
+        return False
+
+    details_json = json.dumps(
+        {"source_agent": source, "target": target, "reason": reason[:120]},
+        ensure_ascii=False,
+    )
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO agent_events (
+                run_id, agent_key, severity, event_type, title, details_json,
+                requires_human_review, review_status, telegram_delivery
+            )
+            SELECT NULL, %s, 'info', 'event_run_requested', %s, %s, 0, 'pending', 'not_needed'
+            FROM DUAL
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM agent_events
+                WHERE agent_key = %s
+                  AND event_type = 'event_run_requested'
+                  AND review_status = 'pending'
+            )
+            """,
+            (
+                target,
+                f"Disparo encadenado de {source} hacia {target}"[:255],
+                details_json,
+                target,
+            ),
+        )
+        return bool(getattr(cur, "rowcount", 0))

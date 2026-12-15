@@ -179,15 +179,15 @@ const getJobsByCompanyAndCategory = cache(async (companySlug: string, catKey: st
     client = await pool.connect();
     const baseCols = "id, title, title_es, company, location, url_source, description_snippet, category, created_at, salary, salary_min, salary_max, salary_currency, work_mode, is_featured";
     let sql = '';
-    const params: any[] = [matchedCompany];
+    const params: any[] = [companySlug, matchedCompany];
 
     if (dbCategory) {
       sql = `
         SELECT ${baseCols} FROM jobs 
         WHERE is_active = TRUE
           AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
-          AND LOWER(company) = LOWER($1)
-          AND category = $2
+          AND (company_slug = $1 OR LOWER(company) = LOWER($2))
+          AND category = $3
         ORDER BY created_at DESC
       `;
       params.push(dbCategory);
@@ -197,8 +197,8 @@ const getJobsByCompanyAndCategory = cache(async (companySlug: string, catKey: st
         SELECT ${baseCols} FROM jobs 
         WHERE is_active = TRUE
           AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
-          AND LOWER(company) = LOWER($1)
-          AND (title ILIKE $2 OR description_snippet ILIKE $2)
+          AND (company_slug = $1 OR LOWER(company) = LOWER($2))
+          AND (title ILIKE $3 OR description_snippet ILIKE $3)
         ORDER BY created_at DESC
       `;
       params.push(`%${techName}%`);
@@ -390,7 +390,7 @@ export default async function CompanyCategoryPage({ params, searchParams }: Prop
     '@type': 'Organization',
     name: companyName,
     url: `${BASE_URL}/empresas/${slug}`,
-    logo: `${BASE_URL}/og-image.png`,
+    logo: `${BASE_URL}/empresas/${slug}/opengraph-image`,
     description: `Ofertas de trabajo de ${categoryPretty} en la empresa ${companyName}.`,
     ...(ratingValue && reviewCount > 0 ? {
       aggregateRating: {

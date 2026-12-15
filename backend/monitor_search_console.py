@@ -6,6 +6,8 @@ import urllib.parse
 import psycopg2
 import requests
 from datetime import datetime, timedelta
+from logic.privacy import DEFAULT_USER_AGENT
+from logic.ssrf import is_safe_public_url, safe_http_get
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
@@ -97,16 +99,24 @@ def get_all_types(schema: dict | list) -> set:
 
 
 def fetch_page_html(url: str, timeout: int = 10) -> str | None:
-    """Descarga el HTML de una URL HTTP/HTTPS validada. Devuelve None si falla."""
-    parsed = urllib.parse.urlparse((url or "").strip())
+    """Descarga el HTML de una URL HTTP/HTTPS validada contra SSRF (M09-047). Devuelve None si falla."""
+    clean_url = (url or "").strip()
+    parsed = urllib.parse.urlparse(clean_url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         print(f"   ⚠️  Esquema de URL no permitido: {url}")
         return None
+    base_host = (urllib.parse.urlparse(BASE_URL).hostname or "").lower()
+    req_host = (parsed.hostname or "").lower()
+    if req_host != base_host and not is_safe_public_url(clean_url, resolve_dns=True):
+        print(f"   ⚠️  URL bloqueada por política SSRF: {url}")
+        return None
     try:
-        resp = requests.get(
-            url,
-            headers={"User-Agent": "PortalTrabajoIT-SchemaMonitor/1.0 (+https://portalempleoit.com)"},
-            timeout=timeout,
+        resp = safe_http_get(
+            clean_url,
+            headers={"User-Agent": DEFAULT_USER_AGENT},
+            timeout=(min(5, timeout), timeout),
+            max_bytes=2 * 1024 * 1024,
+            max_redirects=3,
         )
         resp.raise_for_status()
         resp.encoding = resp.encoding or "utf-8"
@@ -122,14 +132,15 @@ def fetch_page_html(url: str, timeout: int = 10) -> str | None:
 def validate_job_schema_from_db(conn) -> dict:
     """
     Valida la calidad de los schemas JobPosting directamente en BBDD.
-    Comprueba campos enriquecidos: salary, remote, skills.
+    Comprueba campos enriquecidos: salary_min/salary_max/salary real, remote, skills.
     """
     result = {"checked": 0, "with_salary": 0, "with_remote": 0, "warnings": []}
+    placeholder_salaries = {"", "consultar", "sin especificar", "no especificado", "a convenir", "n/a", "none"}
     try:
         cur = conn.cursor()
         cur.execute(
             """
-            SELECT id, title, salary, location, category
+            SELECT id, title, salary, salary_min, salary_max, location, category
             FROM jobs
             WHERE is_active = TRUE
             ORDER BY created_at DESC
@@ -140,8 +151,14 @@ def validate_job_schema_from_db(conn) -> dict:
         result["checked"] = len(rows)
 
         for row in rows:
-            job_id, title, salary, location, category = row
-            if salary and str(salary).strip():
+            job_id, title, salary, salary_min, salary_max, location, category = row
+            sal_norm = str(salary or "").strip().lower()
+            has_real_salary = (
+                (salary_min is not None and float(salary_min) > 0)
+                or (salary_max is not None and float(salary_max) > 0)
+                or (sal_norm not in placeholder_salaries)
+            )
+            if has_real_salary:
                 result["with_salary"] += 1
             loc_lower = str(location or "").lower()
             if any(k in loc_lower for k in ["remoto", "remote", "teletrabajo"]):
@@ -279,7 +296,7 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
         if not sitemap_shards:
             sitemap_shards = [f"{BASE_URL}/sitemaps/jobs-today.xml", f"{BASE_URL}/sitemaps/jobs-active/1.xml"]
 
-        for shard_url in sitemap_shards[:12]:
+        for shard_url in sitemap_shards[:100]:
             sm_xml = fetch_page_html(shard_url, timeout=15)
             if sm_xml:
                 sitemap_urls_count += len(re.findall(r"<loc>[^<]+</loc>", sm_xml))

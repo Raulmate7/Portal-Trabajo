@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 
+import { execLocalRedisCommands } from './rate-limit';
+
 export type MetricEventType =
   | 'pageview'
   | 'apply_click'
@@ -42,6 +44,36 @@ export function getMadridDateKey(date: Date = new Date()): string {
   }).format(date);
 }
 
+const DAILY_SALT_CACHE_MAX = 5;
+
+export function getMadridDayStartUtcSqlDatetime(dateKey: string = getMadridDateKey()): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!m) return `${getMadridDateKey()} 00:00:00`;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  // Aproximar medianoche UTC de ese día y medir el desfase real de Europe/Madrid (+01:00 o +02:00)
+  const probeUtc = Date.UTC(year, month - 1, day, 1, 0, 0);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Madrid',
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+  }).formatToParts(new Date(probeUtc));
+  const map: Record<string, string> = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = p.value;
+  }
+  const madridHourAt01Utc = Number(map.hour ?? '2');
+  const offsetHours = madridHourAt01Utc - 1;
+  const midnightUtcMs = Date.UTC(year, month - 1, day, 0, 0, 0) - offsetHours * 3600 * 1000;
+  return new Date(midnightUtcMs).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+let missingSaltWarned = false;
+
 export function computeDailyVisitorHash(
   ip: string,
   userAgent: string,
@@ -49,12 +81,49 @@ export function computeDailyVisitorHash(
 ): string {
   let salt = dailyEphemeralSalts.get(dateKey);
   if (!salt) {
-    dailyEphemeralSalts.clear();
+    if (dailyEphemeralSalts.size >= DAILY_SALT_CACHE_MAX) dailyEphemeralSalts.clear();
     const stableSeed = (process.env.IP_HASH_SECRET || process.env.ADMIN_SESSION_SECRET || '').trim();
+    if (!stableSeed && process.env.NODE_ENV === 'production' && !missingSaltWarned) {
+      missingSaltWarned = true;
+      console.error('CRITICAL: IP_HASH_SECRET/ADMIN_SESSION_SECRET no configurado en producción para visitor_day_hash.');
+    }
     salt = stableSeed
       ? crypto.createHmac('sha256', stableSeed).update(`daily_visitor:${dateKey}`).digest('hex')
       : crypto.randomBytes(16).toString('hex');
     dailyEphemeralSalts.set(dateKey, salt);
+  }
+  return crypto
+    .createHash('sha256')
+    .update(`${ip}|${userAgent.slice(0, 200)}|${salt}`)
+    .digest('hex');
+}
+
+export async function computeDailyVisitorHashAsync(
+  ip: string,
+  userAgent: string,
+  dateKey: string = getMadridDateKey()
+): Promise<string> {
+  const stableSeed = (process.env.IP_HASH_SECRET || process.env.ADMIN_SESSION_SECRET || '').trim();
+  if (stableSeed) {
+    return computeDailyVisitorHash(ip, userAgent, dateKey);
+  }
+  let salt = dailyEphemeralSalts.get(dateKey);
+  const redisUrl = process.env.REDIS_URL;
+  if (!salt && redisUrl) {
+    const redisSaltKey = `analytics:daily_salt:${dateKey}`;
+    const candidateSalt = crypto.randomBytes(16).toString('hex');
+    try {
+      await execLocalRedisCommands(redisUrl, [['SET', redisSaltKey, candidateSalt, 'EX', '90000', 'NX']]);
+      const [shared] = await execLocalRedisCommands(redisUrl, [['GET', redisSaltKey]]);
+      if (typeof shared === 'string' && shared.length >= 16) {
+        salt = shared;
+        if (dailyEphemeralSalts.size >= DAILY_SALT_CACHE_MAX) dailyEphemeralSalts.clear();
+        dailyEphemeralSalts.set(dateKey, salt);
+      }
+    } catch {}
+  }
+  if (!salt) {
+    return computeDailyVisitorHash(ip, userAgent, dateKey);
   }
   return crypto
     .createHash('sha256')
@@ -161,8 +230,11 @@ export function isSameSiteBrowserOrigin(request: Request): boolean {
   if (origin) {
     try {
       const originHost = new URL(origin).host.toLowerCase();
-      const reqHost = (request.headers.get('host') || new URL(request.url).host).toLowerCase();
-      if (originHost !== reqHost && !originHost.endsWith('.portalempleoit.com') && originHost !== 'portalempleoit.com') {
+      const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim().toLowerCase();
+      const reqHost = (forwardedHost || request.headers.get('host') || new URL(request.url).host).toLowerCase();
+      const reqIsProdDomain = reqHost === 'portalempleoit.com' || reqHost.endsWith('.portalempleoit.com');
+      const originIsProdDomain = originHost === 'portalempleoit.com' || originHost.endsWith('.portalempleoit.com');
+      if (originHost !== reqHost && !(reqIsProdDomain && originIsProdDomain)) {
         return false;
       }
     } catch {

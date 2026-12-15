@@ -14,6 +14,45 @@
 set -euo pipefail
 umask 077
 
+# 0a. Lock anti-solapamiento con flock (M10-043)
+LOCK_FILE="${BACKUP_LOCK_FILE:-/var/lock/portal_backup_mysql.lock}"
+if ! touch "$LOCK_FILE" 2>/dev/null; then
+    LOCK_FILE="${TMPDIR:-/tmp}/portal_backup_mysql.lock"
+fi
+exec 200>"$LOCK_FILE"
+if ! flock -n 200; then
+    echo "⏭️ Ya existe una ejecución activa de backup_mysql.sh. Saliendo."
+    exit 0
+fi
+
+STATUS_FILE="${BACKUP_STATUS_FILE:-/var/lib/portal_empleo/backup_status.json}"
+notify_backup_error() {
+    local line_no="$1"
+    if [ -d "$(dirname "$STATUS_FILE")" ]; then
+        local err_epoch err_iso tmp_err
+        err_epoch=$(date +%s)
+        err_iso=$(date -Iseconds)
+        tmp_err=$(mktemp "${STATUS_FILE}.XXXXXX") || true
+        if [ -n "${tmp_err:-}" ]; then
+            printf '{"ts_epoch": %s, "iso": "%s", "status": "error", "line": %s}\n' \
+                "$err_epoch" "$err_iso" "$line_no" > "$tmp_err"
+            chmod 644 "$tmp_err"
+            mv "$tmp_err" "$STATUS_FILE"
+        fi
+    fi
+    if [ -n "${TELEGRAM_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+        local topic_arg=()
+        if [ -n "${TELEGRAM_TOPIC_DEPLOY:-}" ]; then
+            topic_arg=(-d "message_thread_id=${TELEGRAM_TOPIC_DEPLOY}")
+        fi
+        curl -fsS -m 5 "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            "${topic_arg[@]}" \
+            --data-urlencode "text=⚠️ Fallo en backup MySQL de ecosierraserver (línea ${line_no}). Revisar logs." >/dev/null 2>&1 || true
+    fi
+}
+trap 'notify_backup_error "$LINENO"' ERR
+
 # 0. Cargar entorno dedicado de backups si existe (/etc/proyecto_empleo/backup.env)
 BACKUP_ENV_FILE="${BACKUP_ENV_FILE:-/etc/proyecto_empleo/backup.env}"
 if [ -f "$BACKUP_ENV_FILE" ]; then
@@ -86,12 +125,19 @@ mysqldump --defaults-extra-file="$MYSQL_CNF_TEMP" \
     --quick \
     --routines \
     --triggers \
+    --events \
+    --hex-blob \
     "$DB_NAME" | gzip -9 > "$RAW_ARCHIVE"
 
 chmod 600 "$RAW_ARCHIVE"
 
-# Verificar integridad del stream gzip antes de continuar
+# Verificar integridad del stream gzip y presencia de tablas core antes de cifrar
 gzip -t "$RAW_ARCHIVE"
+if ! zgrep -qE 'CREATE TABLE `?jobs`?' "$RAW_ARCHIVE"; then
+    echo "❌ Error crítico: el dump SQL comprimido no contiene la tabla core 'jobs'. Abortando."
+    rm -f "$RAW_ARCHIVE"
+    exit 1
+fi
 
 # 4. Cifrado en reposo (obligatorio si se configura destinatario age o gpg)
 if [ -n "${BACKUP_AGE_RECIPIENT:-}" ] && command -v age >/dev/null 2>&1; then
@@ -122,6 +168,7 @@ echo "✅ Copia de seguridad completada y verificada: $FINAL_BACKUP ($FILE_SIZE)
 
 # 5. Replicación externa segura (rclone hacia Cloudflare R2 cifrado)
 R2_SYNCED="false"
+R2_VERIFIED="false"
 if [ -n "${BACKUP_REMOTE_DEST:-}" ]; then
     if ! command -v rclone >/dev/null 2>&1; then
         echo "❌ Error: BACKUP_REMOTE_DEST configurado (${BACKUP_REMOTE_DEST}) pero 'rclone' no está instalado."
@@ -131,17 +178,35 @@ if [ -n "${BACKUP_REMOTE_DEST:-}" ]; then
     rclone copy --config "$RCLONE_CONF" "$FINAL_BACKUP" "$BACKUP_REMOTE_DEST"
     rclone copy --config "$RCLONE_CONF" "${FINAL_BACKUP}.sha256" "$BACKUP_REMOTE_DEST"
     R2_SYNCED="true"
-    echo "☁️ Copia replicada en destino externo: $BACKUP_REMOTE_DEST"
+    FINAL_BASENAME="$(basename "$FINAL_BACKUP")"
+    if rclone check --config "$RCLONE_CONF" --size-only --one-way \
+        --include "$FINAL_BASENAME" --include "${FINAL_BASENAME}.sha256" \
+        "$(dirname "$FINAL_BACKUP")" "$BACKUP_REMOTE_DEST"; then
+        R2_VERIFIED="true"
+    else
+        echo "❌ Error: rclone check falló al verificar ${FINAL_BASENAME} en ${BACKUP_REMOTE_DEST}."
+        exit 1
+    fi
+    echo "☁️ Copia replicada y verificada (rclone check) en destino externo: $BACKUP_REMOTE_DEST"
+
+    # Retención remota (>90d por defecto) y vigilancia de cuota gratuita R2 (10 GB)
+    R2_RETENTION_DAYS="${R2_RETENTION_DAYS:-90}"
+    rclone delete --config "$RCLONE_CONF" --min-age "${R2_RETENTION_DAYS}d" "$BACKUP_REMOTE_DEST" || true
+    R2_BYTES=$(rclone size --config "$RCLONE_CONF" "$BACKUP_REMOTE_DEST" --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("bytes",0))' 2>/dev/null || echo "0")
+    if [ "${R2_BYTES:-0}" -gt 8589934592 ] && [ -n "${TELEGRAM_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+        curl -fsS -m 5 "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=⚠️ Bucket Cloudflare R2 de backups supera 8 GB (>80% de la cuota gratuita de 10 GB)." >/dev/null 2>&1 || true
+    fi
 fi
 
 # 5b. Sello de estado no secreto para monitorización de solo lectura (SEC-2026-002)
-STATUS_FILE="${BACKUP_STATUS_FILE:-/var/lib/portal_empleo/backup_status.json}"
 if [ -d "$(dirname "$STATUS_FILE")" ]; then
     NOW_EPOCH=$(date +%s)
     NOW_ISO=$(date -Iseconds)
     TMP_STATUS=$(mktemp "${STATUS_FILE}.XXXXXX")
-    printf '{"ts_epoch": %s, "iso": "%s", "file": "%s", "r2_synced": %s}\n' \
-        "$NOW_EPOCH" "$NOW_ISO" "$(basename "$FINAL_BACKUP")" "$R2_SYNCED" > "$TMP_STATUS"
+    printf '{"ts_epoch": %s, "iso": "%s", "file": "%s", "r2_synced": %s, "r2_verified": %s}\n' \
+        "$NOW_EPOCH" "$NOW_ISO" "$(basename "$FINAL_BACKUP")" "$R2_SYNCED" "$R2_VERIFIED" > "$TMP_STATUS"
     chmod 644 "$TMP_STATUS"
     mv "$TMP_STATUS" "$STATUS_FILE"
 fi

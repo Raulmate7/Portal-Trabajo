@@ -1,4 +1,5 @@
 import { GLOSSARY_TERMS } from '@/lib/glosario';
+import { ALL_COMPARE_SLUGS } from '@/lib/comparar';
 import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
@@ -277,10 +278,46 @@ export default async function GlossaryDetailPage({ params }: Props) {
               <Link href="/empresas-remotas" className="block text-[var(--status-emerald)] hover:underline font-medium">
                 Empresas que Contratan en Remoto →
               </Link>
-              <Link href="/comparar/madrid-vs-barcelona" className="block link-arrow">
-                Comparativa Madrid vs BCN →
-              </Link>
+              {(() => {
+                const keyCand = (item.linkedSalariesSlug || item.slug || '').toLowerCase();
+                const matchedCmp =
+                  ALL_COMPARE_SLUGS.find((s) => s.startsWith(`${keyCand}-vs-`) || s.endsWith(`-vs-${keyCand}`)) ||
+                  'madrid-vs-barcelona';
+                return (
+                  <Link href={`/comparar/${matchedCmp}`} className="block link-arrow">
+                    Comparativa {matchedCmp.replace(/-vs-/g, ' vs ')} →
+                  </Link>
+                );
+              })()}
             </div>
+
+            {(() => {
+              const relatedTerms = GLOSSARY_TERMS.filter(
+                (t) =>
+                  t.slug !== item.slug &&
+                  ((item.linkedJobsSlug && t.linkedJobsSlug === item.linkedJobsSlug) ||
+                    (item.linkedSalariesSlug && t.linkedSalariesSlug === item.linkedSalariesSlug))
+              ).slice(0, 4);
+              if (relatedTerms.length === 0) return null;
+              return (
+                <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+                  <span className="block font-mono text-[12px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Términos relacionados
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {relatedTerms.map((rt) => (
+                      <Link
+                        key={rt.slug}
+                        href={`/glosario/${rt.slug}`}
+                        className="px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
+                      >
+                        {rt.term.split(' (')[0]}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Sidebar Sticky Ad */}

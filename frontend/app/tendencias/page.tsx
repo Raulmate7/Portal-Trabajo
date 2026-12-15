@@ -6,6 +6,7 @@ import { Metadata } from 'next';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { extractAnnualSalaryEur } from '@/lib/salary';
 import { TECH_DETAILS } from '@/lib/salarios';
+import TendenciasViewClient from './TendenciasViewClient';
 
 export const revalidate = 3600; // Recalcular cada hora
 
@@ -186,12 +187,23 @@ async function getTrendsData() {
       .filter(item => item.avg !== null)
       .sort((a, b) => b.avg! - a.avg!) as { name: string; avg: number }[];
 
-    // 6. Weekly fresh report (last 7 days)
-    const weeklyJobsRes = await client.query(`
-      SELECT COUNT(*) as count FROM jobs 
-      WHERE ${activeModerationFilter} AND created_at > NOW() - INTERVAL 7 DAY
-    `);
+    // 6. Weekly & Monthly activity + deltas + market snapshots + seo_category_metrics
+    const [weeklyJobsRes, prevWeeklyJobsRes, monthlyJobsRes, prevMonthlyJobsRes] = await Promise.all([
+      client.query(`SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter} AND created_at > NOW() - INTERVAL 7 DAY`),
+      client.query(`SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter} AND created_at <= NOW() - INTERVAL 7 DAY AND created_at > NOW() - INTERVAL 14 DAY`),
+      client.query(`SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter} AND created_at > NOW() - INTERVAL 30 DAY`),
+      client.query(`SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter} AND created_at <= NOW() - INTERVAL 30 DAY AND created_at > NOW() - INTERVAL 60 DAY`),
+    ]);
+
     const weeklyCount = parseInt(weeklyJobsRes.rows[0]?.count || '0', 10);
+    const prevWeeklyCount = parseInt(prevWeeklyJobsRes.rows[0]?.count || '0', 10);
+    const weeklyDeltaPct =
+      prevWeeklyCount > 0 ? Math.round(((weeklyCount - prevWeeklyCount) / prevWeeklyCount) * 100) : null;
+
+    const monthlyCount = parseInt(monthlyJobsRes.rows[0]?.count || '0', 10);
+    const prevMonthlyCount = parseInt(prevMonthlyJobsRes.rows[0]?.count || '0', 10);
+    const monthlyDeltaPct =
+      prevMonthlyCount > 0 ? Math.round(((monthlyCount - prevMonthlyCount) / prevMonthlyCount) * 100) : null;
 
     const weeklyTechRes = await client.query(`
       SELECT 
@@ -205,27 +217,74 @@ async function getTrendsData() {
     `);
     const wTechRaw = weeklyTechRes.rows[0] || {};
     const weeklyTech = [
-      { name: 'React', count: parseInt(wTechRaw.react || '0', 10) },
-      { name: 'Java', count: parseInt(wTechRaw.java || '0', 10) },
-      { name: 'Python', count: parseInt(wTechRaw.python || '0', 10) },
-      { name: 'TypeScript', count: parseInt(wTechRaw.typescript || '0', 10) },
-      { name: 'Node.js', count: parseInt(wTechRaw.node || '0', 10) }
-    ].filter((item) => item.count > 0).sort((a, b) => b.count - a.count).slice(0, 3);
+      { name: 'React', slug: 'react', count: parseInt(wTechRaw.react || '0', 10) },
+      { name: 'Java', slug: 'java', count: parseInt(wTechRaw.java || '0', 10) },
+      { name: 'Python', slug: 'python', count: parseInt(wTechRaw.python || '0', 10) },
+      { name: 'TypeScript', slug: 'typescript', count: parseInt(wTechRaw.typescript || '0', 10) },
+      { name: 'Node.js', slug: 'node', count: parseInt(wTechRaw.node || '0', 10) }
+    ].filter((item) => item.count > 0).sort((a, b) => b.count - a.count).slice(0, 4);
 
     const weeklyCitiesRes = await client.query(`
       SELECT 
         SUM(CASE WHEN location LIKE '%madrid%' THEN 1 ELSE 0 END) as madrid,
         SUM(CASE WHEN location LIKE '%barcelona%' THEN 1 ELSE 0 END) as barcelona,
-        SUM(CASE WHEN location LIKE '%valencia%' THEN 1 ELSE 0 END) as valencia
+        SUM(CASE WHEN location LIKE '%valencia%' THEN 1 ELSE 0 END) as valencia,
+        SUM(CASE WHEN work_mode = 'remote' OR location LIKE '%remoto%' THEN 1 ELSE 0 END) as remoto
       FROM jobs 
       WHERE ${activeModerationFilter} AND created_at > NOW() - INTERVAL 7 DAY
     `);
     const wCitiesRaw = weeklyCitiesRes.rows[0] || {};
     const weeklyCities = [
-      { name: 'Madrid', count: parseInt(wCitiesRaw.madrid || '0', 10) },
-      { name: 'Barcelona', count: parseInt(wCitiesRaw.barcelona || '0', 10) },
-      { name: 'Valencia', count: parseInt(wCitiesRaw.valencia || '0', 10) }
-    ].filter((item) => item.count > 0).sort((a, b) => b.count - a.count).slice(0, 2);
+      { name: 'Madrid', slug: 'madrid', count: parseInt(wCitiesRaw.madrid || '0', 10) },
+      { name: 'Barcelona', slug: 'barcelona', count: parseInt(wCitiesRaw.barcelona || '0', 10) },
+      { name: 'Remoto', slug: 'remoto', count: parseInt(wCitiesRaw.remoto || '0', 10) },
+      { name: 'Valencia', slug: 'valencia', count: parseInt(wCitiesRaw.valencia || '0', 10) }
+    ].filter((item) => item.count > 0).sort((a, b) => b.count - a.count).slice(0, 4);
+
+    // Enriquecer con seo_category_metrics y snapshots históricos si están poblados
+    const seoSalMap = new Map<string, number>();
+    try {
+      const seoRes = await client.query(
+        `SELECT slug, tech_slug, salary_median, salary_avg
+         FROM seo_category_metrics
+         WHERE route_type IN ('jobs_sector', 'salary') AND (salary_median IS NOT NULL OR salary_avg IS NOT NULL)`
+      );
+      for (const row of seoRes.rows || []) {
+        const key = String(row.tech_slug || row.slug || '').toLowerCase();
+        const val = Number(row.salary_median || row.salary_avg || 0);
+        if (key && val > 0 && !seoSalMap.has(key)) {
+          seoSalMap.set(key, Math.round(val));
+        }
+      }
+    } catch {}
+
+    let historicalSnapshots: { snapshot_date: string; total_jobs: number; remote_pct: number; avg_salary: number | null }[] = [];
+    try {
+      const snapRes = await client.query(
+        `SELECT DATE_FORMAT(snapshot_date, '%Y-%m-%d') AS snapshot_date,
+                SUM(active_count) AS total_jobs,
+                ROUND(AVG(remote_pct)) AS remote_pct,
+                ROUND(AVG(salary_median)) AS avg_salary
+         FROM market_trends_snapshots
+         GROUP BY snapshot_date
+         ORDER BY snapshot_date DESC
+         LIMIT 4`
+      );
+      historicalSnapshots = (snapRes.rows || []).map((r: any) => ({
+        snapshot_date: String(r.snapshot_date || ''),
+        total_jobs: Number(r.total_jobs || 0),
+        remote_pct: Number(r.remote_pct || 0),
+        avg_salary: r.avg_salary ? Number(r.avg_salary) : null,
+      }));
+    } catch {}
+
+    const salaryByName = new Map<string, number>(avgSalaries.map((s) => [s.name, s.avg]));
+    const salaryVsVolume = techData.map((t) => ({
+      name: t.name,
+      slug: t.slug,
+      count: t.count,
+      avgSalary: seoSalMap.get(t.slug) || salaryByName.get(t.name) || null,
+    }));
 
     return {
       totalJobs,
@@ -237,9 +296,16 @@ async function getTrendsData() {
       avgSalaries,
       weeklyJobs: {
         count: weeklyCount,
+        deltaPct: weeklyDeltaPct,
         tech: weeklyTech,
         cities: weeklyCities
-      }
+      },
+      monthlyJobs: {
+        count: monthlyCount,
+        deltaPct: monthlyDeltaPct,
+      },
+      salaryVsVolume,
+      historicalSnapshots,
     };
 
   } catch (error) {
@@ -254,9 +320,16 @@ async function getTrendsData() {
       avgSalaries: [],
       weeklyJobs: {
         count: 0,
-        tech: [],
-        cities: []
-      }
+        deltaPct: null as number | null,
+        tech: [] as { name: string; slug: string; count: number }[],
+        cities: [] as { name: string; slug: string; count: number }[]
+      },
+      monthlyJobs: {
+        count: 0,
+        deltaPct: null as number | null,
+      },
+      salaryVsVolume: [] as { name: string; slug: string; count: number; avgSalary: number | null }[],
+      historicalSnapshots: [] as { snapshot_date: string; total_jobs: number; remote_pct: number; avg_salary: number | null }[],
     };
   } finally {
     client.release();
@@ -272,7 +345,10 @@ export default async function TrendsPage() {
     citiesData,
     techData,
     avgSalaries,
-    weeklyJobs
+    weeklyJobs,
+    monthlyJobs,
+    salaryVsVolume,
+    historicalSnapshots,
   } = await getTrendsData();
 
   // Encontrar el valor máximo para calcular proporciones visuales de barras
@@ -371,48 +447,33 @@ export default async function TrendsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Columna principal */}
           <div className="lg:col-span-8 space-y-6">
-            {/* Informe semanal */}
-            <section className="ledger-card p-6 md:p-8 space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
-                <div>
-                  <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
-                    Informe semanal de actividad
-                  </h2>
-                  <p className="text-[14px] text-[var(--text-secondary)] mt-1 mb-0">
-                    Nuevos puestos indexados en los últimos 7 días.
-                  </p>
-                </div>
-                <span className="px-3 py-1 bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--border-accent)] rounded-[var(--r-sm)] font-mono tabular-nums text-[13px] font-medium">
-                  +{weeklyJobs.count} ofertas nuevas
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-5 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-3">
-                  <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0">Tecnologías más activas</h3>
-                  <div className="space-y-2.5">
-                    {weeklyJobs.tech.map((tech) => (
-                      <div key={tech.name} className="flex justify-between items-center text-[14px]">
-                        <span className="font-medium text-[var(--text-primary)]">{tech.name}</span>
-                        <span className="font-mono tabular-nums font-medium text-[var(--accent-primary)]">+{tech.count} vacantes</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="p-5 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-3">
-                  <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0">Principales focos</h3>
-                  <div className="space-y-2.5">
-                    {weeklyJobs.cities.map((city) => (
-                      <div key={city.name} className="flex justify-between items-center text-[14px]">
-                        <span className="font-medium text-[var(--text-primary)]">{city.name}</span>
-                        <span className="font-mono tabular-nums font-medium text-[var(--status-emerald)]">+{city.count} vacantes</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </section>
+            <TendenciasViewClient
+              periods={{
+                '7d': {
+                  label: 'Nuevos puestos indexados en los últimos 7 días.',
+                  totalJobs: weeklyJobs.count,
+                  deltaPct: weeklyJobs.deltaPct,
+                  topTechs: weeklyJobs.tech,
+                  topCities: weeklyJobs.cities,
+                },
+                '30d': {
+                  label: 'Vacantes publicadas durante los últimos 30 días.',
+                  totalJobs: monthlyJobs.count,
+                  deltaPct: monthlyJobs.deltaPct,
+                  topTechs: techData.slice(0, 4),
+                  topCities: citiesData.slice(0, 4),
+                },
+                all: {
+                  label: 'Stock completo de vacantes activas verificadas hoy.',
+                  totalJobs,
+                  deltaPct: null,
+                  topTechs: techData.slice(0, 4),
+                  topCities: citiesData.slice(0, 4),
+                },
+              }}
+              salaryVsVolume={salaryVsVolume}
+              historicalSnapshots={historicalSnapshots}
+            />
 
             {/* Top 10 Tecnologías */}
             <section className="ledger-card p-6 md:p-8 space-y-5">

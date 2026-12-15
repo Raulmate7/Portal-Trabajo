@@ -1,3 +1,7 @@
+# SOLO DESARROLLO LOCAL (M10-046: NO usar en producción; ecosierraserver ejecuta systemd + nginx + MySQL 8 + Redis 7 nativos)
+# Inicializa el esquema ejecutando tras levantar mysql:
+#   cd backend && venv/bin/python3 consolidate_production_schema.py
+
 services:
   mysql:
     image: mysql:8.0
@@ -6,12 +10,13 @@ services:
       - no-new-privileges:true
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-portal_empleo}
+      MYSQL_USER: ${MYSQL_USER:-portal_dev}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Definir MYSQL_PASSWORD en .env}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Definir MYSQL_ROOT_PASSWORD en .env}
     ports:
       - "127.0.0.1:3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-      - ./backend/database_optimization.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p$$MYSQL_ROOT_PASSWORD"]
       interval: 10s
@@ -44,7 +49,7 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     environment:
-      DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/${MYSQL_DATABASE:-portal_empleo}
+      DATABASE_URL: mysql://${MYSQL_USER:-portal_dev}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE:-portal_empleo}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       NEXT_PUBLIC_BASE_URL: ${NEXT_PUBLIC_BASE_URL:-http://localhost:3000}
     depends_on:

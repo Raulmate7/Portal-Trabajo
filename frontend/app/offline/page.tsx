@@ -48,7 +48,7 @@ export default function OfflinePage() {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="min-h-[44px] px-5 py-2.5 rounded-[var(--r-md)] bg-[var(--accent-primary)] text-white font-medium text-[15px] cursor-pointer"
+            className="min-h-[44px] px-5 py-2.5 rounded-[var(--r-md)] bg-[var(--accent-primary)] text-[var(--accent-ink)] font-medium text-[15px] cursor-pointer"
           >
             Reintentar conexión
           </button>

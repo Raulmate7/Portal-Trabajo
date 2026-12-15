@@ -4,7 +4,19 @@ import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import AdBanner from './AdBanner';
 
-const EXCLUDED_PREFIXES = ['/publicar-oferta', '/precios', '/publicidad', '/comparar-ofertas', '/job'];
+const EXCLUDED_PREFIXES = [
+  '/publicar-oferta',
+  '/precios',
+  '/publicidad',
+  '/comparar-ofertas',
+  '/job',
+  '/empresa-dashboard',
+  '/afiliados-empresa',
+  '/informe-mercado-it',
+  '/gracias',
+  '/mi-perfil',
+];
+const DISMISS_STORAGE_KEY = 'sticky_mobile_ad_dismissed';
 
 export default function StickyMobileAd() {
   const [isVisible, setIsVisible] = useState(false);
@@ -28,7 +40,11 @@ export default function StickyMobileAd() {
     const isBlockedContext = (): boolean => {
       const isExcluded = EXCLUDED_PREFIXES.some((path) => pathname?.startsWith(path));
       const bannerOpen = document.documentElement.dataset.cookieBannerOpen === '1';
-      return isExcluded || bannerOpen;
+      let dismissed = false;
+      try {
+        dismissed = sessionStorage.getItem(DISMISS_STORAGE_KEY) === '1';
+      } catch {}
+      return isExcluded || bannerOpen || dismissed;
     };
 
     // Solo mostrar después de 3 segundos de carga si hay consentimiento publicitario y sin banner activo
@@ -92,7 +108,12 @@ export default function StickyMobileAd() {
         {/* Botón de cierre superior derecho (>= 44x44px táctil) */}
         <button
           type="button"
-          onClick={() => setIsVisible(false)}
+          onClick={() => {
+            try {
+              sessionStorage.setItem(DISMISS_STORAGE_KEY, '1');
+            } catch {}
+            setIsVisible(false);
+          }}
           className="absolute -top-9 right-1 w-11 h-11 bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] transition-colors rounded-full flex items-center justify-center text-[var(--text-primary)] text-[14px] font-medium border border-[var(--border-subtle)] cursor-pointer shadow-sm"
           aria-label="Cerrar Anuncio"
         >

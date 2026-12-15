@@ -1,5 +1,6 @@
 import { resolveDomainSecret } from '@/lib/secrets';
 import { logSecurityEvent } from '@/lib/securityLogger';
+import { sendTelegramAdminMessage } from '@/lib/telegramAdmin';
 import crypto from 'crypto';
 import pool from '@/lib/db';
 import {
@@ -41,7 +42,7 @@ export interface RecordLedgerParams {
   occurredAt?: Date | string;
 }
 
-export async function recordPaymentLedgerEntry(params: RecordLedgerParams): Promise<void> {
+export async function recordPaymentLedgerEntry(params: RecordLedgerParams): Promise<boolean> {
   const gross = Math.round(params.amountGrossCents);
   const fee =
     typeof params.feeCents === 'number' && Number.isFinite(params.feeCents)
@@ -89,6 +90,7 @@ export async function recordPaymentLedgerEntry(params: RecordLedgerParams): Prom
         occurredIso,
       ]
     );
+    return true;
   } catch (err) {
     console.error('Error registrando apunte en payments_ledger:', err);
     await logSecurityEvent('SECURITY_WARN', 'ledger_write_failed', {
@@ -97,5 +99,10 @@ export async function recordPaymentLedgerEntry(params: RecordLedgerParams): Prom
       productLine: params.productLine,
       status: params.status,
     }).catch(() => {});
+    await sendTelegramAdminMessage(
+      `⚠️ <b>Fallo contable en payments_ledger</b>\nProvider: ${params.provider} · Línea: ${params.productLine} · Estado: ${params.status}\nEvent: <code>${params.providerEventId.slice(0, 48)}</code>`,
+      { topic: 'security', parseMode: 'HTML' }
+    ).catch(() => {});
+    return false;
   }
 }

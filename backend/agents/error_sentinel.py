@@ -277,10 +277,32 @@ def check_app_logs(
             continue
 
         scanned.append(str(path))
-        for raw_line in lines:
+        idx_line = 0
+        n_lines = len(lines)
+        while idx_line < n_lines:
+            raw_line = lines[idx_line]
+            idx_line += 1
             if not raw_line or _APP_IGNORED_RE.search(raw_line) or not _APP_ERROR_RE.search(raw_line):
                 continue
-            fp = fingerprint_line(raw_line)
+            combined_line = raw_line
+            if "Traceback (most recent call last):" in raw_line:
+                tb_frames: list[str] = [raw_line]
+                saw_indented_frame = False
+                while idx_line < n_lines:
+                    nxt = lines[idx_line]
+                    if nxt.startswith(("  ", "\t")):
+                        saw_indented_frame = True
+                        tb_frames.append(nxt.strip())
+                        idx_line += 1
+                    elif saw_indented_frame and re.match(r"^[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Interrupt|Exit)\b", nxt.strip()):
+                        tb_frames.append(nxt.strip())
+                        idx_line += 1
+                        break
+                    else:
+                        break
+                if len(tb_frames) > 1:
+                    combined_line = f"{tb_frames[0]} -> {tb_frames[-1]}"
+            fp = fingerprint_line(combined_line)
             bucket = groups.get(fp)
             if bucket is None:
                 bucket = {
@@ -293,10 +315,10 @@ def check_app_logs(
                 groups[fp] = bucket
             bucket["count"] += 1
             bucket["sources"].add(path.name)
-            if _APP_IMMEDIATE_RE.search(raw_line):
+            if _APP_IMMEDIATE_RE.search(combined_line):
                 bucket["immediate"] = True
             if len(bucket["samples"]) < MAX_SAMPLES_PER_FINGERPRINT:
-                safe_sample = redact_log_text(raw_line)[:MAX_SAMPLE_CHARS]
+                safe_sample = redact_log_text(combined_line)[:MAX_SAMPLE_CHARS]
                 if safe_sample not in bucket["samples"]:
                     bucket["samples"].append(safe_sample)
 
@@ -453,19 +475,27 @@ def check_journal_errors(
     units: tuple[str, ...] = DEFAULT_JOURNAL_UNITS,
     *,
     since: str = "15 min ago",
+    state: Optional[dict[str, Any]] = None,
     runner: Callable[[list[str]], subprocess.CompletedProcess[str]] = _default_run_cmd,
     which_fn: Callable[[str], Optional[str]] = shutil.which,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """4. Revisa errores de prioridad err..emerg en journald para las unidades clave del servidor."""
+    """4. Revisa errores de prioridad err..emerg en journald con cursor persistente (M08-036)."""
     if which_fn("journalctl") is None:
         return [], {"status": "unavailable"}
 
-    cmd = ["journalctl"]
+    base_cmd = ["journalctl"]
     for u in units:
-        cmd.extend(["-u", u])
-    cmd.extend(["-p", "err", "--since", since, "--no-pager", "-o", "json"])
+        base_cmd.extend(["-u", u])
+    prev_cursor = str((state or {}).get("journal_cursor") or "").strip() if state is not None else ""
+    if prev_cursor:
+        cmd = [*base_cmd, "-p", "err", "--after-cursor", prev_cursor, "--no-pager", "-o", "json"]
+    else:
+        cmd = [*base_cmd, "-p", "err", "--since", since, "--no-pager", "-o", "json"]
 
     proc = runner(cmd)
+    if proc.returncode != 0 and prev_cursor:
+        cmd = [*base_cmd, "-p", "err", "--since", since, "--no-pager", "-o", "json"]
+        proc = runner(cmd)
     if proc.returncode != 0:
         err_text = (proc.stderr or "").lower()
         if "permission" in err_text or "adm" in err_text or "systemd-journal" in err_text or "hint:" in err_text:
@@ -482,6 +512,7 @@ def check_journal_errors(
 
     by_unit: dict[str, dict[str, Any]] = {}
     total_entries = 0
+    last_cursor: Optional[str] = None
     for raw_line in (proc.stdout or "").splitlines():
         line = raw_line.strip()
         if not line:
@@ -492,6 +523,8 @@ def check_journal_errors(
             continue
         if not isinstance(obj, dict):
             continue
+        if obj.get("__CURSOR"):
+            last_cursor = str(obj["__CURSOR"])
         msg = str(obj.get("MESSAGE") or "").strip()
         if not msg:
             continue
@@ -504,6 +537,9 @@ def check_journal_errors(
             safe = redact_log_text(msg)[:MAX_SAMPLE_CHARS]
             if safe not in bucket["samples"]:
                 bucket["samples"].append(safe)
+
+    if state is not None and last_cursor:
+        state["journal_cursor"] = last_cursor
 
     findings: list[dict[str, Any]] = []
     for unit, info in sorted(by_unit.items()):
@@ -876,7 +912,7 @@ class ErrorSentinelAgent(BaseAgentRunner):
             ("app_logs", lambda: check_app_logs(state=state)),
             ("nginx_error", lambda: check_nginx_error_log(state=state)),
             ("nginx_5xx", lambda: check_nginx_5xx_rate(state=state)),
-            ("journal", lambda: check_journal_errors(since="35 min ago")),
+            ("journal", lambda: check_journal_errors(since="35 min ago", state=state)),
             ("oom", lambda: check_oom_kills(since="35 min ago")),
             ("resources", lambda: check_system_resources()),
             ("mysql", lambda: check_mysql_health(context.conn, prev_aborted=prev_aborted_int)),

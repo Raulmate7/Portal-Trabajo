@@ -1,11 +1,14 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
 import { extractAnnualSalaryEur } from '@/lib/salary';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
 import {
+  buildSectorJobsWhereClause,
   CONTRACT_TYPES,
   EXPERIENCE_SUFFIXES,
   parseSectorSlug,
   SECTOR_DISPLAY_NAME_MAP as displayNameMap,
+  type ParsedSectorSlug,
 } from '@/lib/sectorParser';
 
 export const alt = 'Ofertas de Empleo IT';
@@ -21,93 +24,20 @@ type Props = {
   params: Promise<{ sector: string }>;
 };
 
-async function getJobsData(
-  tec: string,
-  ciudad: string,
-  dbCategory: string | undefined,
-  experiencia: string,
-  contrato: string,
-  salaryMin: number | null,
-  salaryMax: number | null
-) {
+async function getJobsData(parsed: ParsedSectorSlug) {
   let client;
   try {
     client = await pool.connect();
-    let sql = "SELECT salary, location, title, description_snippet FROM jobs WHERE is_active = TRUE";
-    const paramsQuery: any[] = [];
-    let paramIndex = 1;
-
-    if (dbCategory) {
-      sql += ` AND category = $${paramIndex}`;
-      paramsQuery.push(dbCategory);
-      paramIndex++;
-    } else if (tec !== 'informatica-tecnologia') {
-      if (tec === 'nextjs') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%nextjs%', '%next.js%', '%next-js%');
-        paramIndex += 3;
-      } else if (tec === 'csharp') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%c#%', '%c-sharp%', '%csharp%');
-        paramIndex += 3;
-      } else if (tec === 'cybersecurity' || tec === 'ciberseguridad') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%cybersecurity%', '%ciberseguridad%', '%seguridad%');
-        paramIndex += 3;
-      } else {
-        sql += ` AND title ILIKE $${paramIndex}`;
-        paramsQuery.push(`%${tec}%`);
-        paramIndex++;
-      }
-    }
-
-    if (ciudad) {
-      if (ciudad.toLowerCase() === 'remoto') {
-        sql += ` AND (location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3})`;
-        paramsQuery.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
-        paramIndex += 4;
-      } else {
-        sql += ` AND location ILIKE $${paramIndex}`;
-        paramsQuery.push(`%${ciudad}%`);
-        paramIndex++;
-      }
-    }
-
-    if (experiencia && EXPERIENCE_SUFFIXES[experiencia]) {
-      const expKeywords = EXPERIENCE_SUFFIXES[experiencia].keywords;
-      const expConditions = expKeywords.map(() => {
-        const cond = `(title ILIKE $${paramIndex} OR description_snippet ILIKE $${paramIndex})`;
-        paramIndex++;
-        return cond;
-      }).join(' OR ');
-      sql += ` AND (${expConditions})`;
-      paramsQuery.push(...expKeywords.map(k => `%${k}%`));
-    }
-
-    if (contrato && CONTRACT_TYPES[contrato]) {
-      const contractKeywords = CONTRACT_TYPES[contrato].keywords;
-      const contractConditions = contractKeywords.map(() => {
-        const cond = `(title ILIKE $${paramIndex} OR description_snippet ILIKE $${paramIndex})`;
-        paramIndex++;
-        return cond;
-      }).join(' OR ');
-      sql += ` AND (${contractConditions})`;
-      paramsQuery.push(...contractKeywords.map(k => `%${k}%`));
-    }
-
-    if (salaryMin !== null) {
-      sql += ` AND COALESCE(salary_max, salary_min) >= $${paramIndex}`;
-      paramsQuery.push(salaryMin);
-      paramIndex++;
-    }
-    if (salaryMax !== null) {
-      sql += ` AND COALESCE(salary_min, salary_max) <= $${paramIndex}`;
-      paramsQuery.push(salaryMax);
-      paramIndex++;
-    }
-
-    sql += ' ORDER BY created_at DESC LIMIT 250';
-    const result = await client.query(sql, paramsQuery);
+    const { clauses, params } = buildSectorJobsWhereClause(parsed, 1);
+    const extraWhere = clauses.length > 0 ? ` AND ${clauses.join(' AND ')}` : '';
+    const sql = `
+      SELECT salary, salary_min, salary_max, salary_currency, location, title, description_snippet
+      FROM jobs
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}${extraWhere}
+      ORDER BY created_at DESC
+      LIMIT 250
+    `;
+    const result = await client.query(sql, params);
     return result.rows;
   } catch (error) {
     console.error("Error loading jobs for dynamic OG category:", error);
@@ -121,8 +51,9 @@ export default async function Image({ params }: Props) {
   const { sector } = await params;
   const sectorSlug = sector.toLowerCase();
   
-  const { tec, ciudad, experiencia, contrato, dbCategory, salaryMin, salaryMax } = parseSectorSlug(sectorSlug);
-  const jobs = await getJobsData(tec, ciudad, dbCategory, experiencia, contrato, salaryMin, salaryMax);
+  const parsed = parseSectorSlug(sectorSlug);
+  const { tec, ciudad, experiencia, contrato, dbCategory } = parsed;
+  const jobs = await getJobsData(parsed);
 
   const totalJobs = jobs.length;
 

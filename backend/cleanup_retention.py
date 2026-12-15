@@ -50,7 +50,52 @@ RETENTION_TASKS: list[tuple[str, str]] = [
         "Purga de registros históricos de consentimiento > 5 años (ADM-023)",
         "DELETE FROM consent_audit_log WHERE created_at < NOW() - INTERVAL 1825 DAY",
     ),
+    (
+        "Purga de analítica cruda sin PII > 30 días (M09-003)",
+        "DELETE FROM analytics_events_raw WHERE created_at < NOW() - INTERVAL 30 DAY",
+    ),
+    (
+        "Purga de ejecuciones históricas de agentes > 90 días",
+        "DELETE FROM agent_runs WHERE started_at < NOW() - INTERVAL 90 DAY",
+    ),
+    (
+        "Purga de eventos de agentes resueltos > 90 días",
+        "DELETE FROM agent_events WHERE review_status != 'pending' AND created_at < NOW() - INTERVAL 90 DAY",
+    ),
+    (
+        "Purga de logs de auditoría admin > 365 días",
+        "DELETE FROM admin_audit_logs WHERE created_at < NOW() - INTERVAL 365 DAY",
+    ),
+    (
+        "Purga de tombstones de ofertas expiradas > 365 días",
+        "DELETE FROM expired_jobs_tombstones WHERE expired_at < NOW() - INTERVAL 365 DAY",
+    ),
 ]
+
+
+def _delete_in_chunks(
+    cur: Any,
+    conn: Any,
+    sql: str,
+    params: tuple[Any, ...] = (),
+    chunk_size: int = 5000,
+    max_batches: int = 50,
+) -> int:
+    """Ejecuta purgas DELETE acotadas en lotes LIMIT N para evitar contención InnoDB (M09-003)."""
+    trimmed = sql.strip().rstrip(";")
+    if " limit " not in trimmed.lower():
+        chunk_sql = f"{trimmed} LIMIT {int(chunk_size)}"
+    else:
+        chunk_sql = trimmed
+    total = 0
+    for _ in range(max_batches):
+        cur.execute(chunk_sql, params)
+        conn.commit()
+        batch_deleted = int(cur.rowcount or 0)
+        total += batch_deleted
+        if batch_deleted < chunk_size:
+            break
+    return total
 
 
 def run_retention_cleanup(conn: Optional[Any] = None) -> dict[str, int]:
@@ -88,9 +133,8 @@ def run_retention_cleanup(conn: Optional[Any] = None) -> dict[str, int]:
                 (cutoff_dt,),
             )
             agg_rows = int(cur.rowcount or 0)
-            cur.execute("DELETE FROM email_tracking WHERE opened_at < %s", (cutoff_dt,))
-            del_rows = int(cur.rowcount or 0)
             conn.commit()
+            del_rows = _delete_in_chunks(cur, conn, "DELETE FROM email_tracking WHERE opened_at < %s", (cutoff_dt,))
             summary["Agregación diaria de email_tracking > 180 días en email_tracking_daily"] = agg_rows
             summary["Purga de eventos granulares de email_tracking > 180 días (FUNC-058)"] = del_rows
             print(f"✅ email_tracking > 180 días: {agg_rows} días agregados, {del_rows} eventos purgados (atómico).")
@@ -102,9 +146,7 @@ def run_retention_cleanup(conn: Optional[Any] = None) -> dict[str, int]:
 
         for label, sql in RETENTION_TASKS:
             try:
-                cur.execute(sql)
-                conn.commit()
-                count = int(cur.rowcount or 0)
+                count = _delete_in_chunks(cur, conn, sql)
                 summary[label] = count
                 print(f"✅ {label}: {count} filas procesadas.")
             except Exception as exc:

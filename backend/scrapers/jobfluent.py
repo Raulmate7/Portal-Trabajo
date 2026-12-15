@@ -1,20 +1,21 @@
 from urllib.parse import urljoin
 from bs4 import BeautifulSoup
+from logic.scraper_http import ScraperHttpClient
 from logic.ssrf import is_safe_public_url, safe_http_get
-from logic.tdm import DEFAULT_USER_AGENT, is_scraping_allowed
+from logic.tdm import DEFAULT_USER_AGENT, format_source_snippet, is_scraping_allowed
+
+_HTTP_CLIENT = ScraperHttpClient("jobfluent", timeout=(5, 15))
 
 def get_jobfluent_jobs():
     print("💃 Bailando con JobFluent (Startups España)...")
     url = "https://www.jobfluent.com/es/empleos-startup-espana"
-
-    headers = {'User-Agent': DEFAULT_USER_AGENT}
 
     if not is_scraping_allowed(url):
         print("⛔ JobFluent bloqueado por robots.txt. Omitiendo.")
         return []
 
     try:
-        response = safe_http_get(url, headers=headers, timeout=(5, 15))
+        response = _HTTP_CLIENT.get(url, http_get=safe_http_get)
         if not is_scraping_allowed(url, response.headers):
             print("⛔ JobFluent indica TDM-Reservation / X-Robots-Tag restrictivo. Omitiendo.")
             return []
@@ -58,8 +59,9 @@ def get_jobfluent_jobs():
                     'company': company,
                     'location': location,
                     'salary': 'Competitivo',
-                    'description_snippet': f"Oferta de startup en {location}",  # clave unificada
-                    'url_source': url_source,                                    # clave unificada
+                    'description_snippet': format_source_snippet('jobfluent', f"Oferta de startup en {location}."),
+                    'url_source': url_source,
+                    'source_key': 'jobfluent',
                 })
 
             except Exception:

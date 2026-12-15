@@ -1,32 +1,22 @@
 import os
-import smtplib
 import time
 import psycopg2
 import base64
 import html
-import hmac
 import hashlib
 import urllib.parse
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
+from logic.classifier import match_keywords_boundary
 from logic.slug import get_job_slug
 from logic.privacy import mask_email
-from logic.legal import get_legal_footer_identity
+from logic.legal import generate_unsubscribe_link
 from logic.salary_parser import parse_salary_eur
+from logic.email_renderer import render_email_html
 from logic.email_transport import EmailTransportClient
 from logic.tracking import build_track_click_url, build_track_open_url, replace_placeholder_tracking_links
 
 load_dotenv()
-
-def generate_unsubscribe_link(email: str) -> str:
-    base_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
-    secret = os.getenv("UNSUBSCRIBE_SECRET") or os.getenv("CRON_SECRET")
-    if not secret:
-        raise ValueError("❌ Error crítico: Ni UNSUBSCRIBE_SECRET ni CRON_SECRET están definidos en el entorno.")
-    token = hmac.new(secret.encode(), email.strip().lower().encode(), hashlib.sha256).hexdigest()
-    return f"{base_url}/api/unsubscribe?email={urllib.parse.quote(email.strip().lower())}&token={token}"
 
 def encrypt_referral_code(email: str) -> str:
     """Cifra el correo para generar un enlace de referido opaco AES-256-GCM y prevenir filtración de PII."""
@@ -80,10 +70,12 @@ def send_newsletter():
     search_window = datetime.now() - timedelta(days=7)
     
     cur.execute("""
-        SELECT id, title, company, location, url_source, category, title_es 
+        SELECT id, title, company, location, url_source, category, title_es, skills_json, work_mode, salary
         FROM jobs 
-        WHERE created_at > %s AND is_active = TRUE
-        ORDER BY created_at DESC
+        WHERE created_at > %s
+          AND is_active = TRUE
+          AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected'))
+        ORDER BY (salary_min_eur IS NOT NULL) DESC, created_at DESC
     """, (search_window,))
     
     all_jobs = cur.fetchall()
@@ -264,7 +256,7 @@ def send_newsletter():
         cat = job[5] or 'Otros'
         if cat not in jobs_by_cat:
             cat = 'Otros'
-        if len(jobs_by_cat[cat]) < 6:
+        if len(jobs_by_cat[cat]) < 3:
             jobs_by_cat[cat].append(job)
 
     # Contar total de ofertas a incluir en la parte estándar
@@ -311,7 +303,7 @@ def send_newsletter():
         """
         
         for job in jobs:
-            job_id, title, company, location, url_source, _, title_es = job
+            job_id, title, company, location, url_source, _, title_es = job[:7]
             base_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
             display_title = title_es or title
             title_esc = html.escape(str(display_title or ''))
@@ -320,15 +312,13 @@ def send_newsletter():
             original_job_link = f"{base_url}/job/{get_job_slug(job_id, title, location, company, title_es=title_es)}?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal&utm_term={urllib.parse.quote(cat)}&utm_content={job_id}"
             job_link = f"{base_url}/api/track-click?email=##EMAIL##&campaign=##CAMPAIGN##&redirect={urllib.parse.quote(original_job_link)}"
 
-            standard_jobs_html += f"""
-                <div style="margin-bottom: 16px; padding: 12px 16px; background-color: #f9fafb; border-left: 4px solid {color}; border-radius: 0 8px 8px 0; border-top: 1px solid #f3f4f6; border-right: 1px solid #f3f4f6; border-bottom: 1px solid #f3f4f6;">
-                    <h3 style="color: #1e1b4b; margin: 0 0 4px; font-size: 14px; font-weight: bold; line-height: 1.4;">{title_esc}</h3>
-                    <p style="margin: 0 0 10px; color: #4b5563; font-size: 12px;">🏢 {company_esc} &nbsp;|&nbsp; 📍 {location_esc}</p>
-                    <a href="{job_link}" style="display: inline-block; background-color: {color}; color: white; padding: 6px 14px; text-decoration: none; border-radius: 6px; font-size: 11px; font-weight: bold; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-                        Ver Oferta →
-                    </a>
-                </div>
-            """
+            standard_jobs_html += (
+                f'<div class="jcard" style="border-left-color:{color}">'
+                f'<h3 class="jtitle">{title_esc}</h3>'
+                f'<p class="jmeta">🏢 {company_esc} | 📍 {location_esc}</p>'
+                f'<a href="{job_link}" class="jbtn" style="background:{color}">Ver Oferta →</a>'
+                f'</div>'
+            )
 
     # Enlaces fijos
     base_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
@@ -411,8 +401,9 @@ def send_newsletter():
                 ]
                 if keywords:
                     for job in all_jobs:
-                        job_title = f"{job[1] or ''} {job[6] or ''}".lower()
-                        if any(kw in job_title for kw in keywords):
+                        job_text = f"{job[1] or ''} {job[6] or ''}"
+                        job_skills = job[7] if len(job) > 7 else None
+                        if match_keywords_boundary(job_text, keywords, skills=job_skills):
                             recommended_jobs.append(job)
                             if len(recommended_jobs) >= 3: # Limitamos a 3 recomendaciones destacadas
                                 break
@@ -420,12 +411,12 @@ def send_newsletter():
             if recommended_jobs:
                 tech_label = html.escape(tech_keywords.replace(',', ', ').upper())
                 recommended_html = f"""
-                    <h2 style="color: #92400e; border-bottom: 2px solid #fbbf2440; padding-bottom: 6px; margin-top: 20px; margin-bottom: 14px; font-size: 16px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px;">
+                    <h2 style="color:#92400e;border-bottom:2px solid #fde68a;padding-bottom:6px;margin-top:18px;margin-bottom:12px;font-size:15px;text-transform:uppercase;">
                         ⭐ Recomendadas para tu perfil ({tech_label})
                     </h2>
                 """
                 for job in recommended_jobs:
-                    job_id, title, company, location, url_source, job_cat, title_es = job
+                    job_id, title, company, location, url_source, job_cat, title_es = job[:7]
                     job_cat = job_cat or 'Otros'
                     display_title = title_es or title
                     title_esc = html.escape(str(display_title or ''))
@@ -434,15 +425,13 @@ def send_newsletter():
                     original_job_link = f"{base_url}/job/{get_job_slug(job_id, title, location, company, title_es=title_es)}?utm_source=newsletter&utm_medium=email&utm_campaign=resumen_semanal&utm_term={urllib.parse.quote(job_cat)}&utm_content={job_id}"
                     job_link = f"{base_url}/api/track-click?email=##EMAIL##&campaign=##CAMPAIGN##&redirect={urllib.parse.quote(original_job_link)}"
                     
-                    recommended_html += f"""
-                        <div style="margin-bottom: 16px; padding: 12px 16px; background-color: #fffbeb; border-left: 4px solid #fbbf24; border-radius: 0 8px 8px 0; border-top: 1px solid #fef3c7; border-right: 1px solid #fef3c7; border-bottom: 1px solid #fef3c7;">
-                            <h3 style="color: #78350f; margin: 0 0 4px; font-size: 14px; font-weight: bold; line-height: 1.4;">{title_esc}</h3>
-                            <p style="margin: 0 0 10px; color: #b45309; font-size: 12px;">🏢 {company_esc} &nbsp;|&nbsp; 📍 {location_esc}</p>
-                            <a href="{job_link}" style="display: inline-block; background-color: #f59e0b; color: white; padding: 6px 14px; text-decoration: none; border-radius: 6px; font-size: 11px; font-weight: bold; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-                                Ver Oferta →
-                            </a>
-                        </div>
-                    """
+                    recommended_html += (
+                        f'<div class="jcard" style="background:#fffbeb;border-left-color:#f59e0b;border-color:#fde68a">'
+                        f'<h3 class="jtitle" style="color:#78350f">{title_esc}</h3>'
+                        f'<p class="jmeta" style="color:#b45309">🏢 {company_esc} | 📍 {location_esc}</p>'
+                        f'<a href="{job_link}" class="jbtn" style="background:#f59e0b">Ver Oferta →</a>'
+                        f'</div>'
+                    )
             # 6.1.5 Generar bloque de ofertas patrocinadas/destacadas (sponsors de la semana)
             featured_html = ""
             if featured_jobs:
@@ -498,97 +487,45 @@ def send_newsletter():
             visit_web_track = build_track_click_url(base_url, email, campaign_name, visit_web_orig)
             open_pixel_url = build_track_open_url(base_url, email, campaign_name)
 
-            # 6.3. Generar cuerpo HTML con pixel de tracking
-            email_body = f"""
-            <html>
-                <body style="font-family: Arial, sans-serif; padding: 20px; color: #333; background-color: #f9fafb;">
-                    <div style="max-width: 600px; margin: 0 auto; background: white; border-radius: 12px; overflow: hidden; border: 1px solid #e5e7eb;">
-                        
-                        <!-- Cabecera -->
-                        <div style="background: linear-gradient(135deg, #312e81, #4338ca); color: white; padding: 30px; text-align: center;">
-                            <h1 style="margin: 0; font-size: 24px;">🔥 Resumen Semanal de Empleo IT</h1>
-                            <p style="color: #c7d2fe; margin: 8px 0 0;">Las mejores ofertas de los últimos 7 días</p>
-                        </div>
-
-                        <div style="padding: 24px;">
-                            {newsletter_sponsor_html}
-                            {rundown_html}
-                            {final_jobs_html}
-
-                            <!-- Banner Bootcamp (Afiliado) -->
-                            <div style="margin: 24px 0; padding: 20px; background: linear-gradient(135deg, #312e81, #581c87); border-radius: 12px; text-align: center;">
-                                <p style="color: #c7d2fe; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; margin: 0 0 8px;">Recomendación Premium</p>
-                                <h3 style="color: white; margin: 0 0 8px; font-size: 18px;">🚀 Bootcamp Fullstack Developer</h3>
-                                <p style="color: #c7d2fe; font-size: 13px; margin: 0 0 16px;">Acelera tu carrera tech. Aprende haciendo proyectos reales.</p>
-                                <a href="{bootcamp_track}" style="display: inline-block; background: linear-gradient(90deg, #fbbf24, #f59e0b); color: #1f2937; padding: 10px 24px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 14px;">
-                                    Ver Bootcamp Completo →
-                                </a>
-                            </div>
-
-                            <!-- Banner CV (Afiliado) -->
-                            <div style="margin: 16px 0; padding: 16px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; display: flex; align-items: center;">
-                                <div>
-                                    <h4 style="margin: 0 0 4px; color: #166534; font-size: 14px;">📄 ¿Tu CV no pasa los filtros ATS?</h4>
-                                    <p style="margin: 0; color: #15803d; font-size: 12px;">Usa plantillas profesionales optimizadas para recruiters.</p>
-                                    <a href="{cv_track}" style="color: #4f46e5; font-size: 13px; font-weight: bold; text-decoration: none;">Mejorar mi CV →</a>
-                                </div>
-                            </div>
-
-                            <!-- CTA Radar de Mercado IT -->
-                            <div style="margin: 24px 0; padding: 20px; background: #fffbeb; border: 2px solid #fbbf24; border-radius: 12px; text-align: center;">
-                                <h3 style="margin: 0 0 8px; color: #92400e;">📈 Radar del Mercado Tech en España</h3>
-                                <p style="color: #78350f; font-size: 13px; margin: 0 0 12px;">Consulta variaciones de demanda, stacks al alza y evolución salarial en tiempo real.</p>
-                                <a href="{alertas_mercado_track}" style="display: inline-block; background: linear-gradient(90deg, #fbbf24, #f59e0b); color: #1f2937; padding: 10px 24px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 14px;">
-                                    Ver Alertas de Mercado →
-                                </a>
-                            </div>
-
-                            <!-- Artículo del Blog de la Semana -->
-                            <div style="margin: 24px 0; padding: 20px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 12px;">
-                                <p style="color: #6366f1; font-size: 10px; text-transform: uppercase; letter-spacing: 2px; margin: 0 0 8px; font-weight: bold;">📖 Artículo de la semana</p>
-                                <h3 style="margin: 0 0 8px; color: #312e81; font-size: 16px;">{html.escape(weekly_blog_title)}</h3>
-                                <p style="color: #4338ca; font-size: 13px; margin: 0 0 12px;">{html.escape(weekly_blog_desc)}</p>
-                                <a href="{blog_track}" style="color: #4f46e5; font-size: 13px; font-weight: bold; text-decoration: none;">Leer artículo completo →</a>
-                            </div>
-
-                            <!-- Calculadora de Salarios CTA -->
-                            <div style="margin: 16px 0; padding: 16px; background: #faf5ff; border: 1px solid #e9d5ff; border-radius: 10px; text-align: center;">
-                                <h4 style="margin: 0 0 4px; color: #581c87; font-size: 14px;">💰 ¿Cuánto cobran los programadores en España?</h4>
-                                <p style="margin: 0 0 10px; color: #7c3aed; font-size: 12px;">Usa nuestra calculadora con datos reales de miles de ofertas.</p>
-                                <a href="{salarios_track}" style="display: inline-block; background: #7c3aed; color: white; padding: 8px 20px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 13px;">
-                                    Calcular mi salario →
-                                </a>
-                            </div>
-                        </div>
-
-                        <!-- Footer Legal conforme a LSSI Art. 10 y 21 / RGPD Art. 13 -->
-                        <div style="background: #f9fafb; padding: 20px; text-align: center; border-top: 1px solid #e5e7eb;">
-                            <p style="color: #4b5563; font-size: 12px; margin: 0 0 12px 0; font-weight: 500; line-height: 1.5;">
-                                📢 ¿Te gusta este newsletter? Invita a tus compañeros de profesión usando tu enlace personal:<br>
-                                <a href="{referral_url}" style="color: #4f46e5; text-decoration: underline; font-weight: bold;">{referral_url}</a><br>
-                                ¡Si se suscriben 3 amigos, obtendréis beneficios premium!
-                            </p>
-                            <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; line-height: 1.5; text-align: center;">
-                                <p style="margin: 0 0 4px 0;">
-                                    {get_legal_footer_identity()}<br>
-                                    Recibes este correo porque te suscribiste a las alertas de empleo en portalempleoit.com.
-                                </p>
-                                <p style="margin: 0;">
-                                    <a href="{visit_web_track}" style="color: #6366f1; text-decoration: none;">portalempleoit.com</a> · 
-                                    <a href="{base_url}/privacy" style="color: #6b7280; text-decoration: underline;">Política de Privacidad</a> · 
-                                    <a href="{unsubscribe_link}" style="color: #ef4444; text-decoration: underline; font-weight: bold;">Darme de baja en 1 clic</a>
-                                </p>
-                                <p style="margin: 4px 0 0 0; color: #9ca3af; font-size: 9px;">
-                                    Este correo incluye métricas técnicas de entrega (baliza transparente de 1x1 px y enlaces de redirección para depuración de listas inactivas, Art. 22.2 LSSI). Puedes evitar el seguimiento desactivando la descarga de imágenes en tu cliente de correo o ejerciendo tus derechos RGPD en contacto@portalempleoit.com.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                    <!-- Pixel de Tracking Invisible -->
-                    <img src="{open_pixel_url}" width="1" height="1" style="display:none;" />
-                </body>
-            </html>
+            # 6.3. Generar cuerpo HTML compacto (< 65 KB anti-clipping Gmail) sobre plantilla _base.html
+            inner_body = f"""
+              {newsletter_sponsor_html}
+              {rundown_html}
+              {final_jobs_html}
+              <div style="margin:18px 0;padding:16px;background:#312e81;border-radius:10px;text-align:center;">
+                <h3 style="color:#fff;margin:0 0 6px;font-size:16px;">🚀 Bootcamp Fullstack Developer</h3>
+                <p style="color:#c7d2fe;font-size:13px;margin:0 0 12px;">Acelera tu carrera tech haciendo proyectos reales.</p>
+                <a href="{bootcamp_track}" style="display:inline-block;background:#f59e0b;color:#1f2937;padding:8px 20px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:13px;">Ver Bootcamp →</a>
+              </div>
+              <div style="margin:14px 0;padding:14px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;">
+                <h4 style="margin:0 0 4px;color:#166534;font-size:14px;">📄 ¿Tu CV no pasa los filtros ATS?</h4>
+                <p style="margin:0 0 6px;color:#15803d;font-size:12px;">Usa plantillas profesionales optimizadas para recruiters.</p>
+                <a href="{cv_track}" style="color:#4f46e5;font-size:13px;font-weight:bold;text-decoration:none;">Mejorar mi CV →</a>
+              </div>
+              <div style="margin:14px 0;padding:14px;background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;">
+                <p style="color:#6366f1;font-size:10px;text-transform:uppercase;margin:0 0 4px;font-weight:bold;">📖 Artículo de la semana</p>
+                <h3 style="margin:0 0 6px;color:#312e81;font-size:15px;">{html.escape(weekly_blog_title)}</h3>
+                <p style="color:#4338ca;font-size:13px;margin:0 0 8px;">{html.escape(weekly_blog_desc)}</p>
+                <a href="{blog_track}" style="color:#4f46e5;font-size:13px;font-weight:bold;text-decoration:none;">Leer artículo completo →</a>
+              </div>
+              <div style="margin:14px 0;padding:14px;background:#faf5ff;border:1px solid #e9d5ff;border-radius:10px;text-align:center;">
+                <h4 style="margin:0 0 4px;color:#581c87;font-size:14px;">💰 ¿Cuánto cobran los programadores en España?</h4>
+                <a href="{salarios_track}" style="display:inline-block;background:#7c3aed;color:#fff;padding:8px 18px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:13px;margin-top:6px;">Calcular mi salario →</a>
+                &nbsp;
+                <a href="{alertas_mercado_track}" style="display:inline-block;background:#f59e0b;color:#1f2937;padding:8px 18px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:13px;margin-top:6px;">Radar de Mercado →</a>
+              </div>
+              <p style="color:#4b5563;font-size:12px;margin:16px 0 0;text-align:center;line-height:1.5;">
+                📢 Invita a 3 compañeros usando tu enlace personal para desbloquear ventajas:<br/>
+                <a href="{referral_url}" style="color:#4f46e5;font-weight:bold;">{referral_url}</a>
+              </p>
+              <img src="{open_pixel_url}" width="1" height="1" style="display:none;" alt="" />
             """
+            email_body = render_email_html(
+                subject="🔥 Resumen Semanal de Empleo IT",
+                body_html=inner_body,
+                unsubscribe_url=unsubscribe_link,
+                preheader="Las mejores ofertas IT de los últimos 7 días",
+            )
             
             # 6.4. Generar asunto dinámico personalizado por tecnología de interés
             specific_techs = [

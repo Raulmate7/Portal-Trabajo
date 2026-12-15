@@ -83,19 +83,43 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const keywordConditions = kws.map((_, i) => `title LIKE $${i + 1} ESCAPE '\\\\'`).join(' OR ');
+    const clauses: string[] = [];
+    const params: any[] = [];
+    let p = 1;
+    const SHORT_REGEX_MAP: Record<string, string> = {
+      go: '(^|[^a-z0-9])(go|golang)([^a-z0-9]|$)',
+      ai: '(^|[^a-z0-9])(ai|ia|artificial intelligence|inteligencia artificial)([^a-z0-9]|$)',
+      ia: '(^|[^a-z0-9])(ia|ai|inteligencia artificial|artificial intelligence)([^a-z0-9]|$)',
+      qa: '(^|[^a-z0-9])(qa|tester|test engineer|sdet)([^a-z0-9]|$)',
+      ux: '(^|[^a-z0-9])(ux|ui/ux)([^a-z0-9]|$)',
+      ui: '(^|[^a-z0-9])(ui|ui/ux)([^a-z0-9]|$)',
+      c: '(^|[^a-z0-9])c([^a-z0-9+#]|$)',
+    };
+    for (const k of kws) {
+      const skillSlug = k === 'golang' ? 'go' : (k === 'c#' || k === '.net' || k === 'dotnet' ? 'csharp' : (k === 'nodejs' || k === 'node.js' ? 'node' : k));
+      if (SHORT_REGEX_MAP[k] || k.length <= 3) {
+        const rx = SHORT_REGEX_MAP[k] || `(^|[^a-z0-9+#])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9+#]|$)`;
+        clauses.push(`(LOWER(title) REGEXP $${p} OR LOWER(COALESCE(title_es, '')) REGEXP $${p + 1} OR JSON_CONTAINS(LOWER(COALESCE(skills_json, '[]')), JSON_QUOTE($${p + 2})))`);
+        params.push(rx, rx, skillSlug);
+        p += 3;
+      } else {
+        const pat = `%${escapeLikePattern(k)}%`;
+        clauses.push(`(title LIKE $${p} ESCAPE '\\\\' OR COALESCE(title_es, '') LIKE $${p + 1} ESCAPE '\\\\' OR JSON_CONTAINS(LOWER(COALESCE(skills_json, '[]')), JSON_QUOTE($${p + 2})))`);
+        params.push(pat, pat, skillSlug);
+        p += 3;
+      }
+    }
+
     const query = `
       SELECT COUNT(*) as count
       FROM jobs
       WHERE created_at > NOW() - INTERVAL 2 HOUR
         AND is_active = TRUE
-        AND (${keywordConditions})
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected'))
+        AND (${clauses.join(' OR ')})
     `;
 
-    const res = await pool.query(
-      query,
-      kws.map((k) => `%${escapeLikePattern(k)}%`)
-    );
+    const res = await pool.query(query, params);
     const count = parseInt(res.rows[0]?.count || '0', 10);
 
     await writeSharedFreshCount(cacheKey, count);

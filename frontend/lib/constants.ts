@@ -6,6 +6,42 @@ export const CITIES = [
   'remoto'
 ];
 
+export const CITY_SEARCH_ALIASES: Record<string, string[]> = {
+  coruna: ['coruna', 'a coruna', 'la coruna'],
+  'san-sebastian': ['san sebastian', 'donostia'],
+  palma: ['palma', 'palma de mallorca', 'mallorca'],
+  bilbao: ['bilbao', 'vizcaya', 'bizkaia'],
+  malaga: ['malaga'],
+  'las-palmas': ['las palmas', 'gran canaria'],
+  gijon: ['gijon', 'asturias'],
+  remoto: ['remoto', 'remote', 'teletrabajo'],
+};
+
+export function stripSpanishAccents(input: string): string {
+  return String(input || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function normalizeCitySearchTerms(rawLocation: string): { canonicalSlug: string | null; likeTerms: string[] } {
+  const plain = stripSpanishAccents(rawLocation);
+  if (!plain) return { canonicalSlug: null, likeTerms: [] };
+
+  const slugCandidate = plain.replace(/\s+/g, '-');
+  for (const [slug, aliases] of Object.entries(CITY_SEARCH_ALIASES)) {
+    if (slug === slugCandidate || aliases.some((a) => plain.includes(a))) {
+      return { canonicalSlug: slug, likeTerms: Array.from(new Set([plain, ...aliases])) };
+    }
+  }
+  const matchedCity = CITIES.find((c) => c === slugCandidate || plain === c.replace(/-/g, ' '));
+  return {
+    canonicalSlug: matchedCity || null,
+    likeTerms: [plain],
+  };
+}
+
 // List of contract types (example values)
 export const CONTRACTS = ['full-time', 'part-time', 'freelance', 'contract', 'internship'];
 

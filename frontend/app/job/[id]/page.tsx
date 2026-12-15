@@ -31,8 +31,13 @@ import Image from 'next/image';
 import { RecentlyViewedTracker } from '@/components/RecentlyViewed';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import SafeHtml from '@/components/SafeHtml';
-import { buildJobPostingJsonLd, CompanySchemaRecord } from '@/lib/schemas/jobPosting';
-import { extractJobSource, shouldEmitJobPostingSchema } from '@/lib/sourcePolicy';
+import {
+  buildJobPostingJsonLd,
+  CompanySchemaRecord,
+  inferEmploymentTypes,
+  inferJobCountryCode,
+} from '@/lib/schemas/jobPosting';
+import { extractJobSource, getJobSourcePolicy, shouldEmitJobPostingSchema } from '@/lib/sourcePolicy';
 
 export const revalidate = 3600; // Cache de 1 hora — las ofertas individuales no cambian con frecuencia; las nuevas se indexan vía Google Indexing API
 
@@ -209,21 +214,15 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     return { title: 'Oferta no encontrada' };
   }
 
-  const client = await pool.connect();
+  const job = await getJob(numericId);
+  if (!job) {
+    return {
+      title: 'Oferta no encontrada',
+      robots: { index: false, follow: false }
+    };
+  }
+
   try {
-    const res = await client.query(
-      "SELECT id, title, company, location, salary, salary_min, salary_max, salary_currency, description_snippet, is_active, created_at, updated_at, title_es, description_snippet_es FROM jobs WHERE id = $1",
-      [numericId]
-    );
-
-    const job = res.rows[0];
-    if (!job) {
-      return {
-        title: 'Oferta no encontrada',
-        robots: { index: false, follow: false }
-      };
-    }
-
     const lang = resolvedSearchParams?.lang === 'en' ? 'en' : 'es';
     const isEnglish = lang === 'en';
 
@@ -338,8 +337,6 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     };
   } catch (e) {
     return { title: 'Portal de Empleo' };
-  } finally {
-    client.release();
   }
 }
 
@@ -347,7 +344,10 @@ const getJob = cache(async (id: string) => {
   if (!process.env.DATABASE_URL && !process.env.DB_PROXY_URL && !process.env.MYSQL_USER) return null;
   const client = await pool.connect();
   try {
-    const res = await client.query("SELECT * FROM jobs WHERE id = $1", [id]);
+    const res = await client.query(
+      "SELECT * FROM jobs WHERE id = $1 AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')",
+      [id]
+    );
     const job = res.rows[0] ?? null;
     return job;
   } catch (error) {
@@ -357,6 +357,13 @@ const getJob = cache(async (id: string) => {
     client.release();
   }
 });
+
+const SIMILAR_STOP_WORDS = new Set([
+  'senior', 'junior', 'lead', 'staff', 'principal', 'mid', 'sr', 'jr',
+  'developer', 'engineer', 'desarrollador', 'ingeniero', 'programador',
+  'specialist', 'tecnico', 'técnico', 'full', 'stack', 'remoto', 'remote',
+  'para', 'con', 'en', 'de', 'el', 'la', 'los', 'las', 'and', 'or',
+]);
 
 async function getSimilarJobs(currentId: string, category: string | null, title: string, tech: string | null, limit: number = 3) {
   if (!process.env.DATABASE_URL && !process.env.DB_PROXY_URL && !process.env.MYSQL_USER) return [];
@@ -369,24 +376,28 @@ async function getSimilarJobs(currentId: string, category: string | null, title:
     const techFilter = tech ? `%${tech}%` : null;
 
     if (techFilter) {
-      sql += `, (CASE WHEN title ILIKE $${paramIndex} THEN 2 WHEN description_snippet ILIKE $${paramIndex} THEN 1 ELSE 0 END) as relevance`;
+      sql += `, (CASE WHEN LOWER(title) LIKE LOWER($${paramIndex}) THEN 2 WHEN LOWER(COALESCE(description_snippet, '')) LIKE LOWER($${paramIndex}) THEN 1 ELSE 0 END) as relevance`;
       params.push(techFilter);
       paramIndex++;
     } else {
       sql += ", 0 as relevance";
     }
 
-    sql += " FROM jobs WHERE id != $1 AND is_active = TRUE";
+    sql += " FROM jobs WHERE id != $1 AND is_active = TRUE AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected') AND created_at >= DATE_SUB(NOW(), INTERVAL 45 DAY) AND LOWER(COALESCE(category, '')) != 'otros' AND LOWER(COALESCE(location, '')) NOT LIKE '%united states%'";
 
     if (category) {
       sql += ` AND category = $${paramIndex}`;
       params.push(category);
       paramIndex++;
     } else {
-      const firstWord = title.split(' ')[0];
-      if (firstWord && firstWord.length > 2) {
-        sql += ` AND title ILIKE $${paramIndex}`;
-        params.push(`%${firstWord}%`);
+      const meaningfulWord = title
+        .replace(/[^\p{L}0-9+#.]/gu, ' ')
+        .split(/\s+/)
+        .map((w) => w.trim())
+        .find((w) => w.length > 2 && !SIMILAR_STOP_WORDS.has(w.toLowerCase()));
+      if (meaningfulWord) {
+        sql += ` AND LOWER(title) LIKE LOWER($${paramIndex})`;
+        params.push(`%${meaningfulWord}%`);
         paramIndex++;
       }
     }
@@ -477,23 +488,6 @@ function parseSalarySchema(salaryStr: string | null | undefined): any {
       },
     };
   }
-}
-
-function inferEmploymentTypes(text: string): string[] {
-  const types: string[] = [];
-  if (text.includes('media jornada') || text.includes('part-time') || text.includes('part time')) {
-    types.push('PART_TIME');
-  }
-  if (text.includes('prácticas') || text.includes('beca') || text.includes('becario') || text.includes('internship')) {
-    types.push('INTERNSHIP');
-  }
-  if (text.includes('autónomo') || text.includes('freelance') || text.includes('contractor')) {
-    types.push('CONTRACTOR');
-  }
-  if (types.length === 0 || text.includes('jornada completa') || text.includes('full time') || text.includes('indefinido') || text.includes('completa')) {
-    types.push('FULL_TIME');
-  }
-  return types;
 }
 
 export default async function JobPage({ params, searchParams }: Props) {
@@ -595,12 +589,25 @@ export default async function JobPage({ params, searchParams }: Props) {
     }
   };
 
-  // FUNC-038: Paralelizar consultas independientes en lugar de ejecutarlas secuencialmente
-  const [similarJobs, reactions, companyRating, companyRecord] = await Promise.all([
+  const textForInference = `${job.title} ${job.location || ''} ${job.description_snippet || ''}`.toLowerCase();
+  const isRemoteText = textForInference.includes('remoto') || textForInference.includes('teletrabajo') || textForInference.includes('remote');
+  const cleanLocationEarly = job.location ? job.location.toLowerCase().trim() : '';
+  const isRemoteLocEarly = cleanLocationEarly.includes('remoto') || cleanLocationEarly.includes('teletrabajo') || cleanLocationEarly.includes('remote');
+  const rawCityPartEarly = (job.location || '').split(',')[0].split('(')[0].split('/')[0].trim();
+  const parsedCitySlugEarly = slugify(rawCityPartEarly);
+  const locationSlugEarly = isRemoteLocEarly ? 'remoto' : (parsedCitySlugEarly && !/^[0-9a-f]{4}$/i.test(parsedCitySlugEarly) ? parsedCitySlugEarly : 'espana');
+  const rawLocationSectorSlug = detectedTec
+    ? (isRemoteLocEarly ? `${detectedTec}-remoto` : (CITIES.includes(locationSlugEarly) ? `${detectedTec}-en-${locationSlugEarly}` : null))
+    : null;
+
+  // FUNC-038 + M01-041: Paralelizar todas las consultas independientes en un solo Promise.all
+  const [similarJobs, reactions, companyRating, companyRecord, indexableLocSet, relatedBlogPost] = await Promise.all([
     getSimilarJobs(numericId, job.category, job.title, detectedTec, 6),
     getJobReactions(job.id),
     fetchCompanyRating(),
     fetchCompanyRecord(),
+    rawLocationSectorSlug ? getIndexableSectorSlugsSet([rawLocationSectorSlug]) : Promise.resolve(null),
+    getRelatedBlogPost(job.title, job.description_snippet || '', isRemoteText),
   ]);
 
   const hasTitleTranslation = Boolean(
@@ -621,29 +628,18 @@ export default async function JobPage({ params, searchParams }: Props) {
 
   const sourceLabel = extractJobSource(job.description_snippet);
 
-  const cleanLocation = job.location ? job.location.toLowerCase().trim() : '';
-  const isRemoteLoc = cleanLocation.includes('remoto') || cleanLocation.includes('teletrabajo') || cleanLocation.includes('remote');
-  const rawCityPart = (job.location || '').split(',')[0].split('(')[0].split('/')[0].trim();
-  const parsedCitySlug = slugify(rawCityPart);
-  const locationSlug = isRemoteLoc ? 'remoto' : (parsedCitySlug && !/^[0-9a-f]{4}$/i.test(parsedCitySlug) ? parsedCitySlug : 'espana');
+  const locationSlug = locationSlugEarly;
+  const isRemoteLoc = isRemoteLocEarly;
   
   const queryParam = isEnglish ? '?lang=en' : '';
   const sectorPrefix = isEnglish ? '/en/trabajos' : '/trabajos';
   const sectorUrl = detectedTec ? `${sectorPrefix}/${detectedTec}` : null;
-  const rawLocationSectorSlug = detectedTec
-    ? (isRemoteLoc ? `${detectedTec}-remoto` : (CITIES.includes(locationSlug) ? `${detectedTec}-en-${locationSlug}` : null))
-    : null;
-  const indexableLocSet = rawLocationSectorSlug
-    ? await getIndexableSectorSlugsSet([rawLocationSectorSlug])
-    : null;
   const sectorLocationUrl = rawLocationSectorSlug && (!indexableLocSet || indexableLocSet.has(rawLocationSectorSlug))
     ? `${sectorPrefix}/${rawLocationSectorSlug}`
     : null;
 
-  const textForInference = `${job.title} ${job.location || ''} ${job.description_snippet || ''}`.toLowerCase();
-  const isRemote = textForInference.includes('remoto') || textForInference.includes('teletrabajo') || textForInference.includes('remote');
+  const isRemote = isRemoteText;
   const employmentTypes = inferEmploymentTypes(textForInference);
-  const relatedBlogPost = await getRelatedBlogPost(job.title, job.description_snippet || '', isRemote);
 
   const datePosted = new Date(job.created_at);
   const validThroughDate = isExpired
@@ -687,7 +683,15 @@ export default async function JobPage({ params, searchParams }: Props) {
   let countryCode = 'ES';
   const cleanLocationForLd = job.location ? job.location.toLowerCase().trim() : '';
   const isGlobalSource = ['weworkremotely', 'remotive', 'himalayas', 'python.org', 'workingnomads', 'remoteok', 'remote ok'].includes(sourceLabel.toLowerCase());
-  const isRemoteOkSource = ['remoteok', 'remote ok'].includes(sourceLabel.toLowerCase());
+  const sourcePolicy = getJobSourcePolicy(job);
+  const externalSourceRel = job.is_featured
+    ? 'sponsored noopener noreferrer'
+    : sourcePolicy.requireRelNofollow
+      ? 'nofollow noopener noreferrer'
+      : 'noopener';
+  const externalSourceReferrer = !sourcePolicy.requireRelNofollow
+    ? 'strict-origin-when-cross-origin'
+    : 'no-referrer';
   const safeDirectSourceUrl = getSafeRedirectUrl(job.url_source, '#');
   const mentionsSpain = cleanLocationForLd.includes('spain') || cleanLocationForLd.includes('españa') || cleanLocationForLd.includes('madrid') || cleanLocationForLd.includes('barcelona');
 
@@ -1049,7 +1053,15 @@ export default async function JobPage({ params, searchParams }: Props) {
                 </span>
               </div>
 
-              <ApplyButton url={job.url_source} company={job.company} title={displayTitle} lang={lang} jobId={job.id} />
+              <ApplyButton
+                url={job.url_source}
+                company={job.company}
+                title={displayTitle}
+                lang={lang}
+                jobId={job.id}
+                detectedTech={detectedTec}
+                modalRole="trigger"
+              />
 
               <div className="flex flex-wrap items-center gap-2">
                 <SaveJobButton job={job} variant="detail" />
@@ -1079,14 +1091,8 @@ export default async function JobPage({ params, searchParams }: Props) {
                     <a
                       href={safeDirectSourceUrl}
                       target="_blank"
-                      rel={
-                        job.is_featured
-                          ? 'sponsored noopener noreferrer'
-                          : isRemoteOkSource
-                            ? 'noopener'
-                            : 'nofollow noopener noreferrer'
-                      }
-                      referrerPolicy={isRemoteOkSource ? 'strict-origin-when-cross-origin' : 'no-referrer'}
+                      rel={externalSourceRel}
+                      referrerPolicy={externalSourceReferrer}
                       className="text-[var(--accent-primary)] hover:underline font-medium"
                     >
                       Ver original →
@@ -1209,14 +1215,8 @@ export default async function JobPage({ params, searchParams }: Props) {
                     <a
                       href={safeDirectSourceUrl}
                       target="_blank"
-                      rel={
-                        job.is_featured
-                          ? 'sponsored noopener noreferrer'
-                          : isRemoteOkSource
-                            ? 'noopener'
-                            : 'nofollow noopener noreferrer'
-                      }
-                      referrerPolicy={isRemoteOkSource ? 'strict-origin-when-cross-origin' : 'no-referrer'}
+                      rel={externalSourceRel}
+                      referrerPolicy={externalSourceReferrer}
                       className="text-[var(--accent-primary)] hover:underline font-medium"
                     >
                       {isEnglish
@@ -1238,25 +1238,38 @@ export default async function JobPage({ params, searchParams }: Props) {
               <AdBanner variant="multiplex" />
             </article>
 
-            {/* Preguntas frecuentes abiertas (sin acordeón, JSON-LD FAQPage intacto) */}
-            <section className="ledger-card p-6 md:p-8 space-y-4">
-              <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
-                {isEnglish ? 'Frequently asked questions' : 'Preguntas frecuentes sobre esta vacante'}
-              </h2>
-              <div className="space-y-3">
-                {faqJsonLd.mainEntity.map((faq: any, idx: number) => (
-                  <div key={idx} className="p-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
-                    <h3 className="text-[15px] font-medium text-[var(--text-primary)] mb-1.5 flex items-start gap-2 m-0">
-                      <span className="font-mono text-[var(--accent-primary)]">Q.</span>
-                      <span>{faq.name}</span>
-                    </h3>
-                    <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed pl-6 m-0">
-                      {faq.acceptedAnswer.text}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </section>
+            {/* Preguntas frecuentes (adaptadas cuando la vacante está cerrada) */}
+            {!isExpired ? (
+              <section className="ledger-card p-6 md:p-8 space-y-4">
+                <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                  {isEnglish ? 'Frequently asked questions' : 'Preguntas frecuentes sobre esta vacante'}
+                </h2>
+                <div className="space-y-3">
+                  {faqJsonLd.mainEntity.map((faq: any, idx: number) => (
+                    <div key={idx} className="p-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                      <h3 className="text-[15px] font-medium text-[var(--text-primary)] mb-1.5 flex items-start gap-2 m-0">
+                        <span className="font-mono text-[var(--accent-primary)]">Q.</span>
+                        <span>{faq.name}</span>
+                      </h3>
+                      <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed pl-6 m-0">
+                        {faq.acceptedAnswer.text}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <section className="ledger-card p-6 md:p-8 space-y-3 border-[var(--border-strong)]">
+                <h2 className="text-[18px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                  {isEnglish ? 'Status of this vacancy' : 'Estado de esta vacante'}
+                </h2>
+                <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed m-0">
+                  {isEnglish
+                    ? `This selection process for ${displayTitle} at ${job.company} has closed and is no longer accepting applications. Browse open similar roles below.`
+                    : `El proceso de selección para ${displayTitle} en ${job.company} ha finalizado y no admite nuevas candidaturas. Explora vacantes activas similares justo debajo.`}
+                </p>
+              </section>
+            )}
 
             {/* Ofertas similares */}
             {similarJobs && similarJobs.length > 0 && (
@@ -1322,7 +1335,15 @@ export default async function JobPage({ params, searchParams }: Props) {
                 )}
               </div>
 
-              <ApplyButton url={job.url_source} company={job.company} title={displayTitle} lang={lang} jobId={job.id} />
+              <ApplyButton
+                url={job.url_source}
+                company={job.company}
+                title={displayTitle}
+                lang={lang}
+                jobId={job.id}
+                detectedTech={detectedTec}
+                modalRole="trigger"
+              />
 
               <div className="flex flex-wrap items-center gap-2">
                 <SaveJobButton job={job} variant="detail" />
@@ -1426,10 +1447,27 @@ export default async function JobPage({ params, searchParams }: Props) {
         style={{ bottom: 'var(--bottom-sticky-offset, 0px)' }}
       >
         <div className="flex-1 min-w-0">
-          <ApplyButton url={job.url_source} company={job.company} title={displayTitle} lang={lang} jobId={job.id} />
+          <ApplyButton
+            url={job.url_source}
+            company={job.company}
+            title={displayTitle}
+            lang={lang}
+            jobId={job.id}
+            detectedTech={detectedTec}
+            modalRole="trigger"
+          />
         </div>
         <SaveJobButton job={job} variant="card" />
       </nav>
+      <ApplyButton
+        url={job.url_source}
+        company={job.company}
+        title={displayTitle}
+        lang={lang}
+        jobId={job.id}
+        detectedTech={detectedTec}
+        modalRole="host-only"
+      />
     </main>
   );
 }

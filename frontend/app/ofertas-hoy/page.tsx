@@ -6,6 +6,7 @@ import AdBanner from "@/components/AdBanner";
 import Link from "next/link";
 import { Metadata } from "next";
 import { BASE_URL } from "@/lib/constants";
+import { ACTIVE_MODERATED_JOB_SQL, RELEVANT_IT_SCOPE_SQL } from "@/lib/jobFiltersSql";
 import Breadcrumbs from "@/components/Breadcrumbs";
 
 export const revalidate = 900; // Cache 15 minutos
@@ -19,8 +20,9 @@ async function getJobsOfToday() {
   try {
     // Ofertas indexadas en las últimas 24 horas
     const sql = `
-      SELECT id, title, title_es, company, location, salary, salary_min, salary_max, created_at, url_source, description_snippet, category, is_featured FROM jobs 
-      WHERE is_active = TRUE 
+      SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, category, is_featured FROM jobs 
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
+        AND ${RELEVANT_IT_SCOPE_SQL}
         AND created_at >= NOW() - INTERVAL 1 DAY
       ORDER BY created_at DESC
       LIMIT 100

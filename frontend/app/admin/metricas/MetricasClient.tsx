@@ -106,12 +106,13 @@ export default function MetricasClient() {
   const [note, setNote] = useState<string>('');
   const [savingLedger, setSavingLedger] = useState<boolean>(false);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (fresh = false) => {
     setLoading(true);
     setError('');
     try {
+      const freshParam = fresh ? '&fresh=1' : '';
       const res = await fetch(
-        `/api/admin/metricas?range=${encodeURIComponent(range)}&routeGroup=${encodeURIComponent(routeGroup)}`,
+        `/api/admin/metricas?range=${encodeURIComponent(range)}&routeGroup=${encodeURIComponent(routeGroup)}${freshParam}`,
         { cache: 'no-store' }
       );
       if (!res.ok) {
@@ -163,7 +164,7 @@ export default function MetricasClient() {
       setFeeEur('0');
       setNote('');
       setToast('Apunte guardado en payments_ledger.');
-      await loadData();
+      await loadData(true);
     } catch (err: any) {
       setToast(err?.message || 'No se pudo guardar el apunte.');
     } finally {
@@ -537,7 +538,7 @@ export default function MetricasClient() {
                   <strong className="font-mono text-[var(--accent-primary)]">{data?.funnels.applyClicks || 0}</strong> ({data?.funnels.applyRatePct || 0}%)
                 </p>
                 <p className="text-[13px] text-[var(--text-secondary)]">
-                  • Páginas de monetización vistas: <strong className="font-mono text-[var(--text-primary)]">{data?.funnels.monetizationViews || 0}</strong> → Checkouts hoy:{' '}
+                  • Páginas de monetización vistas: <strong className="font-mono text-[var(--text-primary)]">{data?.funnels.monetizationViews || 0}</strong> → Checkouts ({range}):{' '}
                   <strong className="font-mono">{data?.funnels.checkoutStarts || 0}</strong> → Pagos confirmados:{' '}
                   <strong className="font-mono text-[var(--status-emerald)]">{data?.funnels.paidOrders || 0}</strong>
                 </p>

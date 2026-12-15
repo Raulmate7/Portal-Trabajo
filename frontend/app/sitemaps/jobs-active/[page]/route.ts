@@ -1,8 +1,9 @@
 import pool from '@/lib/db';
 import { getJobSlug } from '@/lib/slug';
 import { BASE_URL, buildUrlSetXml, xmlResponse } from '@/lib/sitemaps';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
 
-export const revalidate = 3600; // 1h
+export const revalidate = 1800; // Alineado 30 min con sitemap.xml
 
 export async function GET(
   _req: Request,
@@ -18,12 +19,16 @@ export async function GET(
     const res = await client.query(
       `SELECT id, title, title_es, company, location, created_at, updated_at
        FROM jobs
-       WHERE is_active = TRUE
+       WHERE ${ACTIVE_MODERATED_JOB_SQL}
          AND COALESCE(updated_at, created_at) < NOW() - INTERVAL 48 HOUR
-       ORDER BY created_at DESC
+       ORDER BY created_at DESC, id DESC
        LIMIT $1 OFFSET $2`,
       [limit, offset]
     );
+
+    if (pageNum > 1 && (!res.rows || res.rows.length === 0)) {
+      return new Response('Not Found', { status: 404 });
+    }
 
     const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
     const entries = (res.rows || []).map((job: any) => {
@@ -37,7 +42,7 @@ export async function GET(
       };
     });
 
-    return xmlResponse(buildUrlSetXml(entries), 3600);
+    return xmlResponse(buildUrlSetXml(entries), 1800);
   } catch (error) {
     console.error(`Error generating sitemaps/jobs-active/${pageNum}.xml:`, error);
     return xmlResponse(buildUrlSetXml([]), 300);

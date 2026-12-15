@@ -94,6 +94,13 @@ jobs:
 
           PREV_COMMIT="$(git rev-parse HEAD)"
           echo "📌 Commit previo: ${PREV_COMMIT}"
+          ROLLBACK_DIR="${PORTAL_RUNTIME_DIR:-/var/lib/portal_empleo/runtime}/rollback_next"
+          rm -rf "$ROLLBACK_DIR"
+          if [ -d "${APP_DIR}/frontend/.next" ]; then
+            mkdir -p "$(dirname "$ROLLBACK_DIR")"
+            cp -a "${APP_DIR}/frontend/.next" "$ROLLBACK_DIR"
+            echo "💾 Snapshot de .next guardado en ${ROLLBACK_DIR}"
+          fi
 
           reload_frontend() {
             if getent group portal-web >/dev/null 2>&1 && [ -d "${APP_DIR}/frontend/.next" ]; then
@@ -115,12 +122,18 @@ jobs:
           }
 
           rollback() {
-            echo "🔄 Ejecutando AUTO-ROLLBACK a ${PREV_COMMIT}..."
+            echo "🔄 Ejecutando AUTO-ROLLBACK instantáneo a ${PREV_COMMIT}..."
             cd "$APP_DIR"
             git reset --hard "$PREV_COMMIT"
             cd "${APP_DIR}/frontend"
-            npm ci
-            npm run build
+            if [ -d "$ROLLBACK_DIR" ]; then
+              rm -rf "${APP_DIR}/frontend/.next"
+              mv "$ROLLBACK_DIR" "${APP_DIR}/frontend/.next"
+              echo "⚡ Snapshot .next restaurado sin recompilar."
+            else
+              npm ci
+              npm run build
+            fi
             reload_frontend
             echo "✅ Rollback completado sobre ${PREV_COMMIT}."
           }
@@ -174,9 +187,16 @@ jobs:
               DEEP_CODE="$(printf '%s\n' "$DEEP_OUT" | tail -n 1)"
               DEEP_BODY="$(printf '%s\n' "$DEEP_OUT" | sed '$d')"
               echo "🩺 /api/health/deep (${DEEP_CODE}): ${DEEP_BODY}"
-              if python3 -c "import json,sys; code,body=sys.argv[1],sys.argv[2]; d=json.loads(body); st=d.get('status'); sys.exit(1 if (code not in ('200','503') or st=='error' or d.get('db_latency_ms') is None) else 0)" "$DEEP_CODE" "$DEEP_BODY"; then
-                HEALTH_OK=1
-                break
+              if python3 -c "import json,sys; code,body=sys.argv[1],sys.argv[2]; d=json.loads(body); st=d.get('status'); sys.exit(1 if (code != '200' or st != 'ok' or d.get('db_latency_ms') is None) else 0)" "$DEEP_CODE" "$DEEP_BODY"; then
+                HOME_HTML="$(curl -fsS "http://127.0.0.1:3000/" || true)"
+                if [ -n "$HOME_HTML" ] && ! printf '%s' "$HOME_HTML" | grep -q "Application error" \
+                   && curl -fsS "http://127.0.0.1:3000/api/jobs?limit=1" >/dev/null \
+                   && curl -fsS "http://127.0.0.1:3000/sitemap.xml" | grep -q "<" \
+                   && [ "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3000/api/admin/metricas')" = "401" ]; then
+                  HEALTH_OK=1
+                  break
+                fi
+                echo "⏳ Intento ${attempt}/3: smoke tests SSR/auth no pasaron..."
               fi
             else
               HEALTH_OK=1
@@ -201,6 +221,22 @@ jobs:
           fi
 
           trap - ERR
+          rm -rf "$ROLLBACK_DIR"
+          # Verificar sincronización de configuración Nginx y systemd en producción (aviso no bloqueante)
+          if [ -r /etc/nginx/sites-available/proyecto_empleo ]; then
+            REPO_NGINX_HASH="$(sha256sum "${APP_DIR}/deploy/nginx/proyecto_empleo.conf" | awk '{print $1}')"
+            LIVE_NGINX_HASH="$(sha256sum /etc/nginx/sites-available/proyecto_empleo | awk '{print $1}')"
+            if [ "$REPO_NGINX_HASH" != "$LIVE_NGINX_HASH" ]; then
+              echo "⚠️ AVISO: deploy/nginx/proyecto_empleo.conf difiere de /etc/nginx/sites-available/proyecto_empleo (requiere sync manual + nginx -t)."
+            fi
+          fi
+          if [ -r /etc/systemd/system/portal-agents.service ]; then
+            REPO_SVC_HASH="$(sha256sum "${APP_DIR}/scripts/systemd/portal-agents.service" | awk '{print $1}')"
+            LIVE_SVC_HASH="$(sha256sum /etc/systemd/system/portal-agents.service | awk '{print $1}')"
+            if [ "$REPO_SVC_HASH" != "$LIVE_SVC_HASH" ]; then
+              echo "⚠️ AVISO: scripts/systemd/portal-agents.service difiere de /etc/systemd/system/portal-agents.service."
+            fi
+          fi
           echo "✅ Despliegue verificado correctamente en ${NEW_COMMIT}."
           REMOTE_SCRIPT
           then

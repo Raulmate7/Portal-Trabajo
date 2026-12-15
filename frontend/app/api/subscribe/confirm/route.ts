@@ -6,6 +6,9 @@ import { verifyDoubleOptInToken } from '@/lib/doiToken';
 import { generateReportToken } from '@/lib/reportToken';
 import { sendTransactionalEmail } from '@/lib/emailSender';
 import { getClientIp, subscribeLimiter } from '@/lib/rate-limit';
+import { syncReferrerRewards } from '@/lib/referral';
+import { getCurrentUser } from '@/lib/userAuth';
+import { MAGIC_SESSION_COOKIE, MAGIC_SESSION_TTL_MS, signMagicCookie } from '@/lib/magicSessionCookie';
 
 export const dynamic = 'force-dynamic';
 
@@ -130,35 +133,50 @@ export async function POST(request: NextRequest) {
       }
     } catch {}
 
-    await client.query(
-      "UPDATE subscribers SET is_active = TRUE, status = 'active', confirmed_at = NOW() WHERE email = $1",
-      [email]
-    );
-    try {
-      const refLookup = await client.query(
-        'SELECT referred_by FROM subscribers WHERE email = $1 LIMIT 1',
-        [email]
-      );
-      const refEmail = String(refLookup.rows?.[0]?.referred_by || '').trim().toLowerCase();
-      if (refEmail && refEmail !== email) {
-        const countRes = await client.query(
-          'SELECT COUNT(*) AS total FROM subscribers WHERE referred_by = $1 AND is_active = TRUE',
-          [refEmail]
-        );
-        await client.query(
-          'UPDATE subscribers SET referrals_count = $1 WHERE email = $2',
-          [Number(countRes.rows?.[0]?.total || 0), refEmail]
-        );
-      }
-    } catch {}
+    await client.query('START TRANSACTION');
     try {
       await client.query(
-        "INSERT INTO consent_audit_log (email_hash, action, policy_version, created_at) VALUES ($1, 'double_opt_in_confirmed', 'v2026.11', NOW())",
-        [emailHash]
+        "UPDATE subscribers SET is_active = TRUE, status = 'active', confirmed_at = NOW(), consent_alerts_at = COALESCE(consent_alerts_at, NOW()) WHERE email = $1",
+        [email]
       );
-    } catch (auditErr) {
-      console.error('CRITICAL: Error registrando consent_audit_log en confirmación double opt-in:', auditErr);
-      return NextResponse.json({ success: false, error: 'Error interno registrando consentimiento.' }, { status: 500 });
+      try {
+        const userLookup = await client.query('SELECT id FROM users WHERE email = $1 LIMIT 1', [email]);
+        const matchedUserId = userLookup.rows?.[0]?.id;
+        if (matchedUserId) {
+          await client.query(
+            'UPDATE users SET email_verified = TRUE, email_notifications_enabled = TRUE, email_consent_updated_at = NOW() WHERE id = $1',
+            [matchedUserId]
+          );
+          await client.query(
+            'UPDATE subscribers SET user_id = COALESCE(user_id, $1) WHERE email = $2',
+            [matchedUserId, email]
+          );
+        }
+      } catch {}
+      try {
+        const refLookup = await client.query(
+          'SELECT referred_by FROM subscribers WHERE email = $1 LIMIT 1',
+          [email]
+        );
+        const refEmail = String(refLookup.rows?.[0]?.referred_by || '').trim().toLowerCase();
+        await syncReferrerRewards(client, refEmail, email);
+      } catch {}
+      try {
+        await client.query(
+          "INSERT INTO consent_audit_log (email_hash, action, policy_version, created_at) VALUES ($1, 'double_opt_in_confirmed', 'v2026.11', NOW())",
+          [emailHash]
+        );
+      } catch (auditErr) {
+        console.error('CRITICAL: Error registrando consent_audit_log en confirmación double opt-in:', auditErr);
+        await client.query('ROLLBACK');
+        return NextResponse.json({ success: false, error: 'Error interno registrando consentimiento.' }, { status: 500 });
+      }
+      await client.query('COMMIT');
+    } catch (txErr) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {}
+      throw txErr;
     }
   } finally {
     client.release();
@@ -182,6 +200,30 @@ export async function POST(request: NextRequest) {
   }
   if (contentType.includes('application/json')) {
     return NextResponse.json({ success: true, confirmed: true });
+  }
+  const activeUser = await getCurrentUser().catch(() => null);
+  if (activeUser && activeUser.email.trim().toLowerCase() === email) {
+    return NextResponse.redirect(`${baseUrl}/mi-perfil?confirmed=true`, 303);
+  }
+  // Verificar si ya existe cuenta en users; si no existe, conceder magic session directa para configurar alertas en /mi-perfil
+  let hasAccount = false;
+  const checkClient = await pool.connect();
+  try {
+    const uRes = await checkClient.query('SELECT id FROM users WHERE email = $1 LIMIT 1', [email]);
+    hasAccount = Boolean(uRes.rows && uRes.rows.length > 0);
+  } catch {} finally {
+    checkClient.release();
+  }
+  if (!hasAccount) {
+    const res = NextResponse.redirect(`${baseUrl}/mi-perfil?confirmed=true`, 303);
+    res.cookies.set(MAGIC_SESSION_COOKIE, signMagicCookie(email), {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: Math.floor(MAGIC_SESSION_TTL_MS / 1000),
+    });
+    return res;
   }
   return NextResponse.redirect(`${baseUrl}/?confirmed=true`, 303);
 }

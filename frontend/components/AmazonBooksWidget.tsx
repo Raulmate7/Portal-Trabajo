@@ -1,4 +1,6 @@
 import React from 'react';
+import { getAmazonBookUrl } from '@/lib/affiliates';
+import TrackedAffiliateLink from '@/components/TrackedAffiliateLink';
 
 interface BookItem {
   title: string;
@@ -77,7 +79,6 @@ export default function AmazonBooksWidget({
   lang?: string;
 }) {
   const isEnglish = lang === 'en';
-  const amazonTag = process.env.NEXT_PUBLIC_AMAZON_TAG || 'portalit0e-21';
   const books = selectBooks(contextTitle);
 
   return (
@@ -94,12 +95,13 @@ export default function AmazonBooksWidget({
 
       <div className="space-y-2.5">
         {books.map((book) => {
-          const href = `https://www.amazon.es/dp/${book.asin}?tag=${encodeURIComponent(amazonTag)}`;
+          const href = getAmazonBookUrl(book.asin);
           return (
-            <a
+            <TrackedAffiliateLink
               key={book.asin}
               href={href}
-              target="_blank"
+              provider="amazon"
+              trackingId={`book_${book.asin}`}
               rel="sponsored noopener noreferrer"
               className="group block p-3.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)] transition-colors min-h-[44px]"
             >
@@ -115,7 +117,7 @@ export default function AmazonBooksWidget({
               <p className="text-[13px] text-[var(--text-secondary)] mt-1 leading-snug">
                 {book.reason}
               </p>
-            </a>
+            </TrackedAffiliateLink>
           );
         })}
       </div>

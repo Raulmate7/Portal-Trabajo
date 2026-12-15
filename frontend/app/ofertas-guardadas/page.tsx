@@ -1,12 +1,20 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
+import CompareJobButton from '@/components/CompareJobButton';
 import { getJobSlug } from '@/lib/slug';
 import { getSharedAuthState, mutateCachedSavedJobId, resetSharedAuthState } from '@/lib/clientAuthState';
-import { readLocalSavedJobs, removeLocalSavedJob, syncLocalCandidateActionsToCloud } from '@/lib/savedJobsStorage';
+import {
+  ApplicationStatus,
+  readLocalSavedJobs,
+  removeLocalSavedJob,
+  syncLocalCandidateActionsToCloud,
+  updateLocalSavedJobMeta,
+} from '@/lib/savedJobsStorage';
+import { extractAnnualSalaryEur } from '@/lib/salary';
 import { buildAuthHref } from '@/lib/urlSafety';
 
 interface SavedJobRow {
@@ -16,15 +24,41 @@ interface SavedJobRow {
   company: string | null;
   location: string | null;
   salary?: string | null;
+  salary_min?: number | null;
+  salary_max?: number | null;
+  salary_currency?: string | null;
+  work_mode?: string | null;
+  applicationStatus?: ApplicationStatus;
+  personalNote?: string;
   isExpired?: boolean;
   daysRemaining?: number | null;
 }
+
+const STATUS_LABELS: Record<ApplicationStatus, string> = {
+  saved: 'Guardada',
+  applied: 'Aplicada',
+  interview: 'Entrevista',
+  offer: 'Oferta',
+  rejected: 'Descartada',
+};
 
 export default function OfertasGuardadasPage() {
   const [savedJobs, setSavedJobs] = useState<SavedJobRow[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Filtros rápidos y búsqueda (M02-025)
+  const [searchFilter, setSearchFilter] = useState('');
+  const [hideExpired, setHideExpired] = useState(false);
+  const [onlyWithSalary, setOnlyWithSalary] = useState(false);
+  const [onlyRemote, setOnlyRemote] = useState(false);
+  const [sortBy, setSortBy] = useState<'recent' | 'salary'>('recent');
+
+  // Estado de notas expandidas y guardado (M02-026)
+  const [openNoteIds, setOpenNoteIds] = useState<Record<string, boolean>>({});
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [savingMetaId, setSavingMetaId] = useState<string | null>(null);
 
   const loadSavedJobs = useCallback(async () => {
     setErrorMsg('');
@@ -41,6 +75,8 @@ export default function OfertasGuardadasPage() {
           company: j.company || 'Empresa IT',
           location: j.location || 'España',
           salary: j.salary || null,
+          applicationStatus: j.applicationStatus || 'saved',
+          personalNote: j.personalNote || '',
           isExpired: false,
         }));
         if (ids.length > 0) {
@@ -64,6 +100,8 @@ export default function OfertasGuardadasPage() {
                       company: item.company || 'Empresa IT',
                       location: item.location || 'España',
                       salary: item.salary || null,
+                      applicationStatus: item.applicationStatus || 'saved',
+                      personalNote: item.personalNote || '',
                       isExpired: false,
                     };
                   }
@@ -74,6 +112,12 @@ export default function OfertasGuardadasPage() {
                     company: row.company,
                     location: row.location,
                     salary: row.salary,
+                    salary_min: row.salary_min,
+                    salary_max: row.salary_max,
+                    salary_currency: row.salary_currency,
+                    work_mode: row.work_mode,
+                    applicationStatus: item.applicationStatus || 'saved',
+                    personalNote: item.personalNote || '',
                     isExpired: !row.is_active,
                   };
                 });
@@ -99,7 +143,13 @@ export default function OfertasGuardadasPage() {
       }
       const data = await res.json();
       if (data?.success && Array.isArray(data.savedJobs)) {
-        const validRows = data.savedJobs.filter((j: SavedJobRow) => j.title);
+        const validRows: SavedJobRow[] = data.savedJobs
+          .filter((j: SavedJobRow) => j.title)
+          .map((j: any) => ({
+            ...j,
+            applicationStatus: j.applicationStatus || j.application_status || 'saved',
+            personalNote: j.personalNote ?? j.personal_note ?? '',
+          }));
         setSavedJobs(validRows);
         try {
           const { writeLocalSavedJobs } = await import('@/lib/savedJobsStorage');
@@ -110,6 +160,8 @@ export default function OfertasGuardadasPage() {
               company: r.company || 'Empresa IT',
               location: r.location || 'España',
               salary: r.salary || '',
+              applicationStatus: r.applicationStatus || 'saved',
+              personalNote: r.personalNote || '',
             }))
           );
         } catch {}
@@ -125,6 +177,8 @@ export default function OfertasGuardadasPage() {
           company: j.company || 'Empresa IT',
           location: j.location || 'España',
           salary: j.salary || null,
+          applicationStatus: j.applicationStatus || 'saved',
+          personalNote: j.personalNote || '',
           isExpired: false,
         }))
       );
@@ -170,11 +224,68 @@ export default function OfertasGuardadasPage() {
       mutateCachedSavedJobId(idStr, false);
       removeLocalSavedJob(idStr);
     } catch {
-      // Revertir estado optimista si falla DELETE en nube (CAND-008)
       setSavedJobs(previousList);
       setErrorMsg('No se pudo quitar la oferta en este momento. Inténtalo de nuevo.');
     }
   };
+
+  const handleUpdateJobMeta = async (
+    jobId: string | number,
+    meta: { applicationStatus?: ApplicationStatus; personalNote?: string }
+  ) => {
+    const idStr = String(jobId);
+    setSavingMetaId(idStr);
+    setErrorMsg('');
+    setSavedJobs((prev) =>
+      prev.map((j) =>
+        String(j.job_id) === idStr
+          ? {
+              ...j,
+              ...(meta.applicationStatus !== undefined ? { applicationStatus: meta.applicationStatus } : {}),
+              ...(meta.personalNote !== undefined ? { personalNote: meta.personalNote } : {}),
+            }
+          : j
+      )
+    );
+    updateLocalSavedJobMeta(idStr, meta);
+
+    if (isAuthenticated) {
+      try {
+        const res = await fetch('/api/auth/saved-jobs', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jobId: idStr, ...meta }),
+        });
+        if (!res.ok) {
+          throw new Error('patch_failed');
+        }
+      } catch {
+        setErrorMsg('No pudimos sincronizar la actualización en la nube. Tu copia local sigue guardada.');
+      }
+    }
+    setSavingMetaId(null);
+  };
+
+  const filteredJobs = useMemo(() => {
+    const q = searchFilter.trim().toLowerCase();
+    const list = savedJobs.filter((j) => {
+      if (hideExpired && j.isExpired) return false;
+      if (onlyWithSalary && !extractAnnualSalaryEur(j)) return false;
+      if (onlyRemote) {
+        const loc = `${j.work_mode || ''} ${j.location || ''} ${j.title || ''}`.toLowerCase();
+        if (!/remoto|remote|teletrabajo/.test(loc)) return false;
+      }
+      if (q) {
+        const haystack = `${j.title_es || ''} ${j.title || ''} ${j.company || ''} ${j.location || ''}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+    if (sortBy === 'salary') {
+      return [...list].sort((a, b) => (extractAnnualSalaryEur(b) || 0) - (extractAnnualSalaryEur(a) || 0));
+    }
+    return list;
+  }, [savedJobs, searchFilter, hideExpired, onlyWithSalary, onlyRemote, sortBy]);
 
   const breadcrumbItems = [
     { label: 'Inicio', href: '/' },
@@ -195,7 +306,7 @@ export default function OfertasGuardadasPage() {
             </h1>
             <p className="text-[var(--text-secondary)] text-[14px] mt-1">
               {isAuthenticated
-                ? 'Vacantes de empleo IT sincronizadas con tu cuenta. Las ofertas expiradas se conservan 40 días extra antes de eliminarse.'
+                ? 'Vacantes de empleo IT sincronizadas con tu cuenta. Organiza tu pipeline de candidaturas y notas privadas.'
                 : 'Vacantes guardadas al instante en este navegador. Puedes sincronizarlas en la nube cuando quieras.'}
             </p>
           </div>
@@ -233,6 +344,68 @@ export default function OfertasGuardadasPage() {
           </div>
         )}
 
+        {isLoaded && savedJobs.length >= 3 && (
+          <div className="ledger-card p-4 mb-5 space-y-3">
+            <div className="flex flex-col sm:flex-row gap-3">
+              <input
+                type="search"
+                value={searchFilter}
+                onChange={(e) => setSearchFilter(e.target.value)}
+                placeholder="Filtrar por puesto, empresa o ciudad..."
+                aria-label="Filtrar ofertas guardadas"
+                className="flex-1 min-h-[44px] px-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+              />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'recent' | 'salary')}
+                aria-label="Ordenar ofertas guardadas"
+                className="min-h-[44px] px-3 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[14px] text-[var(--text-primary)]"
+              >
+                <option value="recent">Más recientes</option>
+                <option value="salary">Mayor salario</option>
+              </select>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                aria-pressed={hideExpired}
+                onClick={() => setHideExpired((v) => !v)}
+                className={`min-h-[36px] px-3 rounded-[var(--r-sm)] text-[13px] border cursor-pointer ${
+                  hideExpired
+                    ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                    : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                }`}
+              >
+                Ocultar expiradas
+              </button>
+              <button
+                type="button"
+                aria-pressed={onlyWithSalary}
+                onClick={() => setOnlyWithSalary((v) => !v)}
+                className={`min-h-[36px] px-3 rounded-[var(--r-sm)] text-[13px] border cursor-pointer ${
+                  onlyWithSalary
+                    ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                    : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                }`}
+              >
+                Con salario
+              </button>
+              <button
+                type="button"
+                aria-pressed={onlyRemote}
+                onClick={() => setOnlyRemote((v) => !v)}
+                className={`min-h-[36px] px-3 rounded-[var(--r-sm)] text-[13px] border cursor-pointer ${
+                  onlyRemote
+                    ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                    : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                }`}
+              >
+                Solo remoto
+              </button>
+            </div>
+          </div>
+        )}
+
         {!isLoaded ? (
           <div className="flex justify-center items-center py-20">
             <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[var(--accent-primary)]"></div>
@@ -250,54 +423,149 @@ export default function OfertasGuardadasPage() {
               Explorar Ofertas IT
             </Link>
           </div>
+        ) : filteredJobs.length === 0 ? (
+          <div className="ledger-card p-8 text-center space-y-3">
+            <p className="text-[14px] text-[var(--text-secondary)] m-0">
+              Ninguna oferta guardada coincide con los filtros actuales.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchFilter('');
+                setHideExpired(false);
+                setOnlyWithSalary(false);
+                setOnlyRemote(false);
+              }}
+              className="btn-secondary min-h-[44px] px-4 text-[13px] cursor-pointer"
+            >
+              Limpiar filtros
+            </button>
+          </div>
         ) : (
           <div className="space-y-3">
-            {savedJobs.map((job) => {
+            {filteredJobs.map((job) => {
+              const idStr = String(job.job_id);
               const title = job.title_es || job.title || 'Oferta IT';
               const company = job.company || 'Empresa IT';
               const slug = getJobSlug({ id: job.job_id, title, company });
+              const currentStatus: ApplicationStatus = job.applicationStatus || 'saved';
+              const isNoteOpen = Boolean(openNoteIds[idStr]);
+              const draftVal = noteDrafts[idStr] ?? job.personalNote ?? '';
+
               return (
                 <div
-                  key={String(job.job_id)}
-                  className="ledger-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  key={idStr}
+                  className="ledger-card p-4 sm:p-5 space-y-3"
                 >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/job/${slug}`}
+                          className="font-medium text-base text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors"
+                        >
+                          {title}
+                        </Link>
+                        {job.isExpired && (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] font-mono text-[13px] font-medium bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-featured)]">
+                            {job.daysRemaining && job.daysRemaining > 0
+                              ? `Expirada · se eliminará en ${job.daysRemaining}d`
+                              : 'Expirada · se eliminará hoy'}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[13px] text-[var(--text-secondary)]">
+                        {company} · {job.location || 'Remoto'}
+                        {job.salary ? ` · ${job.salary}` : ''}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <CompareJobButton
+                        job={{
+                          id: job.job_id,
+                          title,
+                          company,
+                          location: job.location || 'España',
+                          url_source: `/job/${slug}`,
+                          salary: job.salary || null,
+                        }}
+                      />
                       <Link
                         href={`/job/${slug}`}
-                        className="font-medium text-base text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors"
+                        className="btn-primary min-h-[44px] inline-flex items-center justify-center px-4 text-[13px] font-medium"
                       >
-                        {title}
+                        Ver oferta
                       </Link>
-                      {job.isExpired && (
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] font-mono text-[13px] font-medium bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-featured)]">
-                          {job.daysRemaining && job.daysRemaining > 0
-                            ? `Expirada · se eliminará en ${job.daysRemaining}d`
-                            : 'Expirada · se eliminará hoy'}
-                        </span>
-                      )}
+                      <button
+                        onClick={() => handleRemove(job.job_id)}
+                        className="btn-secondary min-h-[44px] px-4 text-[13px] font-medium hover:text-[var(--status-danger)] cursor-pointer"
+                        title="Quitar de guardadas"
+                      >
+                        Quitar
+                      </button>
                     </div>
-                    <p className="text-[13px] text-[var(--text-secondary)]">
-                      {company} · {job.location || 'Remoto'}
-                      {job.salary ? ` · ${job.salary}` : ''}
-                    </p>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Link
-                      href={`/job/${slug}`}
-                      className="btn-primary min-h-[44px] inline-flex items-center justify-center px-4 text-[13px] font-medium"
-                    >
-                      Ver oferta
-                    </Link>
+                  {/* Pipeline personal de candidatura + nota rápida (M02-026) */}
+                  <div className="pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Estado de candidatura">
+                      {(Object.keys(STATUS_LABELS) as ApplicationStatus[]).map((st) => {
+                        const active = currentStatus === st;
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => handleUpdateJobMeta(job.job_id, { applicationStatus: st })}
+                            aria-pressed={active}
+                            className={`px-2.5 py-1 min-h-[34px] rounded-[var(--r-sm)] text-[12px] font-medium border cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                                : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            {STATUS_LABELS[st]}
+                          </button>
+                        );
+                      })}
+                    </div>
+
                     <button
-                      onClick={() => handleRemove(job.job_id)}
-                      className="btn-secondary min-h-[44px] px-4 text-[13px] font-medium hover:text-[var(--status-danger)] cursor-pointer"
-                      title="Quitar de guardadas"
+                      type="button"
+                      onClick={() =>
+                        setOpenNoteIds((prev) => ({ ...prev, [idStr]: !prev[idStr] }))
+                      }
+                      className="text-[12px] font-medium text-[var(--accent-primary)] hover:underline min-h-[34px] px-2 cursor-pointer"
                     >
-                      Quitar
+                      {job.personalNote ? 'Editar nota' : '+ Nota privada'}
                     </button>
                   </div>
+
+                  {isNoteOpen && (
+                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                      <textarea
+                        rows={2}
+                        maxLength={500}
+                        value={draftVal}
+                        onChange={(e) =>
+                          setNoteDrafts((prev) => ({ ...prev, [idStr]: e.target.value }))
+                        }
+                        placeholder="Ej. Banda negociada 52k, contacto RRHH..."
+                        className="flex-1 p-2.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingMetaId === idStr}
+                        onClick={() => {
+                          handleUpdateJobMeta(job.job_id, { personalNote: draftVal });
+                          setOpenNoteIds((prev) => ({ ...prev, [idStr]: false }));
+                        }}
+                        className="btn-primary min-h-[44px] px-4 text-[13px] shrink-0 cursor-pointer"
+                      >
+                        Guardar nota
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}

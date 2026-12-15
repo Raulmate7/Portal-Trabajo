@@ -1,5 +1,5 @@
-import { BASE_URL } from '@/lib/constants';
-import { getJobSlug, slugify } from '@/lib/slug';
+import { BASE_URL } from '../constants';
+import { getJobSlug, slugify } from '../slug';
 
 export interface CompanySchemaRecord {
   canonical_name?: string | null;
@@ -261,7 +261,14 @@ export function buildJobPostingJsonLd(params: {
       : 'Teletrabajo (trabajo remoto), horario flexible';
 
     if (isWorldwide) {
-      schema.applicantLocationRequirements = ['ES', 'PT', 'FR', 'DE', 'NL', 'GB', 'US'].map((code) => ({
+      const locLower = (job.location || '').toLowerCase();
+      let codes = ['ES', 'PT', 'FR', 'DE', 'NL', 'IT', 'IE', 'PL', 'BE', 'SE', 'GB', 'US', 'CA'];
+      if (/\b(europe|europa|emea|ue|eu)\b/.test(locLower)) {
+        codes = ['ES', 'PT', 'FR', 'DE', 'NL', 'IT', 'IE', 'PL', 'BE', 'SE', 'GB'];
+      } else if (/\b(latam|latin america|hispan|iberoam)/i.test(locLower)) {
+        codes = ['ES', 'MX', 'AR', 'CO', 'CL', 'PE', 'UY'];
+      }
+      schema.applicantLocationRequirements = codes.map((code) => ({
         '@type': 'Country',
         name: code,
       }));
@@ -277,27 +284,41 @@ export function buildJobPostingJsonLd(params: {
       : 'Modelo híbrido flexible';
   }
 
+  const isPlausibleSalary = (amount: number, unit: string): boolean => {
+    if (!Number.isFinite(amount) || amount <= 0) return false;
+    if (unit === 'YEAR') return amount >= 6000 && amount <= 350000;
+    if (unit === 'MONTH') return amount >= 400 && amount <= 30000;
+    if (unit === 'DAY') return amount >= 30 && amount <= 2500;
+    if (unit === 'HOUR') return amount >= 5 && amount <= 500;
+    return true;
+  };
+
   if (baseSalaryObj?.value) {
     const val = baseSalaryObj.value;
+    const unit = String(val.unitText || 'YEAR').toUpperCase();
     if (val.minValue !== undefined && val.maxValue !== undefined) {
-      schema.baseSalary = {
-        '@type': 'MonetaryAmount',
-        currency: baseSalaryObj.currency || job.salary_currency || 'EUR',
-        value: {
-          '@type': 'QuantitativeValue',
-          minValue: Math.min(val.minValue, val.maxValue),
-          maxValue: Math.max(val.minValue, val.maxValue),
-          unitText: val.unitText || 'YEAR',
-        },
-      };
-    } else if (val.value !== undefined) {
+      const minV = Math.min(val.minValue, val.maxValue);
+      const maxV = Math.max(val.minValue, val.maxValue);
+      if (isPlausibleSalary(minV, unit) && isPlausibleSalary(maxV, unit)) {
+        schema.baseSalary = {
+          '@type': 'MonetaryAmount',
+          currency: baseSalaryObj.currency || job.salary_currency || 'EUR',
+          value: {
+            '@type': 'QuantitativeValue',
+            minValue: minV,
+            maxValue: maxV,
+            unitText: unit,
+          },
+        };
+      }
+    } else if (val.value !== undefined && isPlausibleSalary(Number(val.value), unit)) {
       schema.baseSalary = {
         '@type': 'MonetaryAmount',
         currency: baseSalaryObj.currency || job.salary_currency || 'EUR',
         value: {
           '@type': 'QuantitativeValue',
           value: val.value,
-          unitText: val.unitText || 'YEAR',
+          unitText: unit,
         },
       };
     }
@@ -308,38 +329,92 @@ export function buildJobPostingJsonLd(params: {
   }
 
   const titleLower = (job.title || '').toLowerCase();
-  if (titleLower.includes('junior') || titleLower.includes('jr') || titleLower.includes('sin experiencia')) {
+  const seniorityNorm = String(job.seniority_level || '').toLowerCase().trim();
+  const isInternOrNoExp =
+    seniorityNorm === 'intern' ||
+    /\b(beca|becario|pr[aá]cticas|internship|trainee|sin experiencia)\b/i.test(titleLower);
+
+  if (isInternOrNoExp) {
+    schema.experienceRequirements = {
+      '@type': 'OccupationalExperienceRequirements',
+      monthsOfExperience: 0,
+    };
+  } else if (seniorityNorm === 'junior' || (!seniorityNorm && /\b(junior|jr\.?)\b/i.test(titleLower))) {
     schema.experienceRequirements = {
       '@type': 'OccupationalExperienceRequirements',
       monthsOfExperience: 12,
     };
-  } else if (titleLower.includes('senior') || titleLower.includes('sr') || titleLower.includes('lead')) {
+  } else if (seniorityNorm === 'mid' || (!seniorityNorm && /\b(mid|semi-?senior|pleno)\b/i.test(titleLower))) {
     schema.experienceRequirements = {
       '@type': 'OccupationalExperienceRequirements',
-      monthsOfExperience: 36,
+      monthsOfExperience: 24,
+    };
+  } else if (
+    seniorityNorm === 'senior' ||
+    seniorityNorm === 'lead' ||
+    (!seniorityNorm && /\b(senior|sr\.?|lead|principal|staff)\b/i.test(titleLower))
+  ) {
+    schema.experienceRequirements = {
+      '@type': 'OccupationalExperienceRequirements',
+      monthsOfExperience: 48,
     };
   }
 
-  if (
-    titleLower.includes('junior') ||
-    titleLower.includes('becario') ||
-    titleLower.includes('trainee') ||
-    titleLower.includes('prácticas')
-  ) {
+  const descLower = (rawDesc || '').toLowerCase();
+  const explicitEduMentioned = /\b(grado\s+universitario|ingenier[ií]a|fp\s+superior|formaci[oó]n\s+profesional|t[ií]tulo\s+universitario|bachelor|master'?s?\s+degree|computer\s+science\s+degree)\b/i.test(
+    `${titleLower} ${descLower}`
+  );
+  if (explicitEduMentioned) {
     schema.educationRequirements = {
       '@type': 'EducationalOccupationalCredential',
       credentialCategory: isEnglish ? 'bachelor degree' : 'grado universitario o FP Superior',
     };
-  } else if (
-    titleLower.includes('senior') ||
-    titleLower.includes('lead') ||
-    titleLower.includes('architect')
-  ) {
-    schema.educationRequirements = {
-      '@type': 'EducationalOccupationalCredential',
-      credentialCategory: isEnglish ? 'bachelor degree' : 'grado universitario',
-    };
   }
 
   return schema;
+}
+
+export function inferEmploymentTypes(text: string): string[] {
+  const lower = text.toLowerCase();
+  const types: string[] = [];
+  if (lower.includes('media jornada') || lower.includes('part-time') || lower.includes('part time')) {
+    types.push('PART_TIME');
+  }
+  if (lower.includes('prácticas') || lower.includes('beca') || lower.includes('becario') || lower.includes('internship')) {
+    types.push('INTERNSHIP');
+  }
+  if (lower.includes('autónomo') || lower.includes('freelance') || lower.includes('contractor')) {
+    types.push('CONTRACTOR');
+  }
+  if (types.length === 0 || lower.includes('jornada completa') || lower.includes('full time') || lower.includes('indefinido') || lower.includes('completa')) {
+    types.push('FULL_TIME');
+  }
+  return types;
+}
+
+export function inferJobCountryCode(location: string | null | undefined, sourceLabel: string = ''): string {
+  const cleanLocationForLd = location ? location.toLowerCase().trim() : '';
+  const isGlobalSource = ['weworkremotely', 'remotive', 'himalayas', 'python.org', 'workingnomads', 'remoteok', 'remote ok'].includes(sourceLabel.toLowerCase());
+  const mentionsSpain = cleanLocationForLd.includes('spain') || cleanLocationForLd.includes('españa') || cleanLocationForLd.includes('madrid') || cleanLocationForLd.includes('barcelona');
+
+  if (cleanLocationForLd.includes('usa') || cleanLocationForLd.includes('united states') || cleanLocationForLd.includes('eeuu') || cleanLocationForLd.includes('ee.uu.')) {
+    return 'US';
+  }
+  if (cleanLocationForLd.includes('germany') || cleanLocationForLd.includes('alemania')) {
+    return 'DE';
+  }
+  if (cleanLocationForLd.includes('united kingdom') || cleanLocationForLd.includes('uk') || cleanLocationForLd.includes('reino unido') || cleanLocationForLd.includes('london')) {
+    return 'GB';
+  }
+  if (cleanLocationForLd.includes('canada')) return 'CA';
+  if (cleanLocationForLd.includes('france') || cleanLocationForLd.includes('francia')) return 'FR';
+  if (cleanLocationForLd.includes('netherlands') || cleanLocationForLd.includes('holanda') || cleanLocationForLd.includes('países bajos')) return 'NL';
+  if (cleanLocationForLd.includes('portugal')) return 'PT';
+  if (cleanLocationForLd.includes('italy') || cleanLocationForLd.includes('italia')) return 'IT';
+  if (cleanLocationForLd.includes('argentina')) return 'AR';
+  if (cleanLocationForLd.includes('mexico') || cleanLocationForLd.includes('méxico')) return 'MX';
+  if (cleanLocationForLd.includes('colombia')) return 'CO';
+  if (cleanLocationForLd.includes('chile')) return 'CL';
+  if (isGlobalSource && !mentionsSpain) return 'US';
+  return 'ES';
 }

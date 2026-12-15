@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
 import { extractAnnualSalaryEur } from '@/lib/salary';
+import { SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
 
 export const alt = 'Comparativa de Mercado IT en España';
 export const size = {
@@ -35,6 +36,26 @@ async function getEntityMetrics(rawKey: string) {
 
   const client = await pool.connect();
   try {
+    try {
+      const mRes = await client.query(
+        `SELECT active_count, remote_pct, salary_avg
+         FROM seo_category_metrics
+         WHERE (LOWER(tech_slug) = $1 OR LOWER(city_slug) = $1 OR LOWER(slug) = $1)
+           AND updated_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
+         ORDER BY active_count DESC LIMIT 1`,
+        [key]
+      );
+      const m = mRes.rows?.[0];
+      if (m && Number(m.active_count || 0) > 0) {
+        return {
+          label,
+          total: Number(m.active_count || 0),
+          remotePct: Number(m.remote_pct || 0),
+          avgSalary: m.salary_avg !== null ? Number(m.salary_avg) : 41000,
+        };
+      }
+    } catch {}
+
     const modFilter = `(moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))`;
     let cond = '';
     let filterParams: string[] = [];
@@ -42,15 +63,18 @@ async function getEntityMetrics(rawKey: string) {
     if (isCity) {
       cond = `(location ILIKE $1 OR title ILIKE $2)`;
       filterParams = [pattern, pattern];
+    } else if (key === 'csharp' || key === 'net') {
+      cond = `(title ILIKE $1 OR title ILIKE $2)`;
+      filterParams = ['%c#%', '%.net%'];
     } else if (key === 'go') {
-      cond = `(title REGEXP $1 OR description_snippet REGEXP $2)`;
-      filterParams = ['(^|[^a-zA-Z0-9])(go|golang)([^a-zA-Z0-9]|$)', '(^|[^a-zA-Z0-9])(go|golang)([^a-zA-Z0-9]|$)'];
+      cond = `(title ILIKE $1 OR title ILIKE '%go %' OR category ILIKE '%go%')`;
+      filterParams = ['%golang%'];
     } else if (key === 'java') {
-      cond = `(title REGEXP $1 OR description_snippet REGEXP $2)`;
-      filterParams = ['(^|[^a-zA-Z0-9])java([^a-zA-Z0-9]|$)', '(^|[^a-zA-Z0-9])java([^a-zA-Z0-9]|$)'];
+      cond = `(title ILIKE $1 AND title NOT ILIKE $2)`;
+      filterParams = ['%java%', '%javascript%'];
     } else {
-      cond = `(title ILIKE $1 OR description_snippet ILIKE $2)`;
-      filterParams = [pattern, pattern];
+      cond = `(title ILIKE $1 OR description_snippet ILIKE $1)`;
+      filterParams = [pattern];
     }
 
     const res = await client.query(
@@ -69,6 +93,7 @@ async function getEntityMetrics(rawKey: string) {
       `SELECT salary_min, salary_max, salary_currency, salary
        FROM jobs
        WHERE is_active = TRUE AND ${modFilter} AND ${cond}
+         ${isCity ? '' : SPAIN_NATIONAL_SALARY_FILTER}
          AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
        LIMIT 150`,
       filterParams

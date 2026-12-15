@@ -3,9 +3,15 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { generateRecruiterLoginLink, getRecruiterJobs, logoutRecruiterSession } from '@/app/actions';
+import {
+  generateRecruiterLoginLink,
+  getRecruiterJobs,
+  logoutRecruiterSession,
+  toggleRecruiterJobStatus,
+} from '@/app/actions';
 import TurnstileWidget from '@/components/TurnstileWidget';
 import { getJobSlug } from '@/lib/slug';
+import { isSafeStripeRedirectUrl } from '@/lib/urlSafety';
 
 interface JobMetric {
   id: string;
@@ -18,6 +24,7 @@ interface JobMetric {
   featured_expires_at?: string | null;
   created_at: string;
   is_active: boolean | number;
+  archived_reason?: string | null;
   impressions_count: number | null;
   clicks_count: number | null;
 }
@@ -28,7 +35,15 @@ interface SponsoredRequest {
   job_title: string;
   plan: string;
   status: string;
+  stripe_session_id?: string | null;
+  stripe_invoice_id?: string | null;
   created_at: string;
+}
+
+interface DailyMetricPoint {
+  date: string;
+  views: number;
+  clicks: number;
 }
 
 function EmpresaDashboardContent() {
@@ -37,6 +52,8 @@ function EmpresaDashboardContent() {
   
   const emailParam = searchParams.get('email') || '';
   const tokenParam = searchParams.get('token') || '';
+  const renewedParam = searchParams.get('renewed') === '1';
+  const renewSessionId = searchParams.get('session_id') || '';
 
   const [activeEmail, setActiveEmail] = useState(emailParam);
   const [emailInput, setEmailInput] = useState('');
@@ -44,6 +61,13 @@ function EmpresaDashboardContent() {
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [renewPlans, setRenewPlans] = useState<Record<string, string>>({});
+  const [renewingJobId, setRenewingJobId] = useState<string | null>(null);
+  const [togglingJobId, setTogglingJobId] = useState<string | null>(null);
+  const [renewBanner, setRenewBanner] = useState<'idle' | 'checking' | 'paid' | 'unpaid'>('idle');
+  const [rangeFilter, setRangeFilter] = useState<'7d' | '30d' | 'all'>('30d');
+  const [dailySeries, setDailySeries] = useState<DailyMetricPoint[]>([]);
+  const [benchmarkCtr, setBenchmarkCtr] = useState<number>(3.2);
 
   // Dashboard stats
   const [authenticated, setAuthenticated] = useState(false);
@@ -70,6 +94,53 @@ function EmpresaDashboardContent() {
     }
   }, [emailParam, tokenParam]);
 
+  useEffect(() => {
+    if (!renewedParam) return;
+    if (!renewSessionId || !renewSessionId.startsWith('cs_')) {
+      setRenewBanner('unpaid');
+      return;
+    }
+    let active = true;
+    setRenewBanner('checking');
+    fetch(`/api/checkout/verify?session_id=${encodeURIComponent(renewSessionId)}`, { cache: 'no-store' })
+      .then((r) => r.json().catch(() => ({})))
+      .then((d) => {
+        if (!active) return;
+        setRenewBanner(d?.paid ? 'paid' : 'unpaid');
+        if (d?.paid) loadDashboard();
+      })
+      .catch(() => {
+        if (!active) return;
+        setRenewBanner('unpaid');
+      });
+    return () => {
+      active = false;
+    };
+  }, [renewedParam, renewSessionId]);
+
+  async function handleOneClickRenew(jobId: string) {
+    const chosenPlan = renewPlans[jobId] || 'destacado_pro';
+    setRenewingJobId(jobId);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/checkout/renew', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobId, plan: chosenPlan }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.url && isSafeStripeRedirectUrl(data.url)) {
+        window.location.href = data.url;
+        return;
+      }
+      setErrorMsg(data?.error || 'No se pudo iniciar la renovación.');
+    } catch {
+      setErrorMsg('Error de red al iniciar la renovación.');
+    } finally {
+      setRenewingJobId(null);
+    }
+  }
+
   async function loadDashboard(email?: string, token?: string) {
     setLoadingData(true);
     setErrorMsg('');
@@ -79,6 +150,8 @@ function EmpresaDashboardContent() {
         setActiveEmail(res.email || email || '');
         setJobs(res.jobs || []);
         setSponsoredJobs(res.sponsoredJobs || []);
+        setDailySeries(res.dailySeries || []);
+        setBenchmarkCtr(typeof res.benchmarkCtr === 'number' ? res.benchmarkCtr : 3.2);
         setAuthenticated(true);
         if (email && token && typeof window !== 'undefined') {
           const url = new URL(window.location.href);
@@ -143,10 +216,43 @@ function EmpresaDashboardContent() {
     setStatusMsg('');
   };
 
+  async function handleToggleJobStatus(jobId: string, nextActive: boolean) {
+    setTogglingJobId(jobId);
+    setErrorMsg('');
+    try {
+      const res = await toggleRecruiterJobStatus(jobId, nextActive);
+      if (res.success) {
+        setJobs((prev) =>
+          prev.map((j) =>
+            j.id === jobId
+              ? { ...j, is_active: nextActive, archived_reason: nextActive ? null : 'filled_by_recruiter' }
+              : j
+          )
+        );
+      } else if (res.error) {
+        setErrorMsg(res.error);
+      }
+    } catch {
+      setErrorMsg('Error al actualizar el estado de la oferta.');
+    } finally {
+      setTogglingJobId(null);
+    }
+  }
+
   // Metricas globales
-  const totalImpressions = jobs.reduce((sum, j) => sum + (j.impressions_count || 0), 0);
-  const totalClicks = jobs.reduce((sum, j) => sum + (j.clicks_count || 0), 0);
-  const avgCtr = totalImpressions > 0 ? ((totalClicks / totalImpressions) * 100).toFixed(2) : '0.00';
+  const visibleSeries =
+    rangeFilter === '7d' ? dailySeries.slice(-7) : dailySeries;
+  const totalImpressions =
+    rangeFilter === 'all'
+      ? jobs.reduce((sum, j) => sum + (j.impressions_count || 0), 0)
+      : visibleSeries.reduce((s, p) => s + p.views, 0) || jobs.reduce((sum, j) => sum + (j.impressions_count || 0), 0);
+  const totalClicks =
+    rangeFilter === 'all'
+      ? jobs.reduce((sum, j) => sum + (j.clicks_count || 0), 0)
+      : visibleSeries.reduce((s, p) => s + p.clicks, 0) || jobs.reduce((sum, j) => sum + (j.clicks_count || 0), 0);
+  const avgCtrNum = totalImpressions > 0 ? (totalClicks / totalImpressions) * 100 : 0;
+  const avgCtr = avgCtrNum.toFixed(2);
+  const maxSeriesViews = Math.max(1, ...visibleSeries.map((p) => p.views));
 
   if (loadingData) {
     return (
@@ -237,11 +343,33 @@ function EmpresaDashboardContent() {
           // 2. Dashboard View (autenticado)
           <div className="space-y-6">
 
-            {/* Global Stats Cards */}
+            {/* Global Stats Cards + Selector rango M03-018 */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="font-mono text-xs text-[var(--text-muted)] uppercase tracking-wider">
+                Rendimiento de campaña · Benchmark portal: {benchmarkCtr.toFixed(2)}% CTR
+              </span>
+              <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-xs font-mono">
+                {(['7d', '30d', 'all'] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setRangeFilter(r)}
+                    className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
+                      rangeFilter === r
+                        ? 'bg-[var(--accent-primary)] text-white'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {r === 'all' ? 'Total' : r}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="ui-card rounded-xl p-5">
                 <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider block">
-                  Impresiones Totales
+                  Impresiones ({rangeFilter === 'all' ? 'Histórico' : rangeFilter})
                 </span>
                 <span className="font-mono tabular-nums text-3xl font-bold text-[var(--text-primary)] block mt-1.5">
                   {totalImpressions.toLocaleString('es-ES')}
@@ -257,13 +385,54 @@ function EmpresaDashboardContent() {
               </div>
               <div className="ui-card rounded-xl p-5">
                 <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider block">
-                  CTR Promedio
+                  Tu CTR vs Media ({benchmarkCtr.toFixed(2)}%)
                 </span>
-                <span className="font-mono tabular-nums text-3xl font-bold text-[var(--status-emerald)] block mt-1.5">
-                  {avgCtr}%
-                </span>
+                <div className="flex items-baseline gap-2 mt-1.5">
+                  <span className="font-mono tabular-nums text-3xl font-bold text-[var(--status-emerald)]">
+                    {avgCtr}%
+                  </span>
+                  {benchmarkCtr > 0 && (
+                    <span className="font-mono text-xs text-[var(--text-muted)]">
+                      ({avgCtrNum >= benchmarkCtr ? '+' : ''}{(avgCtrNum - benchmarkCtr).toFixed(2)} pp)
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
+
+            {/* M03-018: Evolución diaria SVG/CSS ligera */}
+            {visibleSeries.length > 0 && (
+              <div className="ui-card rounded-xl p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                  <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                    Evolución diaria de impresiones y clics ({rangeFilter === '7d' ? 'Últimos 7 días' : 'Últimos 30 días'})
+                  </h2>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                    Las ofertas destacadas multiplican hasta ~3x su visibilidad
+                  </span>
+                </div>
+                <div className="flex items-end gap-1.5 h-28 pt-2">
+                  {visibleSeries.map((pt) => {
+                    const heightPct = Math.max(6, Math.round((pt.views / maxSeriesViews) * 100));
+                    return (
+                      <div
+                        key={pt.date}
+                        title={`${pt.date}: ${pt.views} vistas · ${pt.clicks} clics`}
+                        className="flex-1 flex flex-col items-center justify-end h-full group"
+                      >
+                        <div
+                          className="w-full max-w-[18px] rounded-t bg-[var(--accent-primary)]/80 group-hover:bg-[var(--accent-primary)] transition-all"
+                          style={{ height: `${heightPct}%` }}
+                        />
+                        <span className="font-mono text-[9px] text-[var(--text-muted)] mt-1 truncate max-w-full">
+                          {pt.date.slice(5)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Ofertas Activas y Métricas */}
             <div className="ui-card rounded-xl p-6 md:p-7">
@@ -273,6 +442,27 @@ function EmpresaDashboardContent() {
               <p className="text-xs text-[var(--text-secondary)] mb-5">
                 Métricas de visualización y clics recopiladas en tiempo real en nuestro portal.
               </p>
+
+              {renewBanner === 'checking' && (
+                <div role="status" className="mb-4 p-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+                  Verificando renovación en Stripe...
+                </div>
+              )}
+              {renewBanner === 'paid' && (
+                <div role="status" className="mb-4 p-3 rounded-lg bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-xs font-medium text-[var(--status-emerald)]">
+                  ✓ Renovación confirmada. La fecha de destacado de tu oferta ha sido extendida manteniendo la misma URL.
+                </div>
+              )}
+              {renewBanner === 'unpaid' && (
+                <div role="alert" className="mb-4 p-3 rounded-lg bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-xs text-[var(--status-amber)]">
+                  No se pudo confirmar todavía el pago de la renovación en Stripe.
+                </div>
+              )}
+              {errorMsg && (
+                <div role="alert" className="mb-4 p-3 rounded-lg bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-xs text-[var(--status-danger)]">
+                  {errorMsg}
+                </div>
+              )}
 
               {jobs.length === 0 ? (
                 <div className="text-center py-12 bg-[var(--bg-subtle)] rounded-xl border border-dashed border-[var(--border-strong)]">
@@ -313,12 +503,44 @@ function EmpresaDashboardContent() {
                               <Link href={`/job/${jobSlug}`} className="hover:text-[var(--accent-primary)] hover:underline block truncate">
                                 {job.title_es || job.title}
                               </Link>
-                              <Link
-                                href="/publicar-oferta?plan=destacado_pro"
-                                className="inline-block mt-1 font-mono text-[11px] text-[var(--accent-primary)] hover:underline"
-                              >
-                                Renovar / Destacar →
-                              </Link>
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <select
+                                  aria-label={`Plan de renovación para ${job.title_es || job.title}`}
+                                  value={renewPlans[job.id] || 'destacado_pro'}
+                                  onChange={(e) => setRenewPlans((prev) => ({ ...prev, [job.id]: e.target.value }))}
+                                  className="min-h-[32px] px-2 py-1 rounded-[var(--r-sm)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] font-mono text-[11px] text-[var(--text-primary)]"
+                                >
+                                  <option value="destacado_basico">Básico · 9€ (15d)</option>
+                                  <option value="destacado_pro">Pro · 19€ (30d)</option>
+                                  <option value="destacado_enterprise">Enterprise · 49€ (30d)</option>
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOneClickRenew(job.id)}
+                                  disabled={renewingJobId === job.id}
+                                  className="min-h-[32px] px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-accent)] font-mono text-[11px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  {renewingJobId === job.id ? 'Abriendo Stripe...' : 'Renovar 1 clic →'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleJobStatus(job.id, !Boolean(job.is_active))}
+                                  disabled={togglingJobId === job.id}
+                                  className="min-h-[32px] px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] font-mono text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  {togglingJobId === job.id
+                                    ? 'Guardando...'
+                                    : Boolean(job.is_active)
+                                    ? 'Pausar / Cubierta'
+                                    : 'Reactivar'}
+                                </button>
+                                <Link
+                                  href={`/publicar-oferta?clone=${encodeURIComponent(job.id)}`}
+                                  className="min-h-[32px] px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] inline-flex items-center"
+                                >
+                                  Duplicar oferta
+                                </Link>
+                              </div>
                             </td>
                             <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-[var(--text-muted)]">
                               {new Date(job.created_at).toLocaleDateString('es-ES', { year: 'numeric', month: 'short', day: 'numeric' })}
@@ -330,7 +552,11 @@ function EmpresaDashboardContent() {
                                     ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25'
                                     : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)]'
                                 }`}>
-                                  {job.is_active ? 'Activo' : 'Expirado'}
+                                  {job.is_active
+                                    ? 'Activo'
+                                    : job.archived_reason === 'filled_by_recruiter'
+                                    ? 'Cubierta'
+                                    : 'Expirado'}
                                 </span>
                                 {Boolean(job.is_featured) && expiresLabel && (
                                   <span className="font-mono text-[11px] text-[var(--status-amber)]">
@@ -395,7 +621,8 @@ function EmpresaDashboardContent() {
                         <th className="pb-3 pr-4">Puesto Solicitado</th>
                         <th className="pb-3 px-4">Fecha Solicitud</th>
                         <th className="pb-3 px-4">Plan Adquirido</th>
-                        <th className="pb-3 pl-4 text-right">Estado</th>
+                        <th className="pb-3 px-4 text-right">Estado</th>
+                        <th className="pb-3 pl-4 text-right">Factura</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)] text-sm text-[var(--text-secondary)]">
@@ -408,7 +635,7 @@ function EmpresaDashboardContent() {
                           <td className="py-3.5 px-4 font-mono text-xs uppercase text-[var(--accent-primary)]">
                             {sj.plan.replace('_', ' ')}
                           </td>
-                          <td className="py-3.5 pl-4 text-right">
+                          <td className="py-3.5 px-4 text-right">
                             <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[13px] font-medium border ${
                               sj.status === 'aprobado'
                                 ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25'
@@ -416,6 +643,20 @@ function EmpresaDashboardContent() {
                             }`}>
                               {sj.status}
                             </span>
+                          </td>
+                          <td className="py-3.5 pl-4 text-right">
+                            {sj.status === 'aprobado' && sj.stripe_session_id && sj.stripe_session_id.startsWith('cs_') ? (
+                              <a
+                                href={`/api/recruiter/invoice?session_id=${encodeURIComponent(sj.stripe_session_id)}&redirect=1`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center px-2.5 py-1 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] font-mono text-[11px] font-medium text-[var(--accent-primary)] hover:border-[var(--accent-primary)]"
+                              >
+                                Factura PDF ↓
+                              </a>
+                            ) : (
+                              <span className="font-mono text-[11px] text-[var(--text-muted)]">—</span>
+                            )}
                           </td>
                         </tr>
                       ))}

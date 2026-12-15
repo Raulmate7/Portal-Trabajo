@@ -1,32 +1,20 @@
 import os
-import smtplib
 import psycopg2
 import html
-import hmac
-import hashlib
 import urllib.parse
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
+from logic.classifier import build_keyword_sql_filter
 from logic.slug import get_job_slug
 from logic.privacy import mask_email
-from logic.legal import build_unsubscribe_headers, get_legal_footer_identity
+from logic.legal import generate_unsubscribe_link
+from logic.email_renderer import render_email_html
 from logic.email_transport import EmailTransportClient
 from logic.tracking import build_track_click_url, build_track_open_url
 
 load_dotenv()
 
 BASE_URL = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
-EMAIL_USER = os.getenv("EMAIL_USER")
-EMAIL_PASSWORD = os.getenv("EMAIL_PASSWORD")
-
-def generate_unsubscribe_link(email: str) -> str:
-    secret = os.getenv("UNSUBSCRIBE_SECRET") or os.getenv("CRON_SECRET")
-    if not secret:
-        raise ValueError("❌ Error crítico: Ni UNSUBSCRIBE_SECRET ni CRON_SECRET están definidos en el entorno.")
-    token = hmac.new(secret.encode(), email.strip().lower().encode(), hashlib.sha256).hexdigest()
-    return f"{BASE_URL}/api/unsubscribe?email={urllib.parse.quote(email.strip().lower())}&token={token}"
 
 def run_reactivation():
     print("===============================================")
@@ -128,16 +116,15 @@ def run_reactivation():
     for (email, tech_keywords) in pending_reactivation:
         try:
             # Obtener 3 ofertas recomendadas recientes para la reactivación
-            wildcard_values = {"todas", "all", "cualquiera"}
             tech_keywords_str = tech_keywords or "programacion"
-            keywords = [k.strip() for k in tech_keywords_str.split(',') if k.strip() and k.strip().lower() not in wildcard_values]
-            
+            keywords = [k.strip() for k in tech_keywords_str.split(',') if k.strip()]
+
             sql = "SELECT id, title, company, location, salary, category, title_es FROM jobs WHERE is_active = TRUE"
             params = []
-            if keywords:
-                keyword_conditions = " OR ".join([f"title ILIKE %s" for _ in keywords])
-                sql += f" AND ({keyword_conditions})"
-                params.extend([f"%{kw}%" for kw in keywords])
+            kw_sql, kw_params = build_keyword_sql_filter(keywords, operator="OR")
+            if kw_sql:
+                sql += f" AND {kw_sql}"
+                params.extend(kw_params)
             sql += " ORDER BY created_at DESC LIMIT 3"
             
             cur.execute(sql, params)
@@ -174,51 +161,30 @@ def run_reactivation():
             open_pixel_url = build_track_open_url(BASE_URL, email, "reactivation_email")
             open_pixel_html = f'<img src="{open_pixel_url}" width="1" height="1" style="display:none;" alt="" />' if open_pixel_url else ""
             
-            email_body = f"""
-            <html>
-            <body style="font-family: Arial, sans-serif; padding: 20px; color: #333; background-color: #f9fafb;">
-                <div style="max-width: 600px; margin: 0 auto; background: white; border-radius: 12px; border: 1px solid #e5e7eb; overflow: hidden;">
-                    <div style="background: linear-gradient(135deg, #b45309, #d97706); color: white; padding: 30px; text-align: center;">
-                        <h1 style="margin: 0; font-size: 22px;">👋 ¿Sigues buscando trabajo en tecnología?</h1>
-                        <p style="color: #fef3c7; margin: 8px 0 0;">Tenemos nuevas oportunidades esperándote</p>
-                    </div>
-                    <div style="padding: 24px; line-height: 1.6;">
-                        <p style="font-size: 15px; color: #374151;">Hola,</p>
-                        <p style="font-size: 14px; color: #374151;">
-                            Hace un tiempo que no visitas <strong>Portal Trabajo IT</strong>. Queremos asegurarnos de que sigues recibiendo valor. Si tu perfil ha cambiado o ya has encontrado empleo, puedes darte de baja en el link del pie.
-                        </p>
-                        <p style="font-size: 14px; color: #374151;">
-                            Si sigues en búsqueda activa, te interesará saber que han entrado nuevas vacantes interesantes para tu perfil (<strong>{tech_label}</strong>):
-                        </p>
-                        
-                        <h3 style="color: #78350f; border-bottom: 1px solid #fef3c7; padding-bottom: 6px; margin-top: 24px;">💼 Ofertas recientes destacadas:</h3>
-                        {jobs_html}
-                        
-                        <div style="margin: 24px 0; text-align: center;">
-                            <a href="{explore_link}" style="display: inline-block; background: #d97706; color: white; padding: 10px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px;">
-                                Explorar Todas las Ofertas Activas →
-                            </a>
-                        </div>
-                    </div>
-                    <div style="background: #f9fafb; padding: 18px 16px; text-align: center; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; line-height: 1.5;">
-                        <p style="margin: 0 0 4px 0;">
-                            {get_legal_footer_identity()}<br>
-                            Recibes este aviso porque solicitaste alertas de empleo en portalempleoit.com.
-                        </p>
-                        <p style="margin: 0;">
-                            <a href="{BASE_URL}" style="color: #6366f1; text-decoration: none;">portalempleoit.com</a> · 
-                            <a href="{BASE_URL}/privacy" style="color: #6b7280; text-decoration: underline;">Política de Privacidad</a> · 
-                            <a href="{unsubscribe_link}" style="color: #ef4444; text-decoration: underline; font-weight: bold;">Darme de baja en 1 clic</a>
-                        </p>
-                        <p style="margin: 4px 0 0 0; color: #d1d5db; font-size: 9px;">
-                            Derechos de protección de datos: contacto@portalempleoit.com
-                        </p>
-                    </div>
-                </div>
-                {open_pixel_html}
-            </body>
-            </html>
+            inner_html = f"""
+              <h2 style="margin:0 0 12px;color:#92400e;font-size:20px;">👋 ¿Sigues buscando trabajo en tecnología?</h2>
+              <p style="font-size:15px;color:#374151;">Hola,</p>
+              <p style="font-size:14px;color:#374151;">
+                Hace un tiempo que no visitas <strong>Portal Trabajo IT</strong>. Si ya has encontrado empleo, puedes darte de baja en un clic al pie del correo.
+              </p>
+              <p style="font-size:14px;color:#374151;">
+                Si sigues en búsqueda activa, han entrado nuevas vacantes relevantes para tu perfil (<strong>{tech_label}</strong>):
+              </p>
+              <h3 style="color:#78350f;border-bottom:1px solid #fef3c7;padding-bottom:6px;margin-top:20px;">💼 Ofertas recientes destacadas:</h3>
+              {jobs_html}
+              <div style="margin:22px 0;text-align:center;">
+                <a href="{explore_link}" style="display:inline-block;background:#d97706;color:#fff;padding:10px 24px;text-decoration:none;border-radius:6px;font-weight:bold;font-size:14px;">
+                  Explorar Todas las Ofertas Activas →
+                </a>
+              </div>
+              {open_pixel_html}
             """
+            email_body = render_email_html(
+                subject="👋 ¿Sigues buscando trabajo IT? Nuevas ofertas disponibles",
+                body_html=inner_html,
+                unsubscribe_url=unsubscribe_link,
+                preheader="Tenemos nuevas oportunidades esperándote",
+            )
             
             delivered = transport.send(
                 to_email=email,

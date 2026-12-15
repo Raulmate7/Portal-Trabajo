@@ -76,12 +76,40 @@
     "in_privacy_policy": false,
     "privacy_keywords": ["indexnow"]
   },
-  "logo.clearbit.com": {
-    "provider": "Clearbit / HubSpot",
-    "purpose": "Resolución de logotipos de empresas en next/image",
+  "generativelanguage.googleapis.com": {
+    "provider": "Google LLC (Gemini API)",
+    "purpose": "Procesamiento editorial y normalización técnica sin PII",
     "legal_basis": "legitimate_interest",
     "in_privacy_policy": true,
-    "privacy_keywords": ["clearbit"]
+    "privacy_keywords": ["gemini", "google"]
+  },
+  "api.groq.com": {
+    "provider": "Groq, Inc.",
+    "purpose": "Inferencia LLM de respaldo en backend sobre datos públicos de vacantes (sin PII)",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["groq"]
+  },
+  "integrate.api.nvidia.com": {
+    "provider": "NVIDIA Corporation (NIM API)",
+    "purpose": "Inferencia LLM de respaldo en backend sobre datos públicos de vacantes (sin PII)",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["nvidia"]
+  },
+  "openrouter.ai": {
+    "provider": "OpenRouter, Inc.",
+    "purpose": "Enrutamiento LLM de respaldo en backend sobre datos públicos de vacantes (sin PII)",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["openrouter"]
+  },
+  "r2.cloudflarestorage.com": {
+    "provider": "Cloudflare, Inc. (R2 Storage)",
+    "purpose": "Almacenamiento cifrado de copias de seguridad fuera del nodo",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["cloudflare", "r2"]
   },
   "feeds.weblogssl.com": {
     "provider": "Webedia (Xataka / Genbeta)",

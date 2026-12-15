@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { getQuiz } from '@/lib/test-nivel';
+import { computeWeightedQuizScore, getQuiz } from '@/lib/test-nivel';
 import Breadcrumbs from '@/components/Breadcrumbs';
+import { QUIZ_STORAGE_KEY } from '@/components/TestNivelCatalogBadges';
 
 export default function TestRunnerPage() {
   const params = useParams();
@@ -13,6 +14,48 @@ export default function TestRunnerPage() {
 
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
+  const [viewMode, setViewMode] = useState<'step' | 'all'>('step');
+  const [stepIdx, setStepIdx] = useState(0);
+  const [timedMode, setTimedMode] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(360);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    if (quiz) {
+      setSecondsLeft(quiz.timeMinutes * 60);
+    }
+  }, [quiz]);
+
+  useEffect(() => {
+    if (!timedMode || submitted) return;
+    const id = setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setSubmitted(true);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [timedMode, submitted]);
+
+  useEffect(() => {
+    if (!submitted || !quiz) return;
+    const score = computeWeightedQuizScore(quiz, selectedAnswers);
+    try {
+      const existingRaw = localStorage.getItem(QUIZ_STORAGE_KEY);
+      const existing = existingRaw ? JSON.parse(existingRaw) : {};
+      existing[quiz.slug] = {
+        slug: quiz.slug,
+        levelText: score.levelText,
+        levelSlug: score.levelSlug,
+        percentage: score.percentage,
+        completedAt: new Date().toISOString(),
+      };
+      localStorage.setItem(QUIZ_STORAGE_KEY, JSON.stringify(existing));
+    } catch {}
+  }, [submitted, quiz, selectedAnswers]);
 
   if (!quiz) {
     return (
@@ -27,44 +70,43 @@ export default function TestRunnerPage() {
 
   const handleSelectOption = (questionId: number, optionIdx: number) => {
     if (submitted) return;
-    setSelectedAnswers(prev => ({ ...prev, [questionId]: optionIdx }));
+    setSelectedAnswers((prev) => ({ ...prev, [questionId]: optionIdx }));
   };
 
-  const calculateScore = () => {
-    let score = 0;
-    quiz.questions.forEach(q => {
-      if (selectedAnswers[q.id] === q.correctAnswer) score++;
-    });
-    return score;
-  };
+  const result = computeWeightedQuizScore(quiz, selectedAnswers);
+  const answeredCount = Object.keys(selectedAnswers).length;
+  const progressPct = Math.round((answeredCount / quiz.questions.length) * 100);
 
-  const score = calculateScore();
-  const total = quiz.questions.length;
-  const percentage = Math.round((score / total) * 100);
+  const levelColor =
+    result.levelSlug === 'senior'
+      ? 'text-[var(--accent-primary)]'
+      : result.levelSlug === 'mid'
+      ? 'text-[var(--status-amber)]'
+      : 'text-[var(--status-emerald)]';
 
-  let levelText = 'Junior';
-  let levelColor = 'text-[var(--status-emerald)]';
-  if (percentage >= 80) {
-    levelText = 'Senior';
-    levelColor = 'text-[var(--accent-primary)]';
-  } else if (percentage >= 50) {
-    levelText = 'Mid / Intermedio';
-    levelColor = 'text-[var(--status-amber)]';
-  }
+  const jobsFilterHref = `/trabajos/${quiz.jobsSlug}-${result.levelSlug}`;
+  const salaryFilterHref = `/salarios/${quiz.salariesSlug || quiz.jobsSlug}?experience=${result.levelSlug}`;
+  const interviewHref = `/entrevistas/${quiz.slug}`;
+  const shareUrl = `https://portalempleoit.com/test-nivel/${quiz.slug}`;
+  const shareText = `He obtenido nivel ${result.levelText} (${result.percentage}%) en el ${quiz.name} de Portal Trabajo IT.`;
+
+  const minsFmt = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+  const secsFmt = String(secondsLeft % 60).padStart(2, '0');
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
-      {/* Operate Header */}
       <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
         <div className="wrap max-w-3xl space-y-4">
-          <Breadcrumbs items={[
-            { label: 'Inicio', href: '/' },
-            { label: 'Tests de Nivel', href: '/test-nivel' },
-            { label: quiz.name }
-          ]} />
+          <Breadcrumbs
+            items={[
+              { label: 'Inicio', href: '/' },
+              { label: 'Tests de Nivel', href: '/test-nivel' },
+              { label: quiz.name },
+            ]}
+          />
           <div>
             <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-3">
-              {quiz.slug}
+              {quiz.slug} · {quiz.questions.length} preguntas ponderadas
             </span>
             <h1 className="text-3xl font-medium text-[var(--text-primary)] mb-2">{quiz.name}</h1>
             <p className="text-[var(--text-secondary)] text-[15px]">{quiz.description}</p>
@@ -73,13 +115,13 @@ export default function TestRunnerPage() {
       </header>
 
       <div className="wrap max-w-3xl py-8 space-y-6">
-        
         {submitted ? (
           <div className="ledger-card p-8 text-center space-y-6">
             <div>
               <h2 className="text-2xl font-medium text-[var(--text-primary)]">Test Completado</h2>
               <p className="text-[var(--text-secondary)] text-[14px] mt-1 font-mono tabular-nums">
-                Has acertado <strong>{score}</strong> de <strong>{total}</strong> preguntas ({percentage}%)
+                Aciertos: <strong>{result.correctCount}</strong>/{result.totalCount} · Puntuación ponderada:{' '}
+                <strong>{result.earnedPoints}</strong>/{result.maxPoints} pts ({result.percentage}%)
               </p>
             </div>
 
@@ -87,21 +129,72 @@ export default function TestRunnerPage() {
               <span className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase block mb-1">
                 Nivel Técnico Estimado
               </span>
-              <strong className={`text-xl font-medium ${levelColor}`}>{levelText}</strong>
+              <strong className={`text-xl font-medium ${levelColor}`}>{result.levelText}</strong>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
-              <Link 
-                href={`/trabajos/${quiz.jobsSlug}`} 
-                className="btn-primary min-h-[44px] px-6 flex items-center text-[14px]"
-              >
-                Ver Ofertas de Nivel {levelText} &rarr;
+            {/* M05-017: Enlaces reales filtrados por nivel + salarios + entrevistas */}
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <Link href={jobsFilterHref} className="btn-primary min-h-[44px] px-5 flex items-center text-[14px]">
+                Ver Ofertas {quiz.slug.toUpperCase()} {result.levelSlug} →
               </Link>
-              <button 
-                onClick={() => { setSubmitted(false); setSelectedAnswers({}); }} 
-                className="btn-secondary min-h-[44px] px-6 text-[14px]"
+              <Link href={salaryFilterHref} className="btn-secondary min-h-[44px] px-5 flex items-center text-[14px]">
+                Salarios ({result.levelSlug}) →
+              </Link>
+              <Link href={interviewHref} className="btn-secondary min-h-[44px] px-4 flex items-center text-[14px]">
+                Preguntas de Entrevista →
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmitted(false);
+                  setSelectedAnswers({});
+                  setStepIdx(0);
+                  setSecondsLeft(quiz.timeMinutes * 60);
+                }}
+                className="btn-secondary min-h-[44px] px-4 text-[14px] cursor-pointer"
               >
                 Repetir Test
+              </button>
+            </div>
+
+            {/* M05-017: Compartir resultado social */}
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              <a
+                href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px] font-mono text-[var(--text-secondary)] hover:border-[var(--accent-primary)]"
+              >
+                LinkedIn
+              </a>
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(`${shareText} ${shareUrl}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px] font-mono text-[var(--text-secondary)] hover:border-[var(--accent-primary)]"
+              >
+                WhatsApp
+              </a>
+              <a
+                href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px] font-mono text-[var(--text-secondary)] hover:border-[var(--accent-primary)]"
+              >
+                X / Twitter
+              </a>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(`${shareText} ${shareUrl}`);
+                    setCopiedLink(true);
+                    setTimeout(() => setCopiedLink(false), 2000);
+                  } catch {}
+                }}
+                className="px-3 py-1.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[12px] font-mono text-[var(--text-secondary)] hover:border-[var(--accent-primary)] cursor-pointer"
+              >
+                {copiedLink ? 'Copiado ✓' : 'Copiar resultado'}
               </button>
             </div>
 
@@ -119,12 +212,17 @@ export default function TestRunnerPage() {
                         : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)]'
                     } space-y-1.5`}
                   >
-                    <p className="text-[14px] font-medium text-[var(--text-primary)]">
-                      {idx + 1}. {q.question}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[14px] font-medium text-[var(--text-primary)]">
+                        {idx + 1}. {q.question}
+                      </p>
+                      <span className="font-mono text-[11px] uppercase px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
+                        {q.difficulty} · {q.weight}x
+                      </span>
+                    </div>
                     <p className="text-[13px] text-[var(--text-secondary)]">
                       Tu respuesta:{' '}
-                      <strong className={isCorrect ? 'text-[var(--status-emerald)]' : 'text-red-600'}>
+                      <strong className={isCorrect ? 'text-[var(--status-emerald)]' : 'text-[var(--status-danger)]'}>
                         {q.options[chosen] ?? 'Sin responder'}
                       </strong>
                       {!isCorrect && (
@@ -141,48 +239,134 @@ export default function TestRunnerPage() {
           </div>
         ) : (
           <div className="space-y-6">
-            {quiz.questions.map((q, idx) => (
-              <div key={q.id} className="ledger-card p-6 space-y-4">
-                <div className="flex items-start gap-3">
-                  <span className="w-7 h-7 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono font-medium text-[13px] flex items-center justify-center flex-shrink-0 mt-0.5 tabular-nums">
-                    {idx + 1}
-                  </span>
-                  <h2 className="font-medium text-[var(--text-primary)] text-[15px] md:text-base leading-snug">
-                    {q.question}
-                  </h2>
+            {/* Barra de progreso y controles de modo */}
+            <div className="ledger-card p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[12px] font-mono">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('step')}
+                    className={`px-3 py-1 rounded-[var(--r-sm)] cursor-pointer ${
+                      viewMode === 'step' ? 'bg-[var(--accent-primary)] text-white' : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    Paso a paso
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('all')}
+                    className={`px-3 py-1 rounded-[var(--r-sm)] cursor-pointer ${
+                      viewMode === 'all' ? 'bg-[var(--accent-primary)] text-white' : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    Vista completa
+                  </button>
                 </div>
 
-                <div className="space-y-2.5 pl-10">
-                  {q.options.map((opt, optIdx) => {
-                    const isSelected = selectedAnswers[q.id] === optIdx;
-                    return (
-                      <button
-                        key={optIdx}
-                        onClick={() => handleSelectOption(q.id, optIdx)}
-                        className={`w-full text-left min-h-[44px] px-4 py-2.5 text-[14px] rounded-[var(--r-md)] border transition-all ${
-                          isSelected
-                            ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-medium'
-                            : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--text-muted)]'
-                        }`}
-                      >
-                        {opt}
-                      </button>
-                    );
-                  })}
+                <div className="flex items-center gap-3 font-mono text-[12px]">
+                  <button
+                    type="button"
+                    onClick={() => setTimedMode((t) => !t)}
+                    className={`px-2.5 py-1 rounded border cursor-pointer ${
+                      timedMode
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-tint)] text-[var(--accent-primary)]'
+                        : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {timedMode ? `⏱ ${minsFmt}:${secsFmt}` : '⏱ Activar cronómetro'}
+                  </button>
+                  <span className="text-[var(--text-muted)] tabular-nums">
+                    {answeredCount}/{quiz.questions.length} respondidas
+                  </span>
                 </div>
               </div>
-            ))}
+              <div className="w-full h-2 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                <div className="h-full bg-[var(--accent-primary)] transition-all duration-200" style={{ width: `${progressPct}%` }} />
+              </div>
+            </div>
 
-            <button
-              onClick={() => setSubmitted(true)}
-              disabled={Object.keys(selectedAnswers).length < quiz.questions.length}
-              className="btn-primary w-full min-h-[48px] text-[15px] disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Finalizar y Ver Resultados
-            </button>
+            {(viewMode === 'step' ? [quiz.questions[stepIdx]] : quiz.questions).map((q, localIdx) => {
+              const idx = viewMode === 'step' ? stepIdx : localIdx;
+              return (
+                <div key={q.id} className="ledger-card p-6 space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span className="w-7 h-7 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono font-medium text-[13px] flex items-center justify-center flex-shrink-0 mt-0.5 tabular-nums">
+                        {idx + 1}
+                      </span>
+                      <h2 className="font-medium text-[var(--text-primary)] text-[15px] md:text-base leading-snug">
+                        {q.question}
+                      </h2>
+                    </div>
+                    <span className="font-mono text-[11px] uppercase px-2 py-0.5 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-muted)] shrink-0">
+                      {q.difficulty} · {q.weight}x
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5 pl-10">
+                    {q.options.map((opt, optIdx) => {
+                      const isSelected = selectedAnswers[q.id] === optIdx;
+                      return (
+                        <button
+                          key={optIdx}
+                          type="button"
+                          onClick={() => handleSelectOption(q.id, optIdx)}
+                          className={`w-full text-left min-h-[44px] px-4 py-2.5 text-[14px] rounded-[var(--r-md)] border transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-medium'
+                              : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--text-muted)]'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+
+            {viewMode === 'step' ? (
+              <div className="flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
+                  disabled={stepIdx === 0}
+                  className="btn-secondary min-h-[44px] px-5 text-[14px] disabled:opacity-40 cursor-pointer"
+                >
+                  ← Anterior
+                </button>
+                {stepIdx < quiz.questions.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setStepIdx((i) => Math.min(quiz.questions.length - 1, i + 1))}
+                    className="btn-primary min-h-[44px] px-6 text-[14px] cursor-pointer"
+                  >
+                    Siguiente →
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setSubmitted(true)}
+                    disabled={answeredCount < quiz.questions.length}
+                    className="btn-primary min-h-[44px] px-6 text-[14px] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    Finalizar y Ver Resultados
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSubmitted(true)}
+                disabled={answeredCount < quiz.questions.length}
+                className="btn-primary w-full min-h-[48px] text-[15px] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Finalizar y Ver Resultados
+              </button>
+            )}
           </div>
         )}
-
       </div>
     </main>
   );

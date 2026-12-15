@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
 import { computeSalaryStatsSummary } from '@/lib/salary';
+import { SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
 
 export const alt = 'Calculadora de Salarios IT';
 export const size = {
@@ -19,7 +20,8 @@ async function getAverageITSalary() {
        FROM jobs
        WHERE is_active = TRUE
          AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
-         AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))`
+         AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
+         ${SPAIN_NATIONAL_SALARY_FILTER}`
     );
     const summary = computeSalaryStatsSummary(res.rows, { minEur: 12000, maxEur: 180000 });
     return {

@@ -1,12 +1,13 @@
 import { getUdemyUrl } from "@/lib/affiliates";
+import TrackedAffiliateLink from "@/components/TrackedAffiliateLink";
 
 const CV_BUILDER_LINK =
   (process.env.NEXT_PUBLIC_CV_AFFILIATE_URL || "").trim() ||
-  getUdemyUrl("https://www.udemy.com/courses/search/?q=curriculum+entrevista+it", "course_affiliate_cv");
+  getUdemyUrl("https://www.udemy.com/courses/search/?q=curriculum+entrevista+it", "course_affiliate_cv", "course_affiliate_cv");
 
 const getUdemyLink = (techKey: string | null) => {
   if (!techKey) {
-    return getUdemyUrl("https://www.udemy.com/courses/search/?q=programacion", "course_affiliate_cta");
+    return getUdemyUrl("https://www.udemy.com/courses/search/?q=programacion", "course_affiliate_cta", "course_affiliate_cta");
   }
 
   // Mapear claves a términos de búsqueda más específicos y optimizados para Udemy
@@ -19,7 +20,7 @@ const getUdemyLink = (techKey: string | null) => {
   };
 
   const searchQuery = terms[techKey] || techKey;
-  return getUdemyUrl(`https://www.udemy.com/courses/search/?q=${encodeURIComponent(searchQuery)}`, "course_affiliate_cta");
+  return getUdemyUrl(`https://www.udemy.com/courses/search/?q=${encodeURIComponent(searchQuery)}`, "course_affiliate_cta", "course_affiliate_cta");
 };
 
 const COURSE_MAP: Record<string, { name: string; emoji: string; desc: string }> = {
@@ -69,14 +70,14 @@ export default function CourseAffiliate({ title }: { title: string }) {
             <p className="font-mono text-[13px] text-[var(--text-muted)]">
               Enlace afiliado de Udemy · Sin coste adicional
             </p>
-            <a
+            <TrackedAffiliateLink
               href={bootcampLink}
-              target="_blank"
-              rel="noopener noreferrer sponsored"
+              provider="udemy"
+              trackingId={`course_affiliate_${matchedKey || 'default'}`}
               className="btn-secondary min-h-[44px] inline-flex justify-center items-center gap-1.5 text-[14px] font-medium px-4 shrink-0"
             >
               Ver programa formativo →
-            </a>
+            </TrackedAffiliateLink>
           </div>
         </div>
       </div>
@@ -91,14 +92,14 @@ export default function CourseAffiliate({ title }: { title: string }) {
           <h4 className="text-[var(--text-primary)] font-medium text-[15px]">¿Quieres reforzar tu perfil técnico?</h4>
           <p className="text-[var(--text-secondary)] text-[13px]">Explora cursos de preparación técnica y entrevistas en Udemy.</p>
         </div>
-        <a
+        <TrackedAffiliateLink
           href={CV_BUILDER_LINK}
-          target="_blank"
-          rel="noopener noreferrer sponsored"
+          provider="udemy"
+          trackingId="course_affiliate_cv"
           className="btn-secondary min-h-[44px] inline-flex items-center justify-center px-4 text-[14px] font-medium whitespace-nowrap shrink-0"
         >
           Ver cursos →
-        </a>
+        </TrackedAffiliateLink>
       </div>
     </div>
   );

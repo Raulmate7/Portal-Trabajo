@@ -82,16 +82,27 @@ export async function GET(request: NextRequest) {
       Boolean((process.env.STRIPE_B2B_TAX_RATE_ID || '').trim());
 
     const legalConfigOk = isLegalConfigComplete();
+    const degradedReasons: string[] = [];
+    if (dbLatencyMs >= 2000) degradedReasons.push('db_latency');
+    if (activeJobs <= 0) degradedReasons.push('no_active_jobs');
+    if (!isFresh) degradedReasons.push('stale_jobs');
+    if (stripeEnabled && !stripeConfigOk) degradedReasons.push('stripe_config');
+    if (stripeEnabled && !b2bTaxConfigOk) degradedReasons.push('b2b_tax_config');
+    if (!redisOk) degradedReasons.push('redis_unreachable');
+    if (isProd && !legalConfigOk) degradedReasons.push('legal_config_incomplete');
+
     const healthy =
       dbLatencyMs < 2000 &&
       activeJobs > 0 &&
       isFresh &&
       (!stripeEnabled || (stripeConfigOk && b2bTaxConfigOk)) &&
-      redisOk;
+      redisOk &&
+      (!isProd || legalConfigOk);
 
     return NextResponse.json(
       {
         status: healthy ? 'ok' : 'degraded',
+        degraded_reasons: degradedReasons,
         db_latency_ms: dbLatencyMs,
         redis_ok: redisOk,
         active_jobs: activeJobs,

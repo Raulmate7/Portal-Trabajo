@@ -15,7 +15,22 @@ function generateNonce(): string {
 }
 
 function buildDefaultCsp(nonce: string): string {
-  return `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://pagead2.googlesyndication.com https://cdn.onesignal.com https://onesignal.com https://www.googletagmanager.com https://js.stripe.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https:; frame-src 'self' https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://www.youtube.com https://js.stripe.com https://checkout.stripe.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none'; upgrade-insecure-requests;`;
+  const connectAllowlist = [
+    "'self'",
+    'https://www.google-analytics.com',
+    'https://region1.google-analytics.com',
+    'https://analytics.google.com',
+    'https://www.googletagmanager.com',
+    'https://pagead2.googlesyndication.com',
+    'https://googleads.g.doubleclick.net',
+    'https://onesignal.com',
+    'https://api.onesignal.com',
+    'https://cdn.onesignal.com',
+    'https://api.stripe.com',
+    'https://checkout.stripe.com',
+    'https://challenges.cloudflare.com',
+  ].join(' ');
+  return `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://pagead2.googlesyndication.com https://cdn.onesignal.com https://onesignal.com https://www.googletagmanager.com https://js.stripe.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com; connect-src ${connectAllowlist}; frame-src 'self' https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://www.youtube.com https://js.stripe.com https://checkout.stripe.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none'; upgrade-insecure-requests;`;
 }
 
 function buildAdminCsp(nonce: string): string {
@@ -67,7 +82,7 @@ const ogRateBuckets = new Map<string, { count: number; resetAt: number }>();
 const OG_RATE_WINDOW_MS = 60_000;
 const OG_RATE_MAX_REQ = 45;
 
-function allowOgImageRequest(request: NextRequest): boolean {
+function allowOgImageRequest(request: NextRequest): { allowed: boolean; remaining: number; resetInSec: number } {
   const clientIp =
     request.headers.get('x-verified-client-ip')?.trim() ||
     request.headers.get('cf-connecting-ip')?.trim() ||
@@ -82,10 +97,36 @@ function allowOgImageRequest(request: NextRequest): boolean {
       }
     }
     ogRateBuckets.set(clientIp, { count: 1, resetAt: now + OG_RATE_WINDOW_MS });
-    return true;
+    return { allowed: true, remaining: OG_RATE_MAX_REQ - 1, resetInSec: 60 };
   }
   prev.count += 1;
-  return prev.count <= OG_RATE_MAX_REQ;
+  const resetInSec = Math.max(1, Math.ceil((prev.resetAt - now) / 1000));
+  return {
+    allowed: prev.count <= OG_RATE_MAX_REQ,
+    remaining: Math.max(0, OG_RATE_MAX_REQ - prev.count),
+    resetInSec,
+  };
+}
+
+async function computeInternalSessionCheckTokenEdge(): Promise<string> {
+  const secret = process.env.ADMIN_SESSION_SECRET || '';
+  if (!secret || secret.trim().length < 32) return '';
+  try {
+    const encoder = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      'raw',
+      encoder.encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const sig = await crypto.subtle.sign('HMAC', key, encoder.encode('internal_admin_session_check'));
+    return Array.from(new Uint8Array(sig))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    return '';
+  }
 }
 
 function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | null {
@@ -223,10 +264,15 @@ export async function middleware(request: NextRequest) {
 
   // 1.5 Rate limit específico en las 13 rutas dinámicas /opengraph-image (SEC-2026-070)
   if (pathname === '/opengraph-image' || pathname.endsWith('/opengraph-image')) {
-    if (!allowOgImageRequest(request)) {
+    const ogRate = allowOgImageRequest(request);
+    if (!ogRate.allowed) {
       return new NextResponse('Too Many Requests', {
         status: 429,
-        headers: { 'Retry-After': '60' },
+        headers: {
+          'Retry-After': String(ogRate.resetInSec),
+          'X-RateLimit-Limit': String(OG_RATE_MAX_REQ),
+          'X-RateLimit-Remaining': '0',
+        },
       });
     }
   }
@@ -337,17 +383,26 @@ export async function middleware(request: NextRequest) {
       try {
         const port = process.env.PORT || '3000';
         const cookieHeader = request.headers.get('cookie') || '';
+        const internalToken = await computeInternalSessionCheckTokenEdge();
+        const headers: Record<string, string> = {};
+        if (cookieHeader) headers.cookie = cookieHeader;
+        if (internalToken) headers['x-internal-session-check'] = internalToken;
         const checkRes = await fetch(`http://127.0.0.1:${port}/api/admin/session-check`, {
           method: 'GET',
-          headers: cookieHeader ? { cookie: cookieHeader } : {},
+          headers,
           cache: 'no-store',
-          signal: AbortSignal.timeout(400),
+          signal: AbortSignal.timeout(1200),
         });
-        if (checkRes.status === 401) {
+        if (checkRes.status === 401 || checkRes.status === 403) {
           return applyAdminHeaders(NextResponse.redirect(new URL('/admin', request.url)));
         }
       } catch {
-        // Si loopback no responde (build/sandbox), los Server Components Node validarán verifyAdminSessionTokenAsync
+        // M09-020: En producción fallar cerrado ante timeout/error de verificación de revocación
+        if (process.env.NODE_ENV === 'production') {
+          return applyAdminHeaders(
+            NextResponse.redirect(new URL('/admin?reason=session_check_timeout', request.url))
+          );
+        }
       }
     }
 
@@ -391,7 +446,14 @@ export async function middleware(request: NextRequest) {
   const response = NextResponse.next({
     request: { headers: requestHeaders },
   });
-  applySecurityHeaders(response, buildDefaultCsp(nonce));
+  if (pathname === '/api/widget') {
+    response.headers.set('X-Content-Type-Options', 'nosniff');
+    response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    response.headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
+    response.headers.delete('X-Frame-Options');
+  } else {
+    applySecurityHeaders(response, buildDefaultCsp(nonce));
+  }
 
   if (clearStaleUserCookie) {
     const clearOpts = {

@@ -17,9 +17,12 @@ from zoneinfo import ZoneInfo
 import httpx
 from pydantic import BaseModel
 
+from agents.base import record_active_llm_usage
 from agents.db import record_agent_event
 from logic.privacy import redact_secrets
 from logic.runtime_paths import get_runtime_dir
+
+CRITICAL_LLM_AGENTS: frozenset[str] = frozenset({"quality_gate", "watchdog_maintainer", "seo_writer"})
 
 MADRID_TZ = ZoneInfo("Europe/Madrid")
 
@@ -94,37 +97,44 @@ OPENAI_COMPAT_PROVIDERS: dict[str, dict[str, Any]] = {
         "endpoint": "https://api.groq.com/openai/v1/chat/completions",
         "env_var": "GROQ_API_KEY",
         "supports_json_object": True,
+        "supports_json_schema": True,
     },
     "cloudflare": {
         "endpoint_fn": lambda: f"https://api.cloudflare.com/client/v4/accounts/{os.getenv('CLOUDFLARE_ACCOUNT_ID', '').strip()}/ai/v1/chat/completions",
         "env_var": "CLOUDFLARE_API_TOKEN",
         "required_env_vars": ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"),
         "supports_json_object": False,
+        "supports_json_schema": False,
     },
     "nvidia": {
         "endpoint": "https://integrate.api.nvidia.com/v1/chat/completions",
         "env_var": "NVIDIA_API_KEY",
         "supports_json_object": False,
+        "supports_json_schema": False,
     },
     "cerebras": {
         "endpoint": "https://api.cerebras.ai/v1/chat/completions",
         "env_var": "CEREBRAS_API_KEY",
         "supports_json_object": True,
+        "supports_json_schema": True,
     },
     "mistral": {
         "endpoint": "https://api.mistral.ai/v1/chat/completions",
         "env_var": "MISTRAL_API_KEY",
         "supports_json_object": True,
+        "supports_json_schema": True,
     },
     "sambanova": {
         "endpoint": "https://api.sambanova.ai/v1/chat/completions",
         "env_var": "SAMBANOVA_API_KEY",
         "supports_json_object": True,
+        "supports_json_schema": False,
     },
     "openrouter": {
         "endpoint": "https://openrouter.ai/api/v1/chat/completions",
         "env_var": "OPENROUTER_API_KEY",
         "supports_json_object": False,
+        "supports_json_schema": False,
         "extra_headers": lambda: {
             "HTTP-Referer": os.getenv("FRONTEND_URL", "https://portalempleoit.com"),
             "X-Title": "Portal Trabajo IT Agents",
@@ -254,11 +264,60 @@ def resolve_chain(profile: str) -> list[tuple[str, str]]:
 class FreeLLMRouter:
     """Enrutador multi-proveedor a coste 0,00 € con control duro de cuotas en agent_daily_budgets."""
 
-    def __init__(self, conn: Any = None, agent_key: str = "unknown") -> None:
+    def __init__(self, conn: Any = None, agent_key: str = "unknown", run_id: Optional[int] = None) -> None:
         self.conn = conn
         self.agent_key = agent_key
+        self.run_id = run_id
         self._rate_limited_providers: set[str] = set()
         self._budget_exhausted_reported: set[tuple[str, str]] = set()
+        self._auth_error_reported: set[tuple[str, str]] = set()
+        self._schema_unsupported_models: set[tuple[str, str]] = set()
+        self._genai_clients: dict[tuple[str, str, int], Any] = {}
+        self._http_client: Optional[httpx.Client] = None
+        self._redis_cached: Any = False
+
+    def _get_http_client(self) -> httpx.Client:
+        if self._http_client is None or self._http_client.is_closed:
+            self._http_client = httpx.Client(
+                limits=httpx.Limits(max_keepalive_connections=10, max_connections=20),
+                follow_redirects=False,
+            )
+        return self._http_client
+
+    def close(self) -> None:
+        if self._http_client is not None and not self._http_client.is_closed:
+            try:
+                self._http_client.close()
+            except Exception:
+                pass
+        self._http_client = None
+        self._genai_clients.clear()
+
+    def __enter__(self) -> "FreeLLMRouter":
+        return self
+
+    def __exit__(self, *_args: Any) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+    def _get_genai_client(self, *, api_version: Optional[str] = None, timeout_ms: int = 45000) -> Any:
+        from google import genai
+
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        cache_key = (api_version or "default", api_key, int(timeout_ms))
+        client = self._genai_clients.get(cache_key)
+        if client is None:
+            http_opts: dict[str, Any] = {"timeout": int(timeout_ms)}
+            if api_version:
+                http_opts["api_version"] = api_version
+            client = genai.Client(api_key=api_key, http_options=http_opts)
+            self._genai_clients[cache_key] = client
+        return client
 
     def _provider_api_key(self, provider: str) -> str:
         if provider in ("gemini", "gemini_decision"):
@@ -285,8 +344,186 @@ class FreeLLMRouter:
     def _disabled_providers_path() -> Path:
         return Path(get_runtime_dir("llm")) / "disabled_providers.json"
 
-    def _is_provider_billing_disabled(self, provider: str) -> bool:
+    @staticmethod
+    def _cooldowns_path() -> Path:
+        return Path(get_runtime_dir("llm")) / "cooldowns.json"
+
+    @staticmethod
+    def _redis_client():
+        redis_url = (os.getenv("REDIS_URL") or "").strip()
+        if not redis_url:
+            return None
+        try:
+            import redis
+
+            return redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=1.5, socket_connect_timeout=1.5)
+        except Exception:
+            return None
+
+    def _set_provider_cooldown(
+        self,
+        provider: str,
+        seconds: int,
+        reason: str = "http_429",
+        *,
+        allow_long: bool = False,
+    ) -> None:
+        self._rate_limited_providers.add(provider)
+        max_cap = 86400 if allow_long else 1800
+        ttl = min(max_cap, max(30, int(seconds)))
+        until_ts = time.time() + ttl
+        client = self._redis_client()
+        if client is not None:
+            try:
+                client.setex(f"llm_cooldown:{provider}", ttl, json.dumps({"until_ts": until_ts, "reason": reason}))
+            except Exception:
+                pass
+
+        path = self._cooldowns_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+            if not isinstance(data, dict):
+                data = {}
+            data[provider] = {"until_ts": until_ts, "reason": reason}
+            path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _record_provider_health(self, provider: str, latency_ms: float, ok: bool) -> None:
+        """Registra EWMA de latencia y racha de errores en Redis; tras 3 fallos seguidos activa cooldown 15m (M08-004)."""
+        client = self._redis_client()
+        if client is None:
+            return
+        key = f"llm_health:{provider}"
+        try:
+            raw = client.get(key)
+            state = json.loads(raw) if raw else {}
+            if not isinstance(state, dict):
+                state = {}
+            prev_ewma = float(state.get("ewma_ms") or latency_ms or 0.0)
+            ewma_ms = latency_ms if prev_ewma <= 0 else (0.35 * latency_ms + 0.65 * prev_ewma)
+            err_streak = 0 if ok else int(state.get("err_streak") or 0) + 1
+            payload = {"ewma_ms": round(ewma_ms, 1), "err_streak": err_streak, "updated_at": int(time.time())}
+            client.setex(key, 86400, json.dumps(payload))
+            if not ok and err_streak >= 3:
+                self._set_provider_cooldown(provider, 900, reason="health_err_streak")
+        except Exception:
+            pass
+
+    def _order_chain_by_health(self, chain: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        """Reordena proveedores según EWMA/errores recientes empujando los degradados al final (M08-004)."""
+        if len(chain) <= 1:
+            return chain
+        client = self._redis_client()
+        if client is None:
+            return chain
+        providers = list(dict.fromkeys(p for p, _m in chain))
+        health_map: dict[str, dict[str, Any]] = {}
+        try:
+            for prov in providers:
+                raw = client.get(f"llm_health:{prov}")
+                if raw:
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, dict):
+                        health_map[prov] = parsed
+        except Exception:
+            return chain
+        if not health_map:
+            return chain
+        healthy: list[tuple[str, str]] = []
+        degraded: list[tuple[str, str]] = []
+        for item in chain:
+            prov = item[0]
+            st = health_map.get(prov) or {}
+            if int(st.get("err_streak") or 0) >= 2 or float(st.get("ewma_ms") or 0.0) > 18000.0:
+                degraded.append(item)
+            else:
+                healthy.append(item)
+        return healthy + degraded
+
+    @staticmethod
+    def _build_cache_key(
+        profile: str,
+        schema_name: str,
+        schema_hash: str,
+        system_instruction: str,
+        prompt: str,
+    ) -> str:
+        raw = json.dumps(
+            {
+                "p": profile,
+                "s": schema_name,
+                "sh": schema_hash,
+                "sys": system_instruction or "",
+                "pr": prompt or "",
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+        return f"llm_cache:v1:{hashlib.sha256(raw.encode('utf-8')).hexdigest()}"
+
+    def _cache_ttl_for_profile(self, profile: str) -> int:
+        if profile == PROFILE_EDITORIAL_AND_FORENSICS:
+            return 21600
+        return 86400
+
+    def _get_cached_response(self, cache_key: str, schema_model: Type[T]) -> Optional[tuple[T, LLMCallMeta]]:
+        client = self._redis_client()
+        if client is None:
+            return None
+        try:
+            raw = client.get(cache_key)
+            if not raw:
+                return None
+            payload = json.loads(raw)
+            if not isinstance(payload, dict) or "data" not in payload:
+                return None
+            validated = schema_model.model_validate(payload["data"])
+            meta = LLMCallMeta(
+                provider="redis_cache",
+                model=str(payload.get("model") or "cached"),
+                tokens_in=0,
+                tokens_out=0,
+            )
+            record_active_llm_usage(meta)
+            return validated, meta
+        except Exception:
+            return None
+
+    def _set_cached_response(self, cache_key: str, profile: str, model: str, validated: BaseModel) -> None:
+        client = self._redis_client()
+        if client is None:
+            return
+        try:
+            ttl = self._cache_ttl_for_profile(profile)
+            data = validated.model_dump(mode="json")
+            client.setex(cache_key, ttl, json.dumps({"model": model, "data": data}, ensure_ascii=False))
+        except Exception:
+            pass
+
+    def _is_provider_in_cooldown(self, provider: str) -> bool:
         if provider in self._rate_limited_providers:
+            return True
+        client = self._redis_client()
+        if client is not None:
+            try:
+                if client.get(f"llm_cooldown:{provider}"):
+                    return True
+            except Exception:
+                pass
+        path = self._cooldowns_path()
+        if not path.is_file():
+            return False
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return False
+        entry = data.get(provider) if isinstance(data, dict) else None
+        return isinstance(entry, dict) and float(entry.get("until_ts") or 0) > time.time()
+
+    def _is_provider_billing_disabled(self, provider: str) -> bool:
+        if self._is_provider_in_cooldown(provider):
             return True
         path = self._disabled_providers_path()
         if not path.is_file():
@@ -303,12 +540,17 @@ class FreeLLMRouter:
         return str(entry.get("key_hash") or "") == self._provider_key_hash(provider)
 
     def _reserve_budget(self, provider: str) -> bool:
-        """Reserva atómicamente 1 petición diaria para el proveedor compartido entre perfiles."""
+        """Reserva atómicamente 1 petición diaria respetando buffer para agentes críticos (M08-005)."""
         if self.conn is None:
             return True
         today = datetime.now(MADRID_TZ).date().isoformat()
         scope_key = f"llm:{provider}"[:80]
         max_req, max_tok = get_provider_limits(provider)
+        reserved_for_critical = (
+            max(10, int(max_req * 0.15))
+            if (self.agent_key not in CRITICAL_LLM_AGENTS and max_req > 25)
+            else 0
+        )
         with self.conn.cursor() as cur:
             cur.execute(
                 """
@@ -326,14 +568,14 @@ class FreeLLMRouter:
                   AND scope_key = %s
                   AND (
                     LEAST(IF(max_requests > 0, max_requests, %s), %s) = 0
-                    OR used_requests < LEAST(IF(max_requests > 0, max_requests, %s), %s)
+                    OR used_requests < GREATEST(1, LEAST(IF(max_requests > 0, max_requests, %s), %s) - %s)
                   )
                   AND (
                     LEAST(IF(max_tokens > 0, max_tokens, %s), %s) = 0
                     OR used_tokens < LEAST(IF(max_tokens > 0, max_tokens, %s), %s)
                   )
                 """,
-                (today, scope_key, max_req, max_req, max_req, max_req, max_tok, max_tok, max_tok, max_tok),
+                (today, scope_key, max_req, max_req, max_req, max_req, reserved_for_critical, max_tok, max_tok, max_tok, max_tok),
             )
             if cur.rowcount == 1:
                 return True
@@ -413,6 +655,46 @@ class FreeLLMRouter:
         except Exception:
             pass
 
+    def _refund_request_budget(self, provider: str) -> None:
+        """Devuelve 1 petición reservada cuando la llamada falla por error transitorio, 401/403 o JSON inválido."""
+        if self.conn is None:
+            return
+        today = datetime.now(MADRID_TZ).date().isoformat()
+        scope_key = f"llm:{provider}"[:80]
+        try:
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE agent_daily_budgets
+                    SET used_requests = GREATEST(0, used_requests - 1)
+                    WHERE budget_date = %s AND scope_key = %s
+                    """,
+                    (today, scope_key),
+                )
+        except Exception:
+            pass
+
+    def _handle_auth_failure(self, provider: str, status_code: int, err_txt: str) -> None:
+        """Aplica cooldown de 12h y emite evento llm_auth_error ante HTTP 401/403 (M08-005)."""
+        self._set_provider_cooldown(provider, 43200, reason=f"http_{status_code}", allow_long=True)
+        today = datetime.now(MADRID_TZ).date().isoformat()
+        if self.conn is None or (today, provider) in self._auth_error_reported:
+            return
+        self._auth_error_reported.add((today, provider))
+        try:
+            record_agent_event(
+                self.conn,
+                self.agent_key,
+                "error",
+                "llm_auth_error",
+                f"Fallo de autenticación ({status_code}) en proveedor LLM '{provider}' — cooldown 12h aplicado",
+                details={"provider": provider, "status_code": status_code, "error": err_txt[:200], "target": f"llm:{provider}"},
+                requires_human_review=True,
+                telegram_delivery="queued_window",
+            )
+        except Exception:
+            pass
+
     def _record_tokens(self, provider: str, tokens_in: int, tokens_out: int) -> None:
         if self.conn is None:
             return
@@ -438,11 +720,10 @@ class FreeLLMRouter:
         system_instruction: str,
         schema_model: Optional[Type[T]] = None,
         use_search_grounding: bool = False,
+        timeout: Optional[float] = None,
     ) -> tuple[str, LLMCallMeta]:
-        from google import genai
-
-        api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        client = genai.Client(api_key=api_key, http_options={"timeout": 45000})
+        timeout_ms = int(max(10.0, float(timeout or 45.0)) * 1000)
+        client = self._get_genai_client(timeout_ms=timeout_ms)
 
         kwargs: dict[str, Any] = {
             "model": model,
@@ -484,6 +765,11 @@ class FreeLLMRouter:
             grounding_urls=grounding_urls,
         )
 
+    def _post_openai_compat(self, endpoint: str, headers: dict[str, str], payload: dict[str, Any], timeout: float) -> httpx.Response:
+        if getattr(httpx.post, "__module__", "") == "httpx":
+            return self._get_http_client().post(endpoint, headers=headers, json=payload, timeout=timeout)
+        return httpx.post(endpoint, headers=headers, json=payload, timeout=timeout)
+
     def _call_openai_compat(
         self,
         provider: str,
@@ -491,6 +777,8 @@ class FreeLLMRouter:
         prompt: str,
         system_instruction: str,
         json_mode: bool = False,
+        response_schema: Optional[Type[BaseModel]] = None,
+        timeout: float = 60.0,
     ) -> tuple[str, LLMCallMeta]:
         cfg = OPENAI_COMPAT_PROVIDERS.get(provider)
         if not cfg:
@@ -514,12 +802,43 @@ class FreeLLMRouter:
             "temperature": 0.2 if json_mode else 0.35,
             "max_tokens": 3500,
         }
-        if json_mode and cfg.get("supports_json_object"):
+        using_json_schema = False
+        if (
+            json_mode
+            and response_schema is not None
+            and cfg.get("supports_json_schema")
+            and (provider, model) not in self._schema_unsupported_models
+        ):
+            using_json_schema = True
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": response_schema.__name__,
+                    "strict": False,
+                    "schema": response_schema.model_json_schema(),
+                },
+            }
+        elif json_mode and cfg.get("supports_json_object"):
             payload["response_format"] = {"type": "json_object"}
 
-        resp = httpx.post(endpoint, headers=headers, json=payload, timeout=60.0)
+        resp = self._post_openai_compat(endpoint, headers, payload, timeout=timeout)
+        if resp.status_code == 400 and using_json_schema:
+            resp_txt = (getattr(resp, "text", "") or "").lower()
+            if "response_format" in resp_txt or "json_schema" in resp_txt or "schema" in resp_txt:
+                self._schema_unsupported_models.add((provider, model))
+                if cfg.get("supports_json_object"):
+                    payload["response_format"] = {"type": "json_object"}
+                else:
+                    payload.pop("response_format", None)
+                resp = self._post_openai_compat(endpoint, headers, payload, timeout=timeout)
+
         if resp.status_code == 429:
-            self._rate_limited_providers.add(provider)
+            raw_retry = resp.headers.get("Retry-After")
+            try:
+                retry_s = min(1800, max(60, int(float(raw_retry or 120))))
+            except Exception:
+                retry_s = 120
+            self._set_provider_cooldown(provider, retry_s, reason="http_429")
         resp.raise_for_status()
         body = resp.json()
         content = body["choices"][0]["message"]["content"]
@@ -535,25 +854,37 @@ class FreeLLMRouter:
         schema_model: Type[T],
         system_instruction: str = "",
         use_search_grounding: bool = False,
+        use_cache: bool = True,
+        timeout: Optional[float] = None,
     ) -> tuple[Optional[T], LLMCallMeta]:
-        """Genera una respuesta validada con Pydantic respetando failover y presupuestos."""
+        """Genera una respuesta validada con Pydantic respetando caché Redis, failover y presupuestos."""
         safe_prompt = sanitize_pii_for_llm(prompt)
-        if schema_model is not None:
-            schema_hint = (
-                "\n\nDevuelve ÚNICAMENTE un objeto JSON válido acorde a este esquema:\n"
-                + json.dumps(schema_model.model_json_schema(), ensure_ascii=False)
-            )
-        else:
-            schema_hint = ""
+        schema_json = json.dumps(schema_model.model_json_schema(), ensure_ascii=False) if schema_model is not None else ""
+        schema_hint = (
+            "\n\nDevuelve ÚNICAMENTE un objeto JSON válido acorde a este esquema:\n" + schema_json
+            if schema_model is not None
+            else ""
+        )
 
+        cache_key = ""
+        if use_cache and not use_search_grounding and schema_model is not None:
+            schema_hash = hashlib.sha256(schema_json.encode("utf-8")).hexdigest()[:16]
+            cache_key = self._build_cache_key(profile, schema_model.__name__, schema_hash, system_instruction, safe_prompt)
+            cached = self._get_cached_response(cache_key, schema_model)
+            if cached is not None:
+                return cached
+
+        req_timeout = float(timeout or (85.0 if profile == PROFILE_EDITORIAL_AND_FORENSICS else 60.0))
         errors: list[str] = []
-        for provider, model in resolve_chain(profile):
+        chain = self._order_chain_by_health(resolve_chain(profile))
+        for provider, model in chain:
             if provider == "gemini_decision":
                 continue
             if not self._provider_has_key(provider) or self._is_provider_billing_disabled(provider):
                 continue
             if not self._reserve_budget(provider):
                 continue
+            t0 = time.monotonic()
             try:
                 if provider == "gemini":
                     raw_text, meta = self._call_gemini_interactions(
@@ -562,6 +893,7 @@ class FreeLLMRouter:
                         system_instruction=system_instruction,
                         schema_model=schema_model,
                         use_search_grounding=use_search_grounding,
+                        timeout=req_timeout,
                     )
                 else:
                     raw_text, meta = self._call_openai_compat(
@@ -570,21 +902,40 @@ class FreeLLMRouter:
                         prompt=safe_prompt + schema_hint,
                         system_instruction=system_instruction,
                         json_mode=True,
+                        response_schema=schema_model,
+                        timeout=req_timeout,
                     )
+                latency_ms = (time.monotonic() - t0) * 1000.0
                 self._record_tokens(provider, meta.tokens_in, meta.tokens_out)
                 parsed_json = extract_json_payload(raw_text)
                 validated = schema_model.model_validate(parsed_json)
+                self._record_provider_health(provider, latency_ms, ok=True)
+                record_active_llm_usage(meta)
+                if cache_key:
+                    self._set_cached_response(cache_key, profile, meta.model or model, validated)
                 meta.errors = errors
                 return validated, meta
             except Exception as exc:
+                latency_ms = (time.monotonic() - t0) * 1000.0
                 err_txt = redact_secrets(str(exc))[:220]
                 msg = f"{provider}:{model} -> {type(exc).__name__}: {err_txt}"
                 errors.append(msg)
                 print(f"⚠️ [FreeLLMRouter] {msg}", file=sys.stderr)
+                status_code = getattr(getattr(exc, "response", None), "status_code", None)
                 if "402" in err_txt or "prepayment" in err_txt.lower():
                     self._mark_provider_exhausted_today(provider)
-                elif "429" in err_txt or "RESOURCE_EXHAUSTED" in err_txt:
-                    self._rate_limited_providers.add(provider)
+                elif status_code in (401, 403) or "401" in err_txt or "403" in err_txt:
+                    self._refund_request_budget(provider)
+                    self._handle_auth_failure(provider, int(status_code or 401), err_txt)
+                elif "RESOURCE_EXHAUSTED" in err_txt:
+                    self._set_provider_cooldown(provider, 900, reason="resource_exhausted")
+                elif "429" in err_txt or "timeout" in err_txt.lower() or "timed out" in err_txt.lower():
+                    self._refund_request_budget(provider)
+                    self._set_provider_cooldown(provider, 120, reason="rate_limit_or_timeout")
+                    self._record_provider_health(provider, latency_ms, ok=False)
+                else:
+                    self._refund_request_budget(provider)
+                    self._record_provider_health(provider, latency_ms, ok=False)
                 continue
 
         return None, LLMCallMeta(errors=errors)
@@ -594,9 +945,10 @@ class FreeLLMRouter:
         input_text: str,
         questions: dict[str, dict[str, Any]],
     ) -> Optional[DecisionOutcome]:
-        """Evalúa decisiones calibradas con gemini-decision-1 (v1beta, 0 tokens de salida)."""
+        """Evalúa decisiones calibradas con gemini-decision-1 (v1beta, 0 tokens de salida) y fallback OpenAI-compat."""
         safe_input = sanitize_pii_for_llm(input_text)
-        for provider, model in resolve_chain(PROFILE_CALIBRATED_JUDGE):
+        chain = resolve_chain(PROFILE_CALIBRATED_JUDGE)
+        for provider, model in chain:
             if provider != "gemini_decision":
                 continue
             if not self._provider_has_key(provider) or self._is_provider_billing_disabled(provider):
@@ -604,10 +956,7 @@ class FreeLLMRouter:
             if not self._reserve_budget(provider):
                 continue
             try:
-                from google import genai
-
-                api_key = os.getenv("GEMINI_API_KEY", "").strip()
-                client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta", "timeout": 45000})
+                client = self._get_genai_client(api_version="v1beta", timeout_ms=45000)
                 result = client.decisions.create(
                     model=model,
                     input=safe_input,
@@ -627,16 +976,70 @@ class FreeLLMRouter:
                         "score": getattr(ans, "score", None),
                         "confidence": getattr(ans, "confidence", None),
                     }
-                return DecisionOutcome(
-                    answers=answers_out,
-                    meta=LLMCallMeta(provider="gemini_decision", model=model, tokens_in=tok_in, tokens_out=0),
-                )
+                meta = LLMCallMeta(provider="gemini_decision", model=model, tokens_in=tok_in, tokens_out=0)
+                record_active_llm_usage(meta)
+                return DecisionOutcome(answers=answers_out, meta=meta)
             except Exception as exc:
                 err_txt = redact_secrets(str(exc))[:220]
                 print(f"⚠️ [FreeLLMRouter.decide] {provider}:{model} -> {type(exc).__name__}: {err_txt}", file=sys.stderr)
+                status_code = getattr(getattr(exc, "response", None), "status_code", None)
                 if "402" in err_txt or "prepayment" in err_txt.lower():
                     self._mark_provider_exhausted_today(provider)
-                elif "429" in err_txt or "RESOURCE_EXHAUSTED" in err_txt:
-                    self._rate_limited_providers.add(provider)
+                elif status_code in (401, 403) or "401" in err_txt or "403" in err_txt:
+                    self._refund_request_budget(provider)
+                    self._handle_auth_failure(provider, int(status_code or 401), err_txt)
+                elif "RESOURCE_EXHAUSTED" in err_txt:
+                    self._set_provider_cooldown(provider, 900, reason="resource_exhausted")
+                elif "429" in err_txt or "timeout" in err_txt.lower() or "timed out" in err_txt.lower():
+                    self._refund_request_budget(provider)
+                    self._set_provider_cooldown(provider, 120, reason="rate_limit_or_timeout")
+                else:
+                    self._refund_request_budget(provider)
                 continue
-        return None
+
+        # Fallback calibrado via JSON estructurado si gemini_decision no está disponible (M08-008)
+        has_fallback_provider = any(
+            prov != "gemini_decision" and self._provider_has_key(prov) and not self._is_provider_billing_disabled(prov)
+            for prov, _m in chain
+        )
+        if not has_fallback_provider:
+            return None
+
+        from pydantic import Field
+
+        class _JudgeQuestionAnswer(BaseModel):
+            noul: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+            choice: Optional[str] = None
+            score: Optional[float] = None
+            confidence: float = Field(default=0.75, ge=0.0, le=1.0)
+
+        class _JudgeFallbackResponse(BaseModel):
+            answers: dict[str, _JudgeQuestionAnswer]
+
+        q_desc = json.dumps(questions, ensure_ascii=False)
+        fallback_prompt = (
+            f"Evalúa el siguiente texto y responde cada pregunta en `answers` usando exactamente sus claves.\n"
+            f"Preguntas: {q_desc}\n\nTexto:\n{safe_input[:4000]}"
+        )
+        parsed, meta = self.generate_structured(
+            PROFILE_CALIBRATED_JUDGE,
+            fallback_prompt,
+            _JudgeFallbackResponse,
+            system_instruction="Eres un juez de calidad calibrado. Para preguntas tipo noul devuelve probabilidad [0,1].",
+            use_cache=False,
+        )
+        if not parsed or not parsed.answers:
+            return None
+        answers_out = {}
+        for q_key, q_cfg in questions.items():
+            ans = parsed.answers.get(q_key)
+            if ans is None:
+                continue
+            answers_out[q_key] = {
+                "type": q_cfg.get("type", "noul"),
+                "noul": ans.noul,
+                "choice": ans.choice,
+                "score": ans.score,
+                "confidence": ans.confidence,
+            }
+        return DecisionOutcome(answers=answers_out, meta=meta) if answers_out else None

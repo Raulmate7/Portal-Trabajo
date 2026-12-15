@@ -1,25 +1,40 @@
 import crypto from 'crypto';
-import pool from '@/lib/db';
+import pool from './db';
 import { execLocalRedisCommands } from './rate-limit';
 
 const MAGIC_LINK_TTL_MS = 30 * 60 * 1000; // 30 minutos (SEC-022)
 const revokedMagicTokens = new Map<string, number>();
 
-function cleanupRevokedMagicTokens() {
+export function cleanupRevokedMagicTokens(maxSize: number = 2000) {
   const now = Date.now();
   for (const [key, expiry] of revokedMagicTokens.entries()) {
     if (expiry < now) {
       revokedMagicTokens.delete(key);
     }
   }
-  if (revokedMagicTokens.size > 2000) {
-    let evicted = 0;
-    for (const k of revokedMagicTokens.keys()) {
-      revokedMagicTokens.delete(k);
-      evicted++;
-      if (evicted >= 500) break;
+  if (revokedMagicTokens.size > maxSize) {
+    const entries = Array.from(revokedMagicTokens.entries()).sort((a, b) => a[1] - b[1]);
+    const excess = entries.length - maxSize;
+    for (let i = 0; i < excess; i++) {
+      revokedMagicTokens.delete(entries[i][0]);
     }
   }
+}
+
+export function _setRevokedMagicTokenForTest(key: string, expiry: number) {
+  revokedMagicTokens.set(key, expiry);
+}
+
+export function _getRevokedMagicTokensSizeForTest(): number {
+  return revokedMagicTokens.size;
+}
+
+export function _hasRevokedMagicTokenForTest(key: string): boolean {
+  return revokedMagicTokens.has(key);
+}
+
+export function _clearRevokedMagicTokensForTest() {
+  revokedMagicTokens.clear();
 }
 
 async function ensureMagicTokenTable(): Promise<void> {
@@ -81,6 +96,9 @@ export async function revokeSecureToken(token: string, ttlMs: number = MAGIC_LIN
       'INSERT IGNORE INTO revoked_magic_tokens (jti, expires_at) VALUES ($1, $2)',
       [jti, expiresAt]
     );
+    if (Math.random() < 0.05) {
+      pool.query('DELETE FROM revoked_magic_tokens WHERE expires_at < $1 LIMIT 250', [Date.now()]).catch(() => {});
+    }
   } catch {}
 }
 

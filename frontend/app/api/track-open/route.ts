@@ -1,7 +1,8 @@
+import crypto from 'crypto';
 import pool from '@/lib/db';
 import { NextRequest, NextResponse } from 'next/server';
 import { execLocalRedisCommands, trackOpenLimiter, getClientIp } from '@/lib/rate-limit';
-import { verifyOpaqueTrackingToken, verifyTrackingSignature } from '@/lib/trackingAuth';
+import { isDuplicateTrackingEvent, verifyOpaqueTrackingToken, verifyTrackingSignature } from '@/lib/trackingAuth';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,11 +18,12 @@ function cleanupRecentOpens(now: number) {
 }
 
 async function isDuplicateOpen(dedupKey: string): Promise<boolean> {
+  const hashedKey = crypto.createHash('sha256').update(dedupKey).digest('hex');
   const redisUrl = process.env.REDIS_URL;
   if (redisUrl) {
     try {
       const res = await execLocalRedisCommands(redisUrl, [
-        ['SET', `email_open:dedup:${dedupKey}`, '1', 'EX', '60', 'NX'],
+        ['SET', `email_open:dedup:${hashedKey}`, '1', 'EX', '60', 'NX'],
       ]);
       if (res && res[0] === null) return true;
       if (res && res[0] === 'OK') return false;
@@ -30,11 +32,11 @@ async function isDuplicateOpen(dedupKey: string): Promise<boolean> {
     }
   }
   const now = Date.now();
-  const lastOpen = recentOpens.get(dedupKey);
+  const lastOpen = recentOpens.get(hashedKey);
   if (lastOpen && now - lastOpen <= OPEN_DEDUP_WINDOW_MS) {
     return true;
   }
-  recentOpens.set(dedupKey, now);
+  recentOpens.set(hashedKey, now);
   if (recentOpens.size > 2000) {
     cleanupRecentOpens(now);
   }
@@ -58,6 +60,11 @@ export async function GET(request: NextRequest) {
   const rateLimit = await trackOpenLimiter.limitAsync(ip);
   if (!rateLimit.success) {
     return response; // Si hay abuso, retornamos la imagen en silencio
+  }
+
+  // M09-031 / EIPD: Si el tracking individual está desactivado, devolver píxel sin registrar en Redis ni MySQL
+  if (process.env.DISABLE_INDIVIDUAL_EMAIL_TRACKING === 'true') {
+    return response;
   }
 
   // RGPD Art. 25 (Privacidad desde el diseño): Respetar señales DNT (Do Not Track) y Sec-GPC
@@ -88,13 +95,14 @@ export async function GET(request: NextRequest) {
     isAuthorized = verifyTrackingSignature(email, campaign, sig, '', exp);
   }
 
-  // Validación estricta + firma HMAC obligatoria (SEC-042)
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  // Validación estricta + firma HMAC obligatoria (SEC-042, M09-025)
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 255;
   const campaignValid = /^[a-zA-Z0-9\-_]{1,60}$/.test(campaign);
 
   if (isAuthorized && emailValid && campaignValid) {
     const dedupKey = `${email}:${campaign}`;
-    if (await isDuplicateOpen(dedupKey)) {
+    // M09-025: delega ventana recentOpens compartida en Redis/RAM
+    if (await isDuplicateTrackingEvent('open', dedupKey, 60)) {
       return response;
     }
 

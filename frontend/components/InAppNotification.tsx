@@ -19,8 +19,9 @@ export default function InAppNotification() {
     const revealIfAllowed = () => {
       if (!pendingReveal) return;
       const bannerOpen = document.documentElement.dataset.cookieBannerOpen === '1';
+      const welcomeOpen = document.documentElement.dataset.welcomeToastOpen === '1';
       const hasConsentChoice = Boolean(localStorage.getItem('cookies_consent'));
-      if (!bannerOpen && hasConsentChoice) {
+      if (!bannerOpen && !welcomeOpen && hasConsentChoice) {
         pendingReveal = false;
         setShowToast(true);
         sessionStorage.setItem('fresh_alerts_shown', 'true');
@@ -51,12 +52,24 @@ export default function InAppNotification() {
 
     window.addEventListener('cookie_banner_visibility', revealIfAllowed);
     window.addEventListener('cookie_consent_updated', revealIfAllowed);
+    window.addEventListener('welcome_toast_visibility', revealIfAllowed);
     return () => {
       clearTimeout(timer);
       window.removeEventListener('cookie_banner_visibility', revealIfAllowed);
       window.removeEventListener('cookie_consent_updated', revealIfAllowed);
+      window.removeEventListener('welcome_toast_visibility', revealIfAllowed);
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.inAppToastOpen = showToast ? '1' : '0';
+    window.dispatchEvent(new CustomEvent('inapp_toast_visibility', { detail: { visible: showToast } }));
+    return () => {
+      document.documentElement.dataset.inAppToastOpen = '0';
+      window.dispatchEvent(new CustomEvent('inapp_toast_visibility', { detail: { visible: false } }));
+    };
+  }, [showToast]);
 
   if (!mounted || !showToast) return null;
 
@@ -64,6 +77,7 @@ export default function InAppNotification() {
 
   return (
     <div
+      data-band="inverse"
       className="fixed left-4 sm:left-6 z-[85] max-w-sm w-[calc(100%-32px)] bg-[var(--p-inv-bg)] border border-white/15 border-l-[3px] border-l-[var(--status-emerald)] text-[var(--p-inv-ink)] rounded-[var(--r-lg)] p-4 shadow-[var(--shadow-overlay)]"
       style={{ bottom: 'calc(1.5rem + var(--safe-bottom, 0px) + var(--bottom-sticky-offset, 0px))' }}
       role="status"

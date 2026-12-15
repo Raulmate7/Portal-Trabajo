@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { submitSponsoredJob } from "@/app/actions";
+import { useState, useEffect, useRef } from "react";
+import { getRecruiterJobDraft, submitSponsoredJob } from "@/app/actions";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
@@ -41,19 +41,25 @@ export default function PublishForm() {
   const sessionId = searchParams.get("session_id");
   const urlPlan = searchParams.get("plan");
   const urlRef = searchParams.get("ref");
+  const cloneJobId = searchParams.get("clone");
   const AFFILIATE_STORAGE_KEY = "portal_b2b_affiliate_ref";
+  const DRAFT_STORAGE_KEY = "portal_publish_draft_v1";
 
   const [paymentVerified, setPaymentVerified] = useState<"idle" | "checking" | "paid" | "unpaid">("idle");
+  const [verifiedJobSlug, setVerifiedJobSlug] = useState<string | null>(null);
 
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [message, setMessage] = useState("");
   const [selectedPlan, setSelectedPlan] = useState<"basico" | "destacado_basico" | "destacado_pro" | "destacado_enterprise">("basico");
   const [affiliateCode, setAffiliateCode] = useState("");
+  const [showAffiliateBox, setShowAffiliateBox] = useState(false);
+  const [manualAffiliateInput, setManualAffiliateInput] = useState("");
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [waiverAccepted, setWaiverAccepted] = useState(false);
   const [honeypot, setHoneypot] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const draftHydratedRef = useRef(false);
 
   // VULN-22: Validación estricta del plan seleccionado vía parámetro de consulta y persistencia de código de afiliado B2B
   useEffect(() => {
@@ -90,6 +96,7 @@ export default function PublishForm() {
       .then((d) => {
         if (!active) return;
         setPaymentVerified(d?.paid ? "paid" : "unpaid");
+        setVerifiedJobSlug(typeof d?.jobSlug === "string" && d.jobSlug ? d.jobSlug : null);
       })
       .catch(() => {
         if (!active) return;
@@ -100,11 +107,87 @@ export default function PublishForm() {
     };
   }, [success, free, pending, sessionId]);
 
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<JobFormValues>({
+  const {
+    register,
+    handleSubmit,
+    watch,
+    reset,
+    setError,
+    setFocus,
+    formState: { errors, isSubmitting },
+  } = useForm<JobFormValues>({
     resolver: zodResolver(jobSchema),
   });
 
+  // M03-014: Restaurar borrador tras recarga / ?canceled=true o clonar oferta ?clone=
+  useEffect(() => {
+    if (success && (free || paymentVerified === "paid")) {
+      try {
+        sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch {}
+      return;
+    }
+    if (draftHydratedRef.current) return;
+    draftHydratedRef.current = true;
+
+    if (cloneJobId) {
+      getRecruiterJobDraft(cloneJobId)
+        .then((res) => {
+          if (res.success && res.draft) {
+            reset(res.draft);
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+
+    try {
+      const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          if (parsed.selectedPlan && (parsed.selectedPlan === "basico" || VALID_JOB_PLAN_IDS.has(parsed.selectedPlan))) {
+            setSelectedPlan(parsed.selectedPlan);
+          }
+          if (parsed.values && typeof parsed.values === "object") {
+            reset(parsed.values);
+          }
+        }
+      }
+    } catch {}
+  }, [cloneJobId, free, paymentVerified, reset, success]);
+
+  useEffect(() => {
+    const subscription = watch((values) => {
+      try {
+        sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ selectedPlan, values }));
+      } catch {}
+    });
+    return () => subscription.unsubscribe();
+  }, [watch, selectedPlan]);
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ ...parsed, selectedPlan }));
+      }
+    } catch {}
+  }, [selectedPlan]);
+
   const isLoading = status === "loading" || isSubmitting;
+
+  const onSubmitError = (fieldErrors: Record<string, unknown>) => {
+    const firstKey = Object.keys(fieldErrors)[0] as keyof JobFormValues | undefined;
+    if (firstKey) {
+      try {
+        setFocus(firstKey);
+      } catch {}
+      const el = document.getElementById(firstKey);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  };
 
   const onSubmitForm = async (data: JobFormValues) => {
     // VULN-21: Trampa honeypot silenciosa para mitigar bots en envíos gratuitos
@@ -151,9 +234,22 @@ export default function PublishForm() {
         return;
       }
 
-      if (!data.company_nif || data.company_nif.trim().length < 5 || !data.company_fiscal_address || data.company_fiscal_address.trim().length < 5) {
-        setStatus("error");
-        setMessage("Para planes de pago es obligatorio indicar el NIF/CIF y domicilio fiscal de la empresa o profesional para la emisión de factura legal (RD 1619/2012).");
+      if (!data.company_nif || data.company_nif.trim().length < 5 || !/^[A-Za-z0-9-]{5,32}$/.test(data.company_nif.trim())) {
+        setError("company_nif", {
+          type: "manual",
+          message: "Indica un NIF/CIF/VAT válido de al menos 5 caracteres (RD 1619/2012).",
+        });
+        setFocus("company_nif");
+        document.getElementById("company_nif")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      if (!data.company_fiscal_address || data.company_fiscal_address.trim().length < 5) {
+        setError("company_fiscal_address", {
+          type: "manual",
+          message: "El domicilio fiscal completo es obligatorio (>= 5 caracteres, RD 1619/2012).",
+        });
+        setFocus("company_fiscal_address");
+        document.getElementById("company_fiscal_address")?.scrollIntoView({ behavior: "smooth", block: "center" });
         return;
       }
 
@@ -265,7 +361,12 @@ export default function PublishForm() {
           Recibirás el justificante de la transacción y la factura legal correspondiente por correo electrónico.
         </p>
         <div className="flex flex-wrap justify-center gap-3">
-          <Link href="/empresa-dashboard" className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px]">
+          {verifiedJobSlug && (
+            <Link href={`/job/${verifiedJobSlug}`} className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px]">
+              Ver mi oferta publicada →
+            </Link>
+          )}
+          <Link href="/empresa-dashboard" className={`${verifiedJobSlug ? "btn-secondary" : "btn-primary"} inline-flex items-center justify-center min-h-[44px] px-6 text-[14px]`}>
             Gestionar en Panel de Empresa →
           </Link>
           <Link href="/" className="btn-secondary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px]">
@@ -301,12 +402,17 @@ export default function PublishForm() {
     );
   }
 
-  const getPlanPrice = () => {
-    if (selectedPlan === "destacado_basico") return "9€";
-    if (selectedPlan === "destacado_pro") return "19€";
-    if (selectedPlan === "destacado_enterprise") return "49€";
-    return "Gratis";
+  const getPlanBaseEur = () => {
+    if (selectedPlan === "destacado_basico") return JOB_PRICING_PLANS.destacado_basico.priceEur;
+    if (selectedPlan === "destacado_pro") return JOB_PRICING_PLANS.destacado_pro.priceEur;
+    if (selectedPlan === "destacado_enterprise") return JOB_PRICING_PLANS.destacado_enterprise.priceEur;
+    return 0;
   };
+  const baseEur = getPlanBaseEur();
+  const vatEur = Number((baseEur * 0.21).toFixed(2));
+  const totalEur = Number((baseEur + vatEur).toFixed(2));
+  const formatEur = (v: number) => v.toFixed(2).replace(".", ",");
+  const getPlanPrice = () => (baseEur > 0 ? `${baseEur}€` : "Gratis");
 
   const activePlanMeta = selectedPlan === "basico" ? null : JOB_PRICING_PLANS[selectedPlan];
 
@@ -321,17 +427,17 @@ export default function PublishForm() {
           : "Activación prioritaria inmediata tras el pago seguro en Stripe con factura fiscal RD 1619/2012."}
       </p>
 
-      {/* Selector interactivo de plan (B2B-016) */}
+      {/* Selector interactivo de plan (B2B-016 + M03-015) */}
       <div className="mb-6">
         <span className="block font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-2.5">
           Selecciona modalidad de publicación
         </span>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {[
-            { id: "basico" as const, name: "Básico Gratis", meta: "Revisión <24h", price: "0€" },
-            { id: "destacado_basico" as const, name: JOB_PRICING_PLANS.destacado_basico.name, meta: "15 días arriba", price: `${JOB_PRICING_PLANS.destacado_basico.priceEur}€` },
-            { id: "destacado_pro" as const, name: JOB_PRICING_PLANS.destacado_pro.name, meta: "30d + Newsletter", price: `${JOB_PRICING_PLANS.destacado_pro.priceEur}€` },
-            { id: "destacado_enterprise" as const, name: JOB_PRICING_PLANS.destacado_enterprise.name, meta: "30d + Telegram", price: `${JOB_PRICING_PLANS.destacado_enterprise.priceEur}€` },
+            { id: "basico" as const, name: "Básico Gratis", channels: "Web · Revisión <24h", price: "0€", recommended: false },
+            { id: "destacado_basico" as const, name: JOB_PRICING_PLANS.destacado_basico.name, channels: "Web (15d) · Arriba", price: `${JOB_PRICING_PLANS.destacado_basico.priceEur}€`, recommended: false },
+            { id: "destacado_pro" as const, name: JOB_PRICING_PLANS.destacado_pro.name, channels: "Web (30d) + Newsletter", price: `${JOB_PRICING_PLANS.destacado_pro.priceEur}€`, recommended: true },
+            { id: "destacado_enterprise" as const, name: JOB_PRICING_PLANS.destacado_enterprise.name, channels: "Web + Newsletter + Telegram", price: `${JOB_PRICING_PLANS.destacado_enterprise.priceEur}€`, recommended: false },
           ].map((option) => {
             const isSelected = selectedPlan === option.id;
             return (
@@ -339,25 +445,30 @@ export default function PublishForm() {
                 key={option.id}
                 type="button"
                 onClick={() => setSelectedPlan(option.id)}
-                className={`p-3 rounded-[var(--r-md)] border text-left transition-colors cursor-pointer ${
+                className={`p-3 rounded-[var(--r-md)] border text-left transition-colors cursor-pointer relative ${
                   isSelected
                     ? "border-[var(--accent-primary)] bg-[var(--accent-tint)] text-[var(--text-primary)]"
                     : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
                 }`}
               >
+                {option.recommended && (
+                  <span className="inline-block mb-1 px-1.5 py-0.5 rounded bg-[var(--accent-primary)] text-white font-mono text-[10px] font-semibold uppercase tracking-wider">
+                    Más elegido
+                  </span>
+                )}
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[13px] font-medium text-[var(--text-primary)]">{option.name}</span>
                   <span className="font-mono text-[13px] font-semibold text-[var(--accent-primary)] tabular-nums">{option.price}</span>
                 </div>
-                <span className="block text-[12px] text-[var(--text-muted)] mt-0.5">{option.meta}</span>
+                <span className="block text-[12px] text-[var(--text-muted)] mt-0.5">{option.channels}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Banner dinámico acorde al plan activo */}
-      <div className={`mb-8 p-4 rounded-[var(--r-md)] border flex items-center justify-between gap-4 ${
+      {/* Banner dinámico acorde al plan activo con desglose fiscal en vivo (M03-015) */}
+      <div className={`mb-6 p-4 rounded-[var(--r-md)] border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
         selectedPlan === "basico"
           ? "border-[var(--border-featured)] bg-[var(--status-emerald-tint)]"
           : "border-[var(--border-accent)] bg-[var(--accent-tint)]"
@@ -371,17 +482,73 @@ export default function PublishForm() {
           <span className="block text-[13px] text-[var(--text-secondary)] mt-0.5">
             {selectedPlan === "basico"
               ? "Listado completo durante 30 días tras la validación del administrador."
-              : activePlanMeta?.description}
+              : `${activePlanMeta?.description} · Ajuste automático de IVA intracomunitario en Stripe si aplicase.`}
           </span>
         </div>
-        <span className={`text-lg font-medium font-mono tabular-nums shrink-0 ${selectedPlan === "basico" ? "text-[var(--status-emerald)]" : "text-[var(--accent-primary)]"}`}>
-          {selectedPlan === "basico" ? "0€" : `${getPlanPrice()} + IVA`}
-        </span>
+        <div className="text-left sm:text-right shrink-0">
+          <span className={`block text-lg font-medium font-mono tabular-nums ${selectedPlan === "basico" ? "text-[var(--status-emerald)]" : "text-[var(--accent-primary)]"}`}>
+            {selectedPlan === "basico" ? "0€" : `${formatEur(baseEur)}€ + ${formatEur(vatEur)}€ IVA = ${formatEur(totalEur)}€`}
+          </span>
+        </div>
+      </div>
+
+      {/* M03-048: Indicador visible o entrada opcional de código partner */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-2 text-[13px]">
+        {affiliateCode ? (
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[var(--status-emerald)] font-mono">
+            <span>✓ Código partner aplicado: {affiliateCode}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setAffiliateCode("");
+                try { sessionStorage.removeItem(AFFILIATE_STORAGE_KEY); } catch {}
+              }}
+              className="underline text-[12px] cursor-pointer"
+            >
+              Quitar
+            </button>
+          </div>
+        ) : (
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowAffiliateBox((prev) => !prev)}
+              className="text-[var(--text-muted)] hover:text-[var(--accent-primary)] underline text-[12px] font-mono cursor-pointer"
+            >
+              {showAffiliateBox ? 'Ocultar código partner' : '¿Tienes código de partner o reclutador?'}
+            </button>
+            {showAffiliateBox && (
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder="RECR-XXXX"
+                  value={manualAffiliateInput}
+                  onChange={(e) => setManualAffiliateInput(e.target.value.toUpperCase())}
+                  className="px-3 py-1.5 rounded-[var(--r-sm)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] font-mono text-[13px] text-[var(--text-primary)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const clean = manualAffiliateInput.trim().toUpperCase();
+                    if (/^RECR-[A-Z0-9]{4,12}$/.test(clean)) {
+                      setAffiliateCode(clean);
+                      setShowAffiliateBox(false);
+                      try { sessionStorage.setItem(AFFILIATE_STORAGE_KEY, clean); } catch {}
+                    }
+                  }}
+                  className="btn-secondary px-3 py-1.5 text-[12px] cursor-pointer"
+                >
+                  Aplicar
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {canceled && (
         <div className="mb-6 p-4 bg-[var(--status-amber-tint)] border border-[var(--border-featured)] rounded-[var(--r-md)] text-[var(--status-amber)] text-[14px] font-medium">
-          El pago ha sido cancelado o no se completó. Puedes volver a intentarlo cuando desees.
+          El pago ha sido cancelado o no se completó. Hemos conservado tus datos en este borrador para que puedas reintentarlo sin volver a escribirlos.
         </div>
       )}
 
@@ -391,7 +558,7 @@ export default function PublishForm() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit(onSubmitForm)} className="space-y-6">
+      <form onSubmit={handleSubmit(onSubmitForm, onSubmitError)} className="space-y-6">
         {/* VULN-21: Campo trampa honeypot invisible para humanos pero capturado por bots spammers */}
         <div style={{ display: 'none', position: 'absolute', left: '-9999px' }} aria-hidden="true">
           <label htmlFor="company_website_hp">No rellenar</label>
@@ -467,9 +634,11 @@ export default function PublishForm() {
                     type="text"
                     required
                     disabled={isLoading}
+                    aria-invalid={errors.company_nif ? 'true' : undefined}
                     placeholder="Ej: B12345678"
-                    className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors disabled:opacity-50"
+                    className={`w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none transition-colors disabled:opacity-50 ${errors.company_nif ? 'border-[var(--status-danger)]' : 'border-[var(--border-subtle)] focus:border-[var(--accent-primary)]'}`}
                   />
+                  {errors.company_nif && <p className="field__error text-[var(--status-danger)] text-[13px] mt-1.5">{errors.company_nif.message}</p>}
                 </div>
                 <div>
                   <label htmlFor="company_fiscal_address" className="block text-[14px] font-medium text-[var(--text-primary)] mb-1.5">
@@ -481,9 +650,11 @@ export default function PublishForm() {
                     type="text"
                     required
                     disabled={isLoading}
+                    aria-invalid={errors.company_fiscal_address ? 'true' : undefined}
                     placeholder="Calle, Nº, CP, Ciudad, País"
-                    className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors disabled:opacity-50"
+                    className={`w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none transition-colors disabled:opacity-50 ${errors.company_fiscal_address ? 'border-[var(--status-danger)]' : 'border-[var(--border-subtle)] focus:border-[var(--accent-primary)]'}`}
                   />
+                  {errors.company_fiscal_address && <p className="field__error text-[var(--status-danger)] text-[13px] mt-1.5">{errors.company_fiscal_address.message}</p>}
                 </div>
               </div>
             )}
@@ -661,7 +832,7 @@ export default function PublishForm() {
             ? "Enviando..."
             : selectedPlan === "basico"
             ? "Enviar oferta gratuita para revisión"
-            : `Pagar y Destacar con Stripe (${getPlanPrice()} + IVA)`}
+            : `Pagar y Destacar con Stripe (${getPlanPrice()} + ${formatEur(vatEur)}€ IVA = ${formatEur(totalEur)}€)`}
         </button>
 
         <p className="text-center text-[var(--text-muted)] text-[13px] mt-3">

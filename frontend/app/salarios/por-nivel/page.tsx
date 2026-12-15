@@ -4,7 +4,8 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 import AdBanner from '@/components/AdBanner';
 import { Metadata } from 'next';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
-import { extractAnnualSalaryEur } from '@/lib/salary';
+import { computeSalaryStatsSummary, type SalaryInput } from '@/lib/salary';
+import { SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
 
 export const revalidate = 3600; // Cache 1 hora
 
@@ -35,55 +36,88 @@ export const metadata: Metadata = {
   },
 };
 
+interface LevelSummary {
+  median: number;
+  p25: number;
+  p75: number;
+  count: number;
+}
+
 async function getSalaryByLevelStats() {
+  const fallback = (med: number): LevelSummary => ({
+    median: med,
+    p25: Math.round(med * 0.8),
+    p75: Math.round(med * 1.25),
+    count: 0,
+  });
+
   const client = await pool.connect();
   try {
     const sql = `
-      SELECT salary, salary_min, salary_max, salary_currency, title 
-      FROM jobs 
+      SELECT salary, salary_min, salary_max, salary_currency, title
+      FROM jobs
       WHERE is_active = TRUE
         AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
         AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
+        ${SPAIN_NATIONAL_SALARY_FILTER}
     `;
     const res = await client.query(sql);
 
     const levels = {
-      junior: [] as number[],
-      mid: [] as number[],
-      senior: [] as number[],
-      lead: [] as number[]
+      junior: [] as SalaryInput[],
+      mid: [] as SalaryInput[],
+      senior: [] as SalaryInput[],
+      lead: [] as SalaryInput[],
     };
 
-    for (const row of res.rows) {
-      const eur = extractAnnualSalaryEur(row, { minEur: 12000, maxEur: 180000 });
-      if (eur !== null) {
-        const titleLower = (row.title || '').toLowerCase();
+    // M05-008: Clasificación explícita sin contaminar Mid con vacantes sin señal ni ejecutivos/prácticas en inglés
+    const JUNIOR_RE = /\b(junior|jr\.?|trainee|becario|prácticas|practicas|intern|internship|graduate|entry[- ]level)\b/i;
+    const LEAD_RE = /\b(tech lead|lead|architect|arquitecto|principal|staff|head of|vp|cto|engineering manager)\b/i;
+    const SENIOR_RE = /\b(senior|sr\.?)\b/i;
+    const MID_RE = /\b(mid[- ]?level|mid|semi[- ]?senior|ssr|intermediate|2[- ]?5\s*a[ñn]os|3\+?\s*a[ñn]os)\b/i;
 
-        if (titleLower.includes('junior') || titleLower.includes('trainee') || titleLower.includes('becario') || titleLower.includes('practicas')) {
-          levels.junior.push(eur);
-        } else if (titleLower.includes('senior') || titleLower.includes('sr') || titleLower.includes('lead') || titleLower.includes('architect') || titleLower.includes('principal')) {
-          if (titleLower.includes('lead') || titleLower.includes('architect') || titleLower.includes('principal') || titleLower.includes('head')) {
-            levels.lead.push(eur);
-          } else {
-            levels.senior.push(eur);
-          }
-        } else {
-          levels.mid.push(eur);
-        }
+    for (const row of res.rows) {
+      const titleStr = String(row.title || '');
+      if (JUNIOR_RE.test(titleStr)) {
+        levels.junior.push(row);
+      } else if (LEAD_RE.test(titleStr)) {
+        levels.lead.push(row);
+      } else if (SENIOR_RE.test(titleStr)) {
+        levels.senior.push(row);
+      } else if (MID_RE.test(titleStr)) {
+        levels.mid.push(row);
       }
     }
 
-    const calcAvg = (list: number[], fallback: number) => 
-      list.length >= 3 ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : fallback;
-
-    return {
-      juniorAvg: calcAvg(levels.junior, 24500),
-      midAvg: calcAvg(levels.mid, 37500),
-      seniorAvg: calcAvg(levels.senior, 52000),
-      leadAvg: calcAvg(levels.lead, 68000),
-      totalAnalyzed: res.rows.length
+    const summarize = (rows: SalaryInput[], defaultMed: number): LevelSummary => {
+      const s = computeSalaryStatsSummary(rows, { minEur: 12000, maxEur: 180000 });
+      if (s.count >= 3 && s.median) {
+        return {
+          median: s.median,
+          p25: s.p25 ?? s.median,
+          p75: s.p75 ?? s.median,
+          count: s.count,
+        };
+      }
+      return { ...fallback(defaultMed), count: s.count };
     };
 
+    const junior = summarize(levels.junior, 24500);
+    const mid = summarize(levels.mid, 37500);
+    const senior = summarize(levels.senior, 52000);
+    const lead = summarize(levels.lead, 68000);
+
+    return {
+      juniorAvg: junior.median,
+      midAvg: mid.median,
+      seniorAvg: senior.median,
+      leadAvg: lead.median,
+      junior,
+      mid,
+      senior,
+      lead,
+      totalAnalyzed: junior.count + mid.count + senior.count + lead.count,
+    };
   } catch (error) {
     console.error("Error al calcular salarios por nivel:", error);
     return {
@@ -91,7 +125,11 @@ async function getSalaryByLevelStats() {
       midAvg: 37500,
       seniorAvg: 52000,
       leadAvg: 68000,
-      totalAnalyzed: 1200
+      junior: fallback(24500),
+      mid: fallback(37500),
+      senior: fallback(52000),
+      lead: fallback(68000),
+      totalAnalyzed: 0,
     };
   } finally {
     client.release();
@@ -167,65 +205,82 @@ export default async function SalariosPorNivelPage() {
       <div className="wrap py-8 space-y-8">
         <AdBanner variant="inline" />
 
-        {/* Tarjetas de Niveles */}
+        {/* Tarjetas de Niveles (M05-008: Mediana P50 + P25-P75 + muestra real + enlaces segmentados) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {[
             {
               badge: '0 - 2 años de experiencia',
               tone: 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25',
               title: 'Junior Developer',
-              avg: stats.juniorAvg,
+              summary: stats.junior,
               desc: 'Fase inicial tras grado universitario, FP DAW/DAM o bootcamp. El enfoque principal está en la mentoría y adquisición de buenas prácticas.',
-              href: '/practicas-informatica',
-              cta: 'Ver ofertas Junior y Prácticas →',
+              href: '/trabajos/informatica-tecnologia-junior',
+              calcHref: '/salarios?experience=junior',
+              cta: 'Ver ofertas Junior →',
             },
             {
               badge: '2 - 5 años de experiencia',
               tone: 'bg-[var(--accent-tint)] text-[var(--accent-primary)] border-[var(--border-accent)]',
               title: 'Mid-Level Developer',
-              avg: stats.midAvg,
+              summary: stats.mid,
               desc: 'Desarrolladores autónomos capaces de diseñar e implementar funcionalidades completas sin supervisión constante.',
-              href: '/trabajos/informatica-tecnologia',
+              href: '/trabajos/informatica-tecnologia-mid',
+              calcHref: '/salarios?experience=mid',
               cta: 'Ver ofertas Mid-Level →',
             },
             {
               badge: '5 - 8 años de experiencia',
               tone: 'bg-[var(--bg-subtle)] text-[var(--text-primary)] border-[var(--border-strong)]',
               title: 'Senior Developer',
-              avg: stats.seniorAvg,
+              summary: stats.senior,
               desc: 'Experiencia avanzada en decisiones de arquitectura, optimización de rendimiento y tutoría de perfiles más jóvenes.',
-              href: '/trabajos/informatica-tecnologia',
+              href: '/trabajos/informatica-tecnologia-senior',
+              calcHref: '/salarios?experience=senior',
               cta: 'Ver vacantes Senior →',
             },
             {
               badge: '8+ años de experiencia',
               tone: 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border-[var(--border-featured)]',
               title: 'Tech Lead / Software Architect',
-              avg: stats.leadAvg,
+              summary: stats.lead,
               desc: 'Liderazgo técnico, diseño de sistemas escalables y alineación de la arquitectura con los objetivos de negocio.',
               href: '/recursos/guia-salarios-it',
+              calcHref: '/salarios?experience=senior',
               cta: 'Consultar guía salarial completa →',
             },
           ].map((lvl) => (
             <div key={lvl.title} className="ledger-card p-6 space-y-4 flex flex-col justify-between">
               <div className="space-y-3">
-                <span className={`inline-block font-mono text-[13px] font-medium px-2.5 py-1 rounded-[var(--r-sm)] border ${lvl.tone}`}>
-                  {lvl.badge}
-                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={`inline-block font-mono text-[13px] font-medium px-2.5 py-1 rounded-[var(--r-sm)] border ${lvl.tone}`}>
+                    {lvl.badge}
+                  </span>
+                  <span className="font-mono text-[12px] text-[var(--text-muted)]">
+                    {lvl.summary.count > 0 ? `${lvl.summary.count} ofertas` : 'Referencia'}
+                  </span>
+                </div>
                 <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
                   {lvl.title}
                 </h2>
                 <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--text-primary)] m-0">
-                  {lvl.avg.toLocaleString('es-ES')} €{' '}
-                  <span className="text-[14px] text-[var(--text-muted)] font-normal">/ año bruto</span>
+                  {lvl.summary.median.toLocaleString('es-ES')} €{' '}
+                  <span className="text-[14px] text-[var(--text-muted)] font-normal">/ año mediana (P50)</span>
+                </p>
+                <p className="font-mono tabular-nums text-[13px] text-[var(--text-secondary)] m-0">
+                  Horquilla P25–P75: {lvl.summary.p25.toLocaleString('es-ES')} € – {lvl.summary.p75.toLocaleString('es-ES')} €
                 </p>
                 <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed m-0">
                   {lvl.desc}
                 </p>
               </div>
-              <Link href={lvl.href} className="link-arrow text-[14px] text-[var(--accent-primary)] pt-2">
-                {lvl.cta}
-              </Link>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <Link href={lvl.href} className="link-arrow text-[14px] text-[var(--accent-primary)]">
+                  {lvl.cta}
+                </Link>
+                <Link href={lvl.calcHref} className="font-mono text-[12px] text-[var(--text-muted)] hover:text-[var(--accent-primary)]">
+                  Calcular en calculadora →
+                </Link>
+              </div>
             </div>
           ))}
         </div>

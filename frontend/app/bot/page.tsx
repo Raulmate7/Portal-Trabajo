@@ -1,10 +1,12 @@
 import Breadcrumbs from "@/components/Breadcrumbs";
+import { LEGAL_CONFIG } from "@/lib/legalConfig";
 import { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
   title: 'PortalTrabajoITBot | Información Técnica y Política de Rastreo',
   description: 'Documentación técnica, política de cortesía, buenas prácticas y canal de exclusión (opt-out) para webmasters de PortalTrabajoITBot.',
+  robots: { index: true, follow: true },
   alternates: {
     canonical: '/bot',
   },
@@ -56,7 +58,7 @@ export default function BotPage() {
               <strong>Identificación transparente:</strong> Todas las peticiones HTTP viajan acompañadas de la cabecera <code>User-Agent</code> oficial que identifica al bot, facilitando este enlace informativo y el correo de contacto para administradores de sistemas.
             </li>
             <li>
-              <strong>Extracción no sustancial (LPI Art. 133 / Directiva 96/9/CE):</strong> El robot no descarga ni replica bases de datos de forma íntegra o sustancial. Únicamente extrae metadatos indispensables para la referencia (título del puesto, empresa, ubicación aproximada y breves citas o extractos descriptivos no superiores a 200 caracteres con mención expresa de la fuente).
+              <strong>Extracción no sustancial (LPI Art. 133 / Directiva 96/9/CE):</strong> El robot no descarga ni replica bases de datos de forma íntegra o sustancial. Únicamente extrae metadatos indispensables para la referencia (título del puesto, empresa, ubicación aproximada y breves citas o extractos descriptivos no superiores a 280 caracteres con mención expresa de la fuente).
             </li>
             <li>
               <strong>Uso leal de signos distintivos (Ley de Marcas 17/2001, Art. 37):</strong> Los nombres comerciales y logotipos referenciales se gestionan mediante proxy interno cacheado en servidor sin exponer direcciones IP de los visitantes a terceros y con finalidad estrictamente identificativa de la vacante.
@@ -79,7 +81,7 @@ export default function BotPage() {
           <div className="mt-4 p-4 bg-[var(--bg-canvas)] border border-[var(--border-featured)] rounded-lg space-y-2">
             <h3 className="font-medium text-[var(--text-primary)] text-[14px]">Opción B: Solicitud formal de exclusión por correo</h3>
             <p className="text-[14px] text-[var(--text-secondary)]">
-              Escríbenos a <a href="mailto:bot@portalempleoit.com" className="font-medium text-[var(--accent-primary)] underline">bot@portalempleoit.com</a> o <a href="mailto:contacto@portalempleoit.com" className="font-medium text-[var(--accent-primary)] underline">contacto@portalempleoit.com</a> indicando tu dominio corporativo. Tramitaremos la exclusión de tu sitio de la lista de rastreo y la desindexación de cualquier oferta agregada en un plazo máximo de <strong>48 horas laborables</strong>, conforme a los Arts. 16 y 17 del Reglamento Europeo de Servicios Digitales (DSA, UE 2022/2065).
+              Escríbenos a <a href={`mailto:${LEGAL_CONFIG.email}`} className="font-medium text-[var(--accent-primary)] underline">{LEGAL_CONFIG.email}</a> indicando tu dominio corporativo. Tramitaremos la exclusión de tu sitio de la lista de rastreo y la desindexación de cualquier oferta agregada en un plazo máximo de <strong>48 horas laborables</strong>, conforme a los Arts. 16 y 17 del Reglamento Europeo de Servicios Digitales (DSA, UE 2022/2065).
             </p>
           </div>
         </section>

@@ -11,123 +11,31 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from db_helper import get_db_connection
+from logic.classifier import (
+    CITY_PATTERNS,
+    COMPILED_TECHS,
+    TECH_PATTERNS,
+    extract_skills,
+    infer_seniority,
+    normalize_city,
+)
 from logic.slug import slugify
 
 load_dotenv()
-
-TECH_PATTERNS = {
-    "react": r"\breact(?:\.js|js)?\b",
-    "angular": r"\bangular\b",
-    "vue": r"\bvue(?:\.js|js)?\b",
-    "node": r"\bnode(?:\.js|js)?\b",
-    "python": r"\bpython\b",
-    "java": r"\bjava\b",
-    "php": r"\bphp\b",
-    "csharp": r"(?:\bc#|c-sharp|csharp|\.net)\b",
-    "ruby": r"\bruby\b",
-    "go": r"\b(?:golang|go\s+developer|go\s+engineer)\b",
-    "javascript": r"\bjavascript\b",
-    "typescript": r"\btypescript\b",
-    "aws": r"\baws\b",
-    "docker": r"\bdocker\b",
-    "kubernetes": r"\b(?:kubernetes|k8s)\b",
-    "nextjs": r"\bnext(?:\.js|js)\b",
-    "flutter": r"\bflutter\b",
-    "kotlin": r"\bkotlin\b",
-    "swift": r"\bswift\b",
-    "sql": r"\bsql\b",
-    "salesforce": r"\bsalesforce\b",
-    "cybersecurity": r"\b(?:cybersecurity|ciberseguridad|pentesting|soc)\b",
-    "rust": r"\brust\b",
-    "scala": r"\bscala\b",
-    "elixir": r"\belixir\b",
-    "terraform": r"\bterraform\b",
-    "graphql": r"\bgraphql\b",
-    "redis": r"\bredis\b",
-    "mongodb": r"\bmongodb\b",
-    "django": r"\bdjango\b",
-    "fastapi": r"\bfastapi\b",
-    "spring-boot": r"\bspring\s*boot\b",
-    "laravel": r"\blaravel\b",
-    "spark": r"\bspark\b",
-    "kafka": r"\bkafka\b",
-    "linux": r"\blinux\b",
-    "azure": r"\bazure\b",
-    "gcp": r"\b(?:gcp|google\s+cloud)\b",
-    "jenkins": r"\bjenkins\b",
-    "ansible": r"\bansible\b",
-    "devops": r"\b(?:devops|site\s+reliability|sre)\b",
-    "fullstack": r"\b(?:fullstack|full\s*stack|full-stack)\b",
-    "qa-engineer": r"\b(?:qa|tester|test\s+engineer|calidad)\b",
-    "data-analyst": r"\b(?:data\s+analyst|analista\s+de\s+datos)\b",
-    "product-manager": r"\bproduct\s+manager\b",
-    "scrum-master": r"\bscrum\s+master\b",
-    "ux-designer": r"\b(?:ux\s+designer|dise[ñn]ador\s+ux)\b",
-}
-
-COMPILED_TECHS = {k: re.compile(v, re.IGNORECASE) for k, v in TECH_PATTERNS.items()}
-
-CITY_PATTERNS = [
-    ("madrid", re.compile(r"\bmadrid\b", re.IGNORECASE)),
-    ("barcelona", re.compile(r"\b(?:barcelona|bcn)\b", re.IGNORECASE)),
-    ("valencia", re.compile(r"\bvalencia\b", re.IGNORECASE)),
-    ("malaga", re.compile(r"\bm[aá]laga\b", re.IGNORECASE)),
-    ("sevilla", re.compile(r"\bsevilla\b", re.IGNORECASE)),
-    ("bilbao", re.compile(r"\b(?:bilbao|bizkaia|vizcaya)\b", re.IGNORECASE)),
-    ("zaragoza", re.compile(r"\bzaragoza\b", re.IGNORECASE)),
-    ("alicante", re.compile(r"\balicante\b", re.IGNORECASE)),
-    ("murcia", re.compile(r"\bmurcia\b", re.IGNORECASE)),
-    ("vigo", re.compile(r"\bvigo\b", re.IGNORECASE)),
-    ("coruna", re.compile(r"\bcoru[nñ]a\b", re.IGNORECASE)),
-    ("granada", re.compile(r"\bgranada\b", re.IGNORECASE)),
-    ("san-sebastian", re.compile(r"\b(?:san\s+sebasti[aá]n|donostia)\b", re.IGNORECASE)),
-    ("pamplona", re.compile(r"\bpamplona\b", re.IGNORECASE)),
-    ("valladolid", re.compile(r"\bvalladolid\b", re.IGNORECASE)),
-    ("santander", re.compile(r"\bsantander\b", re.IGNORECASE)),
-    ("palma", re.compile(r"\b(?:palma|mallorca)\b", re.IGNORECASE)),
-    ("las-palmas", re.compile(r"\blas\s+palmas\b", re.IGNORECASE)),
-    ("oviedo", re.compile(r"\boviedo\b", re.IGNORECASE)),
-    ("gijon", re.compile(r"\bgij[oó]n\b", re.IGNORECASE)),
-    ("remoto", re.compile(r"\b(?:remoto|teletrabajo|remote|worldwide)\b", re.IGNORECASE)),
-]
 
 FX_TO_EUR = {"EUR": 1.0, "USD": 0.92, "GBP": 1.17}
 
 
 def detect_techs(title: str, category: str | None, snippet: str | None) -> list[str]:
-    text = f"{title or ''} {snippet or ''}"
-    found = [slug for slug, rx in COMPILED_TECHS.items() if rx.search(text)]
-    if category == "Backend":
-        found.append("backend")
-    elif category == "Frontend":
-        found.append("frontend")
-    elif category in ("Data & AI", "Data"):
-        found.append("data")
-    elif category in ("Cloud & DevOps", "Cloud"):
-        found.append("cloud")
-    elif category == "Mobile":
-        found.append("mobile")
-    return list(dict.fromkeys(found))
+    return extract_skills(title, snippet or "", category=category)
 
 
 def detect_city(location: str | None) -> str | None:
-    if not location:
-        return None
-    for city_slug, rx in CITY_PATTERNS:
-        if rx.search(location):
-            return city_slug
-    return None
+    return normalize_city(location)
 
 
 def detect_seniority(title: str, snippet: str | None) -> str:
-    t = f"{title or ''} {(snippet or '')[:200]}".lower()
-    if any(k in t for k in ("lead", "principal", "staff", "architect", "arquitecto")):
-        return "lead"
-    if any(k in t for k in ("senior", " sr ", "sr.")):
-        return "senior"
-    if any(k in t for k in ("junior", " jr ", "jr.", "trainee", "becario", "prácticas", "practicas", "sin experiencia")):
-        return "junior"
-    return "mid"
+    return infer_seniority(title, snippet or "")
 
 
 def detect_work_mode(title: str, location: str | None, snippet: str | None, current_mode: str | None) -> str:
@@ -378,6 +286,12 @@ def build_metrics():
     cur.close()
     conn.close()
     print(f"✅ [SEO Metrics] Actualizados {len(upsert_rows)} segmentos en seo_category_metrics.")
+    try:
+        from logic.revalidate import trigger_revalidate
+
+        trigger_revalidate(tags=["seo-metrics"])
+    except Exception:
+        pass
 
 
 if __name__ == "__main__":

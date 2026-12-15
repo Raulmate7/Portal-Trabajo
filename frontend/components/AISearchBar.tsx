@@ -2,6 +2,7 @@
 
 import { useState, useTransition, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { parseSearchIntent } from '@/lib/searchIntent';
 
 export default function AISearchBar() {
   const [query, setQuery] = useState('');
@@ -41,87 +42,7 @@ export default function AISearchBar() {
     setIsFocused(false);
 
     startTransition(() => {
-      const qLower = q.toLowerCase();
-
-      // BUG-039 & CAT-026: Tabla declarativa ordenada por especificidad con soporte para C#, .NET, C++, Go y QA
-      const TECH_PATTERNS: Array<{ slug: string; regex: RegExp }> = [
-        { slug: 'csharp', regex: /(?:^|\s)c#(?=\s|$)|\.net\b/i },
-        { slug: 'cpp', regex: /(?:^|\s)c\+\+(?=\s|$)/i },
-        { slug: 'typescript', regex: /\btypescript\b/i },
-        { slug: 'javascript', regex: /\bjavascript\b|\bjs\b/i },
-        { slug: 'kubernetes', regex: /\bkubernetes\b|\bk8s\b/i },
-        { slug: 'terraform', regex: /\bterraform\b/i },
-        { slug: 'nextjs', regex: /\bnext(?:\.?js)?\b/i },
-        { slug: 'python', regex: /\bpython\b/i },
-        { slug: 'devops', regex: /\bdevops\b|\bsre\b/i },
-        { slug: 'angular', regex: /\bangular\b/i },
-        { slug: 'react', regex: /\breact(?:\.?js)?\b/i },
-        { slug: 'node', regex: /\bnode(?:\.?js)?\b/i },
-        { slug: 'java', regex: /\bjava\b/i },
-        { slug: 'aws', regex: /\baws\b/i },
-        { slug: 'gcp', regex: /\bgcp\b|\bgoogle cloud\b/i },
-        { slug: 'docker', regex: /\bdocker\b/i },
-        { slug: 'vue', regex: /\bvue(?:\.?js)?\b/i },
-        { slug: 'go', regex: /\bgolang\b|\bgo\b/i },
-        { slug: 'rust', regex: /\brust\b/i },
-        { slug: 'php', regex: /\bphp\b/i },
-        { slug: 'ruby', regex: /\bruby\b/i },
-        { slug: 'kotlin', regex: /\bkotlin\b/i },
-        { slug: 'swift', regex: /\bswift\b/i },
-        { slug: 'graphql', regex: /\bgraphql\b/i },
-        { slug: 'qa-engineer', regex: /\bqa\b|\btesting\b/i },
-        { slug: 'sql', regex: /\bsql\b/i },
-      ];
-
-      const CITY_PATTERNS: Array<{ slug: string; regex: RegExp }> = [
-        { slug: 'madrid', regex: /\bmadrid\b/i },
-        { slug: 'barcelona', regex: /\bbarcelona\b/i },
-        { slug: 'valencia', regex: /\bvalencia\b/i },
-        { slug: 'sevilla', regex: /\bsevilla\b/i },
-        { slug: 'bilbao', regex: /\bbilbao\b/i },
-        { slug: 'malaga', regex: /\bm[aá]laga\b/i },
-        { slug: 'zaragoza', regex: /\bzaragoza\b/i },
-        { slug: 'alicante', regex: /\balicante\b/i },
-        { slug: 'murcia', regex: /\bmurcia\b/i },
-        { slug: 'valladolid', regex: /\bvalladolid\b/i },
-        { slug: 'granada', regex: /\bgranada\b/i },
-        { slug: 'remoto', regex: /\bremoto\b|\bteletrabajo\b|\bremote\b/i },
-      ];
-
-      const techMatch = TECH_PATTERNS.find((t) => t.regex.test(qLower));
-      const cityMatch = CITY_PATTERNS.find((c) => c.regex.test(qLower));
-      const tech = techMatch?.slug || '';
-      const city = cityMatch?.slug || '';
-
-      let salary = '';
-      if (/\b(50k|50\.000)\b/i.test(qLower)) salary = 'salario-mas-de-50k';
-      else if (/\b(40k|40\.000)\b/i.test(qLower)) salary = 'salario-mas-de-40k';
-      else if (/\b(30k|30\.000)\b/i.test(qLower)) salary = 'salario-mas-de-30k';
-
-      // Verificar si quedan términos libres no cubiertos por la taxonomía programática -> fallback a búsqueda paramétrica /?q=...
-      let residual = qLower;
-      if (techMatch) residual = residual.replace(techMatch.regex, ' ');
-      if (cityMatch) residual = residual.replace(cityMatch.regex, ' ');
-      residual = residual
-        .replace(/c#|c\+\+|\.net/gi, ' ')
-        .replace(/\b(50k|50\.000|40k|40\.000|30k|30\.000)\b/gi, ' ')
-        .replace(/\b(en|de|con|mas|más|salario|trabajo|empleo|ofertas|desarrollador|developer|programador)\b/gi, ' ')
-        .replace(/[^a-z0-9áéíóúüñ]+/gi, ' ')
-        .trim();
-
-      let targetPath = `/?q=${encodeURIComponent(q)}`;
-      if (!residual && tech) {
-        const parts = [tech];
-        if (salary) parts.push(salary);
-        if (city) {
-          parts.push(city === 'remoto' ? 'remoto' : `en-${city}`);
-        }
-        targetPath = `/trabajos/${parts.join('-')}`;
-      } else if (!residual && city) {
-        targetPath = city === 'remoto' ? '/trabajo-remoto' : `/trabajo-${city}`;
-      }
-
-      router.push(targetPath);
+      router.push(parseSearchIntent(q).targetPath);
     });
   };
 
@@ -145,9 +66,19 @@ export default function AISearchBar() {
         <input
           id="ai-search-bar-input"
           type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={isFocused && recentSearches.length > 0}
+          aria-controls="ai-recent-searches-listbox"
+          enterKeyHint="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => setIsFocused(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setIsFocused(false);
+            }
+          }}
           placeholder="Ej. React en Madrid con más de 40k"
           aria-label="Buscar empleo por tecnología, ciudad o salario"
           className="w-full min-h-[44px] px-2 py-2 text-[16px] text-[var(--text-primary)] focus:outline-none bg-transparent placeholder:text-[var(--text-muted)]"
@@ -177,9 +108,9 @@ export default function AISearchBar() {
               Borrar
             </button>
           </div>
-          <ul className="py-1">
+          <ul id="ai-recent-searches-listbox" role="listbox" aria-label="Búsquedas recientes" className="py-1">
             {recentSearches.map((s, idx) => (
-              <li key={idx}>
+              <li key={idx} role="option" aria-selected={false}>
                 <button
                   type="button"
                   className="w-full text-left px-4 min-h-[44px] hover:bg-[var(--bg-subtle)] text-[14px] text-[var(--text-primary)] flex items-center gap-2.5 cursor-pointer"

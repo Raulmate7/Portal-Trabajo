@@ -1,6 +1,7 @@
 import pool from '@/lib/db';
 import { slugify } from '@/lib/slug';
 import { BASE_URL, buildUrlSetXml, xmlResponse } from '@/lib/sitemaps';
+import { ACTIVE_MODERATED_JOB_SQL, EXCLUDED_ANONYMOUS_COMPANIES_SQL } from '@/lib/jobFiltersSql';
 
 export const revalidate = 7200;
 
@@ -17,30 +18,34 @@ export async function GET() {
   const client = await pool.connect();
   try {
     const res = await client.query(`
-      SELECT company, category, MAX(COALESCE(updated_at, created_at)) AS last_mod
+      SELECT company, category, COUNT(*) AS cnt, MAX(COALESCE(updated_at, created_at)) AS last_mod
       FROM jobs
-      WHERE is_active = TRUE
-        AND company IS NOT NULL
-        AND company != 'Desconocida'
-        AND company != ''
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
+        AND ${EXCLUDED_ANONYMOUS_COMPANIES_SQL}
       GROUP BY company, category
-      ORDER BY last_mod DESC
+      ORDER BY cnt DESC, last_mod DESC
       LIMIT 8000
     `);
 
-    const companyMap = new Map<string, Date>();
+    const companyMap = new Map<string, { date: Date; totalCount: number }>();
     const entries: any[] = [];
 
     for (const row of res.rows || []) {
       const cSlug = slugify(row.company);
-      if (!cSlug) continue;
+      if (!cSlug || cSlug.length < 2) continue;
       const modDate = new Date(row.last_mod);
+      const cnt = Number(row.cnt || 0);
       const prev = companyMap.get(cSlug);
-      if (!prev || modDate > prev) {
-        companyMap.set(cSlug, modDate);
+      if (!prev) {
+        companyMap.set(cSlug, { date: modDate, totalCount: cnt });
+      } else {
+        companyMap.set(cSlug, {
+          date: modDate > prev.date ? modDate : prev.date,
+          totalCount: prev.totalCount + cnt,
+        });
       }
       const catSlug = row.category ? CATEGORY_SLUG_MAP[row.category] : null;
-      if (catSlug) {
+      if (catSlug && cnt >= 3) {
         entries.push({
           url: `${BASE_URL}/empresas/${cSlug}/${catSlug}`,
           lastModified: modDate,
@@ -50,12 +55,14 @@ export async function GET() {
       }
     }
 
-    const companyEntries = Array.from(companyMap.entries()).map(([cSlug, modDate]) => ({
-      url: `${BASE_URL}/empresas/${cSlug}`,
-      lastModified: modDate,
-      changeFrequency: 'weekly' as const,
-      priority: 0.65,
-    }));
+    const companyEntries = Array.from(companyMap.entries())
+      .sort((a, b) => b[1].totalCount - a[1].totalCount)
+      .map(([cSlug, info]) => ({
+        url: `${BASE_URL}/empresas/${cSlug}`,
+        lastModified: info.date,
+        changeFrequency: 'weekly' as const,
+        priority: 0.65,
+      }));
 
     return xmlResponse(buildUrlSetXml([...companyEntries, ...entries].slice(0, 10000)), 7200);
   } catch (error) {

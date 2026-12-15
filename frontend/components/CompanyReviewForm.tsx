@@ -12,6 +12,12 @@ type Props = {
 export default function CompanyReviewForm({ companySlug }: Props) {
   const [rating, setRating] = useState<number>(0);
   const [hoveredRating, setHoveredRating] = useState<number>(0);
+  const [salaryRating, setSalaryRating] = useState<number>(0);
+  const [cultureRating, setCultureRating] = useState<number>(0);
+  const [remoteRating, setRemoteRating] = useState<number>(0);
+  const [recommends, setRecommends] = useState<'yes' | 'no' | ''>('');
+  const [pros, setPros] = useState('');
+  const [cons, setCons] = useState('');
   const [reviewText, setReviewText] = useState('');
   const [role, setRole] = useState('');
   const [guidelinesAccepted, setGuidelinesAccepted] = useState(false);
@@ -41,6 +47,13 @@ export default function CompanyReviewForm({ companySlug }: Props) {
     const formData = new FormData();
     formData.append('company_slug', companySlug);
     formData.append('rating', rating.toString());
+    if (salaryRating > 0) formData.append('salary_rating', salaryRating.toString());
+    if (cultureRating > 0) formData.append('culture_rating', cultureRating.toString());
+    if (remoteRating > 0) formData.append('remote_rating', remoteRating.toString());
+    if (recommends === 'yes') formData.append('recommends', 'true');
+    if (recommends === 'no') formData.append('recommends', 'false');
+    if (pros.trim()) formData.append('pros', pros.trim());
+    if (cons.trim()) formData.append('cons', cons.trim());
     formData.append('review_text', reviewText);
     formData.append('role', role);
     formData.append('guidelines_accepted', 'true');
@@ -52,6 +65,12 @@ export default function CompanyReviewForm({ companySlug }: Props) {
       setMessage({ text: res.message, success: res.success });
       if (res.success) {
         setRating(0);
+        setSalaryRating(0);
+        setCultureRating(0);
+        setRemoteRating(0);
+        setRecommends('');
+        setPros('');
+        setCons('');
         setReviewText('');
         setRole('');
         setGuidelinesAccepted(false);
@@ -68,18 +87,18 @@ export default function CompanyReviewForm({ companySlug }: Props) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-4">
-      <h3 className="text-lg font-bold text-gray-900 mb-1 flex items-center gap-2">
+    <form onSubmit={handleSubmit} className="ledger-card p-6 space-y-4">
+      <h3 className="text-[18px] font-medium text-[var(--text-primary)] mb-1 flex items-center gap-2 m-0">
         <span>⭐</span> Deja tu Opinión / Experiencia
       </h3>
-      <p className="text-[13px] text-gray-500 mb-4">
+      <p className="text-[13px] text-[var(--text-secondary)] mb-4">
         Comparte de forma anónima tu experiencia trabajando en esta empresa o tu proceso de selección para ayudar a otros programadores.
       </p>
 
       {/* Selector de estrellas */}
       <div>
-        <label className="block text-[13px] font-bold uppercase tracking-wider text-gray-400 mb-2">
-          Puntuación *
+        <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-2">
+          Puntuación general *
         </label>
         <div className="flex items-center gap-1.5">
           {[1, 2, 3, 4, 5].map((star) => (
@@ -90,10 +109,11 @@ export default function CompanyReviewForm({ companySlug }: Props) {
               onMouseEnter={() => setHoveredRating(star)}
               onMouseLeave={() => setHoveredRating(0)}
               className="text-3xl transition-transform hover:scale-110 focus:outline-none"
+              aria-label={`${star} estrellas`}
             >
               <span
                 className={
-                  star <= (hoveredRating || rating) ? 'text-amber-500' : 'text-gray-200'
+                  star <= (hoveredRating || rating) ? 'text-amber-500' : 'text-[var(--border-strong)]'
                 }
               >
                 ★
@@ -101,7 +121,7 @@ export default function CompanyReviewForm({ companySlug }: Props) {
             </button>
           ))}
           {rating > 0 && (
-            <span className="text-sm font-semibold text-gray-600 ml-2">
+            <span className="text-[13px] font-medium text-[var(--text-secondary)] ml-2">
               {rating === 1 && 'Muy mala 😠'}
               {rating === 2 && 'Mala 🙁'}
               {rating === 3 && 'Aceptable 😐'}
@@ -110,6 +130,60 @@ export default function CompanyReviewForm({ companySlug }: Props) {
             </span>
           )}
         </div>
+      </div>
+
+      {/* Sub-valoraciones opcionales y recomendación */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {[
+          { label: 'Salario', val: salaryRating, set: setSalaryRating },
+          { label: 'Cultura técnica', val: cultureRating, set: setCultureRating },
+          { label: 'Remoto / Conciliación', val: remoteRating, set: setRemoteRating },
+        ].map((dim) => (
+          <div key={dim.label} className="p-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+            <span className="block text-[12px] font-mono text-[var(--text-muted)] mb-1">
+              {dim.label} (opc.)
+            </span>
+            <div className="flex items-center gap-1">
+              {[1, 2, 3, 4, 5].map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => dim.set(dim.val === s ? 0 : s)}
+                  className={`text-[18px] leading-none focus:outline-none ${
+                    s <= dim.val ? 'text-amber-500' : 'text-[var(--border-strong)]'
+                  }`}
+                  aria-label={`${dim.label}: ${s} de 5`}
+                >
+                  ★
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 text-[13px]">
+        <span className="font-mono text-[12px] text-[var(--text-muted)] uppercase">
+          ¿Recomendarías trabajar aquí?
+        </span>
+        {[
+          { id: 'yes' as const, label: 'Sí' },
+          { id: 'no' as const, label: 'No' },
+        ].map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => setRecommends(recommends === opt.id ? '' : opt.id)}
+            aria-pressed={recommends === opt.id}
+            className={`px-3 py-1 rounded-[var(--r-sm)] border text-[13px] font-medium transition-colors ${
+              recommends === opt.id
+                ? 'bg-[var(--accent-tint)] text-[var(--accent-primary)] border-[var(--border-accent)]'
+                : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
       </div>
 
       {/* Comentario */}
@@ -126,6 +200,37 @@ export default function CompanyReviewForm({ companySlug }: Props) {
           placeholder="¿Cómo es el ambiente laboral, los salarios, el teletrabajo o la entrevista? Sé constructivo..."
           className="w-full text-[16px] p-3.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-primary)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
         />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label htmlFor="review-pros-input" className="block font-mono text-[12px] font-medium uppercase tracking-wider text-[var(--status-emerald)] mb-1">
+            Lo mejor / Pros (opcional)
+          </label>
+          <input
+            id="review-pros-input"
+            type="text"
+            maxLength={500}
+            value={pros}
+            onChange={(e) => setPros(e.target.value)}
+            placeholder="Ej: 100% remoto, buen onboarding, stack moderno"
+            className="w-full min-h-[44px] text-[14px] px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-primary)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+          />
+        </div>
+        <div>
+          <label htmlFor="review-cons-input" className="block font-mono text-[12px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1">
+            A mejorar / Contras (opcional)
+          </label>
+          <input
+            id="review-cons-input"
+            type="text"
+            maxLength={500}
+            value={cons}
+            onChange={(e) => setCons(e.target.value)}
+            placeholder="Ej: procesos lentos, poca revisión salarial"
+            className="w-full min-h-[44px] text-[14px] px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-primary)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+          />
+        </div>
       </div>
 
       {/* Rol / Puesto */}

@@ -18,21 +18,25 @@ export default function Search({ placeholder }: { placeholder: string }) {
 
   const handleSearch = useDebouncedCallback((term: string) => {
     const params = new URLSearchParams(searchParams);
+    params.delete('page');
 
     if (term.trim()) {
-      params.set('q', term);
+      params.set('q', term.trim());
     } else {
       params.delete('q');
     }
 
-    replace(`${pathname}?${params.toString()}`);
+    const qs = params.toString();
+    replace(qs ? `${pathname}?${qs}` : pathname);
   }, 300);
 
   const handleClear = () => {
     setValue('');
     const params = new URLSearchParams(searchParams);
     params.delete('q');
-    replace(`${pathname}?${params.toString()}`);
+    params.delete('page');
+    const qs = params.toString();
+    replace(qs ? `${pathname}?${qs}` : pathname);
     inputRef.current?.focus();
   };
 

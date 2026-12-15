@@ -33,10 +33,12 @@ interface LocalNewsItem {
 async function fetchLocalNews(): Promise<LocalNewsItem[]> {
   try {
     const res = await pool.query(
-      `SELECT slug, title, excerpt, date 
-       FROM blog_posts 
-       WHERE slug LIKE 'tendencias-%' OR author = 'Sistema de Tendencias IT'
-       ORDER BY date DESC LIMIT 8`
+      `SELECT bp.slug, bp.title, bp.excerpt, bp.date 
+       FROM blog_posts bp
+       LEFT JOIN blog_tombstones bt ON bt.slug COLLATE utf8mb4_unicode_ci = bp.slug COLLATE utf8mb4_unicode_ci
+       WHERE bt.slug IS NULL
+         AND (bp.slug LIKE 'tendencias-%' OR bp.author = 'Sistema de Tendencias IT')
+       ORDER BY bp.date DESC LIMIT 8`
     );
     return res.rows.map((row: any) => ({
       slug: row.slug,
@@ -52,7 +54,7 @@ async function fetchLocalNews(): Promise<LocalNewsItem[]> {
 
 async function fetchRssFeed(url: string, sourceName: string): Promise<NewsItem[]> {
   try {
-    const res = await fetch(url, { next: { revalidate: 3600 } });
+    const res = await fetch(url, { next: { revalidate: 3600 }, signal: AbortSignal.timeout(3500) });
     if (!res.ok) throw new Error(`Fetch failed for ${url}`);
     
     const text = await res.text();

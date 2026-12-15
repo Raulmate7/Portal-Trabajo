@@ -37,11 +37,19 @@ export async function GET(request: NextRequest) {
       details: `Exportación ARSOLP ejecutada (${data.subscribers.length} suscripciones, ${data.users.length} cuentas)`,
     });
 
-    return NextResponse.json({
-      exportedAt: new Date().toISOString(),
-      subject: email,
-      data,
-    });
+    return NextResponse.json(
+      {
+        exportedAt: new Date().toISOString(),
+        subject: email,
+        data,
+      },
+      {
+        headers: {
+          'Cache-Control': 'private, no-store, max-age=0',
+          Pragma: 'no-cache',
+        },
+      }
+    );
   } finally {
     client.release();
   }
@@ -69,7 +77,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, error: 'Email inválido.' }, { status: 400 });
       }
       const clientIp = getClientIp(request);
-      await eraseGdprSubjectData(client, email, {
+      const eraseResult = await eraseGdprSubjectData(client, email, {
         ipHash: hashClientIp(clientIp),
         suppressionReason: 'gdpr_erasure',
         auditAction: 'gdpr_erasure',
@@ -79,11 +87,37 @@ export async function POST(request: NextRequest) {
         eventType: 'gdpr_erasure',
         clientIp,
         userAgent: request.headers.get('user-agent'),
-        success: true,
-        details: 'Supresión RGPD integral ejecutada',
+        success: eraseResult.ok,
+        details: eraseResult.ok
+          ? `Supresión RGPD integral ejecutada (${eraseResult.tablesProcessed.length} operaciones)`
+          : `Supresión RGPD parcial con ${eraseResult.errors.length} errores`,
       });
 
-      return NextResponse.json({ success: true, message: 'Datos suprimidos y bloqueados conforme al Art. 17 RGPD.' });
+      if (!eraseResult.ok) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Supresión RGPD completada parcialmente con errores en base de datos.',
+            tablesProcessed: eraseResult.tablesProcessed,
+            errors: eraseResult.errors,
+          },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json(
+        {
+          success: true,
+          message: 'Datos suprimidos y bloqueados conforme al Art. 17 RGPD.',
+          tablesProcessed: eraseResult.tablesProcessed,
+        },
+        {
+          headers: {
+            'Cache-Control': 'private, no-store, max-age=0',
+            Pragma: 'no-cache',
+          },
+        }
+      );
     }
 
     if (action === 'resolve_report') {
@@ -104,10 +138,17 @@ export async function POST(request: NextRequest) {
       const reviewId = repRes.rows[0]?.review_id;
       const companySlug = String(repRes.rows[0]?.company_slug || '').trim();
 
-      if (decision === 'resolved_hidden' && reviewId) {
-        await client.query('UPDATE company_reviews SET is_hidden = TRUE WHERE id = $1', [reviewId]);
+      try {
+        await client.query('START TRANSACTION');
+        if (decision === 'resolved_hidden' && reviewId) {
+          await client.query('UPDATE company_reviews SET is_hidden = TRUE WHERE id = $1', [reviewId]);
+        }
+        await client.query('UPDATE review_reports SET status = $1 WHERE id = $2', [decision, reportId]);
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw txErr;
       }
-      await client.query('UPDATE review_reports SET status = $1 WHERE id = $2', [decision, reportId]);
 
       if (companySlug) {
         revalidatePath(`/empresas/${companySlug}`);
@@ -123,7 +164,15 @@ export async function POST(request: NextRequest) {
         details: `Reporte #${reportId} resuelto (${decision})`,
       });
 
-      return NextResponse.json({ success: true, status: decision });
+      return NextResponse.json(
+        { success: true, status: decision },
+        {
+          headers: {
+            'Cache-Control': 'private, no-store, max-age=0',
+            Pragma: 'no-cache',
+          },
+        }
+      );
     }
 
     return NextResponse.json({ success: false, error: 'Acción no soportada.' }, { status: 400 });

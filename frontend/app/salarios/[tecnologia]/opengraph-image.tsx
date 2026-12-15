@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
-import { TECH_DETAILS } from '@/lib/salarios';
+import { TECH_DETAILS, getTechSalaryTitleFilter } from '@/lib/salarios';
 import { computeSalaryStatsSummary } from '@/lib/salary';
 
 export const alt = 'Radiografía Salarial IT en España';
@@ -18,6 +18,7 @@ type Props = {
 async function getStats(techSlug: string) {
   const techInfo = TECH_DETAILS[techSlug];
   const label = techInfo?.label || techSlug.toUpperCase();
+  const titleFilter = getTechSalaryTitleFilter(techSlug, label, 1);
   const client = await pool.connect();
   try {
     const res = await client.query(
@@ -25,13 +26,13 @@ async function getStats(techSlug: string) {
        FROM jobs
        WHERE is_active = TRUE
          AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
-         AND title ILIKE $1
+         AND ${titleFilter.clause}
          AND (
            (salary_min IS NOT NULL AND salary_min > 0)
            OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != '')
          )
        LIMIT 500`,
-      [`%${label}%`]
+      titleFilter.params
     );
 
     const summary = computeSalaryStatsSummary(res.rows, { minEur: 15000, maxEur: 180000 });

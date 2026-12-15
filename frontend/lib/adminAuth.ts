@@ -15,6 +15,7 @@ import {
   verifyStrictAdminSessionToken,
 } from './adminTokenPure';
 import { readCookieWithLegacyFallback } from './cookieNames';
+import { cacheGetJson, cacheSetJson, execLocalRedisCommands } from './redis';
 
 // Registro en memoria de sesiones revocadas (token o JTI -> timestamp de expiración)
 const revokedSessions = new Map<string, number>();
@@ -34,9 +35,17 @@ function cleanupRevoked() {
   }
 }
 
-// ADM-012: Tablas creadas por backend/consolidate_production_schema.py; sin DDL en caliente en runtime web.
+// ADM-012 / M10-003: Tablas creadas por consolidate_production_schema.py; estado cacheado en Redis 60s.
+const REDIS_SEC_STATE_KEY = 'admin:sec_state';
+
 async function loadSecurityState(): Promise<{ version: number; revokeBefore: number }> {
   try {
+    const cached = await cacheGetJson<{ version: number; revokeBefore: number }>(REDIS_SEC_STATE_KEY);
+    if (cached && typeof cached.version === 'number') {
+      currentSessionVersion = Math.max(currentSessionVersion, cached.version);
+      globalRevokeBefore = Math.max(globalRevokeBefore, Number(cached.revokeBefore) || 0);
+      return { version: currentSessionVersion, revokeBefore: globalRevokeBefore };
+    }
     const res = await pool.query(
       'SELECT session_version, global_revoke_before FROM admin_security_state WHERE id = 1 LIMIT 1'
     );
@@ -45,6 +54,7 @@ async function loadSecurityState(): Promise<{ version: number; revokeBefore: num
       const rev = Number(res.rows[0].global_revoke_before) || 0;
       currentSessionVersion = Math.max(currentSessionVersion, ver);
       globalRevokeBefore = Math.max(globalRevokeBefore, rev);
+      await cacheSetJson(REDIS_SEC_STATE_KEY, { version: ver, revokeBefore: rev }, 60);
     }
   } catch {
     // Usar estado en memoria si la BD no responde
@@ -98,6 +108,7 @@ export async function revokeAdminSessionAsync(token: string | undefined | null):
   const expiresAt = (isNaN(timestamp) ? Date.now() : timestamp) + (8 * 60 * 60 * 1000);
 
   try {
+    await cacheSetJson(`admin:revoked_jti:${jti.slice(0, 64)}`, true, 8 * 60 * 60);
     await pool.query(
       'INSERT IGNORE INTO revoked_admin_sessions (jti, expires_at) VALUES ($1, $2)',
       [jti.slice(0, 64), expiresAt]
@@ -123,6 +134,10 @@ export async function revokeAllAdminSessionsAsync(): Promise<void> {
       [globalRevokeBefore]
     );
     await pool.query('UPDATE admin_trusted_devices SET revoked = TRUE WHERE revoked = FALSE');
+    const redisUrl = (process.env.REDIS_URL || '').trim();
+    if (redisUrl) {
+      await execLocalRedisCommands(redisUrl, [['DEL', REDIS_SEC_STATE_KEY]]).catch(() => {});
+    }
   } catch {
     // ignore
   }
@@ -176,11 +191,16 @@ export async function verifyAdminSessionTokenAsync(token: string | undefined | n
   const jti = parts.length === 4 ? parts[2] : null;
   if (!jti) return false;
   try {
+    const revCached = await cacheGetJson<boolean>(`admin:revoked_jti:${jti.slice(0, 64)}`);
+    if (revCached === true) {
+      return false;
+    }
     const res = await pool.query(
       'SELECT 1 FROM revoked_admin_sessions WHERE jti = $1 LIMIT 1',
       [jti]
     );
     if (res.rows && res.rows.length > 0) {
+      await cacheSetJson(`admin:revoked_jti:${jti.slice(0, 64)}`, true, 8 * 60 * 60);
       return false;
     }
   } catch {
@@ -232,6 +252,10 @@ export async function revokeAdminTrustedDeviceAsync(token: string | undefined | 
     await pool.query('UPDATE admin_trusted_devices SET revoked = TRUE WHERE device_id = $1', [
       parsed.deviceId,
     ]);
+    const redisUrl = (process.env.REDIS_URL || '').trim();
+    if (redisUrl) {
+      await execLocalRedisCommands(redisUrl, [['DEL', `admin:trusted:${parsed.deviceId}`]]).catch(() => {});
+    }
   } catch {}
 }
 
@@ -255,15 +279,23 @@ export async function verifyAdminTrustedDeviceTokenAsync(
 
     const parsed = parseTrustedDeviceToken(token);
     if (!parsed) return false;
-    const res = await pool.query(
-      'SELECT revoked, expires_at, user_agent_hash FROM admin_trusted_devices WHERE device_id = $1 LIMIT 1',
-      [parsed.deviceId]
-    );
-    if (!res.rows || res.rows.length === 0) {
-      return false;
+
+    const cacheKey = `admin:trusted:${parsed.deviceId}`;
+    let row = await cacheGetJson<{ revoked: boolean | number; expires_at: number; user_agent_hash: string | null }>(cacheKey);
+    if (!row) {
+      const res = await pool.query(
+        'SELECT revoked, expires_at, user_agent_hash FROM admin_trusted_devices WHERE device_id = $1 LIMIT 1',
+        [parsed.deviceId]
+      );
+      if (!res.rows || res.rows.length === 0) {
+        return false;
+      }
+      row = res.rows[0];
+      if (row) {
+        await cacheSetJson(cacheKey, row, 120);
+      }
     }
-    const row = res.rows[0];
-    if (row.revoked === true || row.revoked === 1 || Number(row.expires_at) < Date.now()) {
+    if (!row || row.revoked === true || row.revoked === 1 || Number(row.expires_at) < Date.now()) {
       return false;
     }
 
@@ -282,11 +314,25 @@ export async function verifyAdminTrustedDeviceTokenAsync(
       }
     }
 
-    await pool
-      .query('UPDATE admin_trusted_devices SET last_used_at = NOW() WHERE device_id = $1', [
-        parsed.deviceId,
-      ])
-      .catch(() => {});
+    const redisUrl = (process.env.REDIS_URL || '').trim();
+    let shouldTouch = true;
+    if (redisUrl) {
+      try {
+        const [setRes] = await execLocalRedisCommands(redisUrl, [
+          ['SET', `admin:trusted_touch:${parsed.deviceId}`, '1', 'EX', '3600', 'NX'],
+        ]);
+        shouldTouch = setRes === 'OK';
+      } catch {
+        shouldTouch = true;
+      }
+    }
+    if (shouldTouch) {
+      await pool
+        .query('UPDATE admin_trusted_devices SET last_used_at = NOW() WHERE device_id = $1', [
+          parsed.deviceId,
+        ])
+        .catch(() => {});
+    }
     return true;
   } catch {
     return false;
@@ -326,4 +372,94 @@ export async function hasAdminShortcutAccessAsync(params: {
     return true;
   }
   return false;
+}
+
+export interface AdminTrustedDeviceRecord {
+  deviceId: string;
+  devicePrefix: string;
+  userAgentHashPrefix: string | null;
+  issuedAt: number;
+  expiresAt: number;
+  revoked: boolean;
+  lastUsedAt: string | null;
+}
+
+export interface AdminAuditLogRecord {
+  id: number;
+  eventType: string;
+  userAgent: string | null;
+  success: boolean;
+  details: string | null;
+  createdAt: string;
+}
+
+export async function listAdminTrustedDevicesAndAuditAsync(): Promise<{
+  devices: AdminTrustedDeviceRecord[];
+  auditLogs: AdminAuditLogRecord[];
+}> {
+  const client = await pool.connect();
+  try {
+    const [devRes, auditRes] = await Promise.all([
+      client.query(
+        `SELECT device_id, user_agent_hash, issued_at, expires_at, revoked, last_used_at
+         FROM admin_trusted_devices
+         WHERE revoked = FALSE AND expires_at > $1
+         ORDER BY COALESCE(last_used_at, created_at) DESC
+         LIMIT 25`,
+        [Date.now()]
+      ),
+      client.query(
+        `SELECT id, event_type, user_agent, success, details, created_at
+         FROM admin_audit_logs
+         ORDER BY created_at DESC
+         LIMIT 15`
+      ),
+    ]);
+
+    const devices: AdminTrustedDeviceRecord[] = (devRes.rows || []).map((r: any) => {
+      const fullId = String(r.device_id || '');
+      return {
+        deviceId: fullId,
+        devicePrefix: fullId.length > 10 ? `${fullId.slice(0, 6)}…${fullId.slice(-4)}` : fullId,
+        userAgentHashPrefix: r.user_agent_hash ? String(r.user_agent_hash).slice(0, 12) : null,
+        issuedAt: Number(r.issued_at || 0),
+        expiresAt: Number(r.expires_at || 0),
+        revoked: Boolean(r.revoked),
+        lastUsedAt: r.last_used_at ? new Date(r.last_used_at).toISOString() : null,
+      };
+    });
+
+    const auditLogs: AdminAuditLogRecord[] = (auditRes.rows || []).map((r: any) => ({
+      id: Number(r.id),
+      eventType: String(r.event_type || ''),
+      userAgent: r.user_agent ? String(r.user_agent).slice(0, 140) : null,
+      success: Boolean(r.success),
+      details: r.details ? String(r.details).slice(0, 220) : null,
+      createdAt: r.created_at ? new Date(r.created_at).toISOString() : '',
+    }));
+
+    return { devices, auditLogs };
+  } catch {
+    return { devices: [], auditLogs: [] };
+  } finally {
+    client.release();
+  }
+}
+
+export async function revokeAdminTrustedDeviceByIdAsync(deviceId: string): Promise<boolean> {
+  const cleanId = deviceId.trim();
+  if (!/^[a-fA-F0-9_-]{6,64}$/.test(cleanId)) return false;
+  try {
+    const res = await pool.query(
+      'UPDATE admin_trusted_devices SET revoked = TRUE WHERE device_id = $1',
+      [cleanId]
+    );
+    const redisUrl = (process.env.REDIS_URL || '').trim();
+    if (redisUrl) {
+      await execLocalRedisCommands(redisUrl, [['DEL', `admin:trusted:${cleanId}`]]).catch(() => {});
+    }
+    return Number(res.rowCount || 0) > 0;
+  } catch {
+    return false;
+  }
 }

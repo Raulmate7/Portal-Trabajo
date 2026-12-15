@@ -1,15 +1,25 @@
 import { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
-import { getPostBySlug, getBlogPosts, getBlogTombstone } from '@/lib/blog';
+import {
+  getPostBySlug,
+  getBlogPosts,
+  getBlogTombstone,
+  extractFaqsFromContent,
+  detectPostTechnology,
+  getRelatedJobsByPost,
+} from '@/lib/blog';
 import ContentMetricsTracker from '@/components/ContentMetricsTracker';
 import AdBanner from '@/components/AdBanner';
 import SubscribeForm from '@/components/SubscribeForm';
 import PushSubscribe from '@/components/PushSubscribe';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import AuthorBox from '@/components/AuthorBox';
+import ReadingProgressBar from '@/components/ReadingProgressBar';
 import { Markdown } from '@/lib/markdown';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { getJobSlug, slugify } from '@/lib/slug';
+import { PSEO_ROLES } from '@/lib/pseoMatrix';
 
 export const revalidate = 3600; // Cache de 1 hora (ISR)
 
@@ -81,48 +91,6 @@ export async function generateStaticParams() {
     }));
 }
 
-function extractFaqsFromContent(content: string): any {
-  const headingRegex = /\n(?:##|###)\s+([^\n]+\?)/g;
-  const faqs = [];
-  let match;
-  
-  while ((match = headingRegex.exec(content)) !== null) {
-    const question = match[1].trim();
-    const startIndex = match.index + match[0].length;
-    const nextHeadingMatch = content.slice(startIndex).match(/\n(?:##|###)\s+/);
-    const endPosition = nextHeadingMatch && nextHeadingMatch.index !== undefined
-      ? startIndex + nextHeadingMatch.index
-      : content.length;
-      
-    const answerMarkdown = content.substring(startIndex, endPosition).trim();
-    const rawClean = answerMarkdown
-      .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1')
-      .replace(/(\*\*|__|~~|`|^#{1,6}\s*)/gm, '')
-      .replace(/\n+/g, ' ')
-      .trim();
-    const cleanAnswer = rawClean.length > 300
-      ? rawClean.slice(0, 300).replace(/\s+\S*$/, '') + '...'
-      : rawClean;
-      
-    faqs.push({
-      '@type': 'Question',
-      'name': question,
-      'acceptedAnswer': {
-        '@type': 'Answer',
-        'text': cleanAnswer
-      }
-    });
-  }
-
-  if (faqs.length === 0) return null;
-
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    'mainEntity': faqs
-  };
-}
-
 export default async function NewsDetailPage({ params }: Props) {
   const resolvedParams = await params;
   const post = await getPostBySlug(resolvedParams.slug);
@@ -134,6 +102,13 @@ export default async function NewsDetailPage({ params }: Props) {
     }
     notFound();
   }
+
+  const relatedJobs = await getRelatedJobsByPost(resolvedParams.slug, post.title, post.content);
+  const detectedTech = detectPostTechnology(resolvedParams.slug, post.title, post.content);
+  const roleInfo = detectedTech !== 'general' ? PSEO_ROLES[detectedTech] : undefined;
+  const ctaSlug = roleInfo ? detectedTech : 'informatica-tecnologia';
+  const salaryHref = roleInfo ? `/salarios/${ctaSlug}` : '/salarios';
+  const isOrgAuthor = /sistema|equipo|redacci[oó]n|podcast|editorial/i.test(post.author || '');
 
   // Dividir el contenido del post en el primer encabezado H2 para insertar publicidad contextual en medio del artículo
   let intro = post.content;
@@ -155,21 +130,16 @@ export default async function NewsDetailPage({ params }: Props) {
     }
   }
 
-  // Extraer encabezados H2 para la tabla de contenidos (TOC)
+  // Extraer encabezados H2 para la tabla de contenidos (TOC) sincronizados con slugify
   const headings: { id: string; text: string }[] = [];
-  const h2Regex = /\n##\s+([^\n]+)/g;
+  const h2Regex = /^##\s+([^\n]+)/gm;
   let matchH2;
   while ((matchH2 = h2Regex.exec(post.content)) !== null) {
     const text = matchH2[1].trim();
-    const id = text
-      .toLowerCase()
-      .trim()
-      .replace(/\s+/g, '-')
-      .replace(/[^\w\-]+/g, '')
-      .replace(/\-\-+/g, '-')
-      .replace(/^-+/, '')
-      .replace(/-+$/, '');
-    headings.push({ id, text });
+    const id = slugify(text.replace(/<[^>]*>?/gm, ''));
+    if (id && text) {
+      headings.push({ id, text });
+    }
   }
 
   const jsonLd = {
@@ -177,14 +147,16 @@ export default async function NewsDetailPage({ params }: Props) {
     '@type': 'NewsArticle',
     headline: post.title,
     description: post.excerpt,
+    wordCount: post.content.trim().split(/\s+/).filter(Boolean).length,
+    inLanguage: 'es-ES',
     image: [
       `${BASE_URL}/noticias/${resolvedParams.slug}/opengraph-image`
     ],
     datePublished: new Date(post.date).toISOString(),
-    dateModified: post.updatedAt ? new Date(post.updatedAt).toISOString() : new Date().toISOString(),
+    dateModified: post.updatedAt ? new Date(post.updatedAt).toISOString() : new Date(post.date).toISOString(),
     author: {
-      '@type': /sistema|equipo|redacci[oó]n|podcast|editorial/i.test(post.author || '') ? 'Organization' : 'Person',
-      name: post.author,
+      '@type': isOrgAuthor ? 'Organization' : 'Person',
+      name: post.author || 'Equipo Portal Trabajo IT',
       url: `${BASE_URL}/sobre-nosotros`
     },
     publisher: {
@@ -197,10 +169,25 @@ export default async function NewsDetailPage({ params }: Props) {
     }
   };
 
-  const faqPageSchema = extractFaqsFromContent(post.content);
+  const extractedFaqs = extractFaqsFromContent(post.content);
+  const faqPageSchema = extractedFaqs.length > 0
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: extractedFaqs.map((item) => ({
+          '@type': 'Question',
+          name: item.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: item.answer,
+          },
+        })),
+      }
+    : null;
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] py-8 md:py-10">
+      <ReadingProgressBar />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(jsonLd) }} />
       {faqPageSchema && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqPageSchema) }} />
@@ -285,6 +272,54 @@ export default async function NewsDetailPage({ params }: Props) {
                 )}
               </div>
 
+              {/* CTA contextual a empleos y salarios del stack */}
+              <div className="my-8 p-5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <span className="font-mono text-[12px] uppercase tracking-wider text-[var(--accent-primary)] block mb-1">
+                    Mercado Laboral en Tiempo Real
+                  </span>
+                  <p className="text-[15px] font-medium text-[var(--text-primary)] m-0">
+                    {roleInfo
+                      ? `Explora vacantes activas y bandas salariales de ${roleInfo.label} en España`
+                      : 'Explora vacantes IT activas y compara bandas salariales P25–P75'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2.5 shrink-0">
+                  <Link href={`/trabajos/${ctaSlug}`} className="btn-primary min-h-[44px] inline-flex items-center px-4 text-[13px]">
+                    Ver Ofertas {roleInfo?.label || 'IT'} →
+                  </Link>
+                  <Link href={salaryHref} className="min-h-[44px] inline-flex items-center px-4 text-[13px] font-medium rounded-[var(--r-md)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition-colors">
+                    Salarios {roleInfo?.label || 'IT'} →
+                  </Link>
+                </div>
+              </div>
+
+              {relatedJobs.length > 0 && (
+                <div className="my-8 pt-6 border-t border-[var(--border-subtle)]">
+                  <h3 className="text-lg font-medium text-[var(--text-primary)] mb-4">
+                    {roleInfo ? `Últimas ofertas de ${roleInfo.label}` : 'Ofertas IT destacadas'}
+                  </h3>
+                  <div className="space-y-3">
+                    {relatedJobs.map((job: any) => {
+                      const jobSlug = getJobSlug(job);
+                      return (
+                        <div key={job.id} className="p-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition-colors flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+                          <div>
+                            <Link href={`/job/${jobSlug}`} className="font-medium text-[15px] text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline">
+                              {job.title}
+                            </Link>
+                            <div className="text-[13px] text-[var(--text-secondary)] mt-1">{job.company} · {job.location}</div>
+                          </div>
+                          <Link href={`/job/${jobSlug}`} className="btn-primary min-h-[44px] inline-flex items-center justify-center text-[13px] px-4 shrink-0">
+                            Ver Oferta →
+                          </Link>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Banner al final */}
               <div className="my-8 border-t border-b border-[var(--border-subtle)] py-6">
                 <AdBanner variant="multiplex" />
@@ -297,6 +332,7 @@ export default async function NewsDetailPage({ params }: Props) {
                 updatedAt={post.updatedAt}
                 slug={resolvedParams.slug}
                 readingTimeMinutes={Math.max(1, Math.ceil(post.content.split(/\s+/).length / 220))}
+                emitSchema={!isOrgAuthor}
               />
             </article>
           </div>

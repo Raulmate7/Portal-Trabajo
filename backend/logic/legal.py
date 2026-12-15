@@ -1,6 +1,21 @@
 """Configuración legal centralizada para pies de correo (LSSI-CE Art. 10 y RGPD)."""
 
+import hashlib
+import hmac
 import os
+import re
+import urllib.parse
+
+
+def generate_unsubscribe_link(email: str, base_url: str | None = None) -> str:
+    """Genera enlace de cancelación de suscripción firmado con HMAC-SHA256 (M07-035)."""
+    resolved_base = (base_url or os.getenv("FRONTEND_URL") or "https://portalempleoit.com").rstrip("/")
+    secret = os.getenv("UNSUBSCRIBE_SECRET") or os.getenv("CRON_SECRET")
+    if not secret:
+        raise ValueError("❌ Error crítico: Ni UNSUBSCRIBE_SECRET ni CRON_SECRET están definidos en el entorno.")
+    clean_email = (email or "").strip().lower()
+    token = hmac.new(secret.encode(), clean_email.encode(), hashlib.sha256).hexdigest()
+    return f"{resolved_base}/api/unsubscribe?email={urllib.parse.quote(clean_email)}&token={token}"
 
 
 def get_legal_footer_identity() -> str:
@@ -26,6 +41,5 @@ def sanitize_header(value: str | None, max_len: int = 200) -> str:
     """Elimina CR, LF y caracteres de control para prevenir Email Header Injection (SEC-039)."""
     if not value:
         return ""
-    import re
     cleaned = re.sub(r"[\r\n\x00-\x1f\x7f]+", " ", str(value))
     return re.sub(r"\s{2,}", " ", cleaned).strip()[:max_len]

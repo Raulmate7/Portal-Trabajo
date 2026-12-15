@@ -1,9 +1,12 @@
 import re
-import time
 import defusedxml.ElementTree as ET
 from logic.classifier import is_eligible_eu_location, is_it_job
+from logic.job_identity import extract_language_and_visa, is_recent_pubdate
+from logic.scraper_http import ScraperHttpClient
 from logic.ssrf import safe_http_get
-from logic.tdm import DEFAULT_USER_AGENT, is_scraping_allowed, truncate_snippet
+from logic.tdm import DEFAULT_USER_AGENT, format_source_snippet, is_scraping_allowed
+
+_HTTP_CLIENT = ScraperHttpClient("wwr", timeout=(5, 15))
 
 
 def get_wwr_jobs():
@@ -11,29 +14,13 @@ def get_wwr_jobs():
 
     url = "https://weworkremotely.com/categories/remote-programming-jobs.rss"
 
-    headers = {'User-Agent': 'PortalTrabajoITBot/1.0 (+https://portalempleoit.com/bot; bot@portalempleoit.com)'}
-
     if not is_scraping_allowed(url):
         print("⛔ WeWorkRemotely bloqueado por robots.txt. Omitiendo.")
         return []
 
     try:
-        response = None
-        last_exc = None
-        for attempt in range(2):
-            try:
-                response = safe_http_get(url, headers=headers, timeout=(5, 15))
-                if response.status_code in (429, 500, 502, 503, 504) and attempt == 0:
-                    time.sleep(1.5)
-                    continue
-                response.raise_for_status()
-                break
-            except Exception as exc:
-                last_exc = exc
-                if attempt == 0:
-                    time.sleep(1.5)
-                    continue
-                raise last_exc
+        response = _HTTP_CLIENT.get(url, http_get=safe_http_get)
+        response.raise_for_status()
 
         if response is None or not is_scraping_allowed(url, response.headers):
             print("⛔ WeWorkRemotely indica TDM-Reservation / X-Robots-Tag restrictivo. Omitiendo.")
@@ -59,9 +46,11 @@ def get_wwr_jobs():
                     job_title = title_raw
 
                 url_source = (link_el.text or '').strip() if link_el is not None else ''
+                pub_el = item.find('pubDate')
+                if pub_el is not None and not is_recent_pubdate(pub_el.text, max_days=30):
+                    continue
 
                 description_html = (desc_el.text or '') if desc_el is not None else ''
-                description_snippet = truncate_snippet(description_html, 200)
 
                 if not job_title or not url_source:
                     continue
@@ -81,6 +70,13 @@ def get_wwr_jobs():
                 if not is_eligible_eu_location(loc_display, job_title, description_html) or not is_it_job(job_title, description_html):
                     continue
 
+                eng_level, visa_flag = extract_language_and_visa(job_title, description_html)
+                description_snippet = format_source_snippet(
+                    'wwr',
+                    description_html,
+                    f"Oferta remota en {company} ({loc_display}).",
+                )
+
                 jobs.append({
                     'title': job_title,
                     'company': company,
@@ -88,6 +84,9 @@ def get_wwr_jobs():
                     'salary': 'Ver en oferta',
                     'description_snippet': description_snippet,
                     'url_source': url_source,  # clave unificada
+                    'english_level': eng_level,
+                    'visa_sponsorship': visa_flag,
+                    'source_key': 'wwr',
                 })
 
             except Exception as e:

@@ -119,3 +119,38 @@ export function resolveReferrerEmailFromCookie(cookieVal: string | null | undefi
   }
   return resolved;
 }
+
+/**
+ * M02-043: Cuenta referidos activos confirmados y activa is_premium automáticamente al llegar a 3.
+ */
+export async function syncReferrerRewards(
+  client: { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> },
+  referrerEmail: string | null | undefined,
+  excludeEmail?: string | null
+): Promise<number> {
+  const cleanRef = (referrerEmail || '').trim().toLowerCase();
+  if (!cleanRef || !cleanRef.includes('@')) return 0;
+  if (excludeEmail && cleanRef === excludeEmail.trim().toLowerCase()) return 0;
+
+  try {
+    const countRes = await client.query(
+      `SELECT COUNT(*) AS total
+       FROM subscribers
+       WHERE referred_by = $1
+         AND is_active = TRUE
+         AND (status IS NULL OR status != 'erased')`,
+      [cleanRef]
+    );
+    const total = Number(countRes.rows?.[0]?.total || 0);
+    await client.query(
+      `UPDATE subscribers
+       SET referrals_count = $1,
+           is_premium = CASE WHEN $1 >= 3 THEN TRUE ELSE is_premium END
+       WHERE email = $2`,
+      [total, cleanRef]
+    );
+    return total;
+  } catch {
+    return 0;
+  }
+}

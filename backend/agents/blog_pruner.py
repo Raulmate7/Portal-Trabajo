@@ -93,7 +93,8 @@ class BlogPrunerAgent(BaseAgentRunner):
             cur.execute(
                 """
                 SELECT slug, title, post_type, is_evergreen, is_protected, date,
-                       views_count, cta_clicks_count, gsc_impressions_28d, gsc_clicks_28d, gsc_position_28d
+                       views_count, cta_clicks_count, gsc_impressions_28d, gsc_clicks_28d, gsc_position_28d,
+                       last_refreshed_at, refresh_count
                 FROM blog_posts
                 ORDER BY date DESC
                 """
@@ -102,25 +103,29 @@ class BlogPrunerAgent(BaseAgentRunner):
 
         total_gsc_clicks = sum(int(r[9] or 0) for r in posts)
         total_views = sum(int(r[6] or 0) for r in posts)
+        stage = 2 if total_gsc_clicks >= 1000 else 1
         now = datetime.now()
 
-        # 3. Evaluación adaptativa (Etapa 1 conservadora)
+        # 3. Evaluación adaptativa (Etapa 1 conservadora; Etapa 2 >=1000 clics/mes poda zombis >120d)
         to_mark_eval: list[str] = []
         non_protected_candidates: list[dict[str, Any]] = []
 
-        for (
-            slug,
-            title,
-            post_type,
-            is_evergreen,
-            is_protected,
-            raw_date,
-            views_cnt,
-            cta_cnt,
-            gsc_imp,
-            gsc_clk,
-            gsc_pos,
-        ) in posts:
+        for row in posts:
+            (
+                slug,
+                title,
+                post_type,
+                is_evergreen,
+                is_protected,
+                raw_date,
+                views_cnt,
+                cta_cnt,
+                gsc_imp,
+                gsc_clk,
+                gsc_pos,
+            ) = row[:11]
+            last_refreshed_at = row[11] if len(row) > 11 else None
+            refresh_count = int(row[12] or 0) if len(row) > 12 else 0
             s_slug = str(slug)
             to_mark_eval.append(s_slug)
             if bool(is_protected):
@@ -149,6 +154,20 @@ class BlogPrunerAgent(BaseAgentRunner):
             if imp > 0:
                 ctr = (clk / imp) * 100.0
                 if imp >= 100 and ((pos is not None and 11.0 <= pos <= 40.0) or ctr < 1.5):
+                    # M08-029: Cooldown de 35 días y máximo 3 reescrituras automáticas por artículo
+                    if refresh_count >= 3:
+                        continue
+                    if last_refreshed_at is not None:
+                        ref_dt: datetime | None = None
+                        if isinstance(last_refreshed_at, datetime):
+                            ref_dt = last_refreshed_at.replace(tzinfo=None)
+                        else:
+                            try:
+                                ref_dt = datetime.fromisoformat(str(last_refreshed_at).replace("Z", "")[:19])
+                            except Exception:
+                                ref_dt = None
+                        if ref_dt is not None and (now - ref_dt).days < 35:
+                            continue
                     with conn.cursor() as cur:
                         cur.execute(
                             """
@@ -185,17 +204,20 @@ class BlogPrunerAgent(BaseAgentRunner):
                             refreshed_requested += cur.rowcount or 0
                 continue
 
-            # Contenido maduro (>60d noticias) con 0 impresiones en Google y 0 lecturas/clics propios
-            if eff_type == "news" and views == 0 and ctas == 0:
+            # Contenido maduro (>60d noticias, o Etapa 2 >=120d con <20 imp y 0 clics/lecturas)
+            is_dead_stage1_news = eff_type == "news" and views == 0 and ctas == 0 and imp == 0
+            is_dead_stage2_zombie = stage == 2 and age_days >= 120 and imp < 20 and clk == 0 and views == 0 and ctas == 0
+            if is_dead_stage1_news or is_dead_stage2_zombie:
                 route_prefix = "noticias" if s_slug.startswith("tendencias-") else "blog"
+                pruned_reason = "news_60d_zero_impressions_zero_views" if is_dead_stage1_news else "stage2_zombie_120d_low_imp"
                 with conn.cursor() as cur:
                     cur.execute(
                         """
                         INSERT IGNORE INTO blog_tombstones (
                             slug, route_prefix, http_action, redirect_to, pruned_reason, pruned_stage
-                        ) VALUES (%s, %s, '410', NULL, 'news_60d_zero_impressions_zero_views', 1)
+                        ) VALUES (%s, %s, '410', NULL, %s, %s)
                         """,
-                        (s_slug, route_prefix),
+                        (s_slug, route_prefix, pruned_reason, stage),
                     )
                     cur.execute("DELETE FROM blog_posts WHERE slug = %s", (s_slug,))
                     if cur.rowcount:
@@ -276,6 +298,7 @@ class BlogPrunerAgent(BaseAgentRunner):
             items_succeeded=len(posts),
             items_failed=items_failed,
             metrics={
+                "stage": stage,
                 "gsc_synced": gsc_synced,
                 "total_gsc_clicks_28d": total_gsc_clicks,
                 "refreshes_requested": refreshed_requested,

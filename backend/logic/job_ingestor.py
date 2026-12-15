@@ -1,0 +1,327 @@
+"""Servicio unificado de validación, NLP, deduplicación y persistencia de ofertas (M07-003/016/022/023/030)."""
+
+from __future__ import annotations
+
+import concurrent.futures
+import json
+import time
+from typing import Any, Callable
+from urllib.parse import urlparse
+
+from logic.classifier import (
+    classify_job,
+    extract_skills,
+    infer_seniority,
+    is_eligible_eu_location,
+    is_it_job,
+    normalize_city,
+)
+from logic.dedup import compute_dedup_hash, normalize_company, token_jaccard_similarity
+from logic.job_identity import extract_language_and_visa, infer_work_mode, new_job_id
+from logic.salary_parser import extract_salary_from_text, parse_salary
+from logic.sources_registry import is_international_source, resolve_source_key
+from logic.ssrf import is_safe_public_url
+
+_TRANSLATE_SPLIT_MARKER = "\n[[[SEP_TR]]]\n"
+
+
+def validate_public_job_url(
+    url_source: str,
+    safe_host_cache: dict[str, bool] | None = None,
+    check_fn: Callable[[str], bool] | None = None,
+) -> bool:
+    url = str(url_source or "").strip()
+    if not url:
+        return False
+    parsed = urlparse(url)
+    host_key = f"{parsed.scheme}://{parsed.netloc}".lower() if parsed.netloc else ""
+    if safe_host_cache is not None and host_key and host_key in safe_host_cache:
+        return safe_host_cache[host_key]
+    fn = check_fn or (lambda u: is_safe_public_url(u, resolve_dns=True))
+    ok = bool(fn(url))
+    if safe_host_cache is not None and host_key and parsed.scheme in ("http", "https"):
+        safe_host_cache[host_key] = ok
+    return ok
+
+
+def translate_title_and_snippet(
+    title: str,
+    desc_snippet: str,
+    translate_fn: Callable[[str], str],
+) -> tuple[str | None, str | None]:
+    """Combina título y snippet en una única llamada cuando es seguro (<3800 chars, M07-030)."""
+    clean_title = (title or "").strip()
+    clean_desc = (desc_snippet or "").strip()
+    if not clean_title and not clean_desc:
+        return None, None
+
+    if clean_title and clean_desc and len(clean_title) + len(clean_desc) < 3800:
+        combined = f"{clean_title}{_TRANSLATE_SPLIT_MARKER}{clean_desc}"
+        try:
+            merged_es = translate_fn(combined)
+            if isinstance(merged_es, str) and "[[[SEP_TR]]]" in merged_es:
+                parts = merged_es.split("[[[SEP_TR]]]", 1)
+                if len(parts) == 2:
+                    t_es = parts[0].strip()
+                    d_es = parts[1].strip()
+                    return (
+                        t_es if t_es and t_es != clean_title else None,
+                        d_es if d_es and d_es != clean_desc else None,
+                    )
+        except Exception:
+            pass
+
+    t_es = translate_fn(clean_title) if clean_title else None
+    d_es = translate_fn(clean_desc) if clean_desc else None
+    if t_es == clean_title:
+        t_es = None
+    if d_es == clean_desc:
+        d_es = None
+    return t_es, d_es
+
+
+def translate_records_batch(
+    records: list[dict[str, Any]],
+    translate_fn: Callable[[str], str],
+    max_workers: int = 2,
+    pause_seconds: float = 0.2,
+) -> None:
+    """Ejecuta traducciones pendientes fuera de la transacción de escritura MySQL."""
+    intl_records = [r for r in records if r.get("is_international")]
+    if not intl_records:
+        return
+
+    def _work(rec: dict[str, Any]) -> tuple[str | None, str | None]:
+        res = translate_title_and_snippet(rec["title"], rec["description_snippet"], translate_fn)
+        if pause_seconds > 0:
+            time.sleep(pause_seconds)
+        return res
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = {pool.submit(_work, rec): rec for rec in intl_records}
+        for fut, rec in futures.items():
+            try:
+                t_es, d_es = fut.result()
+                rec["title_es"] = t_es
+                rec["description_snippet_es"] = d_es
+            except Exception:
+                pass
+
+
+def is_duplicate_or_fuzzy_in_db(
+    cursor,
+    conn,
+    *,
+    url_source: str,
+    dedup_hash: str,
+    title: str,
+    company: str,
+    normalized_comp: str,
+    work_mode: str | None,
+) -> bool:
+    cursor.execute("SELECT id FROM jobs WHERE url_source = %s LIMIT 1", (url_source,))
+    if cursor.fetchone():
+        return True
+
+    if company != "Desconocida":
+        try:
+            cursor.execute(
+                """
+                SELECT id FROM jobs
+                WHERE (dedup_hash = %s OR (title = %s AND company = %s))
+                  AND created_at > NOW() - INTERVAL 14 DAY
+                LIMIT 1
+                """,
+                (dedup_hash, title, company),
+            )
+        except Exception:
+            conn.rollback()
+            cursor.execute(
+                """
+                SELECT id FROM jobs
+                WHERE title = %s AND company = %s AND created_at > NOW() - INTERVAL 7 DAY
+                LIMIT 1
+                """,
+                (title, company),
+            )
+        if cursor.fetchone():
+            return True
+
+        try:
+            cursor.execute(
+                """
+                SELECT title FROM jobs
+                WHERE (company = %s OR normalized_company = %s)
+                  AND COALESCE(work_mode, '') = %s
+                  AND created_at > NOW() - INTERVAL 14 DAY
+                LIMIT 15
+                """,
+                (company, normalized_comp, work_mode or ""),
+            )
+            if any(token_jaccard_similarity(title, row[0]) >= 0.85 for row in cursor.fetchall()):
+                return True
+        except Exception:
+            conn.rollback()
+
+    return False
+
+
+def build_prepared_job_record(
+    job: dict[str, Any],
+    source_name: str,
+    *,
+    default_location: str = "Remoto",
+    safe_host_cache: dict[str, bool] | None = None,
+    url_check_fn: Callable[[str], bool] | None = None,
+) -> dict[str, Any] | None:
+    url_source = str(job.get("url_source") or "").strip()
+    if not validate_public_job_url(url_source, safe_host_cache=safe_host_cache, check_fn=url_check_fn):
+        return None
+
+    title = str(job.get("title") or "Sin título").strip()[:250]
+    company = str(job.get("company") or "Desconocida").strip()[:250]
+    location = str(job.get("location") or default_location).strip()[:250]
+    desc_snippet = str(job.get("description_snippet") or "").strip()
+
+    if not is_it_job(title, desc_snippet):
+        return None
+
+    source_key = resolve_source_key(str(job.get("source_key") or source_name))
+    is_intl = is_international_source(source_key or source_name)
+    if is_intl and not is_eligible_eu_location(location, title, desc_snippet):
+        return None
+
+    explicit_mode = job.get("work_mode")
+    work_mode = explicit_mode if explicit_mode in ("remote", "hybrid", "onsite") else infer_work_mode(title, location, desc_snippet)
+    dedup_hash = compute_dedup_hash(company, title, work_mode or "")
+    normalized_comp = normalize_company(company)[:120] if company and company != "Desconocida" else ""
+
+    category = classify_job(title, desc_snippet)
+    skills_json = json.dumps(extract_skills(title, desc_snippet, category=category), ensure_ascii=False)
+    seniority_level = infer_seniority(title, desc_snippet)
+    normalized_city = normalize_city(location)
+
+    eng_level = job.get("english_level")
+    visa_flag = job.get("visa_sponsorship")
+    if eng_level is None and visa_flag is None:
+        eng_level, visa_flag = extract_language_and_visa(title, desc_snippet)
+
+    salary_raw = str(job.get("salary") or "Consultar").strip()
+    if not salary_raw or salary_raw.lower() in ("consultar", "sin especificar"):
+        salary_raw = "Consultar"
+
+    s_min, s_max, s_curr = parse_salary(salary_raw)
+    if s_min is None and s_max is None and desc_snippet:
+        s_min_ext, s_max_ext, s_curr_ext, raw_ext = extract_salary_from_text(desc_snippet)
+        if s_min_ext is not None or s_max_ext is not None:
+            s_min, s_max, s_curr = s_min_ext, s_max_ext, s_curr_ext
+            salary_raw = f"{raw_ext} (estimado)"
+
+    return {
+        "id": new_job_id(),
+        "title": title,
+        "company": company,
+        "normalized_company": normalized_comp or None,
+        "location": location,
+        "salary": salary_raw,
+        "description_snippet": desc_snippet,
+        "url_source": url_source,
+        "category": category,
+        "title_es": None,
+        "description_snippet_es": None,
+        "salary_min": s_min,
+        "salary_max": s_max,
+        "salary_currency": s_curr,
+        "dedup_hash": dedup_hash,
+        "work_mode": work_mode,
+        "skills_json": skills_json,
+        "seniority_level": seniority_level,
+        "normalized_city": normalized_city,
+        "english_level": eng_level,
+        "visa_sponsorship": visa_flag,
+        "source_key": source_key[:40] if source_key else None,
+        "is_international": is_intl,
+        "created_at": job.get("created_at"),
+        "sector_slug": job.get("sector_slug"),
+    }
+
+
+def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None:
+    if record.get("created_at") and record.get("sector_slug"):
+        cursor.execute(
+            """
+            INSERT INTO jobs (
+                id, title, company, normalized_company, location, salary, description_snippet,
+                url_source, created_at, sector_id, category,
+                salary_min, salary_max, salary_currency, dedup_hash, work_mode,
+                skills_json, seniority_level, normalized_city, english_level, visa_sponsorship, source_key, is_active
+            )
+            VALUES (
+                %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                (SELECT id FROM sectors WHERE slug = %s LIMIT 1),
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE
+            )
+            """,
+            (
+                record["id"],
+                record["title"],
+                record["company"],
+                record["normalized_company"],
+                record["location"],
+                record["salary"],
+                record["description_snippet"],
+                record["url_source"],
+                record["created_at"],
+                record["sector_slug"],
+                record["category"],
+                record["salary_min"],
+                record["salary_max"],
+                record["salary_currency"],
+                record["dedup_hash"],
+                record["work_mode"],
+                record["skills_json"],
+                record["seniority_level"],
+                record["normalized_city"],
+                record["english_level"],
+                record["visa_sponsorship"],
+                record["source_key"],
+            ),
+        )
+        return
+
+    cursor.execute(
+        """
+        INSERT INTO jobs (
+            id, title, company, normalized_company, location, salary, description_snippet,
+            url_source, sector_id, category, title_es, description_snippet_es,
+            salary_min, salary_max, salary_currency, dedup_hash, work_mode,
+            skills_json, seniority_level, normalized_city, english_level, visa_sponsorship, source_key, is_active
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE)
+        """,
+        (
+            record["id"],
+            record["title"],
+            record["company"],
+            record["normalized_company"],
+            record["location"],
+            record["salary"],
+            record["description_snippet"],
+            record["url_source"],
+            sector_id,
+            record["category"],
+            record["title_es"],
+            record["description_snippet_es"],
+            record["salary_min"],
+            record["salary_max"],
+            record["salary_currency"],
+            record["dedup_hash"],
+            record["work_mode"],
+            record["skills_json"],
+            record["seniority_level"],
+            record["normalized_city"],
+            record["english_level"],
+            record["visa_sponsorship"],
+            record["source_key"],
+        ),
+    )

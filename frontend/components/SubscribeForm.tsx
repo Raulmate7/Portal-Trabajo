@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { subscribeUser } from '@/app/actions';
 import { sendSafeGAEvent, hasAnalyticsConsent } from '@/lib/analytics';
+import { syncOneSignalNonPiiTags } from '@/lib/oneSignalTags';
 import RgpdFirstLayerNotice from '@/components/RgpdFirstLayerNotice';
 import TurnstileWidget from '@/components/TurnstileWidget';
 
@@ -51,9 +52,37 @@ export default function SubscribeForm({
 
   const [frequency, setFrequency] = useState<'daily' | 'weekly'>('weekly');
   const [operator, setOperator] = useState<'OR' | 'AND'>('OR');
-  const [referredBy, setReferredBy] = useState<string>('');
   const emailRef = useRef<HTMLInputElement>(null);
   const [ctaVariant, setCtaVariant] = useState<'A' | 'B'>('A');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [matchingCount, setMatchingCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!showOptions) return;
+    if (selectedTech.length === 0 && !remoteOnly) {
+      setMatchingCount(null);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams({ countOnly: '1', op: operator });
+      if (selectedTech.length > 0) params.set('techs', selectedTech.join(','));
+      if (remoteOnly) params.set('remote', '1');
+      fetch(`/api/jobs?${params.toString()}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (active && typeof d?.count === 'number') {
+            setMatchingCount(d.count);
+          }
+        })
+        .catch(() => {});
+    }, 350);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [showOptions, selectedTech, remoteOnly, operator]);
 
   useEffect(() => {
     // Asignación de la variante para el test A/B respetando consentimiento de cookies (LSSI Art. 22.2)
@@ -81,7 +110,9 @@ export default function SubscribeForm({
     formData.append('location_pref', resolvedLocationPref);
     formData.append('frequency', frequency);
     formData.append('operator', operator);
-    formData.append('referred_by', referredBy);
+    if (turnstileToken && !formData.get('turnstileToken')) {
+      formData.append('turnstileToken', turnstileToken);
+    }
 
     const result = await subscribeUser(formData);
 
@@ -89,8 +120,12 @@ export default function SubscribeForm({
       setStatus('success');
       setMessage(result.message);
       if (emailRef.current) emailRef.current.value = '';
-      // Guardar palabras clave para compatibilidad local
-      localStorage.setItem('subscriber_tech_keywords', selectedTech.join(','));
+      // Guardar palabras clave y estado de suscripción no sensible para fricción cero en ApplyButton
+      try {
+        localStorage.setItem('subscriber_tech_keywords', selectedTech.join(','));
+        localStorage.setItem('portal_subscribed', '1');
+      } catch {}
+      syncOneSignalNonPiiTags({ techs: selectedTech, remoteOnly });
       // Evento de GA4 para registrar la conversión y su respectiva variante A/B con consentimiento verificado
       sendSafeGAEvent({ event: 'newsletter_signup', value: ctaVariant });
       
@@ -99,12 +134,8 @@ export default function SubscribeForm({
     } else {
       setStatus('error');
       setMessage(result.message);
+      setTurnstileResetKey((k) => k + 1);
     }
-
-    setTimeout(() => {
-      setStatus('idle');
-      setMessage('');
-    }, 5000);
   }
 
   const hasFilter = !!defaultTech || !!defaultLocation;
@@ -138,7 +169,7 @@ export default function SubscribeForm({
       </p>
 
       {status === 'success' ? (
-        <div className="bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 p-2.5 rounded-lg text-[13px] text-center font-medium">
+        <div role="status" className="bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 p-2.5 rounded-lg text-[13px] text-center font-medium">
           {message}
         </div>
       ) : (
@@ -149,6 +180,12 @@ export default function SubscribeForm({
             name="email"
             type="email"
             required
+            onChange={() => {
+              if (status === 'error') {
+                setStatus('idle');
+                setMessage('');
+              }
+            }}
             placeholder="tu@email.com"
             className="w-full min-h-[48px] px-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
           />
@@ -261,6 +298,19 @@ export default function SubscribeForm({
                   ))}
                 </div>
               </div>
+              {/* Previsualización en vivo (M02-028) */}
+              {matchingCount !== null && (
+                <div className="pt-1 space-y-1">
+                  <p className="text-[12px] font-mono text-[var(--text-secondary)] m-0">
+                    ~{matchingCount} ofertas activas esta semana cumplen estos criterios
+                  </p>
+                  {matchingCount === 0 && operator === 'AND' && (
+                    <p className="text-[12px] text-[var(--status-amber)] m-0">
+                      Con &apos;Todas (AND)&apos; no hay vacantes activas ahora; prueba &apos;Alguna (OR)&apos; para recibir más oportunidades.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -270,7 +320,7 @@ export default function SubscribeForm({
             dark={true}
           />
 
-          <TurnstileWidget className="flex justify-center" />
+          <TurnstileWidget onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} className="flex justify-center" />
 
           <button
             type="submit"
@@ -281,7 +331,7 @@ export default function SubscribeForm({
           </button>
 
           {status === 'error' && (
-            <p className="text-rose-500 text-[13px] text-center mt-1">{message}</p>
+            <p role="alert" className="text-rose-500 text-[13px] text-center mt-1">{message}</p>
           )}
         </form>
       )}

@@ -14,6 +14,7 @@ interface PendingReviewReport {
   review_id: number | null;
   company_slug: string;
   reason: string;
+  explanation?: string | null;
   status: string;
   created_at: string;
   rating: number | null;
@@ -440,6 +441,14 @@ export default function SeguridadLegalClient() {
                       </span>
                     </div>
                     <p className="text-[var(--status-amber)] m-0">Motivo: {rep.reason}</p>
+                    {rep.explanation && (
+                      <p className="text-[var(--text-primary)] bg-[var(--bg-surface)] p-2 rounded border border-[var(--border-subtle)] m-0 text-[12.5px] leading-snug">
+                        <span className="font-mono text-[11px] uppercase text-[var(--text-muted)] block mb-0.5">
+                          Motivación Art. 16 DSA:
+                        </span>
+                        {rep.explanation}
+                      </p>
+                    )}
                     {rep.review_text && (
                       <p className="text-[var(--text-secondary)] bg-[var(--bg-surface)] p-2 rounded border border-[var(--border-subtle)] m-0 line-clamp-3">
                         &ldquo;{rep.review_text}&rdquo;

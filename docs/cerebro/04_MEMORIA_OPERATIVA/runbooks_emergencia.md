@@ -29,6 +29,8 @@ Volver a [[00_INDICE]].
 3. Descifrar y verificar stream gzip: `age -d -i <clave_privada.txt> <archivo>.sql.gz.age | gzip -t`
 4. Restaurar sobre BD temporal de prueba antes de tocar producción:
    `age -d -i <clave_privada.txt> <archivo>.sql.gz.age | gunzip | mysql -u root -p portal_backup_verify`
+5. Simulacro automatizado completo (descarga último de R2, verifica `sha256sum`, descifra, restaura en `portal_backup_verify` y limpia):
+   `BACKUP_AGE_IDENTITY=<clave_privada.txt> /var/www/proyecto_empleo/scripts/verify_backup_restore.sh`
 
 ## 4. Rotación de Secretos ante Sospecha de Fuga
 1. Seguir el protocolo de [RAT_EIPD_BRECHAS_RGPD.md](file:///home/raul/proyecto_empleo/docs/legal/RAT_EIPD_BRECHAS_RGPD.md).

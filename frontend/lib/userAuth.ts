@@ -236,16 +236,28 @@ export async function revokeUserSession(token: string | undefined | null): Promi
   } catch {}
 }
 
+export type UserAuthStatus = 'authenticated' | 'unauthenticated' | 'invalid_or_revoked' | 'db_error';
+
+export interface CurrentUserResult {
+  user: AuthenticatedUser | null;
+  status: UserAuthStatus;
+}
+
 /**
  * Lee la cookie user_session del contexto actual (Server Components / Route Handlers)
- * y valida la sesión contra users y user_sessions.
+ * distinguiendo entre cookie ausente/inválida/revocada y error transitorio de MySQL (M02-017).
  */
-export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
+export async function getCurrentUserWithStatus(): Promise<CurrentUserResult> {
   try {
     const cookieStore = await cookies();
     const token = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'user_session');
+    if (!token) {
+      return { user: null, status: 'unauthenticated' };
+    }
     const parsed = verifyUserSessionToken(token);
-    if (!parsed) return null;
+    if (!parsed) {
+      return { user: null, status: 'invalid_or_revoked' };
+    }
 
     await ensureUserAuthTables();
 
@@ -264,30 +276,42 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
       [parsed.jti, parsed.userId, Date.now()]
     );
 
-    if (!res.rows || res.rows.length === 0) return null;
+    if (!res.rows || res.rows.length === 0) {
+      return { user: null, status: 'invalid_or_revoked' };
+    }
     const row = res.rows[0];
 
-    if (!row.is_active) return null;
-    if (Number(row.session_version) !== parsed.sessionVersion) return null;
-    if (row.session_revoked === true || row.session_revoked === 1) return null;
-    if (row.session_expires_at && Number(row.session_expires_at) < Date.now()) return null;
+    if (!row.is_active) return { user: null, status: 'invalid_or_revoked' };
+    if (Number(row.session_version) !== parsed.sessionVersion) return { user: null, status: 'invalid_or_revoked' };
+    if (row.session_revoked === true || row.session_revoked === 1) return { user: null, status: 'invalid_or_revoked' };
+    if (row.session_expires_at && Number(row.session_expires_at) < Date.now()) {
+      return { user: null, status: 'invalid_or_revoked' };
+    }
 
     return {
-      id: Number(row.id),
-      uuid: String(row.uuid),
-      email: String(row.email),
-      fullName: row.full_name ? String(row.full_name) : null,
-      role: (row.role || 'candidate') as 'candidate' | 'company' | 'recruiter',
-      emailVerified: Boolean(row.email_verified),
-      emailNotificationsEnabled: Boolean(row.email_notifications_enabled),
-      emailConsentUpdatedAt: row.email_consent_updated_at
-        ? new Date(row.email_consent_updated_at).toISOString()
-        : null,
-      sessionVersion: Number(row.session_version),
-      jti: parsed.jti,
+      status: 'authenticated',
+      user: {
+        id: Number(row.id),
+        uuid: String(row.uuid),
+        email: String(row.email),
+        fullName: row.full_name ? String(row.full_name) : null,
+        role: (row.role || 'candidate') as 'candidate' | 'company' | 'recruiter',
+        emailVerified: Boolean(row.email_verified),
+        emailNotificationsEnabled: Boolean(row.email_notifications_enabled),
+        emailConsentUpdatedAt: row.email_consent_updated_at
+          ? new Date(row.email_consent_updated_at).toISOString()
+          : null,
+        sessionVersion: Number(row.session_version),
+        jti: parsed.jti,
+      },
     };
   } catch (err) {
     console.error('Error consultando sesión de usuario en MySQL:', err);
-    return null;
+    return { user: null, status: 'db_error' };
   }
+}
+
+export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
+  const result = await getCurrentUserWithStatus();
+  return result.user;
 }

@@ -2,8 +2,12 @@ import re
 import threading
 from typing import Any
 
+from logic.job_identity import extract_language_and_visa
+from logic.scraper_http import ScraperHttpClient
 from logic.ssrf import safe_http_get
-from logic.tdm import is_scraping_allowed, truncate_snippet
+
+_HTTP_CLIENT = ScraperHttpClient("remoteok", timeout=(5, 20))
+from logic.tdm import format_source_snippet, is_scraping_allowed
 
 REMOTEOK_API_URL = "https://remoteok.com/api"
 _SPAIN_LOCATION_RE = re.compile(
@@ -45,9 +49,6 @@ def _normalize_spain_display_location(location_lower: str) -> str:
 def get_remoteok_jobs_report() -> dict[str, Any]:
     """Obtiene ofertas de RemoteOK filtradas estrictamente a España con estado de salud del feed."""
     print("🚀 Conectando con API de RemoteOK (Filtrando España)...")
-    headers = {
-        "User-Agent": "PortalTrabajoITBot/1.0 (+https://portalempleoit.com/bot; bot@portalempleoit.com)"
-    }
 
     if not is_scraping_allowed(REMOTEOK_API_URL):
         print("⛔ RemoteOK bloqueado por robots.txt. Omitiendo.")
@@ -62,7 +63,7 @@ def get_remoteok_jobs_report() -> dict[str, Any]:
         return report
 
     try:
-        response = safe_http_get(REMOTEOK_API_URL, headers=headers, timeout=(5, 20))
+        response = _HTTP_CLIENT.get(REMOTEOK_API_URL, http_get=safe_http_get)
         if not is_scraping_allowed(REMOTEOK_API_URL, response.headers):
             print("⛔ RemoteOK indica TDM-Reservation / X-Robots-Tag restrictivo. Omitiendo.")
             report = {
@@ -114,14 +115,13 @@ def get_remoteok_jobs_report() -> dict[str, Any]:
                     continue
 
                 description_raw = str(item.get("description") or "")
-                clean_snippet = truncate_snippet(description_raw, 200)
-                clean_snippet = _EMAIL_RE.sub("[contacto en oferta]", clean_snippet)
-                # Cumplimiento ToS Remote OK: atribución textual obligatoria ("Remote OK") y extracto breve no sustancial.
-                description_snippet = (
-                    f"[Fuente: Remote OK] {clean_snippet}"
-                    if clean_snippet
-                    else "[Fuente: Remote OK] Oferta tecnológica en España."
-                )[:280]
+                eng_level, visa_flag = extract_language_and_visa(title, description_raw)
+                # Cumplimiento ToS Remote OK + redacción RGPD vía helper compartido
+                description_snippet = format_source_snippet(
+                    "remoteok",
+                    description_raw,
+                    "Oferta tecnológica en España.",
+                )
 
                 location_display = _normalize_spain_display_location(location)
                 salary = item.get("salary_min")
@@ -135,6 +135,9 @@ def get_remoteok_jobs_report() -> dict[str, Any]:
                         "salary": salary_display,
                         "description_snippet": description_snippet,
                         "url_source": url_source,
+                        "english_level": eng_level,
+                        "visa_sponsorship": visa_flag,
+                        "source_key": "remoteok",
                     }
                 )
             except Exception:

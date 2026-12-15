@@ -39,6 +39,35 @@ export async function GET() {
         });
       }
 
+      if (isBaseTech) {
+        const enSectorUrl = `${BASE_URL}/en/trabajos/${r.slug}`;
+        if (!seen.has(enSectorUrl)) {
+          seen.add(enSectorUrl);
+          entries.push({
+            url: enSectorUrl,
+            lastModified: r.last_job_created_at || STRUCTURAL_FALLBACK_DATE,
+            changeFrequency: 'daily',
+            priority: 0.8,
+            alternates: {
+              'es-ES': sectorUrl,
+              'en': enSectorUrl,
+              'x-default': sectorUrl,
+            },
+          });
+        }
+
+        const empUrl = `${BASE_URL}/empleadores/${r.slug}`;
+        if (!seen.has(empUrl)) {
+          seen.add(empUrl);
+          entries.push({
+            url: empUrl,
+            lastModified: r.last_job_created_at || STRUCTURAL_FALLBACK_DATE,
+            changeFrequency: 'weekly',
+            priority: 0.74,
+          });
+        }
+      }
+
       if (isBaseTech && PSEO_ROLES[r.slug]) {
         const guiaUrl = `${BASE_URL}/cuanto-gana-un-${r.slug}-en-espana`;
         if (!seen.has(guiaUrl)) {
@@ -50,7 +79,19 @@ export async function GET() {
             priority: 0.78,
           });
         }
-        if (Math.round((Number(r.active_count || 0) * Number(r.remote_pct || 0)) / 100) >= 5) {
+        for (const extraPath of [`/primer-empleo-it/${r.slug}`, `/trabajo-freelance-it/${r.slug}`]) {
+          const verticalUrl = `${BASE_URL}${extraPath}`;
+          if (!seen.has(verticalUrl)) {
+            seen.add(verticalUrl);
+            entries.push({
+              url: verticalUrl,
+              lastModified: r.last_job_created_at || STRUCTURAL_FALLBACK_DATE,
+              changeFrequency: 'weekly',
+              priority: 0.74,
+            });
+          }
+        }
+        if (Math.floor((Number(r.active_count || 0) * Number(r.remote_pct || 0)) / 100) >= 6) {
           const remUrl = `${BASE_URL}/empresas-remotas/${r.slug}`;
           if (!seen.has(remUrl)) {
             seen.add(remUrl);

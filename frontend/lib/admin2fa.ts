@@ -19,12 +19,12 @@ const localChallenges = new Map<string, LocalChallengeState>();
 const localUsedTotpSteps = new Map<number, number>();
 
 function cleanupLocalMaps(nowMs: number): void {
-  if (localChallenges.size > 1000) {
+  if (localChallenges.size > 50) {
     for (const [key, state] of localChallenges.entries()) {
       if (state.expiresAt < nowMs) localChallenges.delete(key);
     }
   }
-  if (localUsedTotpSteps.size > 500) {
+  if (localUsedTotpSteps.size > 50) {
     for (const [step, exp] of localUsedTotpSteps.entries()) {
       if (exp < nowMs) localUsedTotpSteps.delete(step);
     }
@@ -406,10 +406,14 @@ export async function verifyAdmin2faChallenge(params: {
     if (totpCheck.valid && totpCheck.step !== null) {
       const stepClaimed = await claimTotpStep(totpCheck.step, nowMs);
       if (!stepClaimed) {
+        const remaining = Math.max(0, MAX_CHALLENGE_ATTEMPTS - attempts);
+        if (attempts >= MAX_CHALLENGE_ATTEMPTS || remaining === 0) {
+          await claimChallengeUsed(challengeId, expiresAt);
+        }
         return {
           valid: false,
           reason: 'totp_replayed',
-          attemptsRemaining: Math.max(0, MAX_CHALLENGE_ATTEMPTS - attempts),
+          attemptsRemaining: remaining,
         };
       }
       matchedMethod = 'totp';
@@ -419,7 +423,7 @@ export async function verifyAdmin2faChallenge(params: {
 
   if (!matchedMethod) {
     const remaining = Math.max(0, MAX_CHALLENGE_ATTEMPTS - attempts);
-    if (remaining === 0) {
+    if (attempts >= MAX_CHALLENGE_ATTEMPTS || remaining === 0) {
       await claimChallengeUsed(challengeId, expiresAt);
     }
     return { valid: false, reason: 'invalid_code', attemptsRemaining: remaining };

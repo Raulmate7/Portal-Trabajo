@@ -197,20 +197,11 @@ export async function POST(request: NextRequest) {
         techKeywordsJson: pendingSub?.tech_keywords_json || undefined,
       });
 
-      // CAND-030: Si se registró mediante referido, actualizar referrals_count del recomendador tras verificar
+      // CAND-030 + M02-043: Actualizar referrals_count e is_premium del recomendador con referidos activos
       const refEmail = String(pendingSub?.referred_by || '').trim().toLowerCase();
       if (refEmail && refEmail !== email) {
-        try {
-          const countRes = await client.query(
-            'SELECT COUNT(*) AS total FROM subscribers WHERE referred_by = $1',
-            [refEmail]
-          );
-          const totalRefs = Number(countRes.rows?.[0]?.total || 0);
-          await client.query(
-            'UPDATE subscribers SET referrals_count = $1 WHERE email = $2',
-            [totalRefs, refEmail]
-          );
-        } catch {}
+        const { syncReferrerRewards } = await import('@/lib/referral');
+        await syncReferrerRewards(client, refEmail, email);
       }
     }
 

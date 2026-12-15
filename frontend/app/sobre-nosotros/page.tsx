@@ -7,30 +7,32 @@ import { BASE_URL } from "@/lib/constants";
 export const revalidate = 86400; // Recalcular cada 24 horas
 
 interface Stats {
-  totalJobs: number;
-  totalCompanies: number;
+  totalJobs: number | null;
+  totalCompanies: number | null;
 }
 
 async function getPortalStats(): Promise<Stats> {
   const client = await pool.connect();
   try {
-    const totalJobsRes = await client.query("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE");
-    const totalCompaniesRes = await client.query("SELECT COUNT(DISTINCT company) FROM jobs WHERE company IS NOT NULL AND company != 'Desconocida'");
+    const totalJobsRes = await client.query("SELECT COUNT(*) AS total_jobs FROM jobs WHERE is_active = TRUE");
+    const totalCompaniesRes = await client.query(
+      "SELECT COUNT(DISTINCT company) AS total_companies FROM jobs WHERE is_active = TRUE AND company IS NOT NULL AND company != 'Desconocida'"
+    );
 
-    const totalJobsRow = totalJobsRes.rows[0];
-    const totalCompaniesRow = totalCompaniesRes.rows[0];
+    const totalJobsRaw = Number(totalJobsRes.rows[0]?.total_jobs);
+    const totalCompaniesRaw = Number(totalCompaniesRes.rows[0]?.total_companies);
 
-    if (!totalJobsRow || !totalCompaniesRow) {
-      throw new Error("No se obtuvieron resultados de la base de datos");
+    if (!Number.isFinite(totalJobsRaw) || !Number.isFinite(totalCompaniesRaw)) {
+      throw new Error("No se obtuvieron resultados válidos de la base de datos");
     }
 
     return {
-      totalJobs: parseInt(totalJobsRow.count, 10),
-      totalCompanies: parseInt(totalCompaniesRow.count, 10)
+      totalJobs: totalJobsRaw,
+      totalCompanies: totalCompaniesRaw,
     };
   } catch (error) {
     console.error("Error cargando estadísticas sobre-nosotros:", error);
-    return { totalJobs: 9109, totalCompanies: 850 };
+    return { totalJobs: null, totalCompanies: null };
   } finally {
     client.release();
   }
@@ -80,11 +82,15 @@ export default async function SobreNosotrosPage() {
       {/* Stats Dashboard */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-10">
         <div className="ledger-card p-6">
-          <span className="text-3xl font-medium text-[var(--text-primary)] tabular-nums block mb-1">{stats.totalJobs.toLocaleString('es-ES')}</span>
+          <span className="text-3xl font-medium text-[var(--text-primary)] tabular-nums block mb-1">
+            {stats.totalJobs !== null ? stats.totalJobs.toLocaleString('es-ES') : 'En actualización'}
+          </span>
           <span className="font-mono text-[13px] text-[var(--accent-primary)] font-medium uppercase tracking-[0.04em]">Ofertas Activas</span>
         </div>
         <div className="ledger-card p-6">
-          <span className="text-3xl font-medium text-[var(--text-primary)] tabular-nums block mb-1">{stats.totalCompanies.toLocaleString('es-ES')}</span>
+          <span className="text-3xl font-medium text-[var(--text-primary)] tabular-nums block mb-1">
+            {stats.totalCompanies !== null ? stats.totalCompanies.toLocaleString('es-ES') : 'En actualización'}
+          </span>
           <span className="font-mono text-[13px] text-[var(--accent-primary)] font-medium uppercase tracking-[0.04em]">Empresas Indexadas</span>
         </div>
         <div className="ledger-card p-6">

@@ -68,16 +68,27 @@ fi
 unset MYSQL_HOST MYSQL_PORT MYSQL_DATABASE MYSQL_USER MYSQL_PASSWORD || true
 "${MYSQL_ROOT_CMD[@]}" <<'SQL'
 REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'portal_user'@'localhost';
--- Privilegio mínimo por defecto a nivel BD: solo SELECT, INSERT y CREATE (para IF NOT EXISTS heredados), sin UPDATE/DELETE/DROP/ALTER/PROCESS
-GRANT SELECT, INSERT, CREATE ON portal_empleo.* TO 'portal_user'@'localhost';
+-- Privilegio mínimo por defecto a nivel BD: solo SELECT e INSERT, sin CREATE/UPDATE/DELETE/DROP/ALTER/PROCESS
+GRANT SELECT, INSERT ON portal_empleo.* TO 'portal_user'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON portal_empleo.security_legal_findings TO 'portal_user'@'localhost';
 SQL
-# En MySQL 8 un REVOKE de tabla no anula un GRANT ON bd.*; por eso concedemos UPDATE/DELETE solo a tablas operativas excluyendo auditoría inmutable
+# En MySQL 8 un REVOKE de tabla no anula un GRANT ON bd.*; por eso concedemos UPDATE, DELETE solo a tablas operativas excluyendo auditoría inmutable, tablas de agentes/rollups y tombstones
 "${MYSQL_ROOT_CMD[@]}" -NBe "
   SELECT CONCAT('GRANT UPDATE, DELETE ON portal_empleo.\`', table_name, '\` TO ''portal_user''@''localhost'';')
   FROM information_schema.tables
   WHERE table_schema = 'portal_empleo'
     AND table_type = 'BASE TABLE'
-    AND table_name NOT IN ('consent_audit_log', 'admin_audit_logs', 'payments_ledger');
+    AND table_name NOT IN (
+      'consent_audit_log',
+      'admin_audit_logs',
+      'payments_ledger',
+      'stripe_processed_events',
+      'security_legal_findings',
+      'agent_registry',
+      'agent_runs',
+      'blog_tombstones'
+    )
+    AND table_name NOT LIKE 'analytics_daily_%';
 " | "${MYSQL_ROOT_CMD[@]}"
 "${MYSQL_ROOT_CMD[@]}" -e "FLUSH PRIVILEGES;"
 # SEC-041: Usuario dedicado de solo lectura para backups (portal_user no tiene SHOW VIEW/TRIGGER/LOCK TABLES)

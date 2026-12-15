@@ -95,9 +95,13 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: 'Agente desconocido' }, { status: 400 });
         }
         await client.query(
-          `INSERT INTO agent_events (agent_key, severity, event_type, title, requires_human_review, review_status, telegram_delivery)
-           VALUES ($1, 'info', 'manual_run_requested', $2, FALSE, 'pending', 'not_needed')`,
-          [agentKey, `Ejecución manual encolada desde /admin/oficina para ${agentKey}`]
+          `INSERT INTO agent_events (agent_key, severity, event_type, title, details_json, requires_human_review, review_status, telegram_delivery)
+           VALUES ($1, 'info', 'manual_run_requested', $2, $3, FALSE, 'pending', 'not_needed')`,
+          [
+            agentKey,
+            `Ejecución manual encolada desde /admin/oficina para ${agentKey}`,
+            JSON.stringify({ source: 'admin_oficina', force: true }),
+          ]
         );
         await recordAdminAuditLog({
           eventType: `oficina_${action}`,
@@ -107,6 +111,54 @@ export async function POST(req: NextRequest) {
           details: `manual_run_requested agent=${agentKey}`,
         });
         return NextResponse.json({ ok: true, message: `Ejecución encolada para ${agentKey} (en <= 15s).` });
+      }
+
+      if (action === 'reset_circuit_breaker') {
+        const agentKey = String(body.agentKey || '');
+        if (!ALLOWED_AGENT_KEYS.has(agentKey)) {
+          return NextResponse.json({ error: 'Agente desconocido' }, { status: 400 });
+        }
+        await client.query(
+          `UPDATE agent_registry SET is_enabled = TRUE, status = 'idle', consecutive_failures = 0, last_error_message = NULL WHERE agent_key = $1`,
+          [agentKey]
+        );
+        await client.query(
+          `UPDATE agent_events SET review_status = 'approved'
+           WHERE requires_human_review = TRUE AND review_status = 'pending' AND agent_key = $1 AND event_type = 'circuit_breaker_tripped'`,
+          [agentKey]
+        );
+        await recordAdminAuditLog({
+          eventType: 'oficina_reset_circuit_breaker',
+          clientIp: ip,
+          userAgent: req.headers.get('user-agent'),
+          success: true,
+          details: `agent=${agentKey}`,
+        });
+        return NextResponse.json({ ok: true, message: `Circuit breaker reiniciado para ${agentKey}.` });
+      }
+
+      if (action === 'autofix_dryrun') {
+        const agentKey = String(body.agentKey || 'watchdog_maintainer');
+        if (!ALLOWED_AGENT_KEYS.has(agentKey)) {
+          return NextResponse.json({ error: 'Agente desconocido' }, { status: 400 });
+        }
+        await client.query(
+          `INSERT INTO agent_events (agent_key, severity, event_type, title, details_json, requires_human_review, review_status, telegram_delivery)
+           VALUES ($1, 'info', 'manual_run_requested', $2, $3, FALSE, 'pending', 'not_needed')`,
+          [
+            agentKey,
+            `Dry-run Modo B encolado desde /admin/oficina para ${agentKey}`,
+            JSON.stringify({ trigger: 'autofix_dryrun', source: 'admin_oficina', force: true }),
+          ]
+        );
+        await recordAdminAuditLog({
+          eventType: 'oficina_autofix_dryrun',
+          clientIp: ip,
+          userAgent: req.headers.get('user-agent'),
+          success: true,
+          details: `autofix_dryrun agent=${agentKey}`,
+        });
+        return NextResponse.json({ ok: true, message: `Dry-run autofix encolado para ${agentKey} (en <= 15s).` });
       }
 
       if (action === 'approve_job' || action === 'reject_job') {

@@ -1,6 +1,9 @@
 import Link from 'next/link';
 import { Metadata } from 'next';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { getB2BPortalMetrics } from '@/lib/b2bMetrics';
+
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: 'Publicar Ofertas de Empleo IT — Captación y Reclutamiento Tech',
@@ -12,46 +15,47 @@ export const metadata: Metadata = {
     title: 'Publicar Ofertas de Empleo IT — Portal Trabajo IT',
     description: 'Encuentra el mejor talento tecnológico en España. Publica tus vacantes y llega a miles de desarrolladores.',
     url: `${BASE_URL}/reclutadores`,
-  }
+  },
 };
 
-export default function RecruitersLandingPage() {
+export default async function RecruitersLandingPage() {
+  const b2bMetrics = await getB2BPortalMetrics();
   const faqSchema = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    'mainEntity': [
+    mainEntity: [
       {
         '@type': 'Question',
-        'name': '¿Cuánto cuesta publicar una oferta de empleo?',
-        'acceptedAnswer': {
+        name: '¿Cuánto cuesta publicar una oferta de empleo?',
+        acceptedAnswer: {
           '@type': 'Answer',
-          'text': 'Disponemos de un plan básico 100% gratuito para que puedas probar la plataforma. Si necesitas mayor visibilidad, contamos con planes destacados desde 9€ (15 días), 19€ (Pro 30 días) y 49€ (Enterprise 30 días) + IVA.'
-        }
+          text: 'Disponemos de un plan básico 100% gratuito para que puedas probar la plataforma. Si necesitas mayor visibilidad, contamos con planes destacados desde 9€ (15 días), 19€ (Pro 30 días) y 49€ (Enterprise 30 días) + IVA.',
+        },
       },
       {
         '@type': 'Question',
-        'name': '¿Cuánto tiempo tarda en aprobarse mi oferta?',
-        'acceptedAnswer': {
+        name: '¿Cuánto tiempo tarda en aprobarse mi oferta?',
+        acceptedAnswer: {
           '@type': 'Answer',
-          'text': 'Las ofertas enviadas se revisan y aprueban en un plazo inferior a 24 horas laborables.'
-        }
+          text: 'Las ofertas enviadas se revisan y aprueban en un plazo inferior a 24 horas laborables.',
+        },
       },
       {
         '@type': 'Question',
-        'name': '¿A qué canales se difunden las ofertas patrocinadas?',
-        'acceptedAnswer': {
+        name: '¿A qué canales se difunden las ofertas patrocinadas?',
+        acceptedAnswer: {
           '@type': 'Answer',
-          'text': 'Las ofertas patrocinadas y destacadas se publican con prioridad en el portal y, según el plan elegido (Pro o Enterprise), se incluyen en nuestro canal de Telegram y boletín semanal para programadores.'
-        }
-      }
-    ]
+          text: 'Las ofertas patrocinadas y destacadas se publican con prioridad en el portal y, según el plan elegido (Pro o Enterprise), se incluyen en nuestro canal de Telegram y boletín semanal para programadores.',
+        },
+      },
+    ],
   };
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }}
       />
 
       {/* Hero */}
@@ -78,26 +82,37 @@ export default function RecruitersLandingPage() {
         </div>
       </header>
 
-      {/* Stats Section */}
+      {/* Stats Section (M03-029: KPIs reales agregados desde MySQL) */}
       <section className="wrap py-10">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="ledger-card p-5">
-            <p className="text-2xl md:text-3xl font-medium font-mono tabular-nums text-[var(--accent-primary)] mb-1">15.000+</p>
-            <p className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase tracking-wider">Visitas Mensuales</p>
+            <p className="text-2xl md:text-3xl font-medium font-mono tabular-nums text-[var(--accent-primary)] mb-1">
+              {b2bMetrics.monthlyPageViews > 0 ? b2bMetrics.monthlyPageViews.toLocaleString('es-ES') : '—'}
+            </p>
+            <p className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase tracking-wider">Páginas Vistas (30d)</p>
           </div>
           <div className="ledger-card p-5">
-            <p className="text-2xl md:text-3xl font-medium font-mono tabular-nums text-[var(--accent-primary)] mb-1">2.000+</p>
-            <p className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase tracking-wider">Suscritos Telegram</p>
+            <p className="text-2xl md:text-3xl font-medium font-mono tabular-nums text-[var(--accent-primary)] mb-1">
+              {b2bMetrics.activeJobs.toLocaleString('es-ES')}
+            </p>
+            <p className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase tracking-wider">Ofertas Activas</p>
           </div>
           <div className="ledger-card p-5">
-            <p className="text-2xl md:text-3xl font-medium font-mono tabular-nums text-[var(--accent-primary)] mb-1">5.000+</p>
-            <p className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase tracking-wider">Boletín Semanal</p>
+            <p className="text-2xl md:text-3xl font-medium font-mono tabular-nums text-[var(--accent-primary)] mb-1">
+              {b2bMetrics.activeSubscribers.toLocaleString('es-ES')}
+            </p>
+            <p className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase tracking-wider">Suscriptores Alertas</p>
           </div>
           <div className="ledger-card p-5">
-            <p className="text-2xl md:text-3xl font-medium font-mono text-[var(--accent-primary)] mb-1">24 Horas</p>
-            <p className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase tracking-wider">Tiempo de Aprobación</p>
+            <p className="text-2xl md:text-3xl font-medium font-mono tabular-nums text-[var(--accent-primary)] mb-1">
+              {b2bMetrics.indexedCompanies.toLocaleString('es-ES')}
+            </p>
+            <p className="font-mono text-[13px] text-[var(--text-muted)] font-medium uppercase tracking-wider">Empresas Indexadas</p>
           </div>
         </div>
+        <p className="mt-3 font-mono text-[12px] text-[var(--text-muted)]">
+          ✓ {b2bMetrics.updatedLabel} · Aprobación editorial &lt; 24 horas laborables
+        </p>
       </section>
 
       {/* Benefits */}
@@ -140,16 +155,16 @@ export default function RecruitersLandingPage() {
             Disponemos de un plan básico gratuito para que pruebes el portal sin compromisos. Si tienes prisa o necesitas máxima conversión, nuestros planes de destaque aumentarán significativamente tus respuestas.
           </p>
           <div className="pt-2 flex flex-col sm:flex-row gap-4">
-            <Link 
+            <Link
               id="cta-publish-free"
-              href="/publicar-oferta" 
+              href="/publicar-oferta"
               className="btn-secondary min-h-[44px] inline-flex items-center justify-center px-6 text-[14px]"
             >
               Publicar Oferta Gratis
             </Link>
-            <Link 
+            <Link
               id="cta-view-plans"
-              href="/precios" 
+              href="/precios"
               className="btn-primary min-h-[44px] inline-flex items-center justify-center px-6 text-[14px]"
             >
               Ver todos los planes →

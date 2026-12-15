@@ -247,13 +247,31 @@ class WatchdogAgent(BaseAgentRunner):
         )
         if not web_info.get("local_ok") or not public_ok or deep_failed:
             checks_failed += 1
+            if web_info.get("local_ok") and not public_ok and not deep_failed:
+                p0_cause = "cloudflare_tunnel_or_edge"
+                p0_title = "CAÍDA TUNNEL P0: web local OK pero portalempleoit.com inaccesible (cloudflared)"
+                p0_runbook = "Comprobar `sudo systemctl status cloudflared` y logs del túnel; Next.js local responde OK."
+            elif not web_info.get("local_ok"):
+                p0_cause = "local_nextjs_or_nginx_down"
+                p0_title = "CAÍDA P0: Next.js/Nginx local no responde en ecosierraserver"
+                p0_runbook = "Comprobar `pm2 status` y `sudo systemctl status portal-web nginx`."
+            else:
+                p0_cause = "deep_health_failed"
+                p0_title = "CAÍDA P0: /api/health/deep fallando (MySQL o checks críticos)"
+                p0_runbook = "Comprobar `sudo systemctl status mysql` y respuesta de `/api/health/deep`."
             record_agent_event(
                 context.conn,
                 self.agent_key,
                 "critical_p0",
                 "portal_outage_p0",
-                "CAÍDA P0: portalempleoit.com o MySQL/Next.js no responden correctamente",
-                details={"web": web_info, "public_ok": public_ok, "public_detail": public_detail},
+                p0_title,
+                details={
+                    "web": web_info,
+                    "public_ok": public_ok,
+                    "public_detail": public_detail,
+                    "cause": p0_cause,
+                    "runbook_hint": p0_runbook,
+                },
                 run_id=context.run_id,
                 requires_human_review=True,
                 telegram_delivery="queued_window",

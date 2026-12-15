@@ -7,6 +7,9 @@ import { Metadata } from "next";
 import { cache } from "react";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { slugify } from "@/lib/slug";
+import { notFound } from "next/navigation";
+import { ACTIVE_MODERATED_JOB_SQL, EXCLUDED_ANONYMOUS_COMPANIES_SQL } from "@/lib/jobFiltersSql";
+import { KNOWN_SECTOR_SLUGS, parseSectorSlug } from "@/lib/sectorParser";
 
 export const revalidate = 3600; // Cache de 1 hora (ISR)
 
@@ -163,7 +166,7 @@ const getCompaniesBySector = cache(async (
              AVG(CASE WHEN salary_min >= 12000 AND salary_max <= 150000 THEN (salary_min + salary_max)/2 ELSE NULL END) as average_salary,
              COUNT(CASE WHEN location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' THEN 1 ELSE NULL END) as remote_count
       FROM jobs 
-      WHERE is_active = TRUE AND company IS NOT NULL AND company != 'Desconocida'
+      WHERE ${ACTIVE_MODERATED_JOB_SQL} AND ${EXCLUDED_ANONYMOUS_COMPANIES_SQL}
     `;
     const paramsQuery: any[] = [];
     let paramIndex = 1;
@@ -231,9 +234,19 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const resolvedSearchParams = await searchParams;
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
-  
+
   const { tec, ciudad, dbCategory } = parseSector(sectorSlug);
-  
+  const parsedSector = parseSectorSlug(sectorSlug);
+  const isKnown = Boolean(dbCategory || tec === 'informatica-tecnologia' || KNOWN_SECTOR_SLUGS.has(parsedSector.tec));
+  if (!isKnown) {
+    return {
+      title: isEnglish ? 'Sector not found' : 'Sector no encontrado',
+      robots: { index: false, follow: false },
+    };
+  }
+  const companies = await getCompaniesBySector(tec, ciudad, dbCategory);
+  const isIndexable = companies.length >= 3;
+
   const displayNameMapUsed = isEnglish ? displayNameMapEn : displayNameMap;
   const categoriaBonita = displayNameMapUsed[tec] || dbCategory || tec.replace(/-/g, ' ');
 
@@ -252,13 +265,21 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   return {
     title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
+    robots: {
+      index: isIndexable,
+      follow: true,
+    },
     alternates: {
       canonical: `${BASE_URL}/empleadores/${sectorSlug}${queryParam}`,
-      languages: {
-        'es-ES': `${BASE_URL}/empleadores/${sectorSlug}`,
-        'en': `${BASE_URL}/empleadores/${sectorSlug}?lang=en`,
-        'x-default': `${BASE_URL}/empleadores/${sectorSlug}`,
-      }
+      ...(isIndexable
+        ? {
+            languages: {
+              'es-ES': `${BASE_URL}/empleadores/${sectorSlug}`,
+              'en': `${BASE_URL}/empleadores/${sectorSlug}?lang=en`,
+              'x-default': `${BASE_URL}/empleadores/${sectorSlug}`,
+            },
+          }
+        : {}),
     }
   };
 }
@@ -278,6 +299,10 @@ export default async function EmpleadoresPage({ params, searchParams }: Props) {
   const isEnglish = lang === 'en';
 
   const { tec, ciudad, dbCategory } = parseSector(sectorSlug);
+  const parsedSector = parseSectorSlug(sectorSlug);
+  if (!dbCategory && tec !== 'informatica-tecnologia' && !KNOWN_SECTOR_SLUGS.has(parsedSector.tec)) {
+    notFound();
+  }
   const companies = await getCompaniesBySector(tec, ciudad, dbCategory);
 
   const displayNameMapUsed = isEnglish ? displayNameMapEn : displayNameMap;

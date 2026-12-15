@@ -1,12 +1,20 @@
+import json
 import logging
 
 from dotenv import load_dotenv
 from scrapy.exceptions import DropItem
 
 from db_helper import get_db_connection
-from logic.classifier import classify_job, is_it_job
-from logic.dedup import compute_dedup_hash, token_jaccard_similarity
+from logic.classifier import (
+    classify_job,
+    extract_skills,
+    infer_seniority,
+    is_it_job,
+    normalize_city,
+)
+from logic.dedup import compute_dedup_hash, normalize_company, token_jaccard_similarity
 from logic.job_identity import infer_work_mode, new_job_id
+from logic.job_ingestor import build_prepared_job_record, insert_job_record, is_duplicate_or_fuzzy_in_db
 from logic.salary_parser import extract_salary_from_text, parse_salary
 from logic.ssrf import is_safe_public_url
 
@@ -58,21 +66,16 @@ class PostgresPipeline:
             location = str(item.get("location") or "España").strip()[:250]
             desc_snippet = str(item.get("description_snippet") or "").strip()
 
-            if not is_it_job(title, desc_snippet):
-                raise DropItem(f"Oferta no-IT descartada: {title[:120]}")
-
-            work_mode = infer_work_mode(title, location, desc_snippet)
-            dedup_hash = compute_dedup_hash(company, title, work_mode or "")
-
-            salary_raw = str(item.get("salary") or "Consultar").strip() or "Consultar"
-            s_min, s_max, s_curr = parse_salary(salary_raw)
-            if s_min is None and s_max is None and desc_snippet:
-                s_min_ext, s_max_ext, s_curr_ext, raw_ext = extract_salary_from_text(desc_snippet)
-                if s_min_ext is not None or s_max_ext is not None:
-                    s_min, s_max, s_curr = s_min_ext, s_max_ext, s_curr_ext
-                    salary_raw = f"{raw_ext} (estimado)"
-
-            category = classify_job(title, desc_snippet)
+            rec = build_prepared_job_record(
+                dict(item),
+                "tecnoempleo",
+                default_location="España",
+                url_check_fn=lambda u: is_safe_public_url(u, resolve_dns=True),
+            )
+            if rec is None:
+                if not is_it_job(title, desc_snippet):
+                    raise DropItem(f"Oferta no-IT descartada: {title[:120]}")
+                raise DropItem(f"Oferta descartada en validación: {title[:120]}")
 
             self.cur.execute("SELECT id FROM jobs WHERE url_source = %s LIMIT 1", (url_source,))
             existing = self.cur.fetchone()
@@ -86,71 +89,40 @@ class PostgresPipeline:
                         salary_max = COALESCE(salary_max, %s),
                         salary_currency = COALESCE(NULLIF(salary_currency, ''), %s),
                         description_snippet = COALESCE(NULLIF(%s, 'Oferta de TecnoEmpleo'), description_snippet),
-                        category = COALESCE(NULLIF(%s, 'Otros'), category)
+                        category = COALESCE(NULLIF(%s, 'Otros'), category),
+                        work_mode = COALESCE(work_mode, %s),
+                        source_key = COALESCE(source_key, %s)
                     WHERE id = %s
                     """,
-                    (salary_raw, s_min, s_max, s_curr, desc_snippet, category, existing[0]),
+                    (
+                        rec["salary"],
+                        rec["salary_min"],
+                        rec["salary_max"],
+                        rec["salary_currency"],
+                        desc_snippet,
+                        rec["category"],
+                        rec["work_mode"],
+                        "tecnoempleo",
+                        existing[0],
+                    ),
                 )
                 self.connection.commit()
                 return item
 
-            if company != "Desconocida":
-                self.cur.execute(
-                    """
-                    SELECT id FROM jobs
-                    WHERE (dedup_hash = %s OR (title = %s AND company = %s))
-                      AND created_at > NOW() - INTERVAL 14 DAY
-                    LIMIT 1
-                    """,
-                    (dedup_hash, title, company),
-                )
-                if self.cur.fetchone():
-                    log.info(f"🚫 Oferta duplicada omitida (14d): {title} - {company}")
-                    return item
+            if is_duplicate_or_fuzzy_in_db(
+                self.cur,
+                self.connection,
+                url_source=rec["url_source"],
+                dedup_hash=rec["dedup_hash"],
+                title=rec["title"],
+                company=rec["company"],
+                normalized_comp=rec["normalized_company"] or "",
+                work_mode=rec["work_mode"],
+            ):
+                log.info(f"🚫 Oferta duplicada/difusa omitida: {title} - {company}")
+                return item
 
-                self.cur.execute(
-                    """
-                    SELECT title FROM jobs
-                    WHERE company = %s AND work_mode = %s AND created_at > NOW() - INTERVAL 14 DAY
-                    LIMIT 10
-                    """,
-                    (company, work_mode or ""),
-                )
-                if any(token_jaccard_similarity(title, row[0]) >= 0.85 for row in self.cur.fetchall()):
-                    log.info(f"🚫 Oferta difusa omitida (Jaccard >= 0.85): {title} - {company}")
-                    return item
-
-            self.cur.execute(
-                """
-                INSERT INTO jobs (
-                    id, title, company, location, salary, description_snippet,
-                    url_source, created_at, sector_id, category,
-                    salary_min, salary_max, salary_currency, dedup_hash, work_mode
-                )
-                VALUES (
-                    %s, %s, %s, %s, %s, %s, %s, %s,
-                    (SELECT id FROM sectors WHERE slug = %s LIMIT 1),
-                    %s, %s, %s, %s, %s, %s
-                )
-                """,
-                (
-                    new_job_id(),
-                    title,
-                    company,
-                    location,
-                    salary_raw,
-                    desc_snippet,
-                    url_source,
-                    item["created_at"],
-                    item["sector_slug"],
-                    category,
-                    s_min,
-                    s_max,
-                    s_curr,
-                    dedup_hash,
-                    work_mode,
-                ),
-            )
+            insert_job_record(self.cur, rec)
 
             self.connection.commit()
             log.info(f"💾 Oferta procesada/guardada: {title}")

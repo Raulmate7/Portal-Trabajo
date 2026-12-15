@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
 import pool from '@/lib/db';
-import { verifyAdminSessionTokenAsync, recordAdminAuditLog } from '@/lib/adminAuth';
+import { requireAdminSession, recordAdminAuditLog } from '@/lib/adminAuth';
 import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
-import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import { validateFindingActionInput, type FindingStatus } from '@/lib/securityFindings';
 import { cleanupResolvedTelegramMessages } from '@/lib/telegramAdmin';
 
@@ -24,11 +22,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Demasiadas peticiones' }, { status: 429 });
     }
 
-    const cookieStore = await cookies();
-    const sessionToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
-    if (!(await verifyAdminSessionTokenAsync(sessionToken))) {
-      return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
-    }
+    const authError = await requireAdminSession();
+    if (authError) return authError;
 
     const body = await req.json().catch(() => ({}));
     const validated = validateFindingActionInput(body);
@@ -67,18 +62,18 @@ export async function POST(req: NextRequest) {
       if (nextStatus !== 'open') {
         const evIdsRes = await client.query(
           `SELECT id FROM agent_events
-           WHERE requires_human_review = TRUE
-             AND review_status = 'pending'
-             AND CAST(JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.finding_id')) AS UNSIGNED) = $1`,
+           WHERE finding_id = $1
+             AND requires_human_review = TRUE
+             AND review_status = 'pending'`,
           [id]
         );
         const evIds = (evIdsRes.rows || []).map((r: Record<string, unknown>) => Number(r.id)).filter(Boolean);
         await client.query(
           `UPDATE agent_events
            SET review_status = 'approved'
-           WHERE requires_human_review = TRUE
-             AND review_status = 'pending'
-             AND CAST(JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.finding_id')) AS UNSIGNED) = $1`,
+           WHERE finding_id = $1
+             AND requires_human_review = TRUE
+             AND review_status = 'pending'`,
           [id]
         );
         await cleanupResolvedTelegramMessages(client, evIds);

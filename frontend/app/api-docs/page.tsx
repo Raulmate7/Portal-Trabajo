@@ -1,143 +1,196 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
+import ApiPlayground from '@/components/ApiPlayground';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import { BASE_URL } from '@/lib/constants';
 
-export const revalidate = 86400; // 24h
+export const revalidate = 86400;
 
 export const metadata: Metadata = {
-  title: 'Documentación de API Pública REST v1',
-  description: 'Documentación oficial de la API pública REST de Portal Trabajo IT para desarrolladores. Consulta endpoints de vacantes, salarios y agregados.',
+  title: 'Documentación de API Pública REST — Portal Empleo IT',
+  description:
+    'Documentación oficial de la API pública REST de Portal Empleo IT: salarios en España, métricas por Comunidad Autónoma, conteo de vacantes y widget embebible.',
   alternates: {
     canonical: `${BASE_URL}/api-docs`,
   },
   openGraph: {
-    title: 'API Pública REST IT',
-    description: 'Endpoints REST documentados para desarrolladores e integraciones de empleo.',
+    title: 'API Pública REST IT | Portal Empleo IT',
+    description:
+      'Endpoints públicos gratuitos con CORS habilitado y especificación OpenAPI 3.1.',
     url: `${BASE_URL}/api-docs`,
-  }
+  },
 };
 
-const ENDPOINTS = [
-  {
-    method: 'GET',
-    path: '/api/jobs',
-    description: 'Obtiene una lista paginada de ofertas IT activas con filtros opcionales por tecnología, categoría, ubicación y modalidad.',
-    params: [
-      { name: 'q', type: 'string', desc: 'Filtro por palabra clave o stack (ej: python, react, aws)' },
-      { name: 'category', type: 'string', desc: 'Categoría (Backend, Frontend, Data & AI, Cloud & DevOps, Mobile)' },
-      { name: 'location', type: 'string', desc: 'Ciudad o teletrabajo (ej: madrid, barcelona, remoto)' },
-      { name: 'limit', type: 'integer', desc: 'Resultados por página (1-50, default: 20)' },
-      { name: 'offset', type: 'integer', desc: 'Desplazamiento para paginación (default: 0)' }
-    ],
-    responseExample: `{
-  "jobs": [
-    {
-      "id": "job-1024",
-      "title": "Desarrollador Senior Python (FastAPI)",
-      "company": "TechCorp",
-      "location": "Madrid",
-      "salary": "45.000€ - 55.000€"
-    }
-  ]
-}`
-  },
+interface EndpointDoc {
+  method: string;
+  path: string;
+  sampleQuery: string;
+  description: string;
+  params: Array<{ name: string; type: string; desc: string }>;
+  responseExample: string;
+}
+
+const ENDPOINTS: EndpointDoc[] = [
   {
     method: 'GET',
     path: '/api/salarios',
-    description: 'Devuelve datos salariales agregados y estadísticas reales por tecnología y ciudad en España.',
+    sampleQuery: '?tech=python&location=madrid&experience=senior',
+    description:
+      'Devuelve estadísticas salariales en EUR brutos anuales (media, mediana, percentiles P25 y P75) filtradas por tecnología, ubicación y experiencia.',
     params: [
-      { name: 'tech', type: 'string', desc: 'Clave de tecnología (ej: react, python, devops)' },
-      { name: 'city', type: 'string', desc: 'Ciudad o remoto (ej: madrid, barcelona, remoto)' }
+      { name: 'tech', type: 'string', desc: 'Tecnología o stack (ej. python, react, aws, node).' },
+      { name: 'location', type: 'string', desc: 'Ciudad o modalidad (ej. madrid, barcelona, remoto). Acepta alias ?city=.' },
+      { name: 'experience', type: 'string', desc: 'Nivel de experiencia opcional (junior o senior).' },
     ],
     responseExample: `{
-  "avg": 52000,
-  "min": 38000,
-  "max": 68000,
-  "count": 85
-}`
+  "count": 84,
+  "average": 54200,
+  "median": 52000,
+  "min": 36000,
+  "max": 85000,
+  "p25": 45000,
+  "p75": 62000
+}`,
   },
   {
     method: 'GET',
     path: '/api/widget/vacantes-count',
-    description: 'Devuelve el número actualizado de vacantes IT activas para widgets e integraciones.',
+    sampleQuery: '',
+    description:
+      'Devuelve el número actualizado de vacantes IT activas agrupadas en las 5 tecnologías principales para badges e integraciones ligeras.',
+    params: [],
+    responseExample: `{
+  "python": 312,
+  "react": 248,
+  "nodejs": 185,
+  "java": 420,
+  "devops": 194
+}`,
+  },
+  {
+    method: 'GET',
+    path: '/api/stats/ccaa',
+    sampleQuery: '',
+    description:
+      'Devuelve el número de vacantes activas y el salario medio anual por Comunidad Autónoma en España.',
+    params: [],
+    responseExample: `{
+  "updatedAt": "2026-12-15T10:00:00.000Z",
+  "totalActiveJobs": 2140,
+  "regions": [
+    {
+      "name": "Comunidad de Madrid",
+      "code": "MD",
+      "activeJobs": 890,
+      "averageAnnualSalaryEur": 46500
+    }
+  ]
+}`,
+  },
+  {
+    method: 'GET',
+    path: '/api/widget',
+    sampleQuery: '?tech=python&city=madrid&theme=light&format=json',
+    description:
+      'Sirve un widget HTML autosuficiente para iframe (por defecto) o un JSON estructurado con las 5 últimas ofertas activas moderadas.',
     params: [
-      { name: 'tech', type: 'string', desc: 'Filtro opcional de tecnología' }
+      { name: 'tech', type: 'string', desc: 'Slug de tecnología (ej. python, react, aws) o "all".' },
+      { name: 'city', type: 'string', desc: 'Slug de ciudad (ej. madrid, barcelona, remoto) o "all".' },
+      { name: 'theme', type: 'light | dark', desc: 'Tema visual del iframe (por defecto light).' },
+      { name: 'mode', type: 'full | compact', desc: 'Altura completa (5 vacantes) o compacta (2 vacantes).' },
+      { name: 'format', type: 'html | json', desc: 'Devuelve documento HTML seguro para iframe o payload JSON.' },
     ],
     responseExample: `{
-  "count": 412
-}`
-  }
+  "tech": "python",
+  "techLabel": "Python",
+  "city": "madrid",
+  "cityLabel": "Madrid",
+  "count": 124,
+  "jobs": [
+    {
+      "id": 9123,
+      "slug": "senior-python-engineer-madrid-9123",
+      "title": "Senior Python Engineer",
+      "company": "Empresa IT",
+      "location": "Madrid",
+      "salaryText": "55.000€",
+      "isRemote": false,
+      "url": "https://portalempleoit.com/job/senior-python-engineer-madrid-9123?utm_source=widget&utm_medium=iframe"
+    }
+  ]
+}`,
+  },
 ];
 
 export default function ApiDocsPage() {
   return (
-    <main className="min-h-screen bg-[var(--bg-canvas)] pb-16">
-      {/* Hero Header */}
-      <div className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] py-12 px-4">
-        <div className="wrap">
-          <span className="inline-flex items-center px-3 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] font-medium text-[var(--accent-primary)] uppercase tracking-[0.04em] mb-4">
-            REST API v1.0 para Desarrolladores
-          </span>
-          <h1 className="text-3xl md:text-4xl font-medium mb-3 tracking-[-0.025em] leading-tight text-[var(--text-primary)]">
-            Documentación de API Pública
-          </h1>
-          <p className="text-[var(--text-secondary)] text-[17px] max-w-2xl leading-[1.6]">
-            Integra fácilmente los datos de empleo y tendencias salariales en tus aplicaciones, agregadores o proyectos personales.
-          </p>
-        </div>
-      </div>
-
-      <div className="wrap pt-6">
-        <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'API Docs' }
-        ]} />
-      </div>
-
-      <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
-        {/* Main Column */}
+    <main className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] py-10 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
         <div className="lg:col-span-2 space-y-8">
-          <AdBanner variant="inline" />
+          <Breadcrumbs
+            items={[
+              { label: 'Inicio', href: '/' },
+              { label: 'API Docs' },
+            ]}
+          />
 
-          {/* Intro Card */}
-          <div className="ledger-card p-6 space-y-3">
-            <h2 className="text-lg font-medium text-[var(--text-primary)]">Guía de Inicio Rápido</h2>
-            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
-              La API REST de Portal Trabajo IT es gratuita para consultas públicas. Todos los endpoints devuelven objetos JSON formateados en UTF-8 y admiten cabeceras CORS.
+          <header className="space-y-3">
+            <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--accent-primary)]">
+              Open Data &amp; Developer Platform
+            </span>
+            <h1 className="text-3xl md:text-4xl font-medium tracking-[-0.025em] leading-tight text-[var(--text-primary)]">
+              API Pública REST de Empleo IT
+            </h1>
+            <p className="text-[15px] text-[var(--text-secondary)] leading-relaxed">
+              Todos los endpoints listados a continuación admiten cabeceras CORS (<code className="font-mono text-xs">Access-Control-Allow-Origin: *</code>) y respuestas cacheadas para integraciones, blogs y estudios de mercado.
             </p>
-            <div className="p-3 bg-[var(--bg-inverse)] text-[var(--status-emerald)] font-mono text-[13px] rounded-lg">
-              Base URL: {BASE_URL}
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <a
+                href="/api-docs/openapi.json"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-[var(--border-default)] hover:border-[var(--accent-primary)] text-[var(--text-primary)]"
+              >
+                Descargar OpenAPI 3.1 (JSON) ↗
+              </a>
+              <Link
+                href="/herramientas/widget-empleo"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-[var(--accent-primary)]"
+              >
+                Generador visual de Widget →
+              </Link>
             </div>
-          </div>
+          </header>
 
-          {/* Endpoints */}
           <div className="space-y-6">
-            <h2 className="text-xl font-medium text-[var(--text-primary)]">
-              Endpoints Disponibles
-            </h2>
-
-            {ENDPOINTS.map((ep, idx) => (
-              <div key={idx} className="ledger-card p-6 space-y-4">
-                <div className="flex items-center gap-3">
-                  <span className="px-2.5 py-1 bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] font-mono font-medium text-[13px] rounded">
-                    {ep.method}
-                  </span>
-                  <code className="text-[15px] font-medium text-[var(--text-primary)] font-mono">{ep.path}</code>
+            {ENDPOINTS.map((ep) => (
+              <div key={ep.path} className="ledger-card p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="px-2.5 py-1 rounded bg-[var(--accent-primary)] text-[var(--accent-ink)] font-mono text-xs font-bold">
+                      {ep.method}
+                    </span>
+                    <code className="font-mono text-base font-semibold text-[var(--text-primary)]">
+                      {ep.path}
+                    </code>
+                  </div>
                 </div>
 
-                <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">{ep.description}</p>
+                <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
+                  {ep.description}
+                </p>
 
                 {ep.params.length > 0 && (
-                  <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
-                    <span className="text-[13px] font-medium text-[var(--text-primary)]">Parámetros de consulta (Query Params):</span>
-                    <ul className="space-y-1.5">
-                      {ep.params.map((p, pIdx) => (
-                        <li key={pIdx} className="text-[14px] text-[var(--text-secondary)] flex flex-wrap items-center gap-2">
-                          <code className="bg-[var(--bg-subtle)] px-2 py-0.5 rounded text-[var(--accent-primary)] font-mono text-[13px]">{p.name}</code>
+                  <div className="space-y-2">
+                    <span className="text-[13px] font-medium text-[var(--text-primary)] block">
+                      Parámetros query:
+                    </span>
+                    <ul className="space-y-1.5 text-[13px] text-[var(--text-secondary)]">
+                      {ep.params.map((p) => (
+                        <li key={p.name} className="flex flex-wrap gap-1.5 items-baseline">
+                          <code className="font-mono font-semibold text-[var(--text-primary)]">{p.name}</code>
                           <span className="text-[var(--text-muted)] font-mono text-[13px]">({p.type})</span>
                           <span>— {p.desc}</span>
                         </li>
@@ -152,6 +205,8 @@ export default function ApiDocsPage() {
                     {ep.responseExample}
                   </pre>
                 </div>
+
+                <ApiPlayground path={ep.path} sampleQuery={ep.sampleQuery} />
               </div>
             ))}
           </div>
@@ -164,7 +219,7 @@ export default function ApiDocsPage() {
           <div className="ledger-card p-5 space-y-3">
             <h3 className="text-[15px] font-medium text-[var(--text-primary)]">Rate Limits &amp; Autenticación</h3>
             <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
-              El nivel público gratuito permite hasta 100 peticiones por día por dirección IP. Si necesitas un volumen mayor o acceso sin límites para tu empresa, puedes solicitar una API Key.
+              Los endpoints públicos de lectura permiten uso sin clave sujeto a límite por IP (hasta 30 peticiones/minuto según endpoint). Si necesitas un volumen mayor o acceso programático dedicado para tu empresa, solicita una API Key.
             </p>
             <Link href="/contacto" className="link-arrow text-[14px] font-medium inline-flex items-center min-h-[44px]">
               Solicitar API Key Empresarial &rarr;
@@ -175,7 +230,6 @@ export default function ApiDocsPage() {
             <AdBanner variant="sidebar" />
           </div>
         </aside>
-
       </div>
       <StickyDesktopAd />
     </main>

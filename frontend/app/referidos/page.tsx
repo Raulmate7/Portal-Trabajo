@@ -2,32 +2,42 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { getReferralStats, getReferralLink } from '@/app/actions';
+import { getReferralStats, getReferralLink, generateCandidateLoginLink } from '@/app/actions';
 import { getSharedAuthState } from '@/lib/clientAuthState';
+import TurnstileWidget from '@/components/TurnstileWidget';
+import ReferralShareActions from '@/components/ReferralShareActions';
+import { buildAuthHref } from '@/lib/urlSafety';
 
 export default function ReferidosPage() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
+  const [isAuthenticatedSession, setIsAuthenticatedSession] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [neutralNotice, setNeutralNotice] = useState('');
   const [stats, setStats] = useState<{ count: number; success: boolean; authenticated?: boolean } | null>(null);
   const [referralLink, setReferralLink] = useState('');
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<'candidato' | 'reclutador'>('candidato');
 
-  // CAND-031: Precargar automáticamente si el usuario ya tiene sesión iniciada (user_session)
+  // CAND-031 + M02-041: Cargar estadísticas según tipo candidato vs reclutador/empresa
   useEffect(() => {
     let active = true;
     getSharedAuthState().then(async (authState) => {
       if (!active || !authState.authenticated || !authState.user?.email) return;
+      setIsAuthenticatedSession(true);
       const userEmail = authState.user.email;
       setEmail(userEmail);
       setLoading(true);
       try {
         const [link, res] = await Promise.all([
           getReferralLink(userEmail),
-          getReferralStats(userEmail),
+          getReferralStats(userEmail, undefined, activeTab),
         ]);
         if (!active) return;
-        if (link) setReferralLink(link);
+        if (link) {
+          setReferralLink(activeTab === 'reclutador' ? `${link}?type=b2b` : link);
+        }
         setStats(res);
       } catch {
       } finally {
@@ -37,7 +47,7 @@ export default function ReferidosPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [activeTab]);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -45,18 +55,31 @@ export default function ReferidosPage() {
 
     setLoading(true);
     setStats(null);
+    setNeutralNotice('');
     setCopied(false);
 
     try {
-      const link = await getReferralLink(email.trim());
-      if (link) {
-        setReferralLink(link);
+      if (isAuthenticatedSession) {
+        const [link, res] = await Promise.all([
+          getReferralLink(email.trim()),
+          getReferralStats(email.trim(), undefined, activeTab),
+        ]);
+        if (link) {
+          setReferralLink(activeTab === 'reclutador' ? `${link}?type=b2b` : link);
+        }
+        setStats(res);
+      } else {
+        await generateCandidateLoginLink(email.trim(), turnstileToken);
+        setTurnstileResetKey((k) => k + 1);
+        setNeutralNotice(
+          'Para generar tu enlace personalizado y ver tus referidos por seguridad, inicia sesión o revisa tu bandeja de entrada si hemos enviado un enlace mágico a tu correo.'
+        );
       }
-
-      const res = await getReferralStats(email.trim());
-      setStats(res);
     } catch (err) {
       console.error(err);
+      setNeutralNotice(
+        'Para generar tu enlace personalizado y ver tus referidos por seguridad, inicia sesión en tu Área Personal.'
+      );
     } finally {
       setLoading(false);
     }
@@ -139,12 +162,16 @@ export default function ReferidosPage() {
               />
             </div>
             
+            {!isAuthenticatedSession && (
+              <TurnstileWidget onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} className="flex justify-center" />
+            )}
+
             <button
               type="submit"
               disabled={loading}
               className="btn-primary w-full min-h-[48px] px-6 text-[14px] disabled:opacity-50 cursor-pointer"
             >
-              {loading ? "Consultando..." : "Generar mi Enlace"}
+              {loading ? "Consultando..." : isAuthenticatedSession ? "Actualizar Enlace" : "Solicitar Enlace Seguro"}
             </button>
 
             <p className="text-[13px] text-[var(--text-muted)] text-center leading-normal mt-2">
@@ -154,6 +181,15 @@ export default function ReferidosPage() {
               </Link>.
             </p>
           </form>
+
+          {neutralNotice && (
+            <div className="mt-6 p-4 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-left text-[13px] text-[var(--text-secondary)] space-y-2">
+              <p>{neutralNotice}</p>
+              <Link href={buildAuthHref('/login', { next: '/referidos' })} className="inline-block text-[var(--accent-primary)] underline font-medium">
+                Iniciar sesión y volver a Referidos →
+              </Link>
+            </div>
+          )}
 
           {stats && (
             <div className="mt-8 pt-8 border-t border-[var(--border-subtle)] space-y-6">
@@ -180,39 +216,55 @@ export default function ReferidosPage() {
                   ) : (
                     <div className="p-4 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-left text-[13px] text-[var(--text-secondary)]">
                       <p>
-                        Por seguridad y privacidad, para ver el recuento detallado de tus amigos invitados,{' '}
-                        <Link href="/mi-perfil" className="text-[var(--accent-primary)] underline font-medium">
-                          accede a tu Área Personal
+                        Por seguridad y privacidad, para ver tu enlace y recuento de referidos,{' '}
+                        <Link href={buildAuthHref('/login', { next: '/referidos' })} className="text-[var(--accent-primary)] underline font-medium">
+                          inicia sesión en tu Área Personal
                         </Link>.
                       </p>
                     </div>
                   )}
 
-                  <div className="space-y-2 text-left">
-                    <span className="block font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase">Tu Enlace Personal</span>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        readOnly
-                        value={referralLink}
-                        className="flex-1 min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] select-all outline-none"
+                  {referralLink && (
+                    <div className="space-y-3 text-left">
+                      <span className="block font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase">
+                        {activeTab === 'reclutador' ? 'Tu Enlace B2B para Empresas' : 'Tu Enlace Personal'}
+                      </span>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          readOnly
+                          value={referralLink}
+                          onClick={(e) => (e.target as HTMLInputElement).select()}
+                          className="flex-1 min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] select-all outline-none"
+                        />
+                        <button
+                          onClick={handleCopy}
+                          type="button"
+                          className="btn-secondary min-h-[44px] px-4 text-[13px] shrink-0 cursor-pointer"
+                        >
+                          {copied ? "Copiado ✓" : "Copiar"}
+                        </button>
+                      </div>
+                      <ReferralShareActions
+                        url={referralLink}
+                        text={
+                          activeTab === 'reclutador'
+                            ? 'Publica ofertas IT en Portal Trabajo IT'
+                            : 'Ofertas de empleo IT en España con salarios claros'
+                        }
                       />
-                      <button
-                        onClick={handleCopy}
-                        type="button"
-                        className="btn-secondary min-h-[44px] px-4 text-[13px] shrink-0 cursor-pointer"
-                      >
-                        {copied ? "Copiado ✓" : "Copiar"}
-                      </button>
                     </div>
-                  </div>
+                  )}
                 </>
               ) : (
-                <p className="text-[var(--status-danger)] text-[14px] text-center font-medium">
-                  {activeTab === 'candidato'
-                    ? "Ese correo no está registrado como suscriptor. Suscríbete en la página principal primero."
-                    : "Ese correo no está registrado en nuestro portal de empresas. Regístrate en la sección de Reclutadores primero."}
-                </p>
+                <div className="p-4 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-left text-[13px] text-[var(--text-secondary)]">
+                  <p>
+                    Para generar tu enlace personalizado y ver tus referidos por seguridad,{' '}
+                    <Link href={buildAuthHref('/login', { next: '/referidos' })} className="text-[var(--accent-primary)] underline font-medium">
+                      inicia sesión en tu Área Personal
+                    </Link>.
+                  </p>
+                </div>
               )}
             </div>
           )}

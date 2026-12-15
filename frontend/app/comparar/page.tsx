@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import AdBanner from '@/components/AdBanner';
+import CompareBuilder from './CompareBuilder';
 
 export const revalidate = 86400; // Cache 24h
 
@@ -36,7 +37,6 @@ export const metadata: Metadata = {
 const COMPARISONS_DATA = [
   // Frameworks Frontend & Web
   { slug: 'react-vs-angular', title: 'React vs Angular', category: 'Frontend', desc: 'Comparativa de empleo, salarios y ofertas de trabajo entre React y Angular en España.' },
-  { slug: 'vue-vs-react', title: 'Vue vs React', category: 'Frontend', desc: 'Análisis de demanda laboral y flexibilidad remota para desarrolladores Vue y React.' },
   { slug: 'react-vs-vue', title: 'React vs Vue', category: 'Frontend', desc: 'Comparación retributiva y cuota de mercado laboral en España.' },
   { slug: 'vue-vs-angular', title: 'Vue vs Angular', category: 'Frontend', desc: 'Ecosistema de ofertas de empleo y curva de adopción corporativa.' },
   { slug: 'nextjs-vs-react', title: 'Next.js vs React', category: 'Frontend', desc: 'La evolución del desarrollo web en ofertas de trabajo Fullstack.' },
@@ -121,6 +121,7 @@ export default function CompararIndexPage() {
               Compara salarios reales, demanda de ofertas activas y porcentaje de teletrabajo entre lenguajes, frameworks y ciudades de España.
             </p>
           </div>
+          <CompareBuilder />
         </div>
       </header>
 

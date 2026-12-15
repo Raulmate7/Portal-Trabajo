@@ -17,6 +17,7 @@ import AmazonBooksWidget from "@/components/AmazonBooksWidget";
 import { getLatestBlogPosts } from "@/lib/blog";
 import { formatSalaryEur } from "@/lib/salary";
 import { getJobSlug } from "@/lib/slug";
+import { resolveKnownCitySlug, resolveKnownTechSlug } from "@/lib/searchIntent";
 import { TECH_DETAILS } from "@/lib/salarios";
 
 export const revalidate = 300; // Cache de 5 minutos para reducir consultas frecuentes a BD
@@ -66,30 +67,17 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     metadata.robots = { index: false, follow: true };
   }
 
-  // Mapa de tecnologías conocidas a sus slugs de ruta programática
-  const KNOWN_TECH_SLUGS: Record<string, string> = {
-    'react': 'react', 'angular': 'angular', 'vue': 'vue', 'node': 'node', 'node.js': 'node',
-    'python': 'python', 'java': 'java', 'php': 'php', 'c#': 'csharp', 'ruby': 'ruby',
-    'go': 'go', 'javascript': 'javascript', 'typescript': 'typescript', 'aws': 'aws',
-    'docker': 'docker', 'kubernetes': 'kubernetes', 'backend': 'backend', 'frontend': 'frontend',
-    'data': 'data', 'cloud': 'cloud', 'mobile': 'mobile', 'nextjs': 'nextjs', 'next.js': 'nextjs',
-    'flutter': 'flutter', 'kotlin': 'kotlin', 'swift': 'swift', 'sql': 'sql',
-    'fullstack': 'fullstack', 'devops': 'cloud', 'cybersecurity': 'cybersecurity',
-  };
-  const KNOWN_CITY_SLUGS: Record<string, string> = {
-    'madrid': 'madrid', 'barcelona': 'barcelona', 'valencia': 'valencia', 'sevilla': 'sevilla',
-    'bilbao': 'bilbao', 'malaga': 'malaga', 'málaga': 'malaga', 'zaragoza': 'zaragoza',
-    'alicante': 'alicante', 'granada': 'granada', 'remoto': 'remoto', 'remote': 'remoto',
-    'teletrabajo': 'remoto',
-  };
+  // Mapa unificado en searchIntent.ts
+  const hasExtraParamFilters = Boolean(minSalary || modality || dateRange || experience || withSalary || sort !== 'recent');
 
   let canonicalUrl = isEnglish ? `${BASE_URL}/en` : `${BASE_URL}/`;
 
   if (q || loc) {
-    const techSlug = KNOWN_TECH_SLUGS[q.toLowerCase().trim()];
-    const citySlug = KNOWN_CITY_SLUGS[loc.toLowerCase().trim()];
+    const techSlug = resolveKnownTechSlug(q);
+    const citySlug = loc.trim() ? resolveKnownCitySlug(loc) : null;
+    const hasUnknownLocation = Boolean(loc.trim() && !citySlug);
 
-    if (techSlug) {
+    if (techSlug && !hasExtraParamFilters && !hasUnknownLocation && !isPaged) {
       const sectorSlug = citySlug
         ? citySlug === 'remoto'
           ? `${techSlug}-remoto`
@@ -219,11 +207,25 @@ export default async function Home({ searchParams }: Props) {
     experience
   } as const;
 
-  // Carga de datos concurrentes en el servidor
+  const queryParam = isEnglish ? '?lang=en' : '';
+  const isPaged = validPage > 1;
+  const hasSearchOrPage = Boolean(
+    q.trim() ||
+    loc.trim() ||
+    minSalary ||
+    modality ||
+    dateRange ||
+    experience ||
+    withSalary ||
+    sort !== 'recent' ||
+    isPaged
+  );
+
+  // Carga de datos concurrentes en el servidor (evita getJobsCount redundante en búsquedas)
   const [rawJobs, featuredJobs, totalJobs, filteredCount, jobOfTheDay, trendingTech, lastPosts] = await Promise.all([
     getJobs(filters, validPage),
     getFeaturedJobs(filters),
-    getJobsCount(),
+    hasSearchOrPage ? Promise.resolve(0) : getJobsCount(),
     getFilteredJobsCount(filters),
     getJobOfTheDay(),
     getTrendingTech(),
@@ -236,6 +238,7 @@ export default async function Home({ searchParams }: Props) {
     : 'demo';
   const jobs = isDevBreakUi && breakUiKey !== 'demo' ? getBreakUiJobs(breakUiKey, rawJobs) : rawJobs;
   const displayCount = isDevBreakUi && breakUiKey !== 'demo' ? jobs.length : filteredCount;
+  const totalMatchingDisplay = displayCount + featuredJobs.length;
 
   const websiteJsonLd = {
     '@context': 'https://schema.org',
@@ -269,20 +272,11 @@ export default async function Home({ searchParams }: Props) {
     ]
   };
 
-  const queryParam = isEnglish ? '?lang=en' : '';
-  const isPaged = validPage > 1;
-  const hasNextPage = jobs.length === 20;
-  const hasSearchOrPage = Boolean(
-    q.trim() ||
-    loc.trim() ||
-    minSalary ||
-    modality ||
-    dateRange ||
-    experience ||
-    withSalary ||
-    sort !== 'recent' ||
-    isPaged
-  );
+  const hasNextPage = displayCount > validPage * 20;
+  const zeroResultsFallbackJobs =
+    jobs.length === 0 && featuredJobs.length === 0 && hasSearchOrPage
+      ? await getJobs({ query: q.trim() || undefined }, 1, 3)
+      : [];
 
   // Muestra para el app-frame del Hero Split (hasta 3 ofertas reales)
   const heroPreviewJobs = [...featuredJobs.slice(0, 1), ...jobs].slice(0, 3);
@@ -395,24 +389,36 @@ export default async function Home({ searchParams }: Props) {
               {/* Col 6–12: App-Frame HTML Vivo con ofertas reales del servidor */}
               <div className="lg:col-span-7 relative" data-enter="support">
                 <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-lg)] p-4 sm:p-5 space-y-3">
-                  {/* Barra de búsqueda rápida simulada con salto directo al explorador */}
+                  {/* Barra de búsqueda rápida funcional above-the-fold */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
-                    <a
-                      href="#explorador"
-                      className="flex-1 min-h-[44px] px-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-strong)] flex items-center justify-between text-[14px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] transition-colors"
+                    <form
+                      action={isEnglish ? '/en' : '/'}
+                      method="GET"
+                      className="flex-1 min-h-[44px] pl-3.5 pr-1.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-strong)] flex items-center justify-between gap-2 focus-within:border-[var(--accent-primary)] transition-colors"
                     >
-                      <span className="flex items-center gap-2.5 truncate">
-                        <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
-                        </svg>
-                        <span className="truncate">
-                          {isEnglish ? 'Role, stack or city (React, Go, Remote...)' : 'Cargo, stack o ciudad (React, Go, Remoto...)'}
-                        </span>
-                      </span>
-                      <kbd className="hidden sm:inline-flex items-center justify-center min-w-[24px] px-1.5 py-0.5 text-[13px] font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-muted)]">
-                        /
-                      </kbd>
-                    </a>
+                      {isEnglish && <input type="hidden" name="lang" value="en" />}
+                      <label htmlFor="hero-quick-search" className="sr-only">
+                        {isEnglish ? 'Search tech jobs' : 'Buscar empleo tecnológico'}
+                      </label>
+                      <svg className="w-4 h-4 shrink-0 text-[var(--text-muted)]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
+                      </svg>
+                      <input
+                        id="hero-quick-search"
+                        name="q"
+                        type="search"
+                        enterKeyHint="search"
+                        defaultValue={q}
+                        placeholder={isEnglish ? 'Role, stack or city (React, Go, Remote...)' : 'Cargo, stack o ciudad (React, Go, Remoto...)'}
+                        className="w-full min-h-[40px] bg-transparent text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="px-3 py-1.5 min-h-[34px] rounded-[var(--r-sm)] bg-[var(--accent-primary)] text-[var(--accent-ink)] text-[13px] font-medium hover:opacity-90 shrink-0 cursor-pointer"
+                      >
+                        {isEnglish ? 'Search' : 'Buscar →'}
+                      </button>
+                    </form>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {[
                         { label: 'React', href: `/trabajos/react${queryParam}` },
@@ -534,10 +540,10 @@ export default async function Home({ searchParams }: Props) {
                 </h1>
               </div>
               <span className="font-mono tabular-nums text-[14px] text-[var(--text-secondary)]">
-                {displayCount.toLocaleString('es-ES')}{' '}
+                {totalMatchingDisplay.toLocaleString('es-ES')}{' '}
                 {isEnglish
-                  ? displayCount === 1 ? 'matching role' : 'matching roles'
-                  : displayCount === 1 ? 'vacante encontrada' : 'vacantes encontradas'}
+                  ? totalMatchingDisplay === 1 ? 'matching role' : 'matching roles'
+                  : totalMatchingDisplay === 1 ? 'vacante encontrada' : 'vacantes encontradas'}
               </span>
             </div>
           </div>
@@ -586,14 +592,19 @@ export default async function Home({ searchParams }: Props) {
               <div className="space-y-4">
                 <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
                   <h3
-                    data-search-results-count={jobs.length}
+                    data-search-results-count={jobs.length + featuredJobs.length}
+                    data-search-query={q.trim().toLowerCase()}
                     className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] font-mono tabular-nums m-0"
                   >
-                    {jobs.length === 0
+                    {jobs.length + featuredJobs.length === 0
                       ? (isEnglish ? 'No results' : 'Sin resultados')
-                      : (isEnglish
-                          ? `${displayCount.toLocaleString('es-ES')} ${displayCount === 1 ? 'matching role' : 'matching roles'}`
-                          : `${displayCount.toLocaleString('es-ES')} ${displayCount === 1 ? 'oferta encontrada' : 'ofertas encontradas'}`)}
+                      : jobs.length === 0 && featuredJobs.length > 0
+                        ? (isEnglish
+                            ? `${featuredJobs.length} featured ${featuredJobs.length === 1 ? 'role' : 'roles'}`
+                            : `${featuredJobs.length} ${featuredJobs.length === 1 ? 'oferta destacada' : 'ofertas destacadas'}`)
+                        : (isEnglish
+                            ? `${totalMatchingDisplay.toLocaleString('es-ES')} ${totalMatchingDisplay === 1 ? 'matching role' : 'matching roles'}`
+                            : `${totalMatchingDisplay.toLocaleString('es-ES')} ${totalMatchingDisplay === 1 ? 'oferta encontrada' : 'ofertas encontradas'}`)}
                   </h3>
                 </div>
 
@@ -654,23 +665,82 @@ export default async function Home({ searchParams }: Props) {
                       </div>
                     ))}
 
-                    <LoadMoreJobs lang={lang} initiallyHasMore={hasNextPage} />
+                    <LoadMoreJobs lang={lang} initiallyHasMore={hasNextPage} initialPage={validPage} />
                   </div>
                 ) : (
-                  <div className="ledger-card text-center py-14 px-6">
-                    <div className="w-11 h-11 rounded-[var(--r-md)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-muted)] flex items-center justify-center mx-auto mb-3">
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
-                      </svg>
+                  <div className="space-y-6">
+                    <div className="ledger-card text-center py-10 px-6 space-y-4">
+                      <div className="w-11 h-11 rounded-[var(--r-md)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-muted)] flex items-center justify-center mx-auto">
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
+                        </svg>
+                      </div>
+                      <p className="text-[17px] text-[var(--text-primary)] font-medium m-0">
+                        {isEnglish ? 'No offers were found matching your exact filters.' : 'No se encontraron ofertas con esa combinación exacta de filtros.'}
+                      </p>
+                      <p className="text-[var(--text-secondary)] text-[14px] max-w-md mx-auto leading-relaxed m-0">
+                        {isEnglish
+                          ? 'Relax location/salary constraints or jump directly to our main active tech hubs.'
+                          : 'Relaja los criterios de ubicación o salario para ampliar resultados, o explora nuestras categorías principales.'}
+                      </p>
+
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        <Link
+                          href={isEnglish ? '/?lang=en#explorador' : '/#explorador'}
+                          className="btn-primary text-[14px] min-h-[44px]"
+                        >
+                          {isEnglish ? 'Clear all filters' : 'Limpiar todos los filtros'}
+                        </Link>
+                        {loc.trim() && (
+                          <Link
+                            href={`/${q ? `?q=${encodeURIComponent(q)}${isEnglish ? '&lang=en' : ''}` : queryParam}#explorador`}
+                            className="btn-secondary text-[14px] min-h-[44px]"
+                          >
+                            {isEnglish ? 'Remove location filter' : 'Quitar filtro de ubicación'}
+                          </Link>
+                        )}
+                        {modality !== 'remoto' && (
+                          <Link
+                            href={`/?modality=remoto${q ? `&q=${encodeURIComponent(q)}` : ''}${isEnglish ? '&lang=en' : ''}#explorador`}
+                            className="btn-secondary text-[14px] min-h-[44px]"
+                          >
+                            {isEnglish ? 'View 100% Remote' : 'Ver en 100% Remoto'}
+                          </Link>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
+                        {[
+                          { label: 'React', href: `/trabajos/react${queryParam}` },
+                          { label: 'Python', href: `/trabajos/python${queryParam}` },
+                          { label: 'Java', href: `/trabajos/java${queryParam}` },
+                          { label: isEnglish ? 'Remote jobs' : 'Trabajo remoto', href: `/trabajo-remoto${queryParam}` },
+                        ].map((chip) => (
+                          <Link
+                            key={chip.href}
+                            href={chip.href}
+                            className="text-[13px] font-mono px-3 py-1.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)]"
+                          >
+                            {chip.label}
+                          </Link>
+                        ))}
+                      </div>
                     </div>
-                    <p className="text-[17px] text-[var(--text-primary)] font-medium">
-                      {isEnglish ? 'No offers were found matching your criteria.' : 'No se encontraron ofertas con esos filtros.'}
-                    </p>
-                    <p className="text-[var(--text-secondary)] mt-1.5 text-[14px] max-w-sm mx-auto leading-relaxed">
-                      {isEnglish
-                        ? 'Try clearing some filters or searching for general keywords like React, Node or Python.'
-                        : 'Intenta limpiar algunos filtros avanzados o buscar términos generales como React, Java o Python.'}
-                    </p>
+
+                    {zeroResultsFallbackJobs.length > 0 && (
+                      <div className="space-y-3">
+                        <h3 className="text-[16px] font-medium text-[var(--text-primary)] m-0">
+                          {isEnglish
+                            ? 'You might be interested without location/salary restrictions:'
+                            : 'Quizá te interese sin restricciones de ubicación o salario:'}
+                        </h3>
+                        <div className="space-y-3">
+                          {zeroResultsFallbackJobs.map((altJob: any) => (
+                            <JobCard key={`alt-${altJob.id}`} job={altJob} lang={lang} variant="feed" />
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

@@ -77,11 +77,11 @@ async function getRecentJobs(techSlug: string, techLabel: string, citySlug: stri
     let paramIndex = titleFilter.nextParamIndex;
     
     if (citySlug === 'remoto') {
-      sql += " AND (location ILIKE $2 OR location ILIKE $3 OR location ILIKE $4 OR location ILIKE $5)";
+      sql += ` AND (location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3})`;
       params.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
       paramIndex += 4;
     } else {
-      sql += " AND location ILIKE $2";
+      sql += ` AND location ILIKE $${paramIndex}`;
       params.push(`%${citySlug}%`);
       paramIndex++;
     }

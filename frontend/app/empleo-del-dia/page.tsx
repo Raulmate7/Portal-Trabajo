@@ -2,10 +2,17 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import pool from '@/lib/db';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { ACTIVE_MODERATED_JOB_SQL, RELEVANT_IT_SCOPE_SQL } from '@/lib/jobFiltersSql';
 import { getJobOfTheDay } from '@/lib/jobs';
 import { getJobSlug } from '@/lib/slug';
-import { buildJobPostingJsonLd } from '@/lib/schemas/jobPosting';
-import { isHimalayasJob } from '@/lib/sourcePolicy';
+import {
+  buildJobPostingJsonLd,
+  inferEmploymentTypes,
+  inferJobCountryCode,
+} from '@/lib/schemas/jobPosting';
+import { extractJobSource, getJobSourcePolicy } from '@/lib/sourcePolicy';
+import { formatSalaryEur } from '@/lib/salary';
+import { extractJobTechs } from '@/lib/techExtract';
 import AdBanner from '@/components/AdBanner';
 import SubscribeForm from '@/components/SubscribeForm';
 import PushSubscribe from '@/components/PushSubscribe';
@@ -29,6 +36,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title,
     description,
+    ...(job ? {} : { robots: { index: false, follow: true } }),
     alternates: {
       canonical: `${BASE_URL}/empleo-del-dia`,
     },
@@ -60,9 +68,11 @@ async function getRecentJobs(excludeId: number | string, limit = 6) {
   const client = await pool.connect();
   try {
     const res = await client.query(
-      `SELECT id, title, title_es, company, location, category, salary, created_at
+      `SELECT id, title, title_es, company, location, category, salary, salary_min, salary_max, salary_currency, work_mode, description_snippet_es, created_at
        FROM jobs
-       WHERE is_active = TRUE AND id != $1
+       WHERE ${ACTIVE_MODERATED_JOB_SQL}
+         AND ${RELEVANT_IT_SCOPE_SQL}
+         AND id != $1
        ORDER BY created_at DESC
        LIMIT $2`,
       [excludeId, limit]
@@ -95,14 +105,22 @@ export default async function EmpleoDelDiaPage() {
     }
     : null;
 
-  const jsonLd = job && !isHimalayasJob(job)
+  const sourceLabel = job ? extractJobSource(job.description_snippet) : 'Portal Trabajo IT';
+  const employmentTypes = job
+    ? inferEmploymentTypes(`${job.title} ${job.location || ''} ${job.description_snippet || ''}`)
+    : ['FULL_TIME'];
+  const countryCode = job ? inferJobCountryCode(job.location, sourceLabel) : 'ES';
+  const mainSalaryInfo = job ? formatSalaryEur(job) : { isKnown: false, text: '' };
+  const detectedTech = job ? (extractJobTechs(job)[0]?.query ?? null) : null;
+
+  const jsonLd = job && getJobSourcePolicy(job).allowJobPostingSchema
     ? buildJobPostingJsonLd({
       job,
       baseSalaryObj,
-      employmentTypes: ['FULL_TIME'],
-      tecLabel: job.category || null,
-      sourceLabel: 'Portal Trabajo IT',
-      countryCode: 'ES',
+      employmentTypes,
+      tecLabel: detectedTech || job.category || null,
+      sourceLabel,
+      countryCode,
       isWorldwide,
       isEnglish: false,
       validThroughDate,
@@ -169,22 +187,22 @@ export default async function EmpleoDelDiaPage() {
                     {job.category}
                   </span>
                 )}
-                {job.salary && job.salary !== 'Consultar' && (
+                {mainSalaryInfo.isKnown && (
                   <span className="px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] border border-[var(--status-emerald)]/25 font-mono tabular-nums text-[13px] font-medium text-[var(--status-emerald)]">
-                    {job.salary}
+                    {mainSalaryInfo.text}
                   </span>
                 )}
               </div>
 
-              {job.description_snippet && (
+              {(job.description_snippet_es || job.description_snippet) && (
                 <p className="text-[var(--text-secondary)] text-[15px] leading-relaxed line-clamp-3 max-w-2xl m-0">
-                  {job.description_snippet}
+                  {job.description_snippet_es || job.description_snippet}
                 </p>
               )}
 
               <div className="flex flex-wrap gap-3 items-center pt-2">
                 <div className="w-full sm:w-auto">
-                  <ApplyButton url={job.url_source} company={job.company} title={displayTitle} lang="es" jobId={job.id} />
+                  <ApplyButton url={job.url_source} company={job.company} title={displayTitle} lang="es" jobId={job.id} detectedTech={detectedTech} />
                 </div>
                 <Link href={detailUrl} className="btn-secondary text-[14px]">
                   Ver detalles
@@ -278,9 +296,9 @@ export default async function EmpleoDelDiaPage() {
                             {rjTitle}
                           </h3>
                           <p className="text-[13px] text-[var(--text-secondary)] mt-1 m-0">{rj.company} · {rj.location}</p>
-                          {rj.salary && rj.salary !== 'Consultar' && (
+                          {formatSalaryEur(rj).isKnown && (
                             <span className="inline-block mt-1.5 font-mono tabular-nums text-[13px] font-medium text-[var(--status-emerald)] bg-[var(--status-emerald-tint)] border border-[var(--status-emerald)]/25 px-2 py-0.5 rounded-[var(--r-sm)]">
-                              {rj.salary}
+                              {formatSalaryEur(rj).text}
                             </span>
                           )}
                         </div>

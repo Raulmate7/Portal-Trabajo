@@ -163,18 +163,20 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
   const description = isEnglish ? techData.descEn : techData.descEs;
 
+  const canonicalUrl = `${BASE_URL}/recursos/${tech}${isEnglish ? '?lang=en' : ''}`;
+
   return {
     title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     alternates: {
-      canonical: `${BASE_URL}/recursos/${tech}`,
+      canonical: canonicalUrl,
       languages: {
         'es-ES': `${BASE_URL}/recursos/${tech}`,
         'en': `${BASE_URL}/recursos/${tech}?lang=en`,
         'x-default': `${BASE_URL}/recursos/${tech}`,
       }
     },
-    openGraph: { title, description, url: `${BASE_URL}/recursos/${tech}` }
+    openGraph: { title, description, url: canonicalUrl }
   };
 }
 

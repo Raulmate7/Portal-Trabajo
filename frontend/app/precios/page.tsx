@@ -1,14 +1,21 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, Suspense } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { isSafeStripeRedirectUrl } from '@/lib/urlSafety';
+import { PREMIUM_CANDIDATE_PLANS, type PremiumCandidateInterval } from '@/lib/pricingPlans';
 import TurnstileWidget from '@/components/TurnstileWidget';
 
-export default function PreciosPage() {
+function PreciosContent() {
+  const searchParams = useSearchParams();
+  const checkoutCanceled = searchParams.get('checkout_canceled') === 'true';
+
   const [candidateEmail, setCandidateEmail] = useState('');
+  const [candidateInterval, setCandidateInterval] = useState<PremiumCandidateInterval>('monthly');
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [b2cLoading, setB2cLoading] = useState(false);
   const [b2cError, setB2cError] = useState('');
 
@@ -28,7 +35,12 @@ export default function PreciosPage() {
       const response = await fetch('/api/checkout/premium-candidate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: candidateEmail.trim(), privacy_accepted: true, turnstileToken }),
+        body: JSON.stringify({
+          email: candidateEmail.trim(),
+          interval: candidateInterval,
+          privacy_accepted: true,
+          turnstileToken,
+        }),
       });
 
       const data = await response.json();
@@ -37,13 +49,17 @@ export default function PreciosPage() {
         window.location.href = data.url;
       } else {
         setB2cError(data.error || 'Ocurrió un error al procesar el pago o la URL devuelta no es válida.');
+        setTurnstileResetKey((k) => k + 1);
       }
-    } catch (err) {
+    } catch {
       setB2cError('Error de red. Inténtalo de nuevo.');
+      setTurnstileResetKey((k) => k + 1);
     } finally {
       setB2cLoading(false);
     }
   }
+
+  const activePlan = PREMIUM_CANDIDATE_PLANS[candidateInterval];
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
@@ -277,20 +293,68 @@ export default function PreciosPage() {
             </div>
 
             <div className="lg:col-span-6 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-lg)] p-6 space-y-4">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-4xl font-medium font-mono tabular-nums text-[var(--accent-primary)]">4.99€</span>
-                <span className="text-[var(--text-muted)] font-mono text-[13px] font-medium">/ mes (IVA incluido)</span>
+              {checkoutCanceled && (
+                <div
+                  role="status"
+                  className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-[13px] text-[var(--status-amber)]"
+                >
+                  Has cancelado el pago en Stripe. Puedes retomar tu suscripción cuando quieras o{' '}
+                  <Link href="/#alertas" className="underline font-medium">
+                    probar nuestras alertas gratuitas
+                  </Link>
+                  .
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+                <button
+                  type="button"
+                  onClick={() => setCandidateInterval('monthly')}
+                  className={`min-h-[40px] px-3 py-1.5 rounded-[var(--r-sm)] text-[13px] font-medium transition-colors cursor-pointer ${
+                    candidateInterval === 'monthly'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Mensual (4,99€/mes)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCandidateInterval('yearly')}
+                  className={`min-h-[40px] px-3 py-1.5 rounded-[var(--r-sm)] text-[13px] font-medium transition-colors cursor-pointer ${
+                    candidateInterval === 'yearly'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Anual (39,90€ · -33%)
+                </button>
               </div>
-              
+
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-4xl font-medium font-mono tabular-nums text-[var(--accent-primary)]">
+                  {candidateInterval === 'yearly' ? '39.90€' : '4.99€'}
+                </span>
+                <span className="text-[var(--text-muted)] font-mono text-[13px] font-medium">
+                  {candidateInterval === 'yearly' ? '/ año (IVA incluido · ahorra 33%)' : '/ mes (IVA incluido)'}
+                </span>
+              </div>
+
               <form onSubmit={handleCandidateSubscribe} className="space-y-3.5">
-                <input
-                  type="email"
-                  required
-                  placeholder="tu@email.com"
-                  value={candidateEmail}
-                  onChange={(e) => setCandidateEmail(e.target.value)}
-                  className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
-                />
+                <div>
+                  <label htmlFor="premium-candidate-email" className="block font-mono text-[12px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                    Tu correo electrónico de alertas
+                  </label>
+                  <input
+                    id="premium-candidate-email"
+                    type="email"
+                    required
+                    placeholder="tu@email.com"
+                    value={candidateEmail}
+                    onChange={(e) => setCandidateEmail(e.target.value)}
+                    className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
+                  />
+                </div>
 
                 <label className="flex items-start gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer text-left min-h-[44px]">
                   <input
@@ -311,17 +375,22 @@ export default function PreciosPage() {
                 </div>
 
                 <p className="text-[13px] text-[var(--text-muted)] text-left leading-normal">
-                  Suscripción de 4,99 €/mes (IVA incluido). Renovación mensual automática sin permanencia. Cancela en cualquier momento con 1 clic desde el portal en <Link href="/mi-perfil" className="underline text-[var(--accent-primary)]">Mi Perfil</Link> o escribiendo a contacto@portalempleoit.com (Art. 108 bis TRLGDCU).
+                  {candidateInterval === 'yearly'
+                    ? 'Suscripción anual de 39,90 €/año (IVA incluido). Renovación anual automática sin permanencia. Cancela en cualquier momento con 1 clic desde '
+                    : 'Suscripción de 4,99 €/mes (IVA incluido). Renovación mensual automática sin permanencia. Cancela en cualquier momento con 1 clic desde '}
+                  <Link href="/mi-perfil" className="underline text-[var(--accent-primary)]">Mi Perfil</Link> o escribiendo a contacto@portalempleoit.com (Art. 108 bis TRLGDCU).
                 </p>
 
-                <TurnstileWidget onTokenChange={setTurnstileToken} className="flex justify-center" />
+                <TurnstileWidget onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} className="flex justify-center" />
 
                 <button
                   type="submit"
                   disabled={b2cLoading}
                   className="btn-primary w-full min-h-[48px] px-4 text-[14px] disabled:opacity-60 cursor-pointer"
                 >
-                  {b2cLoading ? 'Procesando...' : 'Suscribirme con obligación de pago (4,99€/mes) →'}
+                  {b2cLoading
+                    ? 'Procesando...'
+                    : `Suscribirme con obligación de pago (${activePlan.id === 'yearly' ? '39,90€/año' : '4,99€/mes'}) →`}
                 </button>
               </form>
               
@@ -332,5 +401,13 @@ export default function PreciosPage() {
 
       </section>
     </main>
+  );
+}
+
+export default function PreciosPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[var(--bg-canvas)]" />}>
+      <PreciosContent />
+    </Suspense>
   );
 }

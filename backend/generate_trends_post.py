@@ -3,6 +3,7 @@ import re
 from datetime import datetime, timedelta
 from db_helper import get_db_connection
 from dotenv import load_dotenv
+from logic.classifier import build_keyword_sql_filter
 
 load_dotenv()
 
@@ -39,27 +40,35 @@ def generate_trends_post():
 
     stats = []
 
-    # 3. Consultar estadísticas por tecnología
+    # 3. Consultar estadísticas por tecnología con límites de palabra + skills_json (M07-044)
     for tech in TECNOLOGIAS:
-        tech_pattern = f"%{tech}%"
+        kw_sql, kw_params = build_keyword_sql_filter([tech], operator="OR")
         try:
             # Periodo actual (últimos 7 días)
-            cur.execute("""
-                SELECT COUNT(*) FROM jobs 
-                WHERE is_active = 1 
+            cur.execute(
+                f"""
+                SELECT COUNT(*) FROM jobs
+                WHERE is_active = 1
+                  AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected'))
                   AND created_at >= %s
-                  AND (title LIKE %s OR description_snippet LIKE %s)
-            """, (seven_days_ago, tech_pattern, tech_pattern))
+                  AND {kw_sql}
+                """,
+                (seven_days_ago, *kw_params),
+            )
             current_count = cur.fetchone()[0]
 
             # Periodo anterior (hace 8-14 días)
-            cur.execute("""
-                SELECT COUNT(*) FROM jobs 
-                WHERE is_active = 1 
-                  AND created_at >= %s 
+            cur.execute(
+                f"""
+                SELECT COUNT(*) FROM jobs
+                WHERE is_active = 1
+                  AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected'))
+                  AND created_at >= %s
                   AND created_at < %s
-                  AND (title LIKE %s OR description_snippet LIKE %s)
-            """, (fourteen_days_ago, seven_days_ago, tech_pattern, tech_pattern))
+                  AND {kw_sql}
+                """,
+                (fourteen_days_ago, seven_days_ago, *kw_params),
+            )
             previous_count = cur.fetchone()[0]
 
             growth = 0

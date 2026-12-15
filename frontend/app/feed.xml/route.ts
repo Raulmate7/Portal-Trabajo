@@ -3,7 +3,7 @@ import { BASE_URL } from '@/lib/constants';
 import { getJobSlug } from '@/lib/slug';
 import { getClientIp, jobsApiLimiter, rateLimitResponse } from '@/lib/rate-limit';
 import { escapeLikePattern } from '@/lib/sqlUtils';
-import { isHimalayasJob } from '@/lib/sourcePolicy';
+import { getJobSourcePolicy } from '@/lib/sourcePolicy';
 
 export const dynamic = 'force-dynamic';
 
@@ -79,7 +79,7 @@ export async function GET(request: Request) {
     if (category) selfUrl.searchParams.set('category', category);
     if (location) selfUrl.searchParams.set('location', location);
 
-    const feedItems = jobs.filter((job: any) => !isHimalayasJob(job)).map((job: any) => {
+    const feedItems = jobs.filter((job: any) => getJobSourcePolicy(job).allowThirdPartyFeeds).map((job: any) => {
       let salaryText = '';
       if (job.salary_min || job.salary_max) {
         const cur = job.salary_currency || 'EUR';

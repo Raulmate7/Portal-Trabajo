@@ -2,10 +2,13 @@ import pool from '@/lib/db';
 import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import AdBanner from '@/components/AdBanner';
+import CompanySalaryDirectoryClient, { type CompanySalaryRow } from './CompanySalaryDirectoryClient';
 import { Metadata } from 'next';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { slugify } from '@/lib/slug';
-import { extractAnnualSalaryEur } from '@/lib/salary';
+import { computeSalaryStatsSummary, type SalaryInput } from '@/lib/salary';
+import { execLocalRedisCommands } from '@/lib/rate-limit';
+import { SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
 
 export const revalidate = 3600; // Cache 1 hora
 
@@ -36,20 +39,42 @@ export const metadata: Metadata = {
   },
 };
 
-async function getCompanySalaries() {
+async function getCompanySalaries(): Promise<CompanySalaryRow[]> {
+  const redisUrl = process.env.REDIS_URL;
+  const cacheKey = 'salarios:por_empresa:v1';
+  if (redisUrl) {
+    try {
+      const [cachedRaw] = await execLocalRedisCommands(redisUrl, [['GET', cacheKey]]);
+      if (typeof cachedRaw === 'string' && cachedRaw) {
+        return JSON.parse(cachedRaw) as CompanySalaryRow[];
+      }
+    } catch {}
+  }
+
   const client = await pool.connect();
   try {
     const sql = `
-      SELECT company, salary, salary_min, salary_max, salary_currency
-      FROM jobs 
+      SELECT company, salary, salary_min, salary_max, salary_currency, work_mode, location, category
+      FROM jobs
       WHERE is_active = TRUE
         AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
         AND company IS NOT NULL
         AND LOWER(TRIM(company)) NOT IN ('desconocida', 'startup', 'confidencial', 'confidential', 'n/a', 'unknown', 'empresa', '')
+        ${SPAIN_NATIONAL_SALARY_FILTER}
     `;
     const res = await client.query(sql);
 
-    const byCompany = new Map<string, { name: string; slug: string; jobCount: number; sumSalary: number; countWithSalary: number }>();
+    const byCompany = new Map<
+      string,
+      {
+        name: string;
+        slug: string;
+        jobCount: number;
+        remoteCount: number;
+        categories: Set<string>;
+        salaryRows: SalaryInput[];
+      }
+    >();
 
     for (const row of res.rows) {
       const companyName = String(row.company || '').trim();
@@ -60,32 +85,48 @@ async function getCompanySalaries() {
           name: companyName,
           slug: slugify(companyName),
           jobCount: 0,
-          sumSalary: 0,
-          countWithSalary: 0,
+          remoteCount: 0,
+          categories: new Set<string>(),
+          salaryRows: [],
         };
         byCompany.set(companyName, entry);
       }
       entry.jobCount++;
-      const eur = extractAnnualSalaryEur(row, { minEur: 12000, maxEur: 180000 });
-      if (eur !== null) {
-        entry.sumSalary += eur;
-        entry.countWithSalary++;
+      const locLower = `${row.work_mode || ''} ${row.location || ''}`.toLowerCase();
+      if (locLower.includes('remoto') || locLower.includes('remote') || locLower.includes('teletrabajo')) {
+        entry.remoteCount++;
       }
+      if (row.category) entry.categories.add(String(row.category));
+      entry.salaryRows.push(row);
     }
 
-    const companies = Array.from(byCompany.values())
-      .filter((c) => c.jobCount >= 2)
-      .sort((a, b) => b.jobCount - a.jobCount)
-      .slice(0, 25)
-      .map((c) => ({
-        name: c.name,
-        slug: c.slug,
-        jobCount: c.jobCount,
-        avgSalary: c.countWithSalary > 0 ? Math.round(c.sumSalary / c.countWithSalary) : null,
-      }));
+    const withStats = Array.from(byCompany.values())
+      .map((c) => {
+        const s = computeSalaryStatsSummary(c.salaryRows, { minEur: 12000, maxEur: 180000 });
+        return {
+          name: c.name,
+          slug: c.slug,
+          jobCount: c.jobCount,
+          countWithSalary: s.count,
+          transparencyPct: c.jobCount > 0 ? Math.round((s.count / c.jobCount) * 100) : 0,
+          medianSalary: s.median ?? s.average,
+          p25Salary: s.p25,
+          p75Salary: s.p75,
+          remotePct: c.jobCount > 0 ? Math.round((c.remoteCount / c.jobCount) * 100) : 0,
+          categories: Array.from(c.categories).slice(0, 4),
+        };
+      })
+      .filter((c) => c.countWithSalary >= 2)
+      .sort((a, b) => (b.medianSalary || 0) - (a.medianSalary || 0) || b.transparencyPct - a.transparencyPct)
+      .slice(0, 30);
 
-    return companies.sort((a, b) => (b.avgSalary || 0) - (a.avgSalary || 0));
+    if (redisUrl) {
+      await execLocalRedisCommands(redisUrl, [
+        ['SET', cacheKey, JSON.stringify(withStats), 'EX', '3600'],
+      ]).catch(() => {});
+    }
 
+    return withStats;
   } catch (error) {
     console.error("Error cargando salarios por empresa:", error);
     return [];
@@ -140,60 +181,8 @@ export default async function SalariosPorEmpresaPage() {
       <div className="wrap py-8 space-y-8">
         <AdBanner variant="inline" />
 
-        {/* Tabla / Ranking */}
-        <div className="ledger-card overflow-hidden">
-          <div className="p-6 border-b border-[var(--border-subtle)]">
-            <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
-              Ranking de retribución por empresa
-            </h2>
-            <p className="text-[14px] text-[var(--text-secondary)] mt-1 mb-0">
-              Basado en análisis de ofertas de trabajo activas publicadas por cada empresa en España.
-            </p>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-mono text-[13px] border-b border-[var(--border-strong)]">
-                  <th className="py-3.5 px-6 font-medium">Posición / Empresa</th>
-                  <th className="py-3.5 px-6 font-medium text-right">Ofertas activas</th>
-                  <th className="py-3.5 px-6 font-medium text-right">Salario medio estimado</th>
-                  <th className="py-3.5 px-6 font-medium text-right">Ficha</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)] text-[14px]">
-                {companies.map((company, index) => (
-                  <tr key={company.slug} className="hover:bg-[var(--bg-canvas)] transition-colors">
-                    <td className="py-4 px-6 font-medium text-[var(--text-primary)]">
-                      <div className="flex items-center gap-3">
-                        <span className="w-7 h-7 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono tabular-nums text-[13px] flex items-center justify-center font-medium shrink-0">
-                          {index + 1}
-                        </span>
-                        <Link href={`/empresas/${company.slug}`} className="hover:text-[var(--accent-primary)] transition-colors">
-                          {company.name}
-                        </Link>
-                      </div>
-                    </td>
-                    <td className="py-4 px-6 text-right font-mono tabular-nums text-[13px] text-[var(--text-secondary)]">
-                      {company.jobCount} {company.jobCount === 1 ? 'oferta' : 'ofertas'}
-                    </td>
-                    <td className="py-4 px-6 text-right font-mono tabular-nums font-medium text-[var(--status-emerald)] text-[15px]">
-                      {company.avgSalary ? `${company.avgSalary.toLocaleString('es-ES')} € / año` : 'Consultar'}
-                    </td>
-                    <td className="py-4 px-6 text-right">
-                      <Link
-                        href={`/empresas/${company.slug}`}
-                        className="link-arrow text-[14px] text-[var(--accent-primary)]"
-                      >
-                        Ver ficha →
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        {/* Tabla / Ranking M05-009 */}
+        <CompanySalaryDirectoryClient companies={companies} />
 
         <AdBanner variant="multiplex" />
       </div>

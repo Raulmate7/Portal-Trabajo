@@ -127,14 +127,26 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
   const [emailError, setEmailError] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [authVerifiedEmail, setAuthVerifiedEmail] = useState<string | null>(null);
+  const [savedEmailLabel, setSavedEmailLabel] = useState<string | null>(null);
+  const [freezeUsed, setFreezeUsed] = useState(false);
 
   useEffect(() => {
     setMounted(true);
     let active = true;
-    fetchDailyStreakOnce().then((serverData) => {
+    import('@/lib/clientAuthState')
+      .then(({ getSharedAuthState }) => getSharedAuthState())
+      .then((auth) => {
+        if (active && auth.authenticated && auth.user?.emailVerified && auth.user.email) {
+          setAuthVerifiedEmail(auth.user.email);
+        }
+      })
+      .catch(() => {});
+    fetchDailyStreakOnce().then((serverData: any) => {
       if (!active) return;
       if (serverData && typeof serverData.count === 'number') {
         setStreak(serverData.count);
+        if (serverData.freezeUsed) setFreezeUsed(true);
         if (serverData.milestoneReached && !milestoneModalClaimed) {
           milestoneModalClaimed = true;
           setTimeout(() => {
@@ -149,7 +161,10 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
             storageKey,
             JSON.stringify({ ...existing, lastVisitDate: serverData.lastVisitDate, count: serverData.count })
           );
-          if (existing.emailCaptured) setEmailSaved(true);
+          if (existing.emailCaptured) {
+            setEmailSaved(true);
+            setSavedEmailLabel(existing.emailCaptured);
+          }
         } catch {}
       } else {
         try {
@@ -157,7 +172,10 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
           if (raw) {
             const parsed: StreakData = JSON.parse(raw);
             if (typeof parsed.count === 'number') setStreak(parsed.count);
-            if (parsed.emailCaptured) setEmailSaved(true);
+            if (parsed.emailCaptured) {
+              setEmailSaved(true);
+              setSavedEmailLabel(parsed.emailCaptured);
+            }
           }
         } catch {}
       }
@@ -166,6 +184,61 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
       active = false;
     };
   }, []);
+
+  const maskReminderEmail = (rawEmail: string) => {
+    const [local, dom] = rawEmail.split('@');
+    if (!local || !dom) return rawEmail;
+    return `${local.slice(0, 2)}***@${dom}`;
+  };
+
+  const handleClearReminder = () => {
+    try {
+      const raw = localStorage.getItem('portal_streak_data');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        delete parsed.emailCaptured;
+        localStorage.setItem('portal_streak_data', JSON.stringify(parsed));
+      }
+    } catch {}
+    setEmailSaved(false);
+    setSavedEmailLabel(null);
+    setEmail('');
+  };
+
+  const handleOneClickAuthReminder = async () => {
+    if (!authVerifiedEmail || emailSaving) return;
+    setEmailError('');
+    setEmailSaving(true);
+    try {
+      const res = await fetch('/api/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: authVerifiedEmail,
+          source: 'streak_reminder',
+          privacy_accepted: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        setEmailError(data?.error || (isEnglish ? 'Could not activate reminder.' : 'No se pudo activar el recordatorio.'));
+        return;
+      }
+      try {
+        const storageKey = 'portal_streak_data';
+        const raw = localStorage.getItem(storageKey);
+        const existing = raw ? JSON.parse(raw) : { lastVisitDate: getMadridTodayStr(), count: streak };
+        existing.emailCaptured = authVerifiedEmail;
+        localStorage.setItem(storageKey, JSON.stringify(existing));
+      } catch {}
+      setSavedEmailLabel(authVerifiedEmail);
+      setEmailSaved(true);
+    } catch {
+      setEmailError(isEnglish ? 'Network error. Check your connection.' : 'Error de conexión.');
+    } finally {
+      setEmailSaving(false);
+    }
+  };
 
   const handleSaveEmail = async () => {
     const trimmed = email.trim();
@@ -208,6 +281,7 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
         existing.emailCaptured = trimmed;
         localStorage.setItem(storageKey, JSON.stringify(existing));
       } catch {}
+      setSavedEmailLabel(trimmed);
       setEmailSaved(true);
     } catch {
       setEmailError(isEnglish ? 'Network error. Check your connection.' : 'Error de conexión. Inténtalo de nuevo.');
@@ -300,61 +374,98 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
 
           {!emailSaved ? (
             <div className="border-t border-[var(--border-subtle)] pt-4">
-              <label htmlFor="streak-reminder-email" className="block text-[14px] font-medium text-[var(--text-primary)] mb-2">
-                {isEnglish ? 'Email reminder before streak resets' : 'Aviso por correo antes de perder la racha'}
-              </label>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  id="streak-reminder-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSaveEmail()}
-                  placeholder={isEnglish ? 'you@company.com' : 'tu@correo.es'}
-                  className="flex-1 min-h-[48px] text-[16px] border border-[var(--border-strong)] rounded-[var(--r-md)] px-3.5 bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-                />
-                <button
-                  type="button"
-                  onClick={handleSaveEmail}
-                  disabled={emailSaving}
-                  className="btn-primary whitespace-nowrap min-h-[48px] disabled:opacity-60"
-                >
-                  {emailSaving ? (isEnglish ? 'Saving...' : 'Guardando...') : isEnglish ? 'Save' : 'Guardar'}
-                </button>
-              </div>
+              {freezeUsed && (
+                <p className="text-[12px] text-[var(--accent-primary)] font-mono mb-2">
+                  {isEnglish ? 'Weekly streak shield protected your streak!' : '¡Escudo semanal activado: conservaste tu racha!'}
+                </p>
+              )}
+              {authVerifiedEmail ? (
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    onClick={handleOneClickAuthReminder}
+                    disabled={emailSaving}
+                    className="btn-primary w-full min-h-[48px] text-[14px] disabled:opacity-60 cursor-pointer"
+                  >
+                    {emailSaving
+                      ? (isEnglish ? 'Saving...' : 'Activando...')
+                      : isEnglish
+                        ? `Activate daily streak alert (${authVerifiedEmail})`
+                        : `Activar aviso diario antes de perder tu racha (${authVerifiedEmail})`}
+                  </button>
+                  {emailError && <p role="alert" className="text-[13px] text-[var(--status-danger)]">{emailError}</p>}
+                </div>
+              ) : (
+                <>
+                  <label htmlFor="streak-reminder-email" className="block text-[14px] font-medium text-[var(--text-primary)] mb-2">
+                    {isEnglish ? 'Email reminder before streak resets' : 'Aviso por correo antes de perder la racha'}
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      id="streak-reminder-email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleSaveEmail()}
+                      placeholder={isEnglish ? 'you@company.com' : 'tu@correo.es'}
+                      className="flex-1 min-h-[48px] text-[16px] border border-[var(--border-strong)] rounded-[var(--r-md)] px-3.5 bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveEmail}
+                      disabled={emailSaving}
+                      className="btn-primary whitespace-nowrap min-h-[48px] disabled:opacity-60"
+                    >
+                      {emailSaving ? (isEnglish ? 'Saving...' : 'Guardando...') : isEnglish ? 'Save' : 'Guardar'}
+                    </button>
+                  </div>
 
-              <div className="mt-3">
-                <TurnstileWidget onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} />
-              </div>
+                  <div className="mt-3">
+                    <TurnstileWidget onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} />
+                  </div>
 
-              <label className="flex items-start gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer mt-3">
-                <input
-                  type="checkbox"
-                  checked={privacyAccepted}
-                  onChange={(e) => setPrivacyAccepted(e.target.checked)}
-                  className="mt-0.5 h-5 w-5 rounded-[var(--r-sm)] border-[var(--border-strong)] accent-[var(--accent-primary)] shrink-0"
-                />
-                <span>
-                  {isEnglish ? 'I accept the ' : 'Acepto la '}
-                  <Link href="/privacy" target="_blank" className="underline text-[var(--text-primary)] hover:text-[var(--accent-primary)]">
-                    {isEnglish ? 'Privacy Policy' : 'Política de Privacidad'}
-                  </Link>
-                  {isEnglish ? ' for streak reminders.' : ' para recibir recordatorios de racha.'}
-                </span>
-              </label>
+                  <label className="flex items-start gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer mt-3">
+                    <input
+                      type="checkbox"
+                      checked={privacyAccepted}
+                      onChange={(e) => setPrivacyAccepted(e.target.checked)}
+                      className="mt-0.5 h-5 w-5 rounded-[var(--r-sm)] border-[var(--border-strong)] accent-[var(--accent-primary)] shrink-0"
+                    />
+                    <span>
+                      {isEnglish ? 'I accept the ' : 'Acepto la '}
+                      <Link href="/privacy" target="_blank" className="underline text-[var(--text-primary)] hover:text-[var(--accent-primary)]">
+                        {isEnglish ? 'Privacy Policy' : 'Política de Privacidad'}
+                      </Link>
+                      {isEnglish ? ' for streak reminders.' : ' para recibir recordatorios de racha.'}
+                    </span>
+                  </label>
 
-              <div className="p-3 bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-[13px] text-[var(--text-secondary)] space-y-1 mt-3 leading-snug">
-                <p><strong>Responsable:</strong> Portal Trabajo IT.</p>
-                <p><strong>Finalidad:</strong> {isEnglish ? 'Sending streak reminder alerts.' : 'Envío de recordatorio de mantenimiento de racha.'}</p>
-                <p><strong>Legitimación:</strong> {isEnglish ? 'Express consent (Art. 6.1.a GDPR).' : 'Consentimiento expreso (Art. 6.1.a RGPD).'}</p>
-                <p><strong>Derechos:</strong> <a href="mailto:contacto@portalempleoit.com" className="underline">contacto@portalempleoit.com</a> (<Link href="/privacy" className="underline">{isEnglish ? 'Privacy Policy' : 'Privacidad'}</Link>).</p>
-              </div>
+                  <div className="p-3 bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-[13px] text-[var(--text-secondary)] space-y-1 mt-3 leading-snug">
+                    <p><strong>Responsable:</strong> Portal Trabajo IT.</p>
+                    <p><strong>Finalidad:</strong> {isEnglish ? 'Sending streak reminder alerts.' : 'Envío de recordatorio de mantenimiento de racha.'}</p>
+                    <p><strong>Legitimación:</strong> {isEnglish ? 'Express consent (Art. 6.1.a GDPR).' : 'Consentimiento expreso (Art. 6.1.a RGPD).'}</p>
+                    <p><strong>Derechos:</strong> <a href="mailto:contacto@portalempleoit.com" className="underline">contacto@portalempleoit.com</a> (<Link href="/privacy" className="underline">{isEnglish ? 'Privacy Policy' : 'Privacidad'}</Link>).</p>
+                  </div>
 
-              {emailError && <p role="alert" className="text-[13px] text-[var(--status-danger)] mt-2">{emailError}</p>}
+                  {emailError && <p role="alert" className="text-[13px] text-[var(--status-danger)] mt-2">{emailError}</p>}
+                </>
+              )}
             </div>
           ) : (
-            <div className="border-t border-[var(--border-subtle)] pt-4 text-[14px] text-[var(--status-emerald)] font-medium">
-              {isEnglish ? 'Reminder activated.' : 'Recordatorio activado correctamente.'}
+            <div className="border-t border-[var(--border-subtle)] pt-4 flex flex-wrap items-center justify-between gap-2 text-[14px]">
+              <span className="text-[var(--status-emerald)] font-medium">
+                {isEnglish ? 'Reminder activated' : 'Recordatorio activado'}
+                {savedEmailLabel ? ` (${maskReminderEmail(savedEmailLabel)})` : ''}
+              </span>
+              <div className="flex items-center gap-3 text-[13px]">
+                <button
+                  type="button"
+                  onClick={handleClearReminder}
+                  className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline min-h-[44px] cursor-pointer"
+                >
+                  {isEnglish ? 'Change / Disable' : 'Cambiar o desactivar'}
+                </button>
+              </div>
             </div>
           )}
         </div>

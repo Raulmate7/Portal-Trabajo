@@ -7,10 +7,25 @@ import {
   verifyAdminSessionTokenAsync,
 } from '@/lib/adminAuth';
 import { recordPaymentLedgerEntry } from '@/lib/paymentsLedger';
-import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
+import { adminActionLimiter, execLocalRedisCommands, getClientIp } from '@/lib/rate-limit';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
+import { getMadridDateKey } from '@/lib/metricsCollect';
 
 export const dynamic = 'force-dynamic';
+
+const METRICS_CACHE_RANGES = ['today', '7d', '14d', '30d', '90d'];
+const METRICS_CACHE_GROUPS = [
+  'all',
+  'home',
+  'job',
+  'pseo_jobs',
+  'editorial',
+  'salaries',
+  'glossary',
+  'resources',
+  'monetization',
+  'other',
+];
 
 const manualLedgerSchema = z.object({
   provider: z.enum(['stripe', 'paypal', 'adsense', 'affiliate', 'manual']),
@@ -74,6 +89,18 @@ export async function POST(req: NextRequest) {
     success: true,
     details: `${d.provider}/${d.productLine}: ${d.amountEur.toFixed(2)} EUR`,
   });
+
+  const redisUrl = process.env.REDIS_URL;
+  if (redisUrl) {
+    const madridToday = getMadridDateKey();
+    const keysToDelete: string[] = [];
+    for (const r of METRICS_CACHE_RANGES) {
+      for (const g of METRICS_CACHE_GROUPS) {
+        keysToDelete.push(`admin:metricas:v2:${madridToday}:${r}:${g}`);
+      }
+    }
+    await execLocalRedisCommands(redisUrl, [['DEL', ...keysToDelete]]).catch(() => {});
+  }
 
   return NextResponse.json({ ok: true, eventId });
 }

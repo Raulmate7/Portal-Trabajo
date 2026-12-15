@@ -1,8 +1,9 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
-import { INTERVIEW_TECHS } from '@/lib/entrevistas';
+import { ALL_INTERVIEW_TECHS } from '@/lib/entrevistas';
 import AdBanner from '@/components/AdBanner';
 import Breadcrumbs from '@/components/Breadcrumbs';
+import InterviewsCatalogClient from './InterviewsCatalogClient';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 
 export const metadata: Metadata = {
@@ -28,7 +29,7 @@ const jsonLd = {
   name: 'Preguntas de Entrevista Técnica IT',
   description: 'Banco completo de preguntas frecuentes en entrevistas de programación con respuestas detalladas.',
   url: `${BASE_URL}/entrevistas`,
-  hasPart: INTERVIEW_TECHS.map(t => ({
+  hasPart: ALL_INTERVIEW_TECHS.map(t => ({
     '@type': 'WebPage',
     name: `Preguntas de entrevista ${t.name}`,
     url: `${BASE_URL}/entrevistas/${t.slug}`,
@@ -43,7 +44,7 @@ const TIPS = [
 ];
 
 export default function EntrevistasPage() {
-  const totalQuestions = INTERVIEW_TECHS.reduce((sum, t) => sum + t.questions.length, 0);
+  const totalQuestions = ALL_INTERVIEW_TECHS.reduce((sum, t) => sum + t.questions.length, 0);
 
   return (
     <main className="min-h-screen bg-gray-50">
@@ -83,40 +84,8 @@ export default function EntrevistasPage() {
           <p className="text-[var(--text-secondary)] text-[14px]">Selecciona el stack para el que te estás preparando y accede a las preguntas más frecuentes con respuestas detalladas.</p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 mb-12">
-          {INTERVIEW_TECHS.map((tech) => {
-            const juniorCount = tech.questions.filter(q => q.level === 'junior').length;
-            const midCount = tech.questions.filter(q => q.level === 'mid').length;
-            const seniorCount = tech.questions.filter(q => q.level === 'senior').length;
-
-            return (
-              <Link
-                key={tech.slug}
-                href={`/entrevistas/${tech.slug}`}
-                className="ledger-card ledger-card-interactive p-6 group flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-3 mb-3">
-                    <div>
-                      <h3 className="font-medium text-lg text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">{tech.name}</h3>
-                      <span className="font-mono text-[13px] text-[var(--text-muted)]">{tech.category}</span>
-                    </div>
-                  </div>
-                  <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed mb-4 line-clamp-2">{tech.description}</p>
-                </div>
-
-                <div>
-                  <div className="flex flex-wrap gap-1.5 mb-3">
-                    {juniorCount > 0 && <span className="font-mono text-[13px] font-medium px-2.5 py-0.5 bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border border-[var(--border-featured)] rounded-[var(--r-sm)]">Junior ×{juniorCount}</span>}
-                    {midCount > 0 && <span className="font-mono text-[13px] font-medium px-2.5 py-0.5 bg-[var(--accent-tint)] text-[var(--accent-primary)] border border-[var(--border-subtle)] rounded-[var(--r-sm)]">Mid ×{midCount}</span>}
-                    {seniorCount > 0 && <span className="font-mono text-[13px] font-medium px-2.5 py-0.5 bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-subtle)] rounded-[var(--r-sm)]">Senior ×{seniorCount}</span>}
-                  </div>
-                  <span className="link-arrow text-[14px] font-medium">Ver preguntas →</span>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
+        {/* Tech grid filtrable (M05-022: 50+ stacks con filtro por área) */}
+        <InterviewsCatalogClient techs={ALL_INTERVIEW_TECHS} />
 
         {/* Tips section */}
         <div className="ledger-card p-6 md:p-8 mb-10 bg-[var(--bg-surface)]">

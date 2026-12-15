@@ -198,22 +198,30 @@ def safe_http_get(
     raise ValueError(f"Demasiadas redirecciones HTTP (máximo {max_redirects})")
 
 
+def _build_pinned_httpx_url(parsed: urllib.parse.ParseResult, pinned_ip: str) -> Tuple[str, str]:
+    """Reemplaza el host de la URL por la IP pública fijada preservando puerto, ruta y Host original."""
+    ip_obj = ipaddress.ip_address(pinned_ip)
+    host_part = f"[{pinned_ip}]" if isinstance(ip_obj, ipaddress.IPv6Address) else pinned_ip
+    netloc = f"{host_part}:{parsed.port}" if parsed.port else host_part
+    pinned_url = urllib.parse.urlunparse(parsed._replace(netloc=netloc))
+    return pinned_url, parsed.netloc
+
+
 async def async_safe_http_request(
     client: Any,
     method: str,
     url: str,
     headers: Optional[Dict[str, str]] = None,
     max_redirects: int = 3,
+    max_bytes: int = 10 * 1024 * 1024,
     **kwargs: Any,
 ) -> Any:
-    """Ejecuta peticiones HTTP asíncronas validando SSRF y DNS en cada salto de redirección."""
+    """Ejecuta peticiones HTTP asíncronas con pinning IP anti-DNS-Rebinding y tope max_bytes."""
     import httpx
 
     current_url = url
     req_kwargs = dict(kwargs)
     is_httpx_client = isinstance(client, httpx.AsyncClient)
-    if is_httpx_client:
-        req_kwargs["follow_redirects"] = False
 
     for _ in range(max_redirects + 1):
         if not is_safe_public_url(current_url, resolve_dns=False):
@@ -221,25 +229,72 @@ async def async_safe_http_request(
 
         parsed = urllib.parse.urlparse(current_url)
         host = parsed.hostname or ""
-        await asyncio.to_thread(resolve_and_validate_public_ips, host)
+        public_ips = await asyncio.to_thread(resolve_and_validate_public_ips, host)
+        pinned_ip = public_ips[0]
 
         upper = method.upper()
-        if upper == "HEAD":
-            resp = await client.head(current_url, headers=headers, **req_kwargs)
-        elif upper == "GET":
-            resp = await client.get(current_url, headers=headers, **req_kwargs)
+        if is_httpx_client:
+            pinned_url, orig_netloc = _build_pinned_httpx_url(parsed, pinned_ip)
+            merged_headers = dict(headers or {})
+            if not any(k.lower() == "host" for k in merged_headers):
+                merged_headers["Host"] = orig_netloc
+            extensions = dict(req_kwargs.pop("extensions", {}) or {})
+            if parsed.scheme == "https" and host:
+                extensions.setdefault("sni_hostname", host)
+            req = client.build_request(
+                upper,
+                pinned_url,
+                headers=merged_headers,
+                extensions=extensions,
+                **req_kwargs,
+            )
+            resp = await client.send(req, stream=True, follow_redirects=False)
         else:
-            resp = await client.request(method, current_url, headers=headers, **req_kwargs)
+            if upper == "HEAD":
+                resp = await client.head(current_url, headers=headers, **req_kwargs)
+            elif upper == "GET":
+                resp = await client.get(current_url, headers=headers, **req_kwargs)
+            else:
+                resp = await client.request(method, current_url, headers=headers, **req_kwargs)
 
         if resp.status_code in (301, 302, 303, 307, 308):
             hdrs = getattr(resp, "headers", {}) or {}
             location = hdrs.get("location") or hdrs.get("Location")
+            if is_httpx_client:
+                await resp.aclose()
             if not location:
                 raise ValueError("Redirección HTTP sin cabecera Location")
             current_url = urllib.parse.urljoin(current_url, location)
             if resp.status_code == 303 and upper != "HEAD":
                 method = "GET"
             continue
+
+        hdrs = getattr(resp, "headers", {}) or {}
+        content_len = hdrs.get("content-length") or hdrs.get("Content-Length")
+        if content_len and str(content_len).isdigit() and int(content_len) > max_bytes:
+            if is_httpx_client:
+                await resp.aclose()
+            raise ValueError(f"Respuesta HTTP excede tamaño máximo permitido ({max_bytes} bytes)")
+
+        if is_httpx_client:
+            try:
+                if upper != "HEAD":
+                    chunks: List[bytes] = []
+                    total = 0
+                    async for chunk in resp.aiter_bytes(chunk_size=65536):
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > max_bytes:
+                            raise ValueError(f"Cuerpo de respuesta HTTP excede {max_bytes} bytes")
+                        chunks.append(chunk)
+                    resp._content = b"".join(chunks)
+            finally:
+                await resp.aclose()
+        else:
+            raw_content = getattr(resp, "content", None)
+            if isinstance(raw_content, (bytes, bytearray)) and len(raw_content) > max_bytes:
+                raise ValueError(f"Cuerpo de respuesta HTTP excede {max_bytes} bytes")
 
         return resp
 
@@ -251,8 +306,11 @@ async def async_safe_http_head(
     url: str,
     headers: Optional[Dict[str, str]] = None,
     max_redirects: int = 3,
+    max_bytes: int = 10 * 1024 * 1024,
 ) -> Any:
-    return await async_safe_http_request(client, "HEAD", url, headers=headers, max_redirects=max_redirects)
+    return await async_safe_http_request(
+        client, "HEAD", url, headers=headers, max_redirects=max_redirects, max_bytes=max_bytes
+    )
 
 
 async def async_safe_http_get(
@@ -260,8 +318,11 @@ async def async_safe_http_get(
     url: str,
     headers: Optional[Dict[str, str]] = None,
     max_redirects: int = 3,
+    max_bytes: int = 10 * 1024 * 1024,
 ) -> Any:
-    return await async_safe_http_request(client, "GET", url, headers=headers, max_redirects=max_redirects)
+    return await async_safe_http_request(
+        client, "GET", url, headers=headers, max_redirects=max_redirects, max_bytes=max_bytes
+    )
 
 
 def safe_http_head(
@@ -302,69 +363,3 @@ def safe_http_head(
         return resp
 
     raise ValueError(f"Demasiadas redirecciones HTTP (máximo {max_redirects})")
-
-
-async def async_safe_http_request(
-    client: Any,
-    method: str,
-    url: str,
-    headers: Optional[Dict[str, str]] = None,
-    max_redirects: int = 3,
-    **kwargs: Any,
-) -> Any:
-    """Ejecuta peticiones HTTP asíncronas validando SSRF y DNS en cada salto de redirección."""
-    import httpx
-
-    current_url = url
-    req_kwargs = dict(kwargs)
-    is_httpx_client = isinstance(client, httpx.AsyncClient)
-    if is_httpx_client:
-        req_kwargs["follow_redirects"] = False
-
-    for _ in range(max_redirects + 1):
-        if not is_safe_public_url(current_url, resolve_dns=False):
-            raise ValueError(f"URL bloqueada por política SSRF: {current_url}")
-
-        parsed = urllib.parse.urlparse(current_url)
-        host = parsed.hostname or ""
-        await asyncio.to_thread(resolve_and_validate_public_ips, host)
-
-        upper = method.upper()
-        if upper == "HEAD":
-            resp = await client.head(current_url, headers=headers, **req_kwargs)
-        elif upper == "GET":
-            resp = await client.get(current_url, headers=headers, **req_kwargs)
-        else:
-            resp = await client.request(method, current_url, headers=headers, **req_kwargs)
-
-        if resp.status_code in (301, 302, 303, 307, 308):
-            hdrs = getattr(resp, "headers", {}) or {}
-            location = hdrs.get("location") or hdrs.get("Location")
-            if not location:
-                raise ValueError("Redirección HTTP sin cabecera Location")
-            current_url = urllib.parse.urljoin(current_url, location)
-            if resp.status_code == 303 and upper != "HEAD":
-                method = "GET"
-            continue
-
-        return resp
-
-    raise ValueError(f"Demasiadas redirecciones HTTP (máximo {max_redirects})")
-
-
-async def async_safe_http_head(
-    client: Any,
-    url: str,
-    headers: Optional[Dict[str, str]] = None,
-    max_redirects: int = 3,
-) -> Any:
-    return await async_safe_http_request(client, "HEAD", url, headers=headers, max_redirects=max_redirects)
-
-
-async def async_safe_http_get(
-    client: Any,
-    url: str,
-    headers: Optional[Dict[str, str]] = None,
-    max_redirects: int = 3,
-) -> Any:
-    return await async_safe_http_request(client, "GET", url, headers=headers, max_redirects=max_redirects)

@@ -38,14 +38,7 @@ export default function ContentMetricsTracker({ slug }: ContentMetricsTrackerPro
       const target = (event.target as HTMLElement | null)?.closest('a');
       if (!target) return;
       const href = target.getAttribute('href') || '';
-      if (
-        href.startsWith('/job/') ||
-        href.startsWith('/trabajos/') ||
-        href.startsWith('/en/trabajos/') ||
-        href.startsWith('/trabajo-') ||
-        href.startsWith('/empleo-tech/') ||
-        href.startsWith('/salarios')
-      ) {
+      if (/^\/(?:(?:en|ca|eu)\/)?(?:job\/|trabajos\/|trabajo-|empleo-tech\/|salarios)/.test(href)) {
         let clickKey = '';
         try {
           clickKey = `metric:cta:${slug}:${href}`;
@@ -57,7 +50,7 @@ export default function ContentMetricsTracker({ slug }: ContentMetricsTrackerPro
         if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
           const sent = navigator.sendBeacon(
             '/api/metrics/content',
-            new Blob([payload], { type: 'application/json' })
+            new Blob([payload], { type: 'text/plain;charset=UTF-8' })
           );
           if (sent && clickKey) {
             try {
@@ -83,10 +76,10 @@ export default function ContentMetricsTracker({ slug }: ContentMetricsTrackerPro
       }
     };
 
-    const articleEl = document.querySelector('article');
-    articleEl?.addEventListener('click', handleArticleLinkClick, { passive: true });
+    const rootEl: Element | Document = document.querySelector('[data-article-root]') || document;
+    rootEl.addEventListener('click', handleArticleLinkClick as EventListener, { passive: true });
     return () => {
-      articleEl?.removeEventListener('click', handleArticleLinkClick);
+      rootEl.removeEventListener('click', handleArticleLinkClick as EventListener);
     };
   }, [slug]);
 

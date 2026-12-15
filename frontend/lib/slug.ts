@@ -10,6 +10,7 @@ export function slugify(text: string): string {
     .replace(/f#/g, 'fsharp')
     .replace(/\.net/g, 'dotnet')
     .replace(/node\.js/g, 'nodejs')
+    .replace(/[/&|+]+/g, '-')        // Separadores compuestos -> guión (M07-024)
     .replace(/\s+/g, '-')           // Reemplaza espacios con -
     .replace(/[^a-z0-9\-]+/g, '')   // Elimina caracteres especiales (alineado con Python)
     .replace(/\-\-+/g, '-')         // Evita guiones dobles
@@ -17,6 +18,13 @@ export function slugify(text: string): string {
     .replace(/-+$/, '');            // Quita guión final
 }
 
+function truncateSlugPrefix(slug: string, maxLen: number = 120): string {
+  if (slug.length <= maxLen) return slug;
+  const slice = slug.slice(0, maxLen);
+  const lastDash = slice.lastIndexOf('-');
+  const trimmed = (lastDash > 0 ? slice.slice(0, lastDash) : slice).replace(/-+$/, '');
+  return trimmed || slice.replace(/-+$/, '');
+}
 
 export function getJobSlug(job: {
   id: string | number;
@@ -29,8 +37,8 @@ export function getJobSlug(job: {
   const locationPart = job.location ? slugify(job.location) : '';
   const companyPart = job.company && job.company !== 'Desconocida' ? slugify(job.company) : '';
   
-  const slugParts = [titlePart, locationPart, companyPart].filter(Boolean).join('-');
-  return `${slugParts}-${job.id}`;
+  const slugParts = truncateSlugPrefix([titlePart, locationPart, companyPart].filter(Boolean).join('-'), 120);
+  return slugParts ? `${slugParts}-${job.id}` : String(job.id);
 }
 
 export function getNumericId(idParam: string): string {

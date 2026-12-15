@@ -83,7 +83,76 @@ HTML_TEMPLATE = """
 """
 
 
-def send_reminder_email(transport: EmailTransportClient, to_email: str) -> bool:
+def get_user_saved_or_suggested_jobs(conn, email: str, user_id=None, tech_keywords: str = "") -> tuple[list[tuple], bool]:
+    """Obtiene hasta 3 vacantes activas guardadas por el usuario (o sugeridas recientes si no hay cuenta/guardadas, M07-037)."""
+    cur = conn.cursor()
+    try:
+        if user_id:
+            cur.execute(
+                """
+                SELECT j.id, j.title, j.company, j.location, j.salary, j.category, j.title_es
+                FROM user_saved_jobs usj
+                INNER JOIN jobs j ON j.id = usj.job_id
+                WHERE usj.user_id = %s
+                  AND j.is_active = TRUE
+                  AND (j.moderation_status IS NULL OR j.moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected'))
+                ORDER BY usj.created_at DESC
+                LIMIT 3
+                """,
+                (user_id,),
+            )
+            saved_rows = list(cur.fetchall())
+            if saved_rows:
+                return saved_rows, True
+
+        from logic.classifier import build_keyword_sql_filter
+        kws = [k.strip().lower() for k in (tech_keywords or "").split(",") if k.strip() and not k.strip().startswith("origen:")]
+        kw_sql, kw_params = build_keyword_sql_filter(kws, operator="OR") if kws else ("", [])
+        sql = """
+            SELECT id, title, company, location, salary, category, title_es
+            FROM jobs
+            WHERE is_active = TRUE
+              AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected'))
+        """
+        if kw_sql:
+            sql += f" AND {kw_sql}"
+        sql += " ORDER BY created_at DESC LIMIT 3"
+        cur.execute(sql, tuple(kw_params))
+        return list(cur.fetchall()), False
+    except Exception:
+        return [], False
+    finally:
+        cur.close()
+
+
+def _render_saved_jobs_cards(jobs: list[tuple], email: str) -> str:
+    if not jobs:
+        return ""
+    import html as html_mod
+    from logic.slug import get_job_slug
+    cards = []
+    for job_id, title, company, location, salary, category, title_es in jobs:
+        display_title = html_mod.escape(str(title_es or title or ""))
+        safe_company = html_mod.escape(str(company or ""))
+        safe_location = html_mod.escape(str(location or "España"))
+        sal_str = f" · {html_mod.escape(str(salary))}" if salary and salary not in ("Consultar", "Competitivo") else ""
+        slug = get_job_slug(job_id, title, location, company, title_es=title_es)
+        orig_url = f"{BASE_URL}/job/{slug}?utm_source=reminder&utm_medium=email&utm_campaign=saved_jobs_reminder"
+        tracked = build_track_click_url(BASE_URL, email, "saved_jobs_reminder", orig_url)
+        cards.append(
+            f'<div class="jcard"><div class="jtitle">{display_title}</div>'
+            f'<div class="jmeta">{safe_company} · {safe_location}{sal_str}</div>'
+            f'<a href="{tracked}" class="jbtn">Ver Oferta →</a></div>'
+        )
+    return "".join(cards)
+
+
+def send_reminder_email(
+    transport: EmailTransportClient,
+    to_email: str,
+    jobs: list[tuple] | None = None,
+    has_personal_saved: bool = False,
+) -> bool:
     """Envía el email de recordatorio de ofertas guardadas vía EmailTransportClient + plantilla _base.html."""
     subject = "⭐ Tienes ofertas de empleo guardadas — ¡Revísalas antes de que caduquen!"
     unsubscribe_link = generate_unsubscribe_link(to_email)
@@ -94,10 +163,16 @@ def send_reminder_email(transport: EmailTransportClient, to_email: str) -> bool:
     open_pixel_url = build_track_open_url(BASE_URL, to_email, "saved_jobs_reminder")
     open_pixel_html = f'<img src="{open_pixel_url}" width="1" height="1" style="display:none;" alt="" />' if open_pixel_url else ""
 
+    cards_html = _render_saved_jobs_cards(jobs or [], to_email)
+    cards_block = ""
+    if cards_html:
+        section_heading = "Tus vacantes guardadas activas:" if has_personal_saved else "Vacantes activas destacadas para ti:"
+        cards_block = f'<p style="font-size:13px;font-weight:700;color:#1e1b4b;margin:0 0 10px;">{section_heading}</p>{cards_html}'
+
     inner_html = (
         HTML_TEMPLATE.replace("{saved_track_url}", saved_track_url)
         .replace("{resources_track_url}", resources_track_url)
-        .replace("{open_pixel_html}", open_pixel_html)
+        .replace("{open_pixel_html}", f"{cards_block}{open_pixel_html}")
     )
     html_content = render_email_html(
         subject=subject,
@@ -123,7 +198,7 @@ def get_pending_subscribers(conn):
         cutoff_to = datetime.now() - timedelta(hours=47)
         cur = conn.cursor()
         cur.execute("""
-            SELECT s.email
+            SELECT s.email, s.user_id, COALESCE(s.tech_keywords, '')
             FROM subscribers s
             WHERE (s.source = 'saved_jobs_reminder' OR s.tech_keywords LIKE 'origen:saved_jobs_reminder%')
               AND s.email NOT LIKE '%@deleted.local'
@@ -146,7 +221,7 @@ def get_pending_subscribers(conn):
         """, (cutoff_from, cutoff_to))
         rows = cur.fetchall()
         cur.close()
-        return [r[0] for r in rows]
+        return [(r[0], r[1], r[2]) for r in rows]
     except Exception as e:
         print(f"⚠️ Error consultando suscriptores pendientes: {e}")
         return []
@@ -191,9 +266,14 @@ def send_saved_jobs_reminders():
         transport = EmailTransportClient(batch_size=50, conn=conn, cur=cur)
         try:
             transport.ensure_ready()
-            for email in subscribers:
+            for item in subscribers:
+                if isinstance(item, tuple):
+                    email, user_id, tech_keywords = item
+                else:
+                    email, user_id, tech_keywords = item, None, ""
                 try:
-                    delivered = send_reminder_email(transport, email)
+                    user_jobs, has_personal = get_user_saved_or_suggested_jobs(conn, email, user_id=user_id, tech_keywords=tech_keywords)
+                    delivered = send_reminder_email(transport, email, jobs=user_jobs, has_personal_saved=has_personal)
                     if delivered:
                         mark_sent(conn, email)
                         sent += 1

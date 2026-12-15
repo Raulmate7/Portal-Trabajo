@@ -7,6 +7,7 @@ import { Metadata } from "next";
 import { cache } from "react";
 import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { slugify } from "@/lib/slug";
+import { ACTIVE_MODERATED_JOB_SQL, EXCLUDED_ANONYMOUS_COMPANIES_SQL } from "@/lib/jobFiltersSql";
 
 export const revalidate = 3600; // Cache de 1 hora (ISR)
 
@@ -266,7 +267,7 @@ const getCompaniesBySector = cache(async (
     let sql = `
       SELECT company, COUNT(*) as count, AVG(CASE WHEN salary_min >= 12000 AND salary_max <= 150000 THEN (salary_min + salary_max)/2 ELSE NULL END) as average_salary
       FROM jobs 
-      WHERE is_active = TRUE AND company IS NOT NULL AND company != 'Desconocida'
+      WHERE ${ACTIVE_MODERATED_JOB_SQL} AND ${EXCLUDED_ANONYMOUS_COMPANIES_SQL}
     `;
     const paramsQuery: any[] = [];
     let paramIndex = 1;

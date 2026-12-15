@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { QUIZZES } from '@/lib/test-nivel';
 import AdBanner from '@/components/AdBanner';
 import Breadcrumbs from '@/components/Breadcrumbs';
+import TestNivelCatalogBadges from '@/components/TestNivelCatalogBadges';
 import { BASE_URL } from '@/lib/constants';
 
 export const revalidate = 86400; // 24h
@@ -37,16 +38,17 @@ export default function TestNivelIndexPage() {
               Evaluación Técnica Interactiva
             </span>
             <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] tracking-tight leading-tight mb-3">
-              Tests de Nivel de Programación
+              Tests de Nivel de Programación (12 Stacks)
             </h1>
             <p className="text-[var(--text-secondary)] text-[15px] max-w-2xl leading-relaxed">
-              Responde 5 preguntas clave en menos de 5 minutos y descubre si tu perfil encaja con ofertas Junior, Mid o Senior.
+              Responde 8 preguntas ponderadas por dificultad (Junior, Mid y Senior) y obtén un diagnóstico técnico con ofertas adaptadas a tu nivel real.
             </p>
           </div>
         </div>
       </header>
 
       <div className="wrap py-8 space-y-10">
+        <TestNivelCatalogBadges allSlugs={quizzes.map((q) => q.slug)} />
         <AdBanner variant="inline" />
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

@@ -1,6 +1,24 @@
 import pool from './db';
 import { escapeLikePattern } from './sqlUtils';
 import { extractAnnualSalaryEur } from './salary';
+import { execLocalRedisCommands } from './rate-limit';
+
+/**
+ * M05-007: Filtro geográfico compartido de mercado nacional español (excluye divisas y hubs US/UK/CH/DE).
+ */
+export const SPAIN_NATIONAL_SALARY_FILTER = `
+  AND (salary_currency IS NULL OR TRIM(salary_currency) = '' OR UPPER(salary_currency) IN ('EUR', '€'))
+  AND COALESCE(location, '') NOT ILIKE '%United States%'
+  AND COALESCE(location, '') NOT ILIKE '%USA%'
+  AND COALESCE(location, '') NOT ILIKE '%United Kingdom%'
+  AND COALESCE(location, '') NOT ILIKE '%London%'
+  AND COALESCE(location, '') NOT ILIKE '%Switzerland%'
+  AND COALESCE(location, '') NOT ILIKE '%Germany%'
+  AND COALESCE(location, '') NOT ILIKE '%Canada%'
+  AND COALESCE(location, '') NOT ILIKE '%Worldwide%'
+  AND COALESCE(location, '') NOT ILIKE '%San Francisco%'
+  AND COALESCE(location, '') NOT ILIKE '%New York%'
+`;
 
 export interface TechDetail {
   label: string;
@@ -54,17 +72,46 @@ export function getTechSalaryTitleFilter(
   techLabel: string,
   paramStartIdx: number = 1
 ): { clause: string; params: string[]; nextParamIndex: number } {
-  const slug = techSlug.toLowerCase();
-  if (slug === 'csharp') {
+  const slug = techSlug.toLowerCase().trim();
+  if (slug === 'csharp' || slug === 'c#') {
     return {
-      clause: `(title ILIKE $${paramStartIdx} OR title ILIKE $${paramStartIdx + 1})`,
+      clause: `(title ILIKE $${paramStartIdx} ESCAPE '\\\\' OR title ILIKE $${paramStartIdx + 1} ESCAPE '\\\\')`,
       params: ['%c#%', '%.net%'],
       nextParamIndex: paramStartIdx + 2,
     };
   }
+  if (slug === 'go' || slug === 'golang') {
+    return {
+      clause: `(title ILIKE $${paramStartIdx} ESCAPE '\\\\' OR LOWER(title) REGEXP $${paramStartIdx + 1})`,
+      params: ['%golang%', '(^|[^a-z0-9])go([^a-z0-9]|$)'],
+      nextParamIndex: paramStartIdx + 2,
+    };
+  }
+  if (slug === 'java') {
+    return {
+      clause: `(title ILIKE $${paramStartIdx} ESCAPE '\\\\' AND title NOT ILIKE $${paramStartIdx + 1} ESCAPE '\\\\')`,
+      params: ['%java%', '%javascript%'],
+      nextParamIndex: paramStartIdx + 2,
+    };
+  }
+  if (slug === 'nodejs' || slug === 'node') {
+    return {
+      clause: `(title ILIKE $${paramStartIdx} ESCAPE '\\\\' OR title ILIKE $${paramStartIdx + 1} ESCAPE '\\\\')`,
+      params: ['%node.js%', '%nodejs%'],
+      nextParamIndex: paramStartIdx + 2,
+    };
+  }
+  if (slug === 'rust') {
+    return {
+      clause: `LOWER(title) REGEXP $${paramStartIdx}`,
+      params: ['(^|[^a-z0-9])rust([^a-z0-9]|$)'],
+      nextParamIndex: paramStartIdx + 1,
+    };
+  }
+  const safeLabel = escapeLikePattern(techLabel.trim() || slug);
   return {
-    clause: `title ILIKE $${paramStartIdx}`,
-    params: [`%${techLabel}%`],
+    clause: `title ILIKE $${paramStartIdx} ESCAPE '\\\\'`,
+    params: [`%${safeLabel}%`],
     nextParamIndex: paramStartIdx + 1,
   };
 }
@@ -121,6 +168,17 @@ export async function calculateSalaryStats(tech: string, location: string, exper
   const cleanLocation = (location || '').toLowerCase().trim();
   const cleanExperience = (experience || '').toLowerCase().trim();
 
+  const redisUrl = process.env.REDIS_URL;
+  const cacheKey = `salarios:stats:v1:${cleanTech}:${cleanLocation}:${cleanExperience}`;
+  if (redisUrl) {
+    try {
+      const [cachedRaw] = await execLocalRedisCommands(redisUrl, [['GET', cacheKey]]);
+      if (typeof cachedRaw === 'string' && cachedRaw) {
+        return JSON.parse(cachedRaw) as SalaryData;
+      }
+    } catch {}
+  }
+
   const client = await pool.connect();
   try {
     let sql = `
@@ -138,9 +196,11 @@ export async function calculateSalaryStats(tech: string, location: string, exper
     let paramIndex = 1;
 
     if (cleanTech) {
-      sql += ` AND title ILIKE $${paramIndex} ESCAPE '\\\\'`;
-      params.push(`%${escapeLikePattern(cleanTech)}%`);
-      paramIndex++;
+      const techDetail = TECH_DETAILS[cleanTech];
+      const titleFilter = getTechSalaryTitleFilter(cleanTech, techDetail?.label || cleanTech, paramIndex);
+      sql += ` AND ${titleFilter.clause}`;
+      params.push(...titleFilter.params);
+      paramIndex = titleFilter.nextParamIndex;
     }
 
     if (cleanLocation) {
@@ -148,20 +208,8 @@ export async function calculateSalaryStats(tech: string, location: string, exper
       params.push(`%${escapeLikePattern(cleanLocation)}%`);
       paramIndex++;
     } else {
-      // UX-015: En estadísticas generales de España (/salarios), acotar a divisas EUR y evitar hubs extranjeros no españoles
-      sql += `
-        AND (salary_currency IS NULL OR TRIM(salary_currency) = '' OR UPPER(salary_currency) IN ('EUR', '€'))
-        AND COALESCE(location, '') NOT ILIKE '%United States%'
-        AND COALESCE(location, '') NOT ILIKE '%USA%'
-        AND COALESCE(location, '') NOT ILIKE '%United Kingdom%'
-        AND COALESCE(location, '') NOT ILIKE '%London%'
-        AND COALESCE(location, '') NOT ILIKE '%Switzerland%'
-        AND COALESCE(location, '') NOT ILIKE '%Germany%'
-        AND COALESCE(location, '') NOT ILIKE '%Canada%'
-        AND COALESCE(location, '') NOT ILIKE '%Worldwide%'
-        AND COALESCE(location, '') NOT ILIKE '%San Francisco%'
-        AND COALESCE(location, '') NOT ILIKE '%New York%'
-      `;
+      // UX-015 & M05-007: En estadísticas generales de España (/salarios), aplicar filtro nacional unificado
+      sql += SPAIN_NATIONAL_SALARY_FILTER;
     }
 
     // Filtrar por experiencia si se especifica
@@ -216,7 +264,7 @@ export async function calculateSalaryStats(tech: string, location: string, exper
     const p25 = salaries[Math.floor(salaries.length * 0.25)];
     const p75 = salaries[Math.floor(salaries.length * 0.75)];
 
-    return {
+    const payload: SalaryData = {
       count: salaries.length,
       average,
       median,
@@ -225,6 +273,14 @@ export async function calculateSalaryStats(tech: string, location: string, exper
       p25,
       p75,
     };
+
+    if (redisUrl) {
+      await execLocalRedisCommands(redisUrl, [
+        ['SET', cacheKey, JSON.stringify(payload), 'EX', '1800'],
+      ]).catch(() => {});
+    }
+
+    return payload;
   } catch (error) {
     console.error('Error in calculateSalaryStats:', error);
     return {
@@ -237,6 +293,47 @@ export async function calculateSalaryStats(tech: string, location: string, exper
       p75: null,
       message: 'Error interno del servidor al calcular salarios.',
     };
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * M05-004 & M05-007: Lectura agregada desde seo_category_metrics (<6h) para evitar consultas repetidas sobre jobs.
+ */
+export async function getPrecomputedTechSalaryMap(techSlugs: string[]): Promise<Record<string, SalaryData>> {
+  const cleanSlugs = techSlugs.map((s) => s.toLowerCase().trim()).filter(Boolean);
+  if (cleanSlugs.length === 0) return {};
+  const client = await pool.connect();
+  try {
+    const placeholders = cleanSlugs.map((_, i) => `$${i + 1}`).join(', ');
+    const res = await client.query(
+      `SELECT tech_slug, salary_sample_count, salary_avg, salary_median, salary_p25, salary_p75, salary_min_observed, salary_max_observed
+       FROM seo_category_metrics
+       WHERE route_type = 'salary'
+         AND city_slug IS NULL
+         AND seniority_slug IS NULL
+         AND tech_slug IN (${placeholders})
+         AND updated_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)`,
+      cleanSlugs
+    );
+    const out: Record<string, SalaryData> = {};
+    for (const r of res.rows || []) {
+      const slug = String(r.tech_slug || '').toLowerCase();
+      if (!slug) continue;
+      out[slug] = {
+        count: Number(r.salary_sample_count || 0),
+        average: r.salary_avg !== null ? Number(r.salary_avg) : null,
+        median: r.salary_median !== null ? Number(r.salary_median) : null,
+        p25: r.salary_p25 !== null ? Number(r.salary_p25) : null,
+        p75: r.salary_p75 !== null ? Number(r.salary_p75) : null,
+        min: r.salary_min_observed !== null ? Number(r.salary_min_observed) : null,
+        max: r.salary_max_observed !== null ? Number(r.salary_max_observed) : null,
+      };
+    }
+    return out;
+  } catch {
+    return {};
   } finally {
     client.release();
   }

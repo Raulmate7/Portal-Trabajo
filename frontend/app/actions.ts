@@ -1,10 +1,10 @@
 'use server';
 
 import pool from '@/lib/db';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import crypto from 'crypto';
-import { encryptReferralCode, resolveReferrerEmailFromCookie } from '@/lib/referral';
+import { encryptReferralCode, resolveReferrerEmailFromCookie, syncReferrerRewards } from '@/lib/referral';
 import { isSafePublicUrl } from '@/lib/urlSafety';
 import { isSafePublicUrlWithDns } from '@/lib/urlSafetyServer';
 import { hashClientIp } from '@/lib/ipHash';
@@ -207,18 +207,29 @@ export async function subscribeUser(formData: FormData) {
   if (!await verifyCsrfOrigin()) {
     return { message: 'Petición rechazada por política de seguridad de origen (CSRF).', success: false };
   }
-  const email = (formData.get('email') as string || '').trim().toLowerCase();
   const pathname = formData.get('pathname') as string;
-  const techKeywords = (formData.get('tech_keywords') as string || '').trim();
-  const locationPref = (formData.get('location_pref') as string || '').trim();
-  const frequency = (formData.get('frequency') as string || 'weekly').trim();
   const privacyAccepted = formData.get('privacy_accepted') === 'on' || formData.get('privacy_accepted') === 'true';
   const marketingAccepted = formData.get('marketing_accepted') === 'on' || formData.get('marketing_accepted') === 'true';
 
   if (!privacyAccepted) {
     return { message: 'Debes aceptar la Política de Privacidad para suscribirte.', success: false };
   }
-  
+
+  const parsedSub = subscribeSchema.safeParse({
+    email: String(formData.get('email') ?? ''),
+    techKeywords: String(formData.get('tech_keywords') ?? ''),
+    locationPref: String(formData.get('location_pref') ?? ''),
+    frequency: String(formData.get('frequency') ?? 'weekly').trim(),
+    operator: String(formData.get('operator') ?? 'OR').trim().toUpperCase(),
+  });
+  if (!parsedSub.success) {
+    return {
+      message: parsedSub.error.issues[0]?.message || 'Por favor, escribe un email válido.',
+      success: false,
+    };
+  }
+  const { email, techKeywords, locationPref, frequency, operator } = parsedSub.data;
+
   // Vector 10 & CAND-030: Leer cookie referrer_email cifrada httpOnly como fallback si no viene en el formulario
   const cookieStore = await cookies();
   const cookieReferrer = resolveReferrerEmailFromCookie(
@@ -229,13 +240,6 @@ export async function subscribeUser(formData: FormData) {
   const candidateReferrer = (rawReferredBy || cookieReferrer || '').trim().toLowerCase();
   // SEC-056: Prevenir auto-referido (referrer_email !== email)
   const referredBy = candidateReferrer && candidateReferrer !== email ? candidateReferrer : null;
-
-  const operator = (formData.get('operator') as string || 'OR').toUpperCase();
-
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!email || !emailRegex.test(email) || email.length > 255) {
-    return { message: 'Por favor, escribe un email válido.', success: false };
-  }
 
   // Vector 24: Mitigación de spam masivo y agotamiento de recursos por IP y por email
   const clientIp = await getActionClientIp();
@@ -303,16 +307,7 @@ export async function subscribeUser(formData: FormData) {
     );
 
     if (initialActive && referredBy) {
-      try {
-        const countRes = await client.query(
-          'SELECT COUNT(*) AS total FROM subscribers WHERE referred_by = $1',
-          [referredBy]
-        );
-        await client.query(
-          'UPDATE subscribers SET referrals_count = $1 WHERE email = $2',
-          [Number(countRes.rows?.[0]?.total || 0), referredBy]
-        );
-      } catch {}
+      await syncReferrerRewards(client, referredBy, email);
     }
 
     try {
@@ -523,6 +518,42 @@ const ALLOWED_JOB_CATEGORIES = [
   'Otros',
 ] as const;
 
+const subscribeSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Por favor, escribe un email válido.').max(255, 'Por favor, escribe un email válido.'),
+  techKeywords: z.string().trim().max(500, 'Las palabras clave exceden el límite permitido.').default(''),
+  locationPref: z.string().trim().max(100, 'La ubicación excede el límite permitido.').default(''),
+  frequency: z.enum(['daily', 'weekly', 'biweekly', 'monthly']).catch('weekly'),
+  operator: z.enum(['OR', 'AND']).catch('OR'),
+});
+
+const companyReviewSchema = z.object({
+  companySlug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]+$/, 'Identificador de empresa inválido.').max(100, 'Identificador de empresa inválido.'),
+  rating: z.coerce.number().int().min(1, 'Por favor, proporciona una puntuación válida (1-5) y un comentario de entre 5 y 2000 caracteres.').max(5, 'Por favor, proporciona una puntuación válida (1-5) y un comentario de entre 5 y 2000 caracteres.'),
+  reviewText: z.string().trim().min(5, 'Por favor, proporciona una puntuación válida (1-5) y un comentario de entre 5 y 2000 caracteres.').max(2000, 'Por favor, proporciona una puntuación válida (1-5) y un comentario de entre 5 y 2000 caracteres.'),
+  role: z.string().trim().max(60).transform((v) => v || 'Anónimo'),
+  pros: z.string().trim().max(500).transform((v) => v || null).nullable().optional(),
+  cons: z.string().trim().max(500).transform((v) => v || null).nullable().optional(),
+});
+
+const reviewReportSchema = z.object({
+  reviewId: z.coerce.number().int().positive('Por favor, completa todos los campos requeridos para la notificación legal conforme al Art. 16 de la DSA.'),
+  companySlug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]+$/, 'Identificador de empresa inválido.').max(100),
+  reason: z.string().trim().min(1, 'Por favor, completa todos los campos requeridos para la notificación legal conforme al Art. 16 de la DSA.').max(100),
+  explanation: z.string().trim().min(15, 'La explicación motivada debe contener entre 15 y 2000 caracteres describiendo por qué consideras que el contenido es ilícito.').max(2000, 'La explicación motivada debe contener entre 15 y 2000 caracteres describiendo por qué consideras que el contenido es ilícito.'),
+  reporterEmail: z.string().trim().toLowerCase().email('Por favor, introduce un correo electrónico válido para recibir el acuse de recibo exigido por la DSA.').max(120, 'Por favor, introduce un correo electrónico válido para recibir el acuse de recibo exigido por la DSA.'),
+});
+
+const techKeywordsJsonSchema = z.object({
+  keywords: z.array(z.string().trim().min(1).max(60)).max(25),
+  operator: z.enum(['OR', 'AND']).default('OR'),
+});
+
+const subscriberPreferencesSchema = z.object({
+  techKeywords: z.string().trim().max(500).transform((v) => v.slice(0, 500)),
+  locationPref: z.string().trim().max(100).transform((v) => v.slice(0, 100)),
+  frequency: z.enum(['daily', 'weekly', 'biweekly', 'monthly']).catch('weekly'),
+});
+
 const sponsoredJobSchema = z.object({
   company_name: z.string().trim().min(2, 'El nombre de la empresa debe tener al menos 2 caracteres.').max(120, 'El nombre de la empresa excede el máximo de 120 caracteres.'),
   company_email: z.string().trim().toLowerCase().email('El email de empresa no tiene un formato válido.').max(150, 'El email excede el máximo de 150 caracteres.'),
@@ -540,7 +571,10 @@ const sponsoredJobSchema = z.object({
   plan: z.enum(['basico', 'destacado_basico', 'destacado_pro', 'destacado_enterprise'], {
     message: 'El plan seleccionado no es válido.',
   }),
-});
+}).refine(
+  (d) => d.salary_min == null || d.salary_max == null || d.salary_max >= d.salary_min,
+  { message: 'El salario máximo no puede ser inferior al mínimo.' }
+);
 
 export async function submitSponsoredJob(formData: FormData) {
   if (!await verifyCsrfOrigin()) {
@@ -596,6 +630,8 @@ export async function submitSponsoredJob(formData: FormData) {
     job_title,
     job_location,
     job_salary,
+    salary_min,
+    salary_max,
     job_description,
     job_url: cleanJobUrl,
     category,
@@ -689,8 +725,8 @@ export async function submitSponsoredJob(formData: FormData) {
     // (previene inyecciones masivas de ofertas de phishing, spam o estafas en portada y sitemaps)
     if (plan === 'basico' && linkedJobId) {
       await client.query(
-        `INSERT INTO jobs (id, title, company, company_email, location, salary, description_snippet, url_source, category, is_active, is_featured, plan, moderation_status, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, FALSE, 'basico', 'pending_ai', NOW())`,
+        `INSERT INTO jobs (id, title, company, company_email, location, salary, salary_min, salary_max, salary_currency, description_snippet, url_source, category, is_active, is_featured, plan, moderation_status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'EUR', $9, $10, $11, FALSE, FALSE, 'basico', 'pending_ai', NOW())`,
         [
           linkedJobId,
           job_title,
@@ -698,6 +734,8 @@ export async function submitSponsoredJob(formData: FormData) {
           company_email,
           job_location || 'Remoto',
           job_salary || 'Consultar',
+          salary_min ?? null,
+          salary_max ?? null,
           job_description || '',
           cleanJobUrl,
           category || 'Otros'
@@ -718,18 +756,17 @@ export async function submitSponsoredJob(formData: FormData) {
     if (telegramToken && adminDestination && allowImmediateTelegram) {
       let planLabel = '📋 Básico (Gratis - Pendiente de Moderación)';
       if (plan === 'destacado_basico') planLabel = '⭐ Destacado Básico (9€)';
-      else if (plan === 'destacado_pro') planLabel = '⭐ Destacado Pro (19€)';
+      else if (plan === 'destacado_pro') planLabel = '⭐ Destado Pro (19€)';
       else if (plan === 'destacado_enterprise') planLabel = '⭐ Enterprise (49€)';
 
-      // Vector 23 & 7: Formateo con HTML escapado contra phishing y protección de PII de la empresa
-      const safeCompanyEmail = escapeTelegramHtml(company_email);
-      const safeCompanyPhone = escapeTelegramHtml(company_phone || 'No proporcionado');
+      // M09-035 & RGPD Art. 5.1.c: Cero envío de PII de contacto hacia Telegram; los datos completos quedan solo en MySQL y /admin.
+      const companyDomain = escapeTelegramHtml((company_email.split('@')[1] || 'corporativo').toLowerCase());
+      const moderationRef = escapeTelegramHtml(String(linkedJobId || 'revisar_admin'));
 
       const text = `💰 <b>NUEVA SOLICITUD DE OFERTA</b> 💰\n\n` +
         `📋 <b>Plan:</b> ${escapeTelegramHtml(planLabel)}\n` +
-        `🏢 <b>Empresa:</b> ${escapeTelegramHtml(company_name)}\n` +
-        `📧 <b>Email:</b> ${safeCompanyEmail}\n` +
-        `📞 <b>Teléfono:</b> ${safeCompanyPhone}\n\n` +
+        `🏢 <b>Empresa:</b> ${escapeTelegramHtml(company_name)} (<code>@${companyDomain}</code>)\n` +
+        `🔖 <b>Ref. moderación:</b> <code>${moderationRef}</code>\n\n` +
         `💼 <b>Puesto:</b> ${escapeTelegramHtml(job_title)}\n` +
         `📍 <b>Ubicación:</b> ${escapeTelegramHtml(job_location)}\n` +
         `💰 <b>Salario:</b> ${escapeTelegramHtml(job_salary || 'No indicado')}\n` +
@@ -888,7 +925,7 @@ export async function getJobReactions(jobId: string) {
   }
 }
 
-export async function getReferralStats(email: string, token?: string) {
+export async function getReferralStats(email: string, token?: string, kind: 'candidato' | 'reclutador' = 'candidato') {
   if (!email || !email.includes('@')) {
     return { count: 0, success: false, authenticated: false };
   }
@@ -914,10 +951,25 @@ export async function getReferralStats(email: string, token?: string) {
 
   const client = await pool.connect();
   try {
-    const res = await client.query(
-      "SELECT COUNT(*) as count FROM subscribers WHERE referred_by = $1",
-      [cleanEmail]
-    );
+    const res =
+      kind === 'reclutador'
+        ? await client.query(
+            `SELECT COUNT(DISTINCT u.id) AS count
+             FROM users u
+             INNER JOIN subscribers s ON s.email = u.email
+             WHERE s.referred_by = $1
+               AND u.role IN ('company', 'recruiter')
+               AND u.is_active = TRUE`,
+            [cleanEmail]
+          )
+        : await client.query(
+            `SELECT COUNT(*) AS count
+             FROM subscribers
+             WHERE referred_by = $1
+               AND is_active = TRUE
+               AND (status IS NULL OR status != 'erased')`,
+            [cleanEmail]
+          );
     const countValue = res.rows[0]?.count || 0;
     return { count: parseInt(String(countValue), 10), success: true, authenticated: true };
   } catch (error) {
@@ -933,20 +985,35 @@ export async function submitCompanyReview(formData: FormData) {
     return { message: 'Petición rechazada por política de seguridad de origen (CSRF).', success: false };
   }
 
-  const companySlug = (formData.get('company_slug') as string || '').trim().toLowerCase();
-  const rating = parseInt(formData.get('rating') as string || '0', 10);
-  const reviewText = (formData.get('review_text') as string || '').trim();
-  const role = (formData.get('role') as string || 'Anónimo').trim().slice(0, 60);
+  const parsedReview = companyReviewSchema.safeParse({
+    companySlug: String(formData.get('company_slug') ?? ''),
+    rating: formData.get('rating') ?? '0',
+    reviewText: String(formData.get('review_text') ?? ''),
+    role: String(formData.get('role') ?? 'Anónimo'),
+    pros: (formData.get('pros') as string | null) ?? '',
+    cons: (formData.get('cons') as string | null) ?? '',
+  });
+  if (!parsedReview.success) {
+    return {
+      message: parsedReview.error.issues[0]?.message || 'Por favor, revisa los datos de la reseña.',
+      success: false,
+    };
+  }
+  const { companySlug, rating, reviewText, role } = parsedReview.data;
+  const pros = parsedReview.data.pros ?? null;
+  const cons = parsedReview.data.cons ?? null;
+
+  const parseOptionalSubRating = (key: string): number | null => {
+    const v = parseInt(formData.get(key) as string || '0', 10);
+    return Number.isFinite(v) && v >= 1 && v <= 5 ? v : null;
+  };
+  const salaryRating = parseOptionalSubRating('salary_rating');
+  const cultureRating = parseOptionalSubRating('culture_rating');
+  const remoteRating = parseOptionalSubRating('remote_rating');
+  const recommendsRaw = (formData.get('recommends') as string || '').trim().toLowerCase();
+  const recommends = recommendsRaw === 'true' ? true : recommendsRaw === 'false' ? false : null;
   const guidelinesAccepted = formData.get('guidelines_accepted') === 'on' || formData.get('guidelines_accepted') === 'true';
   const privacyAccepted = formData.get('privacy_accepted') === 'on' || formData.get('privacy_accepted') === 'true';
-
-  if (!companySlug || !/^[a-z0-9-]+$/.test(companySlug) || companySlug.length > 100) {
-    return { message: 'Identificador de empresa inválido.', success: false };
-  }
-
-  if (rating < 1 || rating > 5 || !reviewText || reviewText.length < 5 || reviewText.length > 2000) {
-    return { message: 'Por favor, proporciona una puntuación válida (1-5) y un comentario de entre 5 y 2000 caracteres.', success: false };
-  }
 
   const reviewIp = await getActionClientIp();
   const reviewTurnstileOk = await verifyTurnstileToken(
@@ -969,8 +1036,9 @@ export async function submitCompanyReview(formData: FormData) {
   const phonePattern = /(?:\+34|0034)?[6789]\d{8}/;
   const dniPattern = /\b\d{8}[A-HJ-NP-TV-Z]\b/i;
   const emailPattern = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+  const fullReviewContent = [reviewText, pros || '', cons || ''].join('\n');
 
-  if (phonePattern.test(reviewText) || dniPattern.test(reviewText) || emailPattern.test(reviewText)) {
+  if (phonePattern.test(fullReviewContent) || dniPattern.test(fullReviewContent) || emailPattern.test(fullReviewContent)) {
     return {
       message: 'Por motivos de protección de datos (RGPD) y normas de la comunidad, no está permitido incluir números de teléfono, DNI o correos electrónicos en las opiniones públicas.',
       success: false
@@ -984,11 +1052,19 @@ export async function submitCompanyReview(formData: FormData) {
 
   const client = await pool.connect();
   try {
-    await client.query(
-      `INSERT INTO company_reviews (company_slug, rating, review_text, role, created_at)
-       VALUES ($1, $2, $3, $4, NOW())`,
-      [companySlug, rating, reviewText, role]
-    );
+    try {
+      await client.query(
+        `INSERT INTO company_reviews (company_slug, rating, salary_rating, culture_rating, remote_rating, recommends, pros, cons, review_text, role, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())`,
+        [companySlug, rating, salaryRating, cultureRating, remoteRating, recommends, pros, cons, reviewText, role]
+      );
+    } catch {
+      await client.query(
+        `INSERT INTO company_reviews (company_slug, rating, review_text, role, created_at)
+         VALUES ($1, $2, $3, $4, NOW())`,
+        [companySlug, rating, reviewText, role]
+      );
+    }
     revalidatePath(`/empresas/${companySlug}`);
     return { message: '¡Gracias por dejar tu reseña! 🚀 Se ha publicado con éxito.', success: true };
   } catch (error) {
@@ -1004,33 +1080,25 @@ export async function reportCompanyReview(formData: FormData) {
     return { message: 'Petición rechazada por política de seguridad de origen (CSRF).', success: false };
   }
 
-  const reviewId = parseInt(formData.get('review_id') as string || '0', 10);
-  const companySlug = (formData.get('company_slug') as string || '').trim().toLowerCase();
-  const reason = (formData.get('reason') as string || '').trim();
-  const explanation = (formData.get('explanation') as string || '').trim();
-  const reporterEmail = (formData.get('reporter_email') as string || '').trim().toLowerCase();
   const goodFaith = formData.get('good_faith') === 'on' || formData.get('good_faith') === 'true';
-
-  if (!reviewId || !companySlug || !reason || !explanation || !reporterEmail) {
-    return { message: 'Por favor, completa todos los campos requeridos para la notificación legal conforme al Art. 16 de la DSA.', success: false };
-  }
-
   if (!goodFaith) {
     return { message: 'Debes declarar de buena fe la exactitud y veracidad de la información comunicada.', success: false };
   }
 
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(reporterEmail) || reporterEmail.length > 120) {
-    return { message: 'Por favor, introduce un correo electrónico válido para recibir el acuse de recibo exigido por la DSA.', success: false };
+  const parsedReport = reviewReportSchema.safeParse({
+    reviewId: formData.get('review_id') ?? '0',
+    companySlug: String(formData.get('company_slug') ?? ''),
+    reason: String(formData.get('reason') ?? ''),
+    explanation: String(formData.get('explanation') ?? ''),
+    reporterEmail: String(formData.get('reporter_email') ?? ''),
+  });
+  if (!parsedReport.success) {
+    return {
+      message: parsedReport.error.issues[0]?.message || 'Por favor, completa todos los campos requeridos para la notificación legal conforme al Art. 16 de la DSA.',
+      success: false,
+    };
   }
-
-  if (explanation.length < 15 || explanation.length > 2000) {
-    return { message: 'La explicación motivada debe contener entre 15 y 2000 caracteres describiendo por qué consideras que el contenido es ilícito.', success: false };
-  }
-
-  if (!(await verifyCsrfOrigin())) {
-    return { message: 'Petición rechazada por política de seguridad de origen (CSRF).', success: false };
-  }
+  const { reviewId, companySlug, reason, explanation, reporterEmail } = parsedReport.data;
 
   const clientIp = await getActionClientIp();
   const turnstileOk = await verifyTurnstileToken(
@@ -1072,20 +1140,30 @@ export async function getCompanyReviews(companySlug: string) {
     let res;
     try {
       res = await client.query(
-        `SELECT id, rating, review_text, role, created_at 
+        `SELECT id, rating, salary_rating, culture_rating, remote_rating, recommends, pros, cons, review_text, role, created_at 
          FROM company_reviews 
          WHERE company_slug = $1 AND (is_hidden IS NULL OR is_hidden = FALSE)
          ORDER BY created_at DESC`,
         [companySlug]
       );
     } catch {
-      res = await client.query(
-        `SELECT id, rating, review_text, role, created_at 
-         FROM company_reviews 
-         WHERE company_slug = $1 
-         ORDER BY created_at DESC`,
-        [companySlug]
-      );
+      try {
+        res = await client.query(
+          `SELECT id, rating, review_text, role, created_at 
+           FROM company_reviews 
+           WHERE company_slug = $1 AND (is_hidden IS NULL OR is_hidden = FALSE)
+           ORDER BY created_at DESC`,
+          [companySlug]
+        );
+      } catch {
+        res = await client.query(
+          `SELECT id, rating, review_text, role, created_at 
+           FROM company_reviews 
+           WHERE company_slug = $1 
+           ORDER BY created_at DESC`,
+          [companySlug]
+        );
+      }
     }
     return res.rows || [];
   } catch (error) {
@@ -1184,20 +1262,31 @@ export async function getRecruiterJobs(email?: string, token?: string) {
 
   const client = await pool.connect();
   try {
-    // Obtener solicitudes patrocinadas (pendientes o aprobadas)
-    const sponsoredRes = await client.query(
-      `SELECT id, company_name, job_title, plan, status, created_at 
-       FROM sponsored_jobs 
-       WHERE company_email = $1 
-       ORDER BY created_at DESC`,
-      [authedEmail]
-    );
+    // Obtener solicitudes patrocinadas (pendientes o aprobadas) con referencia de sesión/factura
+    let sponsoredRes: { rows: any[] };
+    try {
+      sponsoredRes = await client.query(
+        `SELECT id, company_name, job_title, plan, status, stripe_session_id, stripe_invoice_id, created_at 
+         FROM sponsored_jobs 
+         WHERE company_email = $1 
+         ORDER BY created_at DESC`,
+        [authedEmail]
+      );
+    } catch {
+      sponsoredRes = await client.query(
+        `SELECT id, company_name, job_title, plan, status, created_at 
+         FROM sponsored_jobs 
+         WHERE company_email = $1 
+         ORDER BY created_at DESC`,
+        [authedEmail]
+      );
+    }
 
     // SEC-2026-030: Exigir status = 'aprobado' y vincular preferentemente por job_id exacto
     let jobsList: any[] = [];
     try {
       const jobsQuery = `
-        SELECT DISTINCT j.id, j.title, j.title_es, j.company, j.location, j.plan, j.is_featured, j.featured_expires_at, j.created_at, j.is_active,
+        SELECT DISTINCT j.id, j.title, j.title_es, j.company, j.location, j.plan, j.is_featured, j.featured_expires_at, j.created_at, j.is_active, j.archived_reason,
           COALESCE(j.impressions_count, 0) AS impressions_count,
           COALESCE(j.clicks_count, 0) AS clicks_count
         FROM jobs j
@@ -1223,11 +1312,51 @@ export async function getRecruiterJobs(email?: string, token?: string) {
       jobsList = jRes.rows || [];
     }
 
+    // M03-018: Serie temporal diaria 30d + benchmark CTR del portal
+    let dailySeries: Array<{ date: string; views: number; clicks: number }> = [];
+    let benchmarkCtr = 0;
+    try {
+      if (jobsList.length > 0) {
+        const patterns = jobsList.slice(0, 25).map((j) => `/job/%-${String(j.id)}`);
+        const likeClauses = patterns.map((_, idx) => `path LIKE $${idx + 1}`).join(' OR ');
+        const tsRes = await client.query(
+          `SELECT DATE_FORMAT(metric_date, '%Y-%m-%d') AS date,
+                  COALESCE(SUM(views), 0) AS views,
+                  COALESCE(SUM(apply_clicks), 0) AS clicks
+           FROM analytics_daily_pages
+           WHERE route_group = 'job'
+             AND metric_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+             AND (${likeClauses})
+           GROUP BY metric_date
+           ORDER BY metric_date ASC`,
+          patterns
+        );
+        dailySeries = (tsRes.rows || []).map((r: any) => ({
+          date: String(r.date),
+          views: Number(r.views || 0),
+          clicks: Number(r.clicks || 0),
+        }));
+      }
+      const benchRes = await client.query(
+        `SELECT COALESCE(SUM(views), 0) AS views, COALESCE(SUM(apply_clicks), 0) AS clicks
+         FROM analytics_daily_pages
+         WHERE route_group = 'job'
+           AND metric_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)`
+      );
+      const bViews = Number(benchRes.rows?.[0]?.views || 0);
+      const bClicks = Number(benchRes.rows?.[0]?.clicks || 0);
+      benchmarkCtr = bViews > 0 ? Number(((bClicks / bViews) * 100).toFixed(2)) : 3.2;
+    } catch {
+      benchmarkCtr = 3.2;
+    }
+
     return { 
       success: true, 
       email: authedEmail,
       jobs: jobsList, 
       sponsoredJobs: sponsoredRes.rows || [],
+      dailySeries,
+      benchmarkCtr,
     };
 
   } catch (error) {
@@ -1253,12 +1382,17 @@ export async function getRecruiterAffiliateSession() {
       return { authenticated: true as const, email: authedEmail, code: null, referrals: [] };
     }
     const statsRes = await client.query(
-      'SELECT referred_company_name, plan, commission_cents, commission_paid, created_at FROM recruiter_affiliates WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL ORDER BY created_at DESC',
+      'SELECT referred_company_name, plan, commission_cents, commission_paid, payout_requested_at, created_at FROM recruiter_affiliates WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL ORDER BY created_at DESC',
       [authedEmail]
     ).catch(async () =>
       client.query(
-        'SELECT referred_company_name, commission_paid, created_at FROM recruiter_affiliates WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL',
+        'SELECT referred_company_name, plan, commission_cents, commission_paid, created_at FROM recruiter_affiliates WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL ORDER BY created_at DESC',
         [authedEmail]
+      ).catch(async () =>
+        client.query(
+          'SELECT referred_company_name, commission_paid, created_at FROM recruiter_affiliates WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL',
+          [authedEmail]
+        )
       )
     );
     return {
@@ -1269,6 +1403,164 @@ export async function getRecruiterAffiliateSession() {
     };
   } catch {
     return { authenticated: false as const };
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * M03-014: Obtiene borrador de una vacante del reclutador autenticado para clonarla (?clone=).
+ */
+export async function getRecruiterJobDraft(jobId: string) {
+  const authedEmail = await getRecruiterSessionEmail();
+  const cleanId = (jobId || '').trim();
+  if (!authedEmail || !cleanId) {
+    return { success: false as const, error: 'Sesión no autorizada o vacante inválida.' };
+  }
+  const client = await pool.connect();
+  try {
+    const res = await client.query(
+      `SELECT j.id, j.title, j.company, j.location, j.salary, j.description_snippet, j.url_source, j.category,
+              s.company_email, s.company_phone, s.company_nif, s.company_fiscal_address, s.plan
+       FROM jobs j
+       INNER JOIN sponsored_jobs s
+         ON ((s.job_id IS NOT NULL AND j.id = s.job_id) OR (s.job_id IS NULL AND j.url_source = s.job_url))
+       WHERE j.id = $1 AND s.company_email = $2 AND s.status = 'aprobado'
+       LIMIT 1`,
+      [cleanId, authedEmail]
+    );
+    const row = res.rows?.[0];
+    if (!row) {
+      return { success: false as const, error: 'No se encontró la vacante solicitada.' };
+    }
+    return {
+      success: true as const,
+      draft: {
+        company_name: String(row.company || ''),
+        company_nif: String(row.company_nif || ''),
+        company_fiscal_address: String(row.company_fiscal_address || ''),
+        company_email: String(row.company_email || authedEmail),
+        company_phone: String(row.company_phone || ''),
+        job_title: String(row.title || ''),
+        job_location: String(row.location || ''),
+        job_salary: String(row.salary || ''),
+        job_description: String(row.description_snippet || ''),
+        job_url: String(row.url_source || ''),
+        category: String(row.category || 'Otros'),
+      },
+    };
+  } catch {
+    return { success: false as const, error: 'Error cargando borrador.' };
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * M03-017: Permite pausar/marcar como cubierta o reactivar una oferta propia del reclutador.
+ */
+export async function toggleRecruiterJobStatus(jobId: string, active: boolean) {
+  if (!(await verifyCsrfOrigin())) {
+    return { success: false, error: 'Origen no autorizado.' };
+  }
+  const authedEmail = await getRecruiterSessionEmail();
+  const cleanId = (jobId || '').trim();
+  if (!authedEmail || !cleanId) {
+    return { success: false, error: 'Sesión expirada o parámetro inválido.' };
+  }
+  const client = await pool.connect();
+  try {
+    const ownRes = await client.query(
+      `SELECT j.id, j.moderation_status, j.created_at
+       FROM jobs j
+       INNER JOIN sponsored_jobs s
+         ON ((s.job_id IS NOT NULL AND j.id = s.job_id) OR (s.job_id IS NULL AND j.url_source = s.job_url))
+       WHERE j.id = $1 AND s.company_email = $2 AND s.status = 'aprobado'
+       LIMIT 1`,
+      [cleanId, authedEmail]
+    );
+    const jobRow = ownRes.rows?.[0];
+    if (!jobRow) {
+      return { success: false, error: 'Oferta no encontrada o sin permisos.' };
+    }
+    if (active) {
+      if (jobRow.moderation_status === 'flagged_ai' || jobRow.moderation_status === 'manual_rejected') {
+        return { success: false, error: 'La vacante fue rechazada por moderación y no puede reactivarse.' };
+      }
+      const createdAtMs = new Date(jobRow.created_at).getTime();
+      if (Number.isFinite(createdAtMs) && Date.now() - createdAtMs > 45 * 24 * 60 * 60 * 1000) {
+        return { success: false, error: 'Oferta expirada (>45 días). Usa Renovar 1 clic o duplica la vacante.' };
+      }
+    }
+
+    await client.query(
+      `UPDATE jobs
+       SET is_active = $2,
+           archived_reason = CASE WHEN $2 THEN NULL ELSE 'filled_by_recruiter' END
+       WHERE id = $1`,
+      [cleanId, Boolean(active)]
+    );
+    try {
+      revalidateTag('jobs:list');
+      revalidatePath('/');
+      revalidatePath('/empresa-dashboard');
+    } catch {}
+    return { success: true, isActive: Boolean(active) };
+  } catch (err) {
+    console.error('[toggleRecruiterJobStatus] Error:', err);
+    return { success: false, error: 'No se pudo actualizar el estado de la oferta.' };
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * M03-048: Solicitud de liquidación de comisiones de afiliado B2B (>= 20 € = 2000 céntimos).
+ */
+export async function requestAffiliatePayout(payoutMethod: string) {
+  if (!(await verifyCsrfOrigin())) {
+    return { success: false, error: 'Origen no autorizado.' };
+  }
+  const authedEmail = await getRecruiterSessionEmail();
+  if (!authedEmail) {
+    return { success: false, error: 'Debes iniciar sesión como afiliado.' };
+  }
+  const cleanMethod = (payoutMethod || '').trim().slice(0, 120);
+  if (cleanMethod.length < 4) {
+    return { success: false, error: 'Indica un método o referencia válida para la liquidación (IBAN / PayPal / Factura).' };
+  }
+  const client = await pool.connect();
+  try {
+    const sumRes = await client.query(
+      `SELECT MAX(affiliate_code) AS code,
+              COALESCE(SUM(CASE WHEN commission_paid = FALSE THEN commission_cents ELSE 0 END), 0) AS pending_cents
+       FROM recruiter_affiliates
+       WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL`,
+      [authedEmail]
+    );
+    const pendingCents = Number(sumRes.rows?.[0]?.pending_cents || 0);
+    const affCode = String(sumRes.rows?.[0]?.code || 'RECR');
+    if (pendingCents < 2000) {
+      return { success: false, error: 'El importe mínimo para solicitar liquidación es de 20,00 €.' };
+    }
+    await client
+      .query(
+        `UPDATE recruiter_affiliates
+         SET payout_requested_at = COALESCE(payout_requested_at, NOW())
+         WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL AND commission_paid = FALSE`,
+        [authedEmail]
+      )
+      .catch(() => {});
+    await sendTelegramAdminMessage(
+      `💸 <b>SOLICITUD DE LIQUIDACIÓN AFILIADO B2B</b>\n🏷️ <b>Código:</b> ${affCode}\n💶 <b>Pendiente:</b> ${(pendingCents / 100).toFixed(2)} €`,
+      { topic: 'business', parseMode: 'HTML' }
+    ).catch(() => {});
+    return {
+      success: true,
+      message: 'Solicitud de liquidación registrada. Nuestro equipo procesará el pago en menos de 72h laborables.',
+    };
+  } catch {
+    return { success: false, error: 'No se pudo registrar la solicitud de liquidación.' };
   } finally {
     client.release();
   }
@@ -1462,18 +1754,31 @@ export async function updateSubscriberPreferences(
     nextSessionToken = generateSecureToken(cleanEmail);
   }
   
-  // Validación y cotas estrictas de longitud de parámetros
-  const cleanTech = (techKeywords || '').slice(0, 500);
-  const cleanLocation = (locationPref || '').slice(0, 100);
-  const cleanFreq = ['daily', 'weekly', 'biweekly', 'monthly'].includes(frequency) ? frequency : 'weekly';
-  
+  // Validación Zod y cotas estrictas de longitud/estructura (M09-026)
+  const parsedPrefs = subscriberPreferencesSchema.safeParse({
+    techKeywords: techKeywords || '',
+    locationPref: locationPref || '',
+    frequency: frequency || 'weekly',
+  });
+  if (!parsedPrefs.success) {
+    return { success: false, error: 'Parámetros de preferencias inválidos.' };
+  }
+  const { techKeywords: cleanTech, locationPref: cleanLocation, frequency: cleanFreq } = parsedPrefs.data;
+
   let validJson: string | null = null;
   if (techKeywordsJson) {
+    if (Buffer.byteLength(techKeywordsJson, 'utf8') > 2048) {
+      return { success: false, error: 'El filtro estructurado supera el tamaño máximo permitido (2 KB).' };
+    }
     try {
-      const parsed = JSON.parse(techKeywordsJson);
-      validJson = JSON.stringify(parsed);
+      const parsedRaw = JSON.parse(techKeywordsJson);
+      const checkedJson = techKeywordsJsonSchema.safeParse(parsedRaw);
+      if (!checkedJson.success) {
+        return { success: false, error: 'Estructura de filtros JSON no válida.' };
+      }
+      validJson = JSON.stringify(checkedJson.data);
     } catch {
-      validJson = null;
+      return { success: false, error: 'Formato JSON de filtros inválido.' };
     }
   }
 

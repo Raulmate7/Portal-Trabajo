@@ -2,6 +2,7 @@ import React from 'react';
 import SafeHtml from '@/components/SafeHtml';
 import { sanitizeMarkdownHtml } from '@/lib/htmlSanitize';
 import { sanitizeMarkdownLinkUrl } from '@/lib/urlSafety';
+import { slugify } from './slug';
 
 export { sanitizeMarkdownHtml };
 
@@ -21,14 +22,14 @@ export function parseInline(text: string): string {
   escaped = escaped.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
   
   // 2. Código en línea: `código`
-  escaped = escaped.replace(/`(.*?)`/g, '<code class="bg-gray-100 text-indigo-600 px-1.5 py-0.5 rounded text-sm font-mono font-medium">$1</code>');
+  escaped = escaped.replace(/`(.*?)`/g, '<code class="bg-[var(--bg-canvas)] text-[var(--accent-primary)] border border-[var(--border-subtle)] px-1.5 py-0.5 rounded text-sm font-mono font-medium">$1</code>');
   
   // 3. Enlaces: [texto](url) - Sanitizar protocolo y bloquear //protocol-relative XSS/phishing (SEC-2026-051)
   escaped = escaped.replace(/\[(.*?)\]\((.*?)\)/g, (_match, label, rawUrl) => {
     const { safeHref, isExternal } = sanitizeMarkdownLinkUrl(rawUrl || '');
     const safeLabel = label.replace(/[<>]/g, '');
     const relAttr = isExternal ? 'nofollow ugc noopener noreferrer' : 'noopener noreferrer';
-    return `<a href="${safeHref}" class="text-indigo-600 hover:text-indigo-800 font-bold hover:underline" rel="${relAttr}">${safeLabel}</a>`;
+    return `<a href="${safeHref}" class="text-[var(--accent-primary)] font-bold hover:underline" rel="${relAttr}">${safeLabel}</a>`;
   });
   
   return sanitizeMarkdownHtml(escaped);
@@ -116,7 +117,7 @@ export function autoLinkHtml(
       if (slug) {
         // Si no hay contexto global, permitimos enlazar libremente (mantiene compatibilidad anterior)
         if (!context) {
-          return `<a href="/trabajos/${slug}${queryParam}" class="text-indigo-650 hover:text-indigo-850 font-bold hover:underline">${matched}</a>`;
+          return `<a href="/trabajos/${slug}${queryParam}" class="text-[var(--accent-primary)] font-bold hover:underline">${matched}</a>`;
         }
         
         // Con contexto global: máx. 1 enlace por tecnología y máx. total de 4 enlaces
@@ -124,7 +125,7 @@ export function autoLinkHtml(
         if (currentCount < 1 && context.totalLinks < maxTotal) {
           localCounts[lowerMatched] = currentCount + 1;
           context.totalLinks++;
-          return `<a href="/trabajos/${slug}${queryParam}" class="text-indigo-650 hover:text-indigo-850 font-bold hover:underline">${matched}</a>`;
+          return `<a href="/trabajos/${slug}${queryParam}" class="text-[var(--accent-primary)] font-bold hover:underline">${matched}</a>`;
         }
       }
       return matched;
@@ -294,13 +295,49 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
   };
 
   let blockIdx = 0;
+  let inCodeBlock = false;
+  let codeLang = '';
+  let codeBuffer: string[] = [];
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
 
+    if (trimmed.startsWith('```')) {
+      if (!inCodeBlock) {
+        flushBlock(blockIdx++);
+        inCodeBlock = true;
+        codeLang = trimmed.slice(3).trim();
+        codeBuffer = [];
+      } else {
+        blocks.push(
+          <pre
+            key={blockIdx++}
+            className="my-5 p-4 rounded-[var(--r-md)] bg-[#0f172a] text-[#e2e8f0] overflow-x-auto text-[13px] font-mono leading-relaxed border border-[var(--border-subtle)]"
+          >
+            <code data-lang={codeLang || undefined}>{codeBuffer.join('\n')}</code>
+          </pre>
+        );
+        inCodeBlock = false;
+        codeLang = '';
+        codeBuffer = [];
+      }
+      continue;
+    }
+
+    if (inCodeBlock) {
+      codeBuffer.push(line);
+      continue;
+    }
+
     if (trimmed === '') {
       flushBlock(blockIdx++);
+      continue;
+    }
+
+    if (/^(?:---+|___+|\*\*\*+)$/.test(trimmed)) {
+      flushBlock(blockIdx++);
+      blocks.push(<hr key={blockIdx++} className="my-8 border-t border-[var(--border-subtle)]" />);
       continue;
     }
 
@@ -311,29 +348,22 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
       const cleanText = parseInline(text);
       
       if (level === 1) {
-        blocks.push(<SafeHtml key={blockIdx++} as="h1" className="text-3xl md:text-4xl font-extrabold text-gray-900 mt-8 mb-4 leading-tight" html={cleanText} />);
+        blocks.push(<SafeHtml key={blockIdx++} as="h2" className="text-2xl md:text-3xl font-bold text-[var(--text-primary)] mt-10 mb-4 pb-2 border-b border-[var(--border-subtle)] leading-tight" html={cleanText} />);
       } else if (level === 2) {
         const cleanTextStr = text.replace(/<[^>]*>?/gm, '');
-        const headingId = cleanTextStr
-          .toLowerCase()
-          .trim()
-          .replace(/\s+/g, '-')
-          .replace(/[^\w\-]+/g, '')
-          .replace(/\-\-+/g, '-')
-          .replace(/^-+/, '')
-          .replace(/-+$/, '');
+        const headingId = slugify(cleanTextStr);
 
         blocks.push(
           <SafeHtml
             key={blockIdx++}
             as="h2"
             id={headingId}
-            className="text-2xl font-bold text-gray-900 mt-8 mb-4 leading-tight scroll-mt-20"
+            className="text-2xl font-bold text-[var(--text-primary)] mt-8 mb-4 leading-tight scroll-mt-24"
             html={cleanText}
           />
         );
       } else {
-        blocks.push(<SafeHtml key={blockIdx++} as="h3" className="text-xl font-bold text-gray-900 mt-6 mb-3 leading-tight" html={cleanText} />);
+        blocks.push(<SafeHtml key={blockIdx++} as="h3" className="text-xl font-bold text-[var(--text-primary)] mt-6 mb-3 leading-tight" html={cleanText} />);
       }
       continue;
     }
@@ -380,6 +410,17 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
       currentBlockType = 'p';
     }
     currentLines.push(line);
+  }
+
+  if (inCodeBlock && codeBuffer.length > 0) {
+    blocks.push(
+      <pre
+        key={blockIdx++}
+        className="my-5 p-4 rounded-[var(--r-md)] bg-[#0f172a] text-[#e2e8f0] overflow-x-auto text-[13px] font-mono leading-relaxed border border-[var(--border-subtle)]"
+      >
+        <code data-lang={codeLang || undefined}>{codeBuffer.join('\n')}</code>
+      </pre>
+    );
   }
 
   flushBlock(blockIdx++);

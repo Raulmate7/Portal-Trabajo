@@ -8,12 +8,14 @@ interface ChallengeMeta {
   challengeToken: string;
   telegramDelivered: boolean;
   totpAvailable: boolean;
+  expiresAtMs: number;
 }
 
 export default function AdminLoginForm() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [challenge, setChallenge] = useState<ChallengeMeta | null>(null);
+  const [remainingSec, setRemainingSec] = useState(300);
   const [code, setCode] = useState('');
   const [trustDevice, setTrustDevice] = useState(true);
   const [requiresTurnstile, setRequiresTurnstile] = useState(false);
@@ -28,9 +30,16 @@ export default function AdminLoginForm() {
   const step2HeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    if (challenge) {
-      otpInputRef.current?.focus();
-    }
+    if (!challenge) return;
+    step2HeadingRef.current?.focus();
+    otpInputRef.current?.focus();
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((challenge.expiresAtMs - Date.now()) / 1000));
+      setRemainingSec(left);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
   }, [challenge]);
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -57,16 +66,19 @@ export default function AdminLoginForm() {
       }
 
       if (res.ok && data.requires2FA && data.challengeToken) {
+        const ttlSec = typeof data.expiresInSec === 'number' && data.expiresInSec > 0 ? data.expiresInSec : 300;
         setChallenge({
           challengeToken: data.challengeToken,
           telegramDelivered: Boolean(data.telegramDelivered),
           totpAvailable: Boolean(data.totpAvailable),
+          expiresAtMs: Date.now() + ttlSec * 1000,
         });
+        setRemainingSec(ttlSec);
         setCode('');
         return;
       }
 
-      if (data.requiresTurnstile || !res.ok) {
+      if (data.requiresTurnstile === true || res.status === 401) {
         setRequiresTurnstile(true);
         setTurnstileToken('');
         setTurnstileResetKey((k) => k + 1);
@@ -206,16 +218,23 @@ export default function AdminLoginForm() {
               </div>
             </div>
             {requiresTurnstile && (
-              <TurnstileWidget
-                onTokenChange={setTurnstileToken}
-                resetKey={turnstileResetKey}
-                className="flex justify-center"
-              />
+              <div className="space-y-1.5">
+                <TurnstileWidget
+                  onTokenChange={setTurnstileToken}
+                  resetKey={turnstileResetKey}
+                  className="flex justify-center"
+                />
+                {!turnstileToken && (
+                  <p className="text-[12px] text-[var(--text-muted)] text-center">
+                    Completa la verificación anti-bot para habilitar el botón de acceso.
+                  </p>
+                )}
+              </div>
             )}
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (requiresTurnstile && !turnstileToken)}
               className="btn-primary w-full min-h-[48px] disabled:opacity-50 text-[15px] cursor-pointer"
             >
               {loading ? 'Comprobando...' : 'Continuar →'}
@@ -224,12 +243,22 @@ export default function AdminLoginForm() {
         ) : (
           <form onSubmit={handleOtpSubmit} method="POST" className="space-y-4">
             <div className="space-y-2">
-              <label
-                htmlFor={otpId}
-                className="block text-[13px] font-medium text-[var(--text-primary)]"
-              >
-                Código de 6 dígitos
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor={otpId}
+                  className="block text-[13px] font-medium text-[var(--text-primary)]"
+                >
+                  Código de 6 dígitos
+                </label>
+                <span className={`font-mono text-[12px] tabular-nums ${remainingSec <= 30 ? 'text-[var(--status-danger)] font-medium' : 'text-[var(--text-muted)]'}`}>
+                  {String(Math.floor(remainingSec / 60)).padStart(2, '0')}:{String(remainingSec % 60).padStart(2, '0')}
+                </span>
+              </div>
+              {remainingSec === 0 && (
+                <p role="alert" className="text-[12px] text-[var(--status-danger)] font-medium">
+                  El código ha caducado. Vuelve atrás para solicitar un nuevo reto 2FA (o usa tu app TOTP si tienes una configurada).
+                </p>
+              )}
               <p id={otpHintId} className="text-[12px] text-[var(--text-secondary)]">
                 {challenge.telegramDelivered
                   ? challenge.totpAvailable
@@ -288,7 +317,7 @@ export default function AdminLoginForm() {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (remainingSec === 0 && !challenge.totpAvailable)}
               className="btn-primary w-full min-h-[48px] disabled:opacity-50 text-[15px] cursor-pointer"
             >
               {loading ? 'Verificando código...' : 'Verificar y entrar →'}

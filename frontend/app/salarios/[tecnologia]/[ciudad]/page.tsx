@@ -18,6 +18,33 @@ async function getSalaryStatsForTechAndCity(techSlug: string, citySlug: string) 
 
   const client = await pool.connect();
   try {
+    // M05-007: Consultar primero seo_category_metrics (<6h)
+    try {
+      const mRes = await client.query(
+        `SELECT salary_sample_count, salary_avg, salary_median, salary_p25, salary_p75, salary_min_observed, salary_max_observed
+         FROM seo_category_metrics
+         WHERE route_type = 'salary'
+           AND tech_slug = $1
+           AND city_slug = $2
+           AND seniority_slug IS NULL
+           AND updated_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
+         LIMIT 1`,
+        [techSlug, citySlug]
+      );
+      const m = mRes.rows?.[0];
+      if (m && Number(m.salary_sample_count || 0) > 0) {
+        return {
+          count: Number(m.salary_sample_count),
+          average: m.salary_avg !== null ? Number(m.salary_avg) : null,
+          median: m.salary_median !== null ? Number(m.salary_median) : null,
+          p25: m.salary_p25 !== null ? Number(m.salary_p25) : null,
+          p75: m.salary_p75 !== null ? Number(m.salary_p75) : null,
+          min: m.salary_min_observed !== null ? Number(m.salary_min_observed) : null,
+          max: m.salary_max_observed !== null ? Number(m.salary_max_observed) : null,
+        };
+      }
+    } catch {}
+
     const titleFilter = getTechSalaryTitleFilter(techSlug, techInfo.label, 1);
     const paramIdx = titleFilter.nextParamIndex;
     let sql = `

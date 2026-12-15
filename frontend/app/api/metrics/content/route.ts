@@ -5,11 +5,13 @@ import {
   verifyAdminTrustedDeviceTokenAsync,
 } from '@/lib/adminAuth';
 import {
-  computeDailyVisitorHash,
+  classifyDeviceType,
+  computeDailyVisitorHashAsync,
   getMadridDateKey,
   isLikelyBotUserAgent,
   isPrefetchRequest,
   isSameSiteBrowserOrigin,
+  normalizeMetricsPath,
 } from '@/lib/metricsCollect';
 import { execLocalRedisCommands, getClientIp, metricsCollectLimiter } from '@/lib/rate-limit';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
@@ -85,7 +87,7 @@ export async function POST(request: NextRequest) {
   }
 
   const madridDateKey = getMadridDateKey();
-  const visitorHash = computeDailyVisitorHash(clientIp, ua, madridDateKey);
+  const visitorHash = await computeDailyVisitorHashAsync(clientIp, ua, madridDateKey);
   const dedupKey = `${visitorHash}:${eventType}:${slug}`;
   const isDup = await isDuplicateContentMetric(dedupKey, eventType === 'view' ? 1800 : 60);
   if (isDup) {
@@ -122,6 +124,24 @@ export async function POST(request: NextRequest) {
          ON DUPLICATE KEY UPDATE cta_job_clicks = cta_job_clicks + 1`,
         [slug, madridDateKey]
       );
+      const refHeader = request.headers.get('referer');
+      let articlePath = `/blog/${slug}`;
+      if (refHeader) {
+        try {
+          articlePath = normalizeMetricsPath(new URL(refHeader).pathname);
+        } catch {}
+      }
+      const countryCode = (request.headers.get('cf-ipcountry') || '').trim().slice(0, 8).toUpperCase();
+      await pool
+        .query(
+          `INSERT INTO analytics_events_raw (
+             event_type, route_group, path, entity_slug, referrer_host,
+             utm_source, utm_medium, device_type, country_code,
+             visitor_day_hash, search_zero_results
+           ) VALUES ('cta_click', 'editorial', $1, $2, '', '', '', $3, $4, $5, FALSE)`,
+          [articlePath, slug.slice(0, 160), classifyDeviceType(ua), countryCode, visitorHash]
+        )
+        .catch(() => {});
     }
 
     return NextResponse.json({ ok: true });

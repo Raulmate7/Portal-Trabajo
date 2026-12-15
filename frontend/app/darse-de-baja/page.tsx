@@ -22,6 +22,9 @@ function UnsubscribeContent() {
   const [manualIsError, setManualIsError] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [downgradedWeekly, setDowngradedWeekly] = useState(false);
+  const [downgradeLoading, setDowngradeLoading] = useState(false);
+  const [downgradeError, setDowngradeError] = useState('');
   const autoTriggeredRef = useRef(false);
 
   // LEG-013 & CAND-032: Mantener email/token en estado hasta completar POST y solo limpiar URL al confirmar
@@ -129,22 +132,66 @@ function UnsubscribeContent() {
     }
   };
 
+  const handleDowngradeWeekly = async () => {
+    if (!email || !token || downgradeLoading) return;
+    setDowngradeLoading(true);
+    setDowngradeError('');
+    try {
+      const res = await fetch('/api/unsubscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, token, action: 'downgrade_weekly' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setDowngradedWeekly(true);
+      } else {
+        setDowngradeError(data?.error || 'No se pudo actualizar tu preferencia.');
+      }
+    } catch {
+      setDowngradeError('Error de conexión al actualizar la frecuencia.');
+    } finally {
+      setDowngradeLoading(false);
+    }
+  };
+
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-4">
       <div className="ledger-card max-w-md w-full bg-[var(--bg-surface)] p-8 md:p-10 text-center">
         {confirmed ? (
           <>
             <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-danger-tint)] text-[var(--status-danger)] font-mono text-[13px] font-medium mb-4">
-              Baja confirmada
+              {downgradedWeekly ? 'Preferencia actualizada' : 'Baja confirmada'}
             </span>
 
             <h1 className="text-2xl md:text-3xl font-medium mb-4 tracking-tight text-[var(--text-primary)]">
-              Suscripción Cancelada
+              {downgradedWeekly ? 'Resumen semanal activado' : 'Suscripción Cancelada'}
             </h1>
 
             <p className="text-[var(--text-secondary)] text-[14px] md:text-[15px] leading-relaxed mb-6">
-              Sentimos verte marchar{email ? ` (${email})` : ''}. Hemos eliminado tu dirección de correo electrónico de nuestra lista de envíos y ya no recibirás alertas de empleo.
+              {downgradedWeekly
+                ? `Hemos cambiado tus alertas${email ? ` (${email})` : ''} a un único resumen semanal seleccionado sin spam.`
+                : `Sentimos verte marchar${email ? ` (${email})` : ''}. Hemos eliminado tu dirección de correo electrónico de nuestra lista de envíos y ya no recibirás alertas de empleo.`}
             </p>
+
+            {!downgradedWeekly && email && token && (
+              <div className="p-4 mb-6 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-left space-y-2">
+                <p className="text-[13px] text-[var(--text-secondary)] m-0">
+                  ¿Recibías demasiados correos? Puedes pasar a recibir solo 1 resumen semanal con las mejores ofertas.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleDowngradeWeekly}
+                  disabled={downgradeLoading}
+                  className="btn-secondary w-full min-h-[44px] text-[13px] cursor-pointer disabled:opacity-60"
+                >
+                  {downgradeLoading ? 'Actualizando...' : 'Cambiar a resumen semanal →'}
+                </button>
+                {downgradeError && (
+                  <p role="alert" className="text-[12px] text-[var(--status-danger)] m-0">{downgradeError}</p>
+                )}
+              </div>
+            )}
 
             <p className="text-[var(--text-muted)] text-[13px] mb-8 leading-relaxed">
               Si te has dado de baja por error, puedes volver a suscribirte en cualquier momento desde la página de inicio.

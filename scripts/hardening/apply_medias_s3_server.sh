@@ -49,6 +49,9 @@ EOF
       if [ "$ENV_FILE" = "${REPO_DIR}/frontend/.env.local" ] && getent group portal-web >/dev/null 2>&1; then
         chown ecosierra:portal-web "$ENV_FILE"
         chmod 0640 "$ENV_FILE"
+      elif [ "$ENV_FILE" = "${REPO_DIR}/backend/.env" ] && getent group portal-agents >/dev/null 2>&1; then
+        chown ecosierra:portal-agents "$ENV_FILE"
+        chmod 0640 "$ENV_FILE"
       else
         chown ecosierra:ecosierra "$ENV_FILE"
         chmod 0600 "$ENV_FILE"
@@ -66,6 +69,17 @@ if [ -f "$SYSTEMD_AGENTS_SRC" ]; then
   systemctl daemon-reload
   if systemctl is-enabled --quiet portal-agents.service 2>/dev/null; then
     systemctl restart portal-agents.service
+  fi
+fi
+
+SYSTEMD_WEB_SRC="${REPO_DIR}/scripts/systemd/portal-web.service"
+if [ -f "$SYSTEMD_WEB_SRC" ] && [ -d /etc/systemd/system ]; then
+  if [ ! -f /etc/systemd/system/portal-web.service ]; then
+    install -m 0644 "$SYSTEMD_WEB_SRC" /etc/systemd/system/portal-web.service
+    systemctl daemon-reload
+  else
+    # No sobrescribir una unidad en producción: mostrar diferencias para revisión manual
+    diff -u /etc/systemd/system/portal-web.service "$SYSTEMD_WEB_SRC" || echo "Aviso: portal-web.service difiere de la versión versionada; revisar y aplicar manualmente."
   fi
 fi
 
@@ -99,7 +113,15 @@ install -d -o ecosierra -g ecosierra -m 0750 "${RUNTIME_ROOT}" "${RUNTIME_ROOT}/
 chown -R ecosierra:ecosierra "${RUNTIME_ROOT}" "${LOG_ROOT}"
 chmod 0750 "${RUNTIME_ROOT}" "${RUNTIME_ROOT}/runtime" "${LOG_ROOT}"
 chmod 0640 "${LOG_ROOT}"/*.log 2>/dev/null || true
-chmod 0600 "${REPO_DIR}/backend/.env" /etc/proyecto_empleo_migrator.env 2>/dev/null || true
+if [ -f "${REPO_DIR}/backend/.env" ]; then
+  if getent group portal-agents >/dev/null 2>&1; then
+    chown ecosierra:portal-agents "${REPO_DIR}/backend/.env"
+    chmod 0640 "${REPO_DIR}/backend/.env"
+  else
+    chmod 0600 "${REPO_DIR}/backend/.env"
+  fi
+fi
+chmod 0600 /etc/proyecto_empleo_migrator.env 2>/dev/null || true
 if [ -f "${REPO_DIR}/frontend/.env.local" ]; then
   if getent group portal-web >/dev/null 2>&1; then
     chown ecosierra:portal-web "${REPO_DIR}/frontend/.env.local"
@@ -111,6 +133,7 @@ fi
 
 cat > /etc/logrotate.d/portal_empleo <<'EOF'
 /var/log/portal_empleo/*.log {
+    su ecosierra ecosierra
     daily
     rotate 14
     compress

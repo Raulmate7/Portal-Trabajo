@@ -34,6 +34,7 @@ interface SyncEmailParams {
   locationPref?: string;
   frequency?: string;
   techKeywordsJson?: string | null;
+  minSalaryPref?: number | null;
 }
 
 /**
@@ -111,7 +112,8 @@ export async function syncEmailNotificationPreference(params: SyncEmailParams): 
                tech_keywords = COALESCE(NULLIF($2, ''), tech_keywords),
                location_pref = COALESCE(NULLIF($3, ''), location_pref),
                frequency = COALESCE(NULLIF($4, ''), frequency),
-               tech_keywords_json = COALESCE($5, tech_keywords_json)
+               tech_keywords_json = COALESCE($5, tech_keywords_json),
+               min_salary_pref = CASE WHEN $7 THEN $8 ELSE min_salary_pref END
            WHERE email = $6`,
           [
             params.userId,
@@ -120,6 +122,8 @@ export async function syncEmailNotificationPreference(params: SyncEmailParams): 
             params.frequency ? cleanFreq : '',
             params.techKeywordsJson ?? null,
             cleanEmail,
+            params.minSalaryPref !== undefined ? 1 : 0,
+            params.minSalaryPref ?? null,
           ]
         );
       } catch {

@@ -15,6 +15,7 @@ from agents.base import AgentContext
 from agents.seclegal.base_seclegal import PUBLIC_SITE_URL, REPO_DIR, CheckFn, SecLegalAgent
 from agents.seclegal.findings import Finding
 from cleanup_retention import RETENTION_TASKS
+from logic.privacy import DEFAULT_USER_AGENT
 from logic.runtime_paths import get_runtime_dir
 
 
@@ -240,11 +241,16 @@ class LegalPrivacyAgent(SecLegalAgent):
 
         runtime_root = Path(get_runtime_dir())
         seclegal_dir = Path(get_runtime_dir("security_legal")).resolve()
+        metrics_dir = Path(get_runtime_dir("metrics")).resolve()
+        llm_dir = Path(get_runtime_dir("llm")).resolve()
+        forensics_dir = Path(get_runtime_dir("forensics")).resolve()
+        skip_dirs = (seclegal_dir, metrics_dir, llm_dir, forensics_dir)
         if runtime_root.is_dir():
             for p in runtime_root.rglob("*"):
                 if not p.is_file():
                     continue
-                if p.resolve().is_relative_to(seclegal_dir):
+                resolved_p = p.resolve()
+                if any(resolved_p.is_relative_to(d) for d in skip_dirs):
                     continue
                 if p.suffix.lower() in (".log", ".txt", ".json", ".md", ".csv"):
                     candidate_files.append(p)
@@ -316,11 +322,11 @@ class LegalPrivacyAgent(SecLegalAgent):
         findings: list[Finding] = []
 
         with httpx.Client(timeout=10.0, follow_redirects=True) as client:
-            home_resp = client.get(f"{base}/", headers={"User-Agent": "PortalLegalPrivacy/1.0"})
+            home_resp = client.get(f"{base}/", headers={"User-Agent": DEFAULT_USER_AGENT})
             home_html = home_resp.text or ""
 
             for route in required_routes:
-                resp = client.get(f"{base}{route}", headers={"User-Agent": "PortalLegalPrivacy/1.0"})
+                resp = client.get(f"{base}{route}", headers={"User-Agent": DEFAULT_USER_AGENT})
                 if resp.status_code != 200:
                     findings.append(
                         Finding(
@@ -393,7 +399,7 @@ class LegalPrivacyAgent(SecLegalAgent):
         ran_checks = {"third_party_unregistered"}
         try:
             with httpx.Client(timeout=10.0, follow_redirects=True) as client:
-                priv_resp = client.get(f"{base}/privacy", headers={"User-Agent": "PortalLegalPrivacy/1.0"})
+                priv_resp = client.get(f"{base}/privacy", headers={"User-Agent": DEFAULT_USER_AGENT})
             if priv_resp.status_code == 200:
                 ran_checks.add("third_party_missing_in_privacy")
                 priv_low = (priv_resp.text or "").lower()

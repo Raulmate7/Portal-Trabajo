@@ -596,16 +596,42 @@ def _run_migration_steps(execute):
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
 
+    ensure_column("newsletter_sponsors", "company_nif", "VARCHAR(64) NULL")
+    ensure_column("newsletter_sponsors", "company_fiscal_address", "VARCHAR(300) NULL")
+    ensure_column("sponsored_jobs", "stripe_invoice_id", "VARCHAR(128) NULL")
+    ensure_column("recruiter_affiliates", "payout_requested_at", "TIMESTAMP NULL")
+    ensure_column("companies", "industry", "VARCHAR(120) NULL")
+    ensure_column("companies", "headquarters", "VARCHAR(120) NULL")
+    ensure_column("companies", "career_page_url", "VARCHAR(500) NULL")
+    ensure_column("companies", "salary_transparency_pct", "TINYINT UNSIGNED NULL")
+    ensure_column("jobs", "company_slug", "VARCHAR(255) NULL")
+    ensure_column("company_reviews", "salary_rating", "TINYINT NULL")
+    ensure_column("company_reviews", "culture_rating", "TINYINT NULL")
+    ensure_column("company_reviews", "remote_rating", "TINYINT NULL")
+    ensure_column("company_reviews", "recommends", "BOOLEAN NULL")
+    ensure_column("company_reviews", "pros", "VARCHAR(500) NULL")
+    ensure_column("company_reviews", "cons", "VARCHAR(500) NULL")
     ensure_column("subscribers", "user_id", "INT NULL")
     ensure_column("users", "streak_count", "INT NOT NULL DEFAULT 0")
     ensure_column("users", "streak_last_date", "DATE NULL")
+    ensure_column("users", "streak_freeze_used_at", "DATE NULL")
+    ensure_column("user_saved_jobs", "application_status", "ENUM('saved','applied','interview','offer','rejected') NOT NULL DEFAULT 'saved'")
+    ensure_column("user_saved_jobs", "applied_at", "TIMESTAMP NULL")
+    ensure_column("user_saved_jobs", "personal_note", "VARCHAR(500) NULL")
+    ensure_column("subscribers", "min_salary_pref", "INT UNSIGNED NULL")
     ensure_column("job_reactions", "user_id", "INT NULL")
     ensure_column("jobs", "dedup_hash", "VARCHAR(64) NULL")
     ensure_column("jobs", "company_id", "INT NULL")
     ensure_column("jobs", "work_mode", "ENUM('remote', 'hybrid', 'onsite') NULL")
     ensure_column("jobs", "skills_json", "JSON NULL")
     ensure_column("jobs", "normalized_city", "VARCHAR(100) NULL")
+    ensure_column("jobs", "normalized_company", "VARCHAR(120) NULL")
+    ensure_column("jobs", "english_level", "ENUM('none', 'basic', 'b2', 'c1_fluent') NULL")
+    ensure_column("jobs", "visa_sponsorship", "BOOLEAN NULL")
+    ensure_column("jobs", "source_key", "VARCHAR(40) NULL")
     ensure_column("jobs", "seniority_level", "ENUM('junior', 'mid', 'senior', 'lead') NULL")
+    ensure_column("jobs", "salary_min_eur", "INT NULL")
+    ensure_column("jobs", "salary_max_eur", "INT NULL")
     ensure_column("jobs", "expired_at", "TIMESTAMP NULL")
     ensure_column("company_reviews", "company_id", "INT NULL")
     ensure_column("company_reviews", "is_hidden", "BOOLEAN NOT NULL DEFAULT FALSE")
@@ -936,9 +962,47 @@ def _run_migration_steps(execute):
             COALESCE(SUM(views), 0) AS total_views,
             COALESCE(SUM(unique_visitors), 0) AS sum_daily_uniques,
             COALESCE(SUM(apply_clicks), 0) AS total_apply_clicks,
-            COALESCE(SUM(cta_clicks), 0) AS total_cta_clicks
+            COALESCE(SUM(cta_clicks), 0) AS total_cta_clicks,
+            COALESCE(SUM(checkout_starts), 0) AS total_checkout_starts
         FROM analytics_daily_pages
         WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY);
+    """)
+    execute("""
+        CREATE OR REPLACE VIEW v_ai_jobs_market_30d AS
+        SELECT
+            category,
+            work_mode,
+            seniority_level,
+            COUNT(*) AS active_count,
+            ROUND(AVG(salary_min_eur)) AS avg_salary_min_eur,
+            ROUND(AVG(salary_max_eur)) AS avg_salary_max_eur
+        FROM jobs
+        WHERE is_active = TRUE
+        GROUP BY category, work_mode, seniority_level;
+    """)
+    execute("""
+        CREATE OR REPLACE VIEW v_ai_editorial_30d AS
+        SELECT
+            slug,
+            SUM(gsc_impressions) AS impressions_30d,
+            SUM(gsc_clicks) AS clicks_30d,
+            ROUND(AVG(gsc_avg_position), 2) AS avg_position_30d
+        FROM blog_post_metrics_daily
+        WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+        GROUP BY slug;
+    """)
+    execute("""
+        CREATE OR REPLACE VIEW v_ai_agents_health_7d AS
+        SELECT
+            agent_key,
+            status,
+            COUNT(*) AS runs_count,
+            ROUND(AVG(duration_ms)) AS avg_duration_ms,
+            COALESCE(SUM(tokens_in), 0) AS total_tokens_in,
+            COALESCE(SUM(tokens_out), 0) AS total_tokens_out
+        FROM agent_runs
+        WHERE started_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+        GROUP BY agent_key, status;
     """)
     execute("""
         CREATE OR REPLACE VIEW v_ai_top_pages_30d AS
@@ -1008,12 +1072,20 @@ def _run_migration_steps(execute):
     ensure_column("blog_posts", "gsc_position_28d", "DECIMAL(5,2) NULL")
     ensure_column("blog_posts", "quality_score", "TINYINT UNSIGNED NULL")
     ensure_column("blog_posts", "last_pruner_eval_at", "TIMESTAMP NULL")
+    ensure_column("blog_posts", "last_refreshed_at", "DATETIME NULL")
+    ensure_column("blog_posts", "refresh_count", "INT NOT NULL DEFAULT 0")
     ensure_column("sponsored_jobs", "job_id", "VARCHAR(255) NULL")
     ensure_column("sponsored_jobs", "company_nif", "VARCHAR(64) NULL")
     ensure_column("sponsored_jobs", "company_fiscal_address", "VARCHAR(255) NULL")
     ensure_column("newsletter_sponsors", "sent_at", "TIMESTAMP NULL")
     ensure_column("agent_events", "telegram_chat_id", "VARCHAR(64) NULL")
     ensure_column("agent_events", "telegram_message_id", "BIGINT NULL")
+    ensure_column("agent_events", "scope_key", "VARCHAR(120) NULL")
+    ensure_column(
+        "agent_events",
+        "finding_id",
+        "BIGINT GENERATED ALWAYS AS (CASE WHEN JSON_VALID(details_json) AND JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.finding_id')) REGEXP '^[0-9]+$' THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.finding_id')) AS UNSIGNED) ELSE NULL END) STORED",
+    )
 
     try:
         execute("""
@@ -1048,6 +1120,45 @@ def _run_migration_steps(execute):
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             INDEX idx_email_verif_user (user_id),
             INDEX idx_email_verif_expires (expires_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [42/43] Verificando tabla 'display_sponsors' (patrocinadores display 79€/mes)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS display_sponsors (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            company_name VARCHAR(255) NOT NULL,
+            company_email VARCHAR(255) NOT NULL,
+            company_nif VARCHAR(64) NULL,
+            company_fiscal_address VARCHAR(300) NULL,
+            headline VARCHAR(120) NOT NULL,
+            description VARCHAR(280) NULL,
+            cta_text VARCHAR(60) DEFAULT 'Ver más →',
+            target_url VARCHAR(500) NOT NULL,
+            slot_type VARCHAR(40) DEFAULT 'all',
+            status VARCHAR(40) DEFAULT 'pendiente',
+            stripe_session_id VARCHAR(255) NULL,
+            stripe_subscription_id VARCHAR(255) NULL,
+            stripe_customer_id VARCHAR(255) NULL,
+            expires_at TIMESTAMP NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_display_sponsors_status (status, expires_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [43/43] Verificando tabla 'market_trends_snapshots' (histórico de tendencias IT)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS market_trends_snapshots (
+            snapshot_date DATE NOT NULL,
+            slug VARCHAR(120) NOT NULL,
+            route_type VARCHAR(40) NOT NULL DEFAULT 'jobs_sector',
+            active_count INT NOT NULL DEFAULT 0,
+            new_7d_count INT NOT NULL DEFAULT 0,
+            salary_median INT NULL,
+            remote_pct TINYINT UNSIGNED NOT NULL DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (snapshot_date, slug, route_type),
+            INDEX idx_mts_slug_date (slug, snapshot_date DESC)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
 
@@ -1119,16 +1230,31 @@ def _run_migration_steps(execute):
         ("jobs", "idx_jobs_city_active", "CREATE INDEX idx_jobs_city_active ON jobs (normalized_city, is_active, created_at DESC)"),
         ("jobs", "idx_jobs_seniority_active", "CREATE INDEX idx_jobs_seniority_active ON jobs (seniority_level, is_active, created_at DESC)"),
         ("jobs", "idx_jobs_expired_at", "CREATE INDEX idx_jobs_expired_at ON jobs (is_active, expired_at)"),
+        ("jobs", "idx_jobs_active_expired_feat", "CREATE INDEX idx_jobs_active_expired_feat ON jobs (is_active, is_featured, expired_at)"),
         ("jobs", "idx_jobs_company_id", "CREATE INDEX idx_jobs_company_id ON jobs (company_id)"),
+        ("jobs", "idx_jobs_company_slug", "CREATE INDEX idx_jobs_company_slug ON jobs (company_slug, is_active)"),
         ("jobs", "idx_jobs_dedup_hash", "CREATE INDEX idx_jobs_dedup_hash ON jobs (dedup_hash)"),
         ("jobs", "idx_jobs_url_source", "CREATE INDEX idx_jobs_url_source ON jobs (url_source(255))"),
         ("jobs", "idx_jobs_salary_range", "CREATE INDEX idx_jobs_salary_range ON jobs (salary_min, salary_max)"),
+        ("jobs", "idx_jobs_salary_eur", "CREATE INDEX idx_jobs_salary_eur ON jobs (is_active, salary_min_eur, salary_max_eur)"),
         ("jobs", "idx_jobs_company_mode_created", "CREATE INDEX idx_jobs_company_mode_created ON jobs (company(120), work_mode, created_at DESC)"),
+        ("jobs", "idx_jobs_norm_company_mode", "CREATE INDEX idx_jobs_norm_company_mode ON jobs (normalized_company, work_mode, is_active)"),
+        ("jobs", "idx_jobs_source_key_active", "CREATE INDEX idx_jobs_source_key_active ON jobs (source_key, is_active, created_at DESC)"),
+        ("agent_events", "idx_agent_events_scope_lookup", "CREATE INDEX idx_agent_events_scope_lookup ON agent_events (agent_key, event_type, review_status, scope_key)"),
+        ("agent_events", "idx_events_finding_pending", "CREATE INDEX idx_events_finding_pending ON agent_events (finding_id, requires_human_review, review_status)"),
         ("jobs", "idx_jobs_moderation_status", "CREATE INDEX idx_jobs_moderation_status ON jobs (moderation_status, is_active, created_at DESC)"),
         ("jobs", "idx_jobs_enrichment", "CREATE INDEX idx_jobs_enrichment ON jobs (is_active, enriched_at, enrichment_version)"),
         ("jobs", "idx_jobs_link_check", "CREATE INDEX idx_jobs_link_check ON jobs (is_active, last_link_check_at)"),
         ("jobs", "ft_jobs_search", "CREATE FULLTEXT INDEX ft_jobs_search ON jobs (title, company, description_snippet)"),
+        ("jobs", "ft_jobs_search_es", "CREATE FULLTEXT INDEX ft_jobs_search_es ON jobs (title, title_es, company, description_snippet, description_snippet_es)"),
         ("subscribers", "idx_subscribers_user_id", "CREATE INDEX idx_subscribers_user_id ON subscribers (user_id)"),
+        ("subscribers", "idx_subscribers_referred_by", "CREATE INDEX idx_subscribers_referred_by ON subscribers (referred_by)"),
+        ("sponsored_jobs", "idx_sponsored_email_status", "CREATE INDEX idx_sponsored_email_status ON sponsored_jobs (company_email, status, created_at DESC)"),
+        ("sponsored_jobs", "idx_sponsored_status_created", "CREATE INDEX idx_sponsored_status_created ON sponsored_jobs (status, created_at)"),
+        ("email_tracking", "idx_tracking_opened_at", "CREATE INDEX idx_tracking_opened_at ON email_tracking (opened_at)"),
+        ("revoked_admin_sessions", "idx_revoked_admin_exp", "CREATE INDEX idx_revoked_admin_exp ON revoked_admin_sessions (expires_at)"),
+        ("security_legal_findings", "idx_slf_domain_status_sev", "CREATE INDEX idx_slf_domain_status_sev ON security_legal_findings (domain, status, severity, last_seen_at DESC)"),
+        ("security_legal_findings", "ft_slf_search", "CREATE FULLTEXT INDEX ft_slf_search ON security_legal_findings (title, target, check_id)"),
         ("job_reactions", "uniq_job_react_user", "CREATE UNIQUE INDEX uniq_job_react_user ON job_reactions (job_id, user_id)"),
         ("blog_posts", "idx_blog_post_type_date", "CREATE INDEX idx_blog_post_type_date ON blog_posts (post_type, date DESC)"),
         ("sponsored_jobs", "idx_sponsored_jobs_job_id", "CREATE INDEX idx_sponsored_jobs_job_id ON sponsored_jobs (job_id)"),

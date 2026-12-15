@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
         client.query(
           `SELECT id, agent_key, trigger_type, started_at, finished_at, duration_ms,
                   status, items_processed, items_succeeded, items_failed,
-                  llm_provider, llm_model, tokens_in, tokens_out, xp_gained, metrics_json
+                  llm_provider, llm_model, tokens_in, tokens_out, xp_gained, error_trace, metrics_json
            FROM agent_runs
            ORDER BY id DESC
            LIMIT 30`
@@ -79,8 +79,9 @@ export async function GET(req: NextRequest) {
         client.query(
           `SELECT scope_key, max_requests, used_requests, max_tokens, used_tokens
            FROM agent_daily_budgets
-           WHERE budget_date = CURDATE() AND scope_key LIKE 'llm:%'
-           ORDER BY scope_key`
+           WHERE budget_date = $1 AND scope_key LIKE 'llm:%'
+           ORDER BY scope_key`,
+          [new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date())]
         ),
         client.query(
           `SELECT COUNT(*) AS total_posts,

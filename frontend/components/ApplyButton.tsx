@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { subscribeUser } from '@/app/actions';
 import { sendSafeGAEvent, trackPortalMetric } from '@/lib/analytics';
+import { getSharedAuthState } from '@/lib/clientAuthState';
 import TurnstileWidget from '@/components/TurnstileWidget';
 import AccessibleModal from '@/components/AccessibleModal';
+import { extractJobTechs } from '@/lib/techExtract';
 
 
 interface ApplyButtonProps {
@@ -14,9 +16,19 @@ interface ApplyButtonProps {
   title: string;
   lang?: string;
   jobId?: string | number;
+  detectedTech?: string | null;
+  modalRole?: 'standalone' | 'trigger' | 'host-only';
 }
 
-export default function ApplyButton({ url, company, title, lang, jobId }: ApplyButtonProps) {
+export default function ApplyButton({
+  url,
+  company,
+  title,
+  lang,
+  jobId,
+  detectedTech: detectedTechProp,
+  modalRole = 'standalone',
+}: ApplyButtonProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
@@ -24,11 +36,63 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
   const [message, setMessage] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [hasSubscribedOrAuth, setHasSubscribedOrAuth] = useState(false);
 
   const isEnglish = lang === 'en';
+  const targetHref = jobId ? `/redirect/${jobId}${isEnglish ? '?lang=en' : ''}` : url;
+
+  useEffect(() => {
+    let active = true;
+    try {
+      if (localStorage.getItem('portal_subscribed') === '1') {
+        setHasSubscribedOrAuth(true);
+      }
+    } catch {}
+    getSharedAuthState()
+      .then((authState) => {
+        if (active && authState.authenticated) {
+          setHasSubscribedOrAuth(true);
+        }
+      })
+      .catch(() => {});
+    const onOpenEvent = (event: Event) => {
+      if (modalRole !== 'host-only') return;
+      const custom = event as CustomEvent<{ jobId?: string | number }>;
+      if (custom.detail?.jobId !== undefined && String(custom.detail.jobId) !== String(jobId ?? '')) {
+        return;
+      }
+      setIsOpen(true);
+    };
+    const onSubscribedEvent = () => {
+      if (active) setHasSubscribedOrAuth(true);
+    };
+    if (modalRole === 'host-only') {
+      window.addEventListener('portal:open-apply-modal', onOpenEvent);
+    }
+    window.addEventListener('portal:apply-subscribed', onSubscribedEvent);
+    return () => {
+      active = false;
+      if (modalRole === 'host-only') {
+        window.removeEventListener('portal:open-apply-modal', onOpenEvent);
+      }
+      window.removeEventListener('portal:apply-subscribed', onSubscribedEvent);
+    };
+  }, [modalRole, jobId]);
+
+  const handleTrackDirectClick = () => {
+    trackPortalMetric({
+      eventType: 'apply_click',
+      entitySlug: jobId ? String(jobId) : undefined,
+    });
+    sendSafeGAEvent({ event: 'click_apply', value: 'direct', company, job_title: title });
+  };
 
   const handleOpenModal = (e: React.MouseEvent) => {
     e.preventDefault();
+    if (modalRole === 'trigger') {
+      window.dispatchEvent(new CustomEvent('portal:open-apply-modal', { detail: { jobId } }));
+      return;
+    }
     setIsOpen(true);
   };
 
@@ -73,18 +137,11 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
     formData.append('pathname', typeof window !== 'undefined' ? window.location.pathname : '');
     formData.append('privacy_accepted', 'true');
     
-    // Inferir tecnología del título
+    // Inferir tecnología usando prop o catálogo ampliado de techExtract
     const titleLower = title.toLowerCase();
-    let detectedTech = '';
-    const techs = ['react', 'node', 'python', 'java', 'aws', 'flutter'];
-    for (const t of techs) {
-      if (titleLower.includes(t)) {
-        detectedTech = t;
-        break;
-      }
-    }
-    if (detectedTech) {
-      formData.append('tech_keywords', detectedTech);
+    const resolvedTech = detectedTechProp || extractJobTechs({ title })[0]?.query || '';
+    if (resolvedTech) {
+      formData.append('tech_keywords', resolvedTech);
     }
     
     // Si la oferta dice remoto, preconfigurar remoto
@@ -98,7 +155,16 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
 
     if (result.success) {
       setStatus('success');
-      setMessage(isEnglish ? 'Subscribed successfully! Redirecting...' : '¡Suscrito correctamente! Redirigiendo...');
+      setHasSubscribedOrAuth(true);
+      try {
+        localStorage.setItem('portal_subscribed', '1');
+      } catch {}
+      window.dispatchEvent(new CustomEvent('portal:apply-subscribed'));
+      setMessage(
+        isEnglish
+          ? 'Subscribed successfully! Opening the offer...'
+          : '¡Suscrito correctamente! Puedes acceder ahora a la oferta.'
+      );
       trackPortalMetric({
         eventType: 'apply_click',
         entitySlug: jobId ? String(jobId) : undefined,
@@ -106,13 +172,11 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
       // Disparar eventos de conversión en GA4 con consentimiento verificado
       sendSafeGAEvent({ event: 'newsletter_signup', value: 'apply_modal', company, job_title: title });
       sendSafeGAEvent({ event: 'generate_lead', value: 'apply_modal', company, job_title: title });
-      
-      const targetHref = jobId ? `/redirect/${jobId}${isEnglish ? '?lang=en' : ''}` : url;
+
       const opened = window.open(targetHref, '_blank', 'noopener,noreferrer');
-      if (!opened) {
-        window.location.href = targetHref;
+      if (opened) {
+        handleCloseModal();
       }
-      handleCloseModal();
     } else {
       setStatus('error');
       setMessage(result.message);
@@ -122,14 +186,26 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
 
   return (
     <>
-      <button
-        onClick={handleOpenModal}
-        className="btn-primary w-full min-h-[48px] text-[15px]"
-      >
-        {isEnglish ? `Apply at ${company} →` : `Solicitar empleo en ${company} →`}
-      </button>
+      {modalRole !== 'host-only' && (hasSubscribedOrAuth ? (
+        <a
+          href={targetHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={handleTrackDirectClick}
+          className="btn-primary w-full min-h-[48px] text-[15px] inline-flex items-center justify-center text-center"
+        >
+          {isEnglish ? `Go directly to job at ${company} →` : `Ir directo a la oferta en ${company} →`}
+        </a>
+      ) : (
+        <button
+          onClick={handleOpenModal}
+          className="btn-primary w-full min-h-[48px] text-[15px]"
+        >
+          {isEnglish ? `Apply at ${company} →` : `Solicitar empleo en ${company} →`}
+        </button>
+      ))}
 
-      {/* Modal Overlay */}
+      {modalRole !== 'trigger' && (
       <AccessibleModal
         isOpen={isOpen}
         onClose={handleCloseModal}
@@ -174,8 +250,19 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
             </p>
 
             {status === 'success' ? (
-              <div className="bg-[var(--status-emerald-tint)] border border-[var(--status-emerald)]/30 text-[var(--status-emerald)] p-4 rounded-[var(--r-md)] text-center font-medium text-[14px]">
-                {message}
+              <div className="space-y-4">
+                <div className="bg-[var(--status-emerald-tint)] border border-[var(--status-emerald)]/30 text-[var(--status-emerald)] p-4 rounded-[var(--r-md)] text-center font-medium text-[14px]">
+                  {message}
+                </div>
+                <a
+                  href={targetHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={handleCloseModal}
+                  className="btn-primary w-full min-h-[48px] text-[15px] inline-flex items-center justify-center text-center"
+                >
+                  {isEnglish ? `Go directly to job at ${company} →` : `Ir directo a la oferta en ${company} →`}
+                </a>
               </div>
             ) : (
               <form onSubmit={handleSubscribeAndRedirect} className="space-y-4">
@@ -253,6 +340,7 @@ export default function ApplyButton({ url, company, title, lang, jobId }: ApplyB
             )}
         </div>
       </AccessibleModal>
+      )}
     </>
   );
 }

@@ -8,6 +8,7 @@ import Link from "next/link";
 import { Metadata } from "next";
 import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { getJobSlug } from "@/lib/slug";
+import { ACTIVE_MODERATED_JOB_SQL } from "@/lib/jobFiltersSql";
 
 export const revalidate = 3600; // Cache de 1 hora
 
@@ -24,13 +25,13 @@ interface Job {
   title_es?: string | null;
 }
 
-async function getEnglishRequiredJobs(): Promise<Job[]> {
+async function getEnglishRequiredJobs(): Promise<{ jobs: Job[]; fallbackJobs: Job[] }> {
   const client = await pool.connect();
   try {
     const sql = `
       SELECT id, title, title_es, company, location, url_source, description_snippet, category, created_at, salary 
       FROM jobs 
-      WHERE is_active = TRUE 
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
         AND (
           title ILIKE '%inglés%'
           OR title ILIKE '%ingles%'
@@ -49,19 +50,19 @@ async function getEnglishRequiredJobs(): Promise<Job[]> {
       LIMIT 30
     `;
     const result = await client.query(sql);
-    let jobs = result.rows;
+    const jobs = (result.rows || []) as Job[];
+    let fallbackJobs: Job[] = [];
 
-    // Si no hay suficientes ofertas con palabras clave de inglés, traemos las ofertas de empleo IT más recientes
     if (jobs.length < 12) {
-      const needed = 30 - jobs.length;
+      const needed = 12 - jobs.length;
       const excludeIds = jobs.map((j: any) => j.id);
 
       let fallbackSql = `
         SELECT id, title, title_es, company, location, url_source, description_snippet, category, created_at, salary 
         FROM jobs 
-        WHERE is_active = TRUE
+        WHERE ${ACTIVE_MODERATED_JOB_SQL}
       `;
-      const fallbackParams = [];
+      const fallbackParams: any[] = [];
       if (excludeIds.length > 0) {
         fallbackSql += ` AND id NOT IN (${excludeIds.map((_: any, i: number) => `$${i + 1}`).join(',')})`;
         fallbackParams.push(...excludeIds);
@@ -70,19 +71,20 @@ async function getEnglishRequiredJobs(): Promise<Job[]> {
       fallbackParams.push(needed);
 
       const fallbackResult = await client.query(fallbackSql, fallbackParams);
-      jobs = [...jobs, ...fallbackResult.rows];
+      fallbackJobs = (fallbackResult.rows || []) as Job[];
     }
 
-    return jobs;
+    return { jobs, fallbackJobs };
   } catch (error) {
     console.error("Error cargando ofertas de inglés requerido:", error);
-    return [];
+    return { jobs: [], fallbackJobs: [] };
   } finally {
     client.release();
   }
 }
 
 export async function generateMetadata(): Promise<Metadata> {
+  const { jobs } = await getEnglishRequiredJobs();
   const title = "Ofertas de Empleo IT con Inglés Requerido [2026]";
   const description = "Encuentra ofertas de trabajo de programación y tecnología que requieren inglés en España. Guía de preparación de currículum y entrevistas en inglés.";
   const canonicalUrl = `${BASE_URL}/trabajos/ingles-requerido`;
@@ -90,6 +92,10 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title,
     description,
+    robots: {
+      index: jobs.length >= 3,
+      follow: true,
+    },
     alternates: {
       canonical: canonicalUrl,
       languages: {
@@ -119,7 +125,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function InglesRequeridoPage() {
-  const jobs = await getEnglishRequiredJobs();
+  const { jobs, fallbackJobs } = await getEnglishRequiredJobs();
 
   const breadcrumbItems = [
     { label: 'Inicio', href: '/' },
@@ -270,12 +276,24 @@ export default async function InglesRequeridoPage() {
                   <JobCard key={job.id} job={job as any} lang="es" prefetch={index < 5} />
                 ))
               ) : (
-                <div className="col-span-full ledger-card text-center py-16 px-6">
-                  <p className="text-[var(--text-secondary)] font-medium m-0">No se han encontrado ofertas en este momento.</p>
-                  <p className="text-[13px] text-[var(--text-muted)] mt-1 mb-0">Vuelve a consultar más tarde para nuevas ofertas.</p>
+                <div className="col-span-full ledger-card text-center py-12 px-6">
+                  <p className="text-[var(--text-secondary)] font-medium m-0">No se han encontrado ofertas específicas con inglés requerido ahora.</p>
                 </div>
               )}
             </div>
+
+            {fallbackJobs.length > 0 && (
+              <div className="pt-6 space-y-4 border-t border-[var(--border-subtle)]">
+                <h3 className="text-[17px] font-medium text-[var(--text-primary)] m-0">
+                  Otras ofertas IT en remoto recomendadas
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {fallbackJobs.map((job) => (
+                    <JobCard key={`fb-${job.id}`} job={job as any} lang="es" />
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         </div>
 

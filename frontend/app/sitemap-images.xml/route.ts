@@ -1,10 +1,11 @@
 import pool from '@/lib/db';
 import { BASE_URL } from '@/lib/constants';
-import { BLOG_POSTS } from '@/lib/blog';
-import { INTERVIEW_TECHS } from '@/lib/entrevistas';
+import { getBlogPosts } from '@/lib/blog';
+import { ALL_INTERVIEW_TECHS } from '@/lib/entrevistas';
 import { getJobSlug, slugify } from '@/lib/slug';
+import { ACTIVE_MODERATED_JOB_SQL, EXCLUDED_ANONYMOUS_COMPANIES_SQL } from '@/lib/jobFiltersSql';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 14400; // 4 horas (ISR)
 
 function escapeXml(unsafe: string | null | undefined): string {
   if (!unsafe) return '';
@@ -26,24 +27,35 @@ function escapeXml(unsafe: string | null | undefined): string {
 export async function GET() {
   const client = await pool.connect();
   try {
-    // 1. Obtener las últimas 5000 ofertas de trabajo activas
+    // 1. Obtener las últimas 5000 ofertas activas moderadas
     const res = await client.query(`
       SELECT id, title, title_es, company, location 
       FROM jobs 
-      WHERE is_active = TRUE 
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
       ORDER BY created_at DESC 
       LIMIT 5000
     `);
     const jobs = res.rows;
 
-    // 2. Obtener empresas activas
+    // 2. Obtener empresas activas reales (excluyendo anónimas/genéricas)
     const compRes = await client.query(`
       SELECT DISTINCT company 
       FROM jobs 
-      WHERE is_active = TRUE AND company IS NOT NULL AND company != 'Desconocida' AND company != ''
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
+        AND ${EXCLUDED_ANONYMOUS_COMPANIES_SQL}
       LIMIT 1000
     `);
     const companies = compRes.rows;
+
+    // 2b. Tecnologías indexables desde seo_category_metrics
+    const metricsTechRes = await client
+      .query(
+        `SELECT slug FROM seo_category_metrics
+         WHERE route_type = 'jobs_sector' AND city_slug IS NULL AND active_count >= 5
+         ORDER BY active_count DESC
+         LIMIT 30`
+      )
+      .catch(() => ({ rows: [] as Array<{ slug: string }> }));
 
     // 3. Construir nodos con Open Graph específico por oferta
     const urlNodes = jobs.map((job: any) => {
@@ -62,9 +74,12 @@ export async function GET() {
   </url>`;
     }).join('');
 
-    // 4. Construir nodos para tecnologías populares
-    const TECNOLOGIAS = ['react', 'node', 'python', 'java', 'typescript', 'aws', 'docker', 'flutter', 'csharp', 'php', 'sql'];
-    const sectorNodes = TECNOLOGIAS.map((tech) => {
+    // 4. Construir nodos para tecnologías populares (desde seo_category_metrics con fallback)
+    const TECNOLOGIAS =
+      metricsTechRes.rows.length > 0
+        ? metricsTechRes.rows.map((r: { slug: string }) => r.slug)
+        : ['react', 'node', 'python', 'java', 'typescript', 'aws', 'docker', 'flutter', 'csharp', 'php', 'sql'];
+    const sectorNodes = TECNOLOGIAS.map((tech: string) => {
       const sectorUrl = escapeXml(`${BASE_URL}/trabajos/${tech}`);
       const imageUrl = escapeXml(`${BASE_URL}/trabajos/${tech}/opengraph-image`);
       const titleText = escapeXml(`Empleo de ${tech.toUpperCase()}`);
@@ -97,10 +112,13 @@ export async function GET() {
   </url>`;
     }).join('');
 
-    // 6. Construir nodos para posts del blog
-    const blogNodes = BLOG_POSTS.map((post) => {
-      const blogUrl = escapeXml(`${BASE_URL}/blog/${post.slug}`);
-      const imageUrl = escapeXml(`${BASE_URL}/blog/${post.slug}/opengraph-image`);
+    // 6. Construir nodos para posts del blog y noticias (desde MySQL + estáticos, excluyendo tombstones)
+    const allPosts = await getBlogPosts();
+    const blogNodes = allPosts.map((post) => {
+      const isNews = post.slug.startsWith('tendencias-') || post.postType === 'news';
+      const basePath = isNews ? `${BASE_URL}/noticias/${post.slug}` : `${BASE_URL}/blog/${post.slug}`;
+      const blogUrl = escapeXml(basePath);
+      const imageUrl = escapeXml(`${basePath}/opengraph-image`);
       const titleText = escapeXml(post.title);
 
       return `
@@ -114,7 +132,7 @@ export async function GET() {
     }).join('');
 
     // 7. Construir nodos para entrevistas
-    const interviewNodes = INTERVIEW_TECHS.map((t) => `
+    const interviewNodes = ALL_INTERVIEW_TECHS.map((t) => `
   <url>
     <loc>${escapeXml(`${BASE_URL}/entrevistas/${t.slug}`)}</loc>
     <image:image>

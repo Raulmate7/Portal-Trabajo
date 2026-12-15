@@ -3,7 +3,7 @@ import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import SalaryReportView from '@/components/SalaryReportView';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
-import { TECH_DETAILS, getTechSalaryTitleFilter } from '@/lib/salarios';
+import { TECH_DETAILS, getTechSalaryTitleFilter, SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
 import { computeSalaryStatsSummary } from '@/lib/salary';
 
 export const revalidate = 3600; // Cache de 1 hora (ISR)
@@ -18,6 +18,33 @@ async function getSalaryStatsForTech(techSlug: string) {
 
   const client = await pool.connect();
   try {
+    // M05-007: Consultar primero seo_category_metrics (<6h), fallback a jobs con SPAIN_NATIONAL_SALARY_FILTER
+    try {
+      const mRes = await client.query(
+        `SELECT salary_sample_count, salary_avg, salary_median, salary_p25, salary_p75, salary_min_observed, salary_max_observed
+         FROM seo_category_metrics
+         WHERE route_type = 'salary'
+           AND tech_slug = $1
+           AND city_slug IS NULL
+           AND seniority_slug IS NULL
+           AND updated_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
+         LIMIT 1`,
+        [techSlug]
+      );
+      const m = mRes.rows?.[0];
+      if (m && Number(m.salary_sample_count || 0) > 0) {
+        return {
+          count: Number(m.salary_sample_count),
+          average: m.salary_avg !== null ? Number(m.salary_avg) : null,
+          median: m.salary_median !== null ? Number(m.salary_median) : null,
+          p25: m.salary_p25 !== null ? Number(m.salary_p25) : null,
+          p75: m.salary_p75 !== null ? Number(m.salary_p75) : null,
+          min: m.salary_min_observed !== null ? Number(m.salary_min_observed) : null,
+          max: m.salary_max_observed !== null ? Number(m.salary_max_observed) : null,
+        };
+      }
+    } catch {}
+
     const titleFilter = getTechSalaryTitleFilter(techSlug, techInfo.label, 1);
     const sql = `
       SELECT salary, salary_min, salary_max, salary_currency
@@ -26,6 +53,7 @@ async function getSalaryStatsForTech(techSlug: string) {
         AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
         AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
         AND ${titleFilter.clause}
+        ${SPAIN_NATIONAL_SALARY_FILTER}
       LIMIT 500
     `;
     const result = await client.query(sql, titleFilter.params);

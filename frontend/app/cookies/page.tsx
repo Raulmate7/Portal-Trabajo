@@ -26,8 +26,8 @@ export default function CookiesPage() {
             <p className="text-[14px] text-[var(--text-primary)] font-medium">¿Deseas modificar o revocar tu consentimiento?</p>
             <p className="text-[13px] text-[var(--text-secondary)]">Puedes cambiar tus preferencias de cookies en cualquier momento con efecto inmediato.</p>
           </div>
-          <div className="shrink-0 btn-primary min-h-[44px] px-4 inline-flex items-center justify-center text-[13px] font-medium">
-            <CookiePreferencesButton />
+          <div className="shrink-0">
+            <CookiePreferencesButton variant="button" />
           </div>
         </div>
 

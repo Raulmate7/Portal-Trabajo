@@ -9,7 +9,7 @@ import {
 import {
   classifyDeviceType,
   classifyRouteGroup,
-  computeDailyVisitorHash,
+  computeDailyVisitorHashAsync,
   getMadridDateKey,
   isExcludedMetricsPath,
   isLikelyBotUserAgent,
@@ -148,7 +148,7 @@ export async function POST(request: NextRequest) {
   const deviceType = classifyDeviceType(ua);
   const countryCode = sanitizeCountryCode(request.headers.get('cf-ipcountry'));
   const dateKey = getMadridDateKey();
-  const visitorDayHash = computeDailyVisitorHash(clientIp, ua, dateKey);
+  const visitorDayHash = await computeDailyVisitorHashAsync(clientIp, ua, dateKey);
   const zeroResults = eventType === 'search' ? Boolean(body.zeroResults) : false;
 
   // Evitar inflación por F5 repetido, navegación de ida/vuelta en segundos o doble clic
@@ -181,25 +181,37 @@ export async function POST(request: NextRequest) {
       ]
     );
 
-    if (eventType === 'pageview' && classified.routeGroup === 'job' && entitySlug) {
-      const jobId = getNumericId(entitySlug);
+    const jobId =
+      eventType === 'pageview' && classified.routeGroup === 'job' && entitySlug
+        ? getNumericId(entitySlug)
+        : null;
+
+    const redisUrl = process.env.REDIS_URL;
+    let impressionsQueuedInRedis = false;
+    if (redisUrl) {
+      const rtKey = `analytics:rt:${dateKey}`;
+      const cmds: string[][] = [
+        ['HINCRBY', rtKey, eventType, '1'],
+        ['EXPIRE', rtKey, '172800'],
+      ];
       if (jobId) {
-        await pool
-          .query(
-            `UPDATE jobs SET impressions_count = COALESCE(impressions_count, 0) + 1 WHERE id = $1`,
-            [jobId]
-          )
-          .catch(() => {});
+        cmds.push(['HINCRBY', 'analytics:job_impressions', String(jobId), '1']);
+      }
+      try {
+        await execLocalRedisCommands(redisUrl, cmds);
+        impressionsQueuedInRedis = Boolean(jobId);
+      } catch {
+        impressionsQueuedInRedis = false;
       }
     }
 
-    const redisUrl = process.env.REDIS_URL;
-    if (redisUrl) {
-      const rtKey = `analytics:rt:${dateKey}`;
-      await execLocalRedisCommands(redisUrl, [
-        ['HINCRBY', rtKey, eventType, '1'],
-        ['EXPIRE', rtKey, '172800'],
-      ]).catch(() => {});
+    if (jobId && !impressionsQueuedInRedis) {
+      await pool
+        .query(
+          `UPDATE jobs SET impressions_count = COALESCE(impressions_count, 0) + 1 WHERE id = $1`,
+          [jobId]
+        )
+        .catch(() => {});
     }
 
     return NextResponse.json({ ok: true });

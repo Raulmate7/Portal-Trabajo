@@ -1,23 +1,33 @@
-import sys
-import unittest
+"""Runner unificado de tests backend con pytest (paridad local / CI, M10-025)."""
 
-def main():
-    print("🧪 Iniciando ejecución de tests automatizados en Portal Trabajo IT...")
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+
+def main() -> int:
+    backend_dir = Path(__file__).resolve().parent
+    os.chdir(backend_dir)
+    if str(backend_dir) not in sys.path:
+        sys.path.insert(0, str(backend_dir))
+    os.environ["PYTHONPATH"] = str(backend_dir)
+
+    print("🧪 Iniciando ejecución de tests automatizados (pytest) en Portal Trabajo IT...")
     print("=====================================================================")
-    
-    loader = unittest.TestLoader()
-    suite = loader.discover(start_dir="tests", pattern="test_*.py")
-    
-    runner = unittest.TextTestRunner(verbosity=2)
-    result = runner.run(suite)
-    
+
+    import pytest
+
+    args = sys.argv[1:] or ["tests", "-q"]
+    code = pytest.main(args)
     print("=====================================================================")
-    if result.wasSuccessful():
+    if code == 0:
         print("✅ ¡Todos los tests pasaron con éxito!")
-        sys.exit(0)
     else:
-        print("❌ Algunos tests fallaron. Por favor, revisa el registro anterior.")
-        sys.exit(1)
+        print(f"❌ Algunos tests fallaron (exit={code}).")
+    return int(code)
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

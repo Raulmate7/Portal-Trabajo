@@ -259,6 +259,8 @@ class FindingSink:
                     f"""
                     SELECT id FROM agent_events
                     WHERE agent_key = %s
+                      AND requires_human_review = 1
+                      AND review_status = 'pending'
                       AND CAST(JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.finding_id')) AS UNSIGNED) IN ({id_placeholders})
                     """,
                     (self.agent_key, *to_close_ids),
@@ -439,12 +441,23 @@ def export_complex_markdown(conn: Any) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _strip_complex_timestamp(md_text: str) -> str:
+    return "\n".join(ln for ln in (md_text or "").splitlines() if not ln.startswith("Última actualización:"))
+
+
 def write_complex_file(conn: Any) -> Path:
-    """Escribe PENDIENTES_COMPLEJOS.md en runtime de forma atómica."""
+    """Escribe PENDIENTES_COMPLEJOS.md en runtime de forma atómica solo si cambió su contenido útil."""
     out_dir = Path(get_runtime_dir("security_legal"))
     out_dir.mkdir(parents=True, exist_ok=True)
     target_path = out_dir / "PENDIENTES_COMPLEJOS.md"
     content = export_complex_markdown(conn)
+    if target_path.is_file():
+        try:
+            existing = target_path.read_text(encoding="utf-8")
+            if _strip_complex_timestamp(existing) == _strip_complex_timestamp(content):
+                return target_path
+        except OSError:
+            pass
     fd, tmp_name = tempfile.mkstemp(prefix=".pendientes_", suffix=".tmp", dir=str(out_dir))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:

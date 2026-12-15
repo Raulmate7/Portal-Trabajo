@@ -1,36 +1,20 @@
 import os
-import smtplib
 import psycopg2
 import html as html_escape
-import hashlib
-import hmac
 import urllib.parse
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
+from logic.classifier import build_keyword_sql_filter
 from logic.slug import get_job_slug
 from logic.privacy import mask_email
-from logic.legal import get_legal_footer_identity
+from logic.legal import generate_unsubscribe_link
+from logic.email_renderer import render_email_html
 from logic.email_transport import EmailTransportClient
 from logic.tracking import build_track_click_url
 
 load_dotenv()
 
 BASE_URL = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
-EMAIL_USER = os.getenv("EMAIL_USER")
-EMAIL_PASSWORD = os.getenv("EMAIL_PASSWORD")
-UNSUBSCRIBE_SECRET = os.getenv("UNSUBSCRIBE_SECRET") or os.getenv("CRON_SECRET") or ""
-
-
-def generate_unsubscribe_link(email: str) -> str:
-    """Genera enlace de cancelación de suscripción firmado con HMAC."""
-    secret = UNSUBSCRIBE_SECRET or os.getenv("UNSUBSCRIBE_SECRET") or os.getenv("CRON_SECRET")
-    if not secret:
-        raise ValueError("❌ Error crítico: Ni UNSUBSCRIBE_SECRET ni CRON_SECRET están definidos en el entorno.")
-    clean_email = email.strip().lower()
-    token = hmac.new(secret.encode(), clean_email.encode(), hashlib.sha256).hexdigest()
-    return f"{BASE_URL}/api/unsubscribe?email={urllib.parse.quote(clean_email)}&token={token}"
 
 
 def get_jobs_for_subscriber(cur, keywords, operator, location_pref: str, hours: int = 24):
@@ -43,16 +27,14 @@ def get_jobs_for_subscriber(cur, keywords, operator, location_pref: str, hours: 
     """
     params.append(datetime.now() - timedelta(hours=hours))
 
-    # Filtro de tecnología (busca en el título; 'todas'/'all'/'cualquiera' equivalen a sin filtro)
-    wildcard_values = {"todas", "all", "cualquiera"}
-    clean_keywords = [kw.strip() for kw in (keywords or []) if kw and kw.strip().lower() not in wildcard_values]
-    if clean_keywords:
-        op = " AND " if operator.upper() == "AND" else " OR "
-        keyword_conditions = op.join(["title ILIKE %s" for _ in clean_keywords])
-        sql += f" AND ({keyword_conditions})"
-        params.extend([f"%{kw}%" for kw in clean_keywords])
+    # Filtro de tecnología sin falsos positivos por subcadena (M07-033)
+    kw_sql, kw_params = build_keyword_sql_filter(keywords or [], operator=operator)
+    if kw_sql:
+        sql += f" AND {kw_sql}"
+        params.extend(kw_params)
 
     # Filtro de ubicación
+    wildcard_values = {"todas", "all", "cualquiera"}
     clean_loc = (location_pref or "").strip()
     if clean_loc and clean_loc.lower() not in wildcard_values:
         sql += " AND location ILIKE %s"
@@ -94,75 +76,52 @@ def build_job_html(jobs, subscriber_email):
 
 
 def build_email_html(jobs, subscriber_email: str, tech_keywords: str, frequency: str, include_marketing: bool = False):
-    """Construye el cuerpo HTML completo del email de alerta."""
+    """Construye el cuerpo HTML completo del email de alerta sobre plantilla maestra _base.html."""
     BOOTCAMP_LINK = "https://trk.udemy.com/9VMAEj"
     bootcamp_track = build_track_click_url(BASE_URL, subscriber_email, "custom_alert", BOOTCAMP_LINK)
     cta_btn_orig = f"{BASE_URL}?utm_source=alert&utm_medium=email&utm_campaign=cta_btn"
     cta_btn_track = build_track_click_url(BASE_URL, subscriber_email, "custom_alert", cta_btn_orig)
-    visit_web_track = build_track_click_url(BASE_URL, subscriber_email, "custom_alert", BASE_URL)
-    
+
     unsubscribe_link = generate_unsubscribe_link(subscriber_email)
     freq_text = "diario" if frequency == "daily" else "semanal"
     raw_tech = tech_keywords.replace(',', ', ').title() if tech_keywords else "Todas las tecnologías"
     tech_text = html_escape.escape(raw_tech)
     jobs_html = build_job_html(jobs, subscriber_email)
-    hours_window = 24 if frequency == "daily" else 168
     hours_label = "24 horas" if frequency == "daily" else "7 días"
     job_count = len(jobs)
 
-    return f"""
-<html>
-<body style="font-family: 'Segoe UI', Arial, sans-serif; padding: 0; margin: 0; background: #f3f4f6;">
-  <div style="max-width: 600px; margin: 24px auto; background: white; border-radius: 16px; overflow: hidden; border: 1px solid #e5e7eb; box-shadow: 0 4px 20px rgba(0,0,0,0.08);">
+    marketing_block = ""
+    if include_marketing:
+        marketing_block = f"""
+      <div style="padding:16px;background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;text-align:center;margin-top:16px;">
+        <p style="color:#78350f;font-size:11px;text-transform:uppercase;font-weight:bold;letter-spacing:1px;margin:0 0 6px;">💡 Patrocinado · Enlace afiliado</p>
+        <h3 style="margin:0 0 6px;color:#92400e;font-size:15px;">Cursos IT para ser más competitivo</h3>
+        <p style="margin:0 0 12px;color:#b45309;font-size:12px;">Aprende React, Python, AWS o Data Science con certificado.</p>
+        <a href="{bootcamp_track}" style="background:#f59e0b;color:#1f2937;padding:8px 20px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:13px;">Ver Cursos →</a>
+      </div>"""
 
-    <!-- Cabecera -->
-    <div style="background: linear-gradient(135deg, #312e81 0%, #4f46e5 100%); color: white; padding: 28px 24px; text-align: center;">
-      <p style="color: #a5b4fc; font-size: 11px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; margin: 0 0 8px;">Tu alerta {freq_text}</p>
-      <h1 style="margin: 0 0 8px; font-size: 22px; font-weight: 800;">⚡ {job_count} Nueva{"s" if job_count != 1 else ""} Oferta{"s" if job_count != 1 else ""} de Empleo IT</h1>
-      <p style="color: #c7d2fe; margin: 0; font-size: 13px;">Filtros activos: <strong style="color: white;">{tech_text}</strong></p>
-    </div>
-
-    <!-- Cuerpo -->
-    <div style="padding: 24px;">
-      <p style="color: #374151; font-size: 14px; margin: 0 0 20px;">Hola 👋, aquí tienes las ofertas que coinciden con tu perfil de las últimas <strong>{hours_label}</strong>:</p>
-
+    body_html = f"""
+      <div style="text-align:center;margin-bottom:18px;">
+        <p style="color:#4f46e5;font-size:11px;font-weight:bold;letter-spacing:1.5px;text-transform:uppercase;margin:0 0 6px;">Tu alerta {freq_text}</p>
+        <h2 style="margin:0 0 6px;font-size:20px;color:#1e1b4b;">⚡ {job_count} Nueva{"s" if job_count != 1 else ""} Oferta{"s" if job_count != 1 else ""} de Empleo IT</h2>
+        <p style="color:#6b7280;margin:0;font-size:13px;">Filtros activos: <strong>{tech_text}</strong></p>
+      </div>
+      <p style="color:#374151;font-size:14px;margin:0 0 16px;">Hola 👋, aquí tienes las ofertas que coinciden con tu perfil de las últimas <strong>{hours_label}</strong>:</p>
       {jobs_html}
-
-      <!-- CTA -->
-      <div style="text-align: center; margin: 24px 0;">
-        <a href="{cta_btn_track}" style="display: inline-block; background: linear-gradient(135deg, #4f46e5, #7c3aed); color: white; padding: 12px 28px; text-decoration: none; border-radius: 10px; font-weight: bold; font-size: 14px;">
+      <div style="text-align:center;margin:22px 0;">
+        <a href="{cta_btn_track}" style="display:inline-block;background:#4f46e5;color:#fff;padding:12px 26px;text-decoration:none;border-radius:10px;font-weight:bold;font-size:14px;">
           Ver Todas las Ofertas →
         </a>
       </div>
+      {marketing_block}
+    """
 
-      {f'''<!-- Banner afiliado (solo con marketing_accepted=TRUE, LEG-010) -->
-      <div style="padding: 18px; background: linear-gradient(135deg, #fef3c7, #fffbeb); border: 1px solid #fcd34d; border-radius: 10px; text-align: center; margin-top: 16px;">
-        <p style="color: #78350f; font-size: 11px; text-transform: uppercase; font-weight: bold; letter-spacing: 1px; margin: 0 0 6px;">💡 Patrocinado · Enlace afiliado</p>
-        <h3 style="margin: 0 0 6px; color: #92400e; font-size: 15px;">Cursos IT para ser más competitivo</h3>
-        <p style="margin: 0 0 12px; color: #b45309; font-size: 12px;">Aprende React, Python, AWS o Data Science con certificado.</p>
-        <a href="{bootcamp_track}" style="background: #f59e0b; color: #1f2937; padding: 8px 20px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 13px;">Ver Cursos →</a>
-      </div>''' if include_marketing else ''}
-    </div>
-
-    <!-- Footer Legal conforme a LSSI y RGPD -->
-    <div style="background: #f9fafb; padding: 18px 16px; text-align: center; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; line-height: 1.5;">
-      <p style="margin: 0 0 4px 0;">
-        {get_legal_footer_identity()}<br>
-        Recibes este aviso porque solicitaste alertas de empleo en portalempleoit.com.
-      </p>
-      <p style="margin: 0;">
-        <a href="{visit_web_track}" style="color: #6366f1; text-decoration: none;">portalempleoit.com</a> · 
-        <a href="{BASE_URL}/privacy" style="color: #6b7280; text-decoration: underline;">Política de Privacidad</a> · 
-        <a href="{unsubscribe_link}" style="color: #ef4444; text-decoration: underline; font-weight: bold;">Darme de baja en 1 clic</a>
-      </p>
-      <p style="margin: 4px 0 0 0; color: #9ca3af; font-size: 9px;">
-        Este correo incluye métricas técnicas de entrega (enlaces de redirección segura, Art. 22.2 LSSI). Puedes ejercer tus derechos de acceso, rectificación y supresión en contacto@portalempleoit.com.
-      </p>
-    </div>
-  </div>
-</body>
-</html>
-"""
+    return render_email_html(
+        subject=f"⚡ {job_count} nueva(s) oferta(s) IT — {raw_tech}",
+        body_html=body_html,
+        unsubscribe_url=unsubscribe_link,
+        preheader=f"Alertas activas: {raw_tech}",
+    )
 
 
 def send_custom_alerts():

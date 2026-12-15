@@ -3,6 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { getJobSlug } from '@/lib/slug';
+import { readLocalSavedJobs } from '@/lib/savedJobsStorage';
+import { formatSalaryEur } from '@/lib/salary';
 
 interface ViewedJob {
   id: string | number;
@@ -23,6 +25,9 @@ export function RecentlyViewedTracker({ job }: { job: ViewedJob }) {
       let list: ViewedJob[] = Array.isArray(parsed) ? parsed : [];
 
       const currentId = String(job.id);
+      if (list[0] && String(list[0].id) === currentId && list[0].title === job.title) {
+        return;
+      }
       list = list.filter((j) => j && j.id !== undefined && String(j.id) !== currentId);
 
       list.unshift({
@@ -49,6 +54,7 @@ export function RecentlyViewedTracker({ job }: { job: ViewedJob }) {
 
 export function RecentlyViewedList({ lang = 'es' }: { lang?: string }) {
   const [list, setList] = useState<ViewedJob[]>([]);
+  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
   const isEnglish = lang === 'en';
 
   useEffect(() => {
@@ -65,11 +71,17 @@ export function RecentlyViewedList({ lang = 'es' }: { lang?: string }) {
         setList([]);
       }
     };
+    const readSaved = () => {
+      setSavedIds(new Set(readLocalSavedJobs().map((j) => String(j.id))));
+    };
     readList();
+    readSaved();
     window.addEventListener('recently_viewed_updated', readList);
+    window.addEventListener('saved_jobs_changed', readSaved);
     window.addEventListener('storage', readList);
     return () => {
       window.removeEventListener('recently_viewed_updated', readList);
+      window.removeEventListener('saved_jobs_changed', readSaved);
       window.removeEventListener('storage', readList);
     };
   }, []);
@@ -78,29 +90,66 @@ export function RecentlyViewedList({ lang = 'es' }: { lang?: string }) {
     return null; // Ocultar si no hay historial
   }
 
+  const handleClear = () => {
+    try {
+      localStorage.removeItem('recently-viewed-jobs');
+      setList([]);
+      window.dispatchEvent(new Event('recently_viewed_updated'));
+    } catch {}
+  };
+
   const queryParam = isEnglish ? '?lang=en' : '';
 
   return (
     <div className="ledger-card p-5">
-      <h3 className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-4">
-        {isEnglish ? 'Recently Viewed' : 'Vistos recientemente'}
-      </h3>
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <h3 className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] m-0">
+          {isEnglish ? 'Recently Viewed' : 'Vistos recientemente'}
+        </h3>
+        <button
+          type="button"
+          onClick={handleClear}
+          className="min-h-[44px] px-2 text-[12px] font-mono text-[var(--text-muted)] hover:text-[var(--status-danger)] cursor-pointer"
+          aria-label={isEnglish ? 'Clear recently viewed history' : 'Limpiar historial reciente'}
+        >
+          {isEnglish ? 'Clear' : 'Limpiar'}
+        </button>
+      </div>
 
       <div className="space-y-3">
         {list.map((job) => {
           const jobSlug = getJobSlug({ ...job, id: job.id });
           const detailUrl = `/job/${jobSlug}${queryParam}`;
+          const isSaved = savedIds.has(String(job.id));
+          const salInfo = formatSalaryEur({ salary: job.salary || undefined });
 
           return (
             <div key={job.id} className="group border-b border-[var(--border-subtle)] pb-2.5 last:border-b-0 last:pb-0">
               <Link href={detailUrl} className="block min-h-[44px] flex flex-col justify-center">
-                <h4 className="text-[14px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors line-clamp-1">
-                  {job.title}
-                </h4>
-                <div className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)] mt-0.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-[14px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors line-clamp-1">
+                    {job.title}
+                  </h4>
+                  {isSaved && (
+                    <span
+                      title={isEnglish ? 'Saved job' : 'Oferta guardada'}
+                      className="text-[13px] text-[var(--status-amber)] shrink-0"
+                      aria-label={isEnglish ? 'Saved job' : 'Ya guardada'}
+                    >
+                      ★
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 text-[13px] text-[var(--text-secondary)] mt-0.5">
                   <span className="truncate">{job.company}</span>
                   <span className="text-[var(--text-muted)]">·</span>
                   <span className="truncate">{job.location}</span>
+                  {salInfo.isKnown && (
+                    <>
+                      <span className="text-[var(--text-muted)]">·</span>
+                      <span className="font-mono text-[12px] text-[var(--status-emerald)]">{salInfo.text}</span>
+                    </>
+                  )}
                 </div>
               </Link>
             </div>

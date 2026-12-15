@@ -18,7 +18,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
-from agents.db import build_agent_database_url, record_agent_event
+from agents.db import build_agent_database_url, enqueue_agent_trigger, record_agent_event
 from agents.llm_router import (
     PROFILE_EDITORIAL_AND_FORENSICS,
     FreeLLMRouter,
@@ -209,13 +209,43 @@ class SeoWriterAgent(BaseAgentRunner):
                 )
                 has_pub_trends = cur.fetchone() is not None
             has_monthly_trends = has_draft_trends or has_pub_trends
+            # M08-024: Evitar canibalización y cubrir gaps reales tras comprobar trends mensual
+            recent_titles: list[str] = []
+            ai_gaps: list[dict] = []
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT title FROM blog_posts ORDER BY `date` DESC LIMIT 12")
+                    recent_titles = [str(r[0]) for r in (cur.fetchall() or []) if r and r[0]]
+            except Exception:
+                recent_titles = []
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT search_term, occurrences FROM v_ai_search_gaps_30d ORDER BY occurrences DESC LIMIT 5"
+                    )
+                    ai_gaps = [
+                        {"query": str(r[0]), "searches": int(r[1] or 0)}
+                        for r in (cur.fetchall() or [])
+                        if r and r[0]
+                    ]
+            except Exception:
+                ai_gaps = []
+            facts["recent_titles"] = recent_titles
+            facts["ai_search_gaps"] = ai_gaps
+
             content_kind = str(context.config.get("force_kind") or _choose_content_kind(now_madrid, has_monthly_trends=has_monthly_trends))
             if content_kind not in ("news_post", "evergreen_guide", "trends_report", "refresh_rewrite"):
                 content_kind = "news_post"
             min_words = 1200 if content_kind in ("evergreen_guide", "trends_report") else 650
+            anti_cannibal_hint = (
+                f"Títulos ya publicados (PROHIBIDO repetir enfoque o titular similar): {json.dumps(recent_titles, ensure_ascii=False)}.\n"
+                if recent_titles
+                else ""
+            )
             prompt = (
                 f"Redacta una pieza de tipo `{content_kind}` de al menos {min_words} palabras para desarrolladores IT en España.\n"
                 f"Fecha actual: {now_madrid.strftime('%Y-%m-%d')}.\n"
+                f"{anti_cannibal_hint}"
                 f"Estadísticas verificadas del mercado en nuestro portal (úsalas exactamente sin inventar cifras): "
                 f"{json.dumps(facts, ensure_ascii=False)}\n"
                 f"Señales recientes de feeds oficiales (úsalas solo como contexto de actualidad, sin plagio): "
@@ -309,14 +339,7 @@ class SeoWriterAgent(BaseAgentRunner):
         judge_triggered = False
         if context.trigger_type != "autofix_dryrun":
             try:
-                py_bin = str(BACKEND_DIR / "venv" / "bin" / "python3")
-                if not os.path.exists(py_bin):
-                    py_bin = sys.executable
-                subprocess.Popen(
-                    ["nice", "-n", "10", py_bin, "-m", "agents.cli", "--run", "quality_gate", "--trigger", "event"],
-                    cwd=str(BACKEND_DIR),
-                    start_new_session=True,
-                )
+                enqueue_agent_trigger(conn, "quality_gate", self.agent_key, reason="seo_draft_created")
                 judge_triggered = True
             except Exception:
                 judge_triggered = False

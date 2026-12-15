@@ -11,6 +11,8 @@ export const STREAK_DATA_KEY = 'portal_streak_data';
 export const RECENTLY_VIEWED_KEY = 'recently-viewed-jobs';
 export const SUBSCRIBER_TECH_KEY = 'subscriber_tech_keywords';
 
+export type ApplicationStatus = 'saved' | 'applied' | 'interview' | 'offer' | 'rejected';
+
 export interface LocalSavedJob {
   id: string;
   title?: string;
@@ -20,6 +22,8 @@ export interface LocalSavedJob {
   category?: string | null;
   slug?: string;
   savedAt?: string;
+  applicationStatus?: ApplicationStatus;
+  personalNote?: string;
 }
 
 export interface PendingAuthAction {
@@ -60,6 +64,12 @@ export function readLocalSavedJobs(): LocalSavedJob[] {
           category: typeof rec.category === 'string' ? rec.category : null,
           slug: typeof rec.slug === 'string' ? rec.slug : undefined,
           savedAt: typeof rec.savedAt === 'string' ? rec.savedAt : undefined,
+          applicationStatus:
+            typeof rec.applicationStatus === 'string' &&
+            ['saved', 'applied', 'interview', 'offer', 'rejected'].includes(rec.applicationStatus)
+              ? (rec.applicationStatus as ApplicationStatus)
+              : undefined,
+          personalNote: typeof rec.personalNote === 'string' ? rec.personalNote.slice(0, 500) : undefined,
         });
       } else if (typeof item === 'string' || typeof item === 'number') {
         const idStr = String(item).trim();
@@ -78,7 +88,7 @@ export function readLocalSavedJobs(): LocalSavedJob[] {
 export function writeLocalSavedJobs(jobs: LocalSavedJob[]): void {
   if (typeof window === 'undefined') return;
   try {
-    const trimmed = jobs.slice(0, 100);
+    const trimmed = jobs.slice(0, 200);
     localStorage.setItem(SAVED_JOBS_KEY, JSON.stringify(trimmed));
     // Espejo compacto para /offline (CAND-002)
     const cacheItems = trimmed.slice(0, 12).map((j) => ({
@@ -109,6 +119,24 @@ export function toggleLocalSavedJob(job: LocalSavedJob): { saved: boolean; list:
 export function removeLocalSavedJob(jobId: string | number): LocalSavedJob[] {
   const target = String(jobId);
   const nextList = readLocalSavedJobs().filter((j) => j.id !== target);
+  writeLocalSavedJobs(nextList);
+  return nextList;
+}
+
+export function updateLocalSavedJobMeta(
+  jobId: string | number,
+  meta: { applicationStatus?: ApplicationStatus; personalNote?: string }
+): LocalSavedJob[] {
+  const target = String(jobId);
+  const nextList = readLocalSavedJobs().map((j) =>
+    j.id === target
+      ? {
+          ...j,
+          ...(meta.applicationStatus !== undefined ? { applicationStatus: meta.applicationStatus } : {}),
+          ...(meta.personalNote !== undefined ? { personalNote: meta.personalNote.slice(0, 500) } : {}),
+        }
+      : j
+  );
   writeLocalSavedJobs(nextList);
   return nextList;
 }
@@ -181,7 +209,7 @@ export async function syncLocalCandidateActionsToCloud(): Promise<string[]> {
       await fetch('/api/auth/saved-jobs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobIds: Array.from(idsToSync).slice(0, 100) }),
+        body: JSON.stringify({ jobIds: Array.from(idsToSync).slice(0, 200) }),
       });
     } catch {
       // Mantiene copia local intacta si falla la red

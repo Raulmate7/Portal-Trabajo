@@ -6,10 +6,11 @@ import SubscribeForm from '@/components/SubscribeForm';
 import AdBanner from '@/components/AdBanner';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
 
 export const revalidate = 7200; // Cache de 2 horas (ISR)
 
-export const metadata: Metadata = {
+const BASE_METADATA: Metadata = {
   title: 'Prácticas y Becas de Informática y Programación',
   description: 'Encuentra tu primer empleo en tecnología. Ofertas de prácticas, becas y posiciones Junior/Trainee en España sin experiencia requerida.',
   alternates: {
@@ -36,12 +37,23 @@ export const metadata: Metadata = {
   }
 };
 
+export async function generateMetadata(): Promise<Metadata> {
+  const jobs = await getInternshipJobs();
+  return {
+    ...BASE_METADATA,
+    robots: {
+      index: jobs.length >= 3,
+      follow: true,
+    },
+  };
+}
+
 async function getInternshipJobs() {
   const client = await pool.connect();
   try {
     const sql = `
-      SELECT * FROM jobs 
-      WHERE is_active = TRUE 
+      SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, category, is_featured FROM jobs 
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
         AND (title ILIKE '%practicas%' 
              OR title ILIKE '%prácticas%' 
              OR title ILIKE '%beca%' 

@@ -7,14 +7,15 @@ import { ReferralWidget } from "@/components/Widgets";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import Link from "next/link";
 import { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
+import { ACTIVE_MODERATED_JOB_SQL } from "@/lib/jobFiltersSql";
 import { getJobSlug, slugify } from "@/lib/slug";
 import StickyDesktopAd from "@/components/StickyDesktopAd";
 import { getIndexableSectorSlugsSet } from "@/lib/seoInsights";
 import { extractAnnualSalaryEur } from "@/lib/salary";
-import { KNOWN_SECTOR_SLUGS, parseSectorSlug } from "@/lib/sectorParser";
+import { buildSectorJobsWhereClause, KNOWN_SECTOR_SLUGS, parseSectorSlug } from "@/lib/sectorParser";
 
 const CITY_DISPLAY_NAMES: Record<string, string> = {
   madrid: 'Madrid',
@@ -427,116 +428,12 @@ const getJobsCount = cache(async (
   let client;
   try {
     client = await pool.connect();
-    let sql = "SELECT COUNT(*) as count FROM jobs WHERE is_active = TRUE";
-    const paramsQuery: any[] = [];
-    let paramIndex = 1;
-
-    if (dbCategory) {
-      sql += ` AND category = $${paramIndex}`;
-      paramsQuery.push(dbCategory);
-      paramIndex++;
-    } else if (tec !== 'informatica-tecnologia') {
-      if (tec === 'nextjs') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%nextjs%', '%next.js%', '%next-js%');
-        paramIndex += 3;
-      } else if (tec === 'csharp') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%c#%', '%c-sharp%', '%csharp%');
-        paramIndex += 3;
-      } else if (tec === 'cybersecurity' || tec === 'ciberseguridad') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%cybersecurity%', '%ciberseguridad%', '%seguridad%');
-        paramIndex += 3;
-      } else if (tec === 'desarrollador-fullstack' || tec === 'fullstack') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
-        paramsQuery.push('%fullstack%', '%full stack%');
-        paramIndex += 2;
-      } else if (tec === 'devops-engineer' || tec === 'devops') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%devops%', '%dev ops%', '%site reliability%');
-        paramIndex += 3;
-      } else if (tec === 'data-analyst' || tec === 'analista-datos') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
-        paramsQuery.push('%data analyst%', '%analista de datos%');
-        paramIndex += 2;
-      } else if (tec === 'scrum-master') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
-        paramsQuery.push('%scrum master%', '%scrum%');
-        paramIndex += 2;
-      } else if (tec === 'product-manager') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
-        paramsQuery.push('%product manager%', '%gestor de producto%');
-        paramIndex += 2;
-      } else if (tec === 'qa-engineer') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2} OR title ILIKE $${paramIndex + 3})`;
-        paramsQuery.push('%qa%', '%tester%', '%calidad%', '%test engineer%');
-        paramIndex += 4;
-      } else if (tec === 'ux-designer') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%ux%', '%diseñador%ux%', '%diseño%ux%');
-        paramIndex += 3;
-      } else if (tec === 'cpp') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
-        paramsQuery.push('%cpp%', '%c++%');
-        paramIndex += 2;
-      } else {
-        sql += ` AND title ILIKE $${paramIndex}`;
-        paramsQuery.push(`%${tec}%`);
-        paramIndex++;
-      }
-    }
-
-    if (ciudad) {
-      if (ciudad.toLowerCase() === 'remoto') {
-        sql += ` AND (location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3})`;
-        paramsQuery.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
-        paramIndex += 4;
-      } else {
-        sql += ` AND location ILIKE $${paramIndex}`;
-        paramsQuery.push(`%${ciudad}%`);
-        paramIndex++;
-      }
-    }
-
-    if (modalidad === 'hibrido') {
-      sql += ` AND (location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR description_snippet ILIKE $${paramIndex + 3})`;
-      paramsQuery.push('%híbrido%', '%hibrido%', '%hybrid%', '%semipresencial%');
-      paramIndex += 4;
-    }
-
-    if (experiencia && EXPERIENCE_SUFFIXES[experiencia]) {
-      const expKeywords = EXPERIENCE_SUFFIXES[experiencia].keywords;
-      const expConditions = expKeywords.map(() => {
-        const cond = `(title ILIKE $${paramIndex} OR description_snippet ILIKE $${paramIndex})`;
-        paramIndex++;
-        return cond;
-      }).join(' OR ');
-      sql += ` AND (${expConditions})`;
-      paramsQuery.push(...expKeywords.map(k => `%${k}%`));
-    }
-
-    if (contrato && CONTRACT_TYPES[contrato]) {
-      const contractKeywords = CONTRACT_TYPES[contrato].keywords;
-      const contractConditions = contractKeywords.map(() => {
-        const cond = `(title ILIKE $${paramIndex} OR description_snippet ILIKE $${paramIndex})`;
-        paramIndex++;
-        return cond;
-      }).join(' OR ');
-      sql += ` AND (${contractConditions})`;
-      paramsQuery.push(...contractKeywords.map(k => `%${k}%`));
-    }
-
-    if (salaryMin) {
-      sql += ` AND (salary_min >= $${paramIndex} OR salary_max >= $${paramIndex})`;
-      paramsQuery.push(salaryMin);
-      paramIndex++;
-    }
-    if (salaryMax) {
-      sql += ` AND (salary_min <= $${paramIndex} OR salary_max <= $${paramIndex})`;
-      paramsQuery.push(salaryMax);
-      paramIndex++;
-    }
+    const { clauses, params: paramsQuery } = buildSectorJobsWhereClause(
+      { tec, ciudad, dbCategory, experiencia, modalidad, contrato, salaryMin: salaryMin ?? null, salaryMax: salaryMax ?? null },
+      1
+    );
+    const extraWhere = clauses.length > 0 ? ` AND ${clauses.join(' AND ')}` : '';
+    const sql = `SELECT COUNT(*) as count FROM jobs WHERE ${ACTIVE_MODERATED_JOB_SQL}${extraWhere}`;
 
     const result = await client.query(sql, paramsQuery);
     return parseInt(result.rows[0].count || '0', 10);
@@ -652,13 +549,26 @@ export async function generateMetadata({ params, searchParams }: { params: Param
     ? `${BASE_URL}/feed.xml?${rssQueryString}`
     : `${BASE_URL}/feed.xml`;
 
-  const metaRobots = isPaged 
-    ? { index: false, follow: true } 
+  const CANONICAL_CITY_HUBS = new Set(['madrid', 'barcelona', 'valencia', 'sevilla', 'malaga', 'bilbao', 'zaragoza']);
+  const isCityHubDuplicate =
+    tec === 'informatica-tecnologia' &&
+    CANONICAL_CITY_HUBS.has(cleanCityKey) &&
+    !experiencia &&
+    !modalidad &&
+    !contrato &&
+    !salaryMin &&
+    !salaryMax &&
+    !isPaged;
+
+  const metaRobots = isPaged || isCityHubDuplicate
+    ? { index: false, follow: true }
     : { index: !isThinPage, follow: true };
 
-  const canonicalUrl = isEnglish 
-    ? `${BASE_URL}/en/trabajos/${sectorSlug}` 
-    : `${BASE_URL}/trabajos/${sectorSlug}`;
+  const canonicalUrl = isCityHubDuplicate
+    ? `${BASE_URL}/trabajo-${cleanCityKey}`
+    : isEnglish
+      ? `${BASE_URL}/en/trabajos/${sectorSlug}`
+      : `${BASE_URL}/trabajos/${sectorSlug}`;
   const effectiveCanonical = isPaged ? `${canonicalUrl}?page=${validPage}` : canonicalUrl;
 
   return {
@@ -718,118 +628,12 @@ const getJobs = cache(async (
   let client;
   try {
     client = await pool.connect();
-    let sql = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, category, is_featured FROM jobs WHERE is_active = TRUE";
-    const paramsQuery: any[] = [];
-    let paramIndex = 1;
-
-    if (dbCategory) {
-      sql += ` AND category = $${paramIndex}`;
-      paramsQuery.push(dbCategory);
-      paramIndex++;
-    } else if (tec !== 'informatica-tecnologia') {
-      if (tec === 'nextjs') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%nextjs%', '%next.js%', '%next-js%');
-        paramIndex += 3;
-      } else if (tec === 'csharp') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%c#%', '%c-sharp%', '%csharp%');
-        paramIndex += 3;
-      } else if (tec === 'cybersecurity' || tec === 'ciberseguridad') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%cybersecurity%', '%ciberseguridad%', '%seguridad%');
-        paramIndex += 3;
-      } else if (tec === 'desarrollador-fullstack' || tec === 'fullstack') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
-        paramsQuery.push('%fullstack%', '%full stack%');
-        paramIndex += 2;
-      } else if (tec === 'devops-engineer' || tec === 'devops') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%devops%', '%dev ops%', '%site reliability%');
-        paramIndex += 3;
-      } else if (tec === 'data-analyst' || tec === 'analista-datos') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
-        paramsQuery.push('%data analyst%', '%analista de datos%');
-        paramIndex += 2;
-      } else if (tec === 'scrum-master') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
-        paramsQuery.push('%scrum master%', '%scrum%');
-        paramIndex += 2;
-      } else if (tec === 'product-manager') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
-        paramsQuery.push('%product manager%', '%gestor de producto%');
-        paramIndex += 2;
-      } else if (tec === 'qa-engineer') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2} OR title ILIKE $${paramIndex + 3})`;
-        paramsQuery.push('%qa%', '%tester%', '%calidad%', '%test engineer%');
-        paramIndex += 4;
-      } else if (tec === 'ux-designer') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%ux%', '%diseñador%ux%', '%diseño%ux%');
-        paramIndex += 3;
-      } else if (tec === 'cpp') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1})`;
-        paramsQuery.push('%cpp%', '%c++%');
-        paramIndex += 2;
-      } else {
-        sql += ` AND title ILIKE $${paramIndex}`;
-        paramsQuery.push(`%${tec}%`);
-        paramIndex++;
-      }
-    }
-
-    if (ciudad) {
-      if (ciudad.toLowerCase() === 'remoto') {
-        sql += ` AND (location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3})`;
-        paramsQuery.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
-        paramIndex += 4;
-      } else {
-        sql += ` AND location ILIKE $${paramIndex}`;
-        paramsQuery.push(`%${ciudad}%`);
-        paramIndex++;
-      }
-    }
-
-    if (modalidad === 'hibrido') {
-      sql += ` AND (location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR description_snippet ILIKE $${paramIndex + 3})`;
-      paramsQuery.push('%híbrido%', '%hibrido%', '%hybrid%', '%semipresencial%');
-      paramIndex += 4;
-    }
-
-    if (experiencia && EXPERIENCE_SUFFIXES[experiencia]) {
-      const expKeywords = EXPERIENCE_SUFFIXES[experiencia].keywords;
-      const expConditions = expKeywords.map(() => {
-        const cond = `(title ILIKE $${paramIndex} OR description_snippet ILIKE $${paramIndex})`;
-        paramIndex++;
-        return cond;
-      }).join(' OR ');
-      sql += ` AND (${expConditions})`;
-      paramsQuery.push(...expKeywords.map(k => `%${k}%`));
-    }
-
-    if (contrato && CONTRACT_TYPES[contrato]) {
-      const contractKeywords = CONTRACT_TYPES[contrato].keywords;
-      const contractConditions = contractKeywords.map(() => {
-        const cond = `(title ILIKE $${paramIndex} OR description_snippet ILIKE $${paramIndex})`;
-        paramIndex++;
-        return cond;
-      }).join(' OR ');
-      sql += ` AND (${contractConditions})`;
-      paramsQuery.push(...contractKeywords.map(k => `%${k}%`));
-    }
-
-    if (salaryMin) {
-      sql += ` AND (salary_min >= $${paramIndex} OR salary_max >= $${paramIndex})`;
-      paramsQuery.push(salaryMin);
-      paramIndex++;
-    }
-    if (salaryMax) {
-      sql += ` AND (salary_min <= $${paramIndex} OR salary_max <= $${paramIndex})`;
-      paramsQuery.push(salaryMax);
-      paramIndex++;
-    }
-
-    sql += ` ORDER BY created_at DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+    const { clauses, params: paramsQuery, nextParamIndex: paramIndex } = buildSectorJobsWhereClause(
+      { tec, ciudad, dbCategory, experiencia, modalidad, contrato, salaryMin: salaryMin ?? null, salaryMax: salaryMax ?? null },
+      1
+    );
+    const extraWhere = clauses.length > 0 ? ` AND ${clauses.join(' AND ')}` : '';
+    const sql = `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, category, is_featured FROM jobs WHERE ${ACTIVE_MODERATED_JOB_SQL}${extraWhere} ORDER BY created_at DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
     paramsQuery.push(limit, offset);
 
     const result = await client.query(sql, paramsQuery);
@@ -1044,20 +848,37 @@ export default async function SectorPage({
     notFound();
   }
 
+  const CANONICAL_CITY_HUBS = new Set(['madrid', 'barcelona', 'valencia', 'sevilla', 'malaga', 'bilbao', 'zaragoza']);
+  if (
+    !isEnglish &&
+    tec === 'informatica-tecnologia' &&
+    CANONICAL_CITY_HUBS.has(cleanCityKey) &&
+    !experiencia &&
+    !modalidad &&
+    !contrato &&
+    !salaryMin &&
+    !salaryMax &&
+    validPage === 1
+  ) {
+    permanentRedirect(`/trabajo-${cleanCityKey}`);
+  }
+
   const [jobsInitial, totalCount] = await Promise.all([
     getJobs(tec, ciudad, dbCategory, experiencia, modalidad, contrato, validPage, salaryMin, salaryMax),
     getJobsCount(tec, ciudad, dbCategory, experiencia, modalidad, contrato, salaryMin, salaryMax)
   ]);
-  let jobs = jobsInitial;
+  const jobs = jobsInitial;
+  let fallbackJobs: Job[] = [];
   let isFallback = false;
   let fallbackType = '';
 
   if (jobs.length === 0) {
     const fallbackResult = await getFallbackJobs(tec, ciudad, dbCategory, validPage);
-    jobs = fallbackResult.jobs;
-    isFallback = jobs.length > 0;
+    fallbackJobs = fallbackResult.jobs;
+    isFallback = fallbackJobs.length > 0;
     fallbackType = fallbackResult.type;
   }
+  const displayJobs = jobs.length > 0 ? jobs : fallbackJobs;
   
   const ad = adMap[tec];
   
@@ -1213,7 +1034,10 @@ export default async function SectorPage({
     '@context': 'https://schema.org',
     '@type': 'Occupation',
     'name': tituloMostrado,
-    'description': TECH_DESCRIPTIONS[tec]?.es || `Información sobre el puesto de trabajo y mercado laboral de ${tituloMostrado} en España.`,
+    'description': (isEnglish ? TECH_DESCRIPTIONS[tec]?.en : TECH_DESCRIPTIONS[tec]?.es)
+      || (isEnglish
+        ? `Job market overview, active vacancies and salary bands for ${tituloMostrado} in Spain.`
+        : `Información sobre el puesto de trabajo y mercado laboral de ${tituloMostrado} en España.`),
     'estimatedSalary': stats.medianSalary || stats.averageSalary ? [
       {
         '@type': 'MonetaryAmountDistribution',
@@ -1284,10 +1108,12 @@ export default async function SectorPage({
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
       {prevUrl && <link rel="prev" href={prevUrl} />}
       {nextUrl && <link rel="next" href={nextUrl} />}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }}
-      />
+      {jobs.length > 0 && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }}
+        />
+      )}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(occupationSchema) }}
@@ -1407,9 +1233,9 @@ export default async function SectorPage({
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {jobs && jobs.length > 0 ? (
+              {displayJobs && displayJobs.length > 0 ? (
                 <>
-                  {jobs.flatMap((job: Job, index: number) => {
+                  {displayJobs.flatMap((job: Job, index: number) => {
                     const card = <JobCard key={job.id} job={job as Job} lang={lang} prefetch={index < 5} />;
                     if (index === 3) {
                       return [

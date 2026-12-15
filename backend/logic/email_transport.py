@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import smtplib
 import ssl
 import time
@@ -21,10 +22,39 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Any, Optional
 
+from bs4 import BeautifulSoup
 import requests
 
 from logic.legal import build_unsubscribe_headers, sanitize_header
 from logic.privacy import mask_email
+
+
+_PERMANENT_BOUNCE_MARKERS = (
+    "bounce",
+    "invalid",
+    "suppressed",
+    "blocked",
+    "not found",
+    "unsubscribed",
+    "does not exist",
+)
+
+
+def html_to_plain_text(html_body: str, unsubscribe_url: str = "") -> str:
+    """Convierte HTML de email a alternativa text/plain preservando enlaces útiles y baja (M07-035)."""
+    soup = BeautifulSoup(html_body or "", "html.parser")
+    for tag in soup(["script", "style", "img"]):
+        tag.decompose()
+    for a in soup.find_all("a", href=True):
+        label = a.get_text(" ", strip=True)
+        href = str(a["href"]).strip()
+        if href and label and href not in label:
+            a.replace_with(f"{label} ({href})")
+    text = soup.get_text("\n", strip=True)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if unsubscribe_url and unsubscribe_url not in text:
+        text = f"{text}\n\n---\nDarme de baja: {unsubscribe_url}".strip()
+    return text
 
 
 class PermanentEmailBounce(Exception):
@@ -58,9 +88,11 @@ class EmailTransportClient:
         self.smtp_user = (os.getenv("EMAIL_USER") or os.getenv("SMTP_USER") or "").strip()
         self.smtp_pass = (os.getenv("EMAIL_PASSWORD") or os.getenv("SMTP_PASS") or "").strip()
         self.from_email = (os.getenv("FROM_EMAIL") or self.smtp_user or "contacto@portalempleoit.com").strip()
+        self.reply_to = (os.getenv("REPLY_TO_EMAIL") or os.getenv("LEGAL_EMAIL") or "contacto@portalempleoit.com").strip()
 
         self._smtp: Optional[smtplib.SMTP] = None
         self._sent_in_batch = 0
+        self._last_resend_ts = 0.0
 
     def is_configured(self) -> bool:
         return bool(self.resend_api_key or (self.smtp_user and self.smtp_pass))
@@ -128,23 +160,32 @@ class EmailTransportClient:
         subject: str,
         html_body: str,
         unsubscribe_url: str = "",
+        text_body: Optional[str] = None,
     ) -> None:
         from_val = self.resend_from if "<" in self.resend_from else f"Portal Trabajo IT <{self.resend_from}>"
         headers: dict[str, str] = {}
         if unsubscribe_url:
             headers.update(build_unsubscribe_headers(unsubscribe_url))
+            headers["Precedence"] = "bulk"
 
+        plain_text = text_body if text_body is not None else html_to_plain_text(html_body, unsubscribe_url)
         payload = {
             "from": from_val,
             "to": [to_email],
+            "reply_to": sanitize_header(self.reply_to),
             "subject": sanitize_header(subject),
             "html": html_body,
+            "text": plain_text,
             "headers": headers,
         }
         data = json.dumps(payload).encode("utf-8")
 
         last_err: Optional[Exception] = None
         for attempt in range(3):
+            if os.getenv("DISABLE_EMAIL_PACING", "false").lower() != "true" and self._last_resend_ts > 0:
+                elapsed = time.monotonic() - self._last_resend_ts
+                if elapsed < 0.55:
+                    time.sleep(0.55 - elapsed)
             try:
                 resp = requests.post(
                     "https://api.resend.com/emails",
@@ -156,12 +197,23 @@ class EmailTransportClient:
                     },
                     timeout=15,
                 )
+                self._last_resend_ts = time.monotonic()
                 if 200 <= resp.status_code < 300:
                     return
                 body_text = (resp.text or "")[:240]
-                if resp.status_code in (400, 422) and ("bounce" in body_text.lower() or "invalid" in body_text.lower()):
+                body_lower = body_text.lower()
+                if resp.status_code in (400, 422) and any(tok in body_lower for tok in _PERMANENT_BOUNCE_MARKERS):
                     raise PermanentEmailBounce(f"Resend {resp.status_code}: {body_text}")
                 last_err = RuntimeError(f"Resend HTTP {resp.status_code}: {body_text}")
+                if resp.status_code == 429:
+                    retry_hdr = getattr(resp, "headers", {}).get("Retry-After")
+                    try:
+                        wait_s = min(30.0, max(1.0, float(retry_hdr))) if retry_hdr else (2 ** attempt)
+                    except (TypeError, ValueError):
+                        wait_s = 2 ** attempt
+                    if attempt < 2:
+                        time.sleep(wait_s)
+                        continue
                 if resp.status_code not in (429, 500, 502, 503, 504):
                     break
             except PermanentEmailBounce:
@@ -180,6 +232,7 @@ class EmailTransportClient:
         html_body: str,
         unsubscribe_url: str = "",
         from_display: Optional[str] = None,
+        text_body: Optional[str] = None,
     ) -> None:
         if self._smtp is None or self._sent_in_batch >= self.batch_size:
             self.close()
@@ -189,10 +242,14 @@ class EmailTransportClient:
         sender = from_display or f"Portal Trabajo IT <{self.from_email}>"
         msg["From"] = sanitize_header(sender)
         msg["To"] = sanitize_header(to_email)
+        msg["Reply-To"] = sanitize_header(self.reply_to)
         msg["Subject"] = sanitize_header(subject)
         if unsubscribe_url:
             for k, v in build_unsubscribe_headers(unsubscribe_url).items():
                 msg[k] = v
+            msg["Precedence"] = "bulk"
+        plain_text = text_body if text_body is not None else html_to_plain_text(html_body, unsubscribe_url)
+        msg.attach(MIMEText(plain_text, "plain", "utf-8"))
         msg.attach(MIMEText(html_body, "html", "utf-8"))
 
         for attempt in range(3):

@@ -46,6 +46,30 @@ export const VALID_JOB_PLAN_IDS = new Set(Object.keys(JOB_PRICING_PLANS));
 
 export const NEWSLETTER_SPONSOR_AMOUNT_CENTS = 4900;
 export const PREMIUM_CANDIDATE_AMOUNT_CENTS = 499;
+export const DISPLAY_BANNER_MONTHLY_AMOUNT_CENTS = 7900;
+
+export const PREMIUM_CANDIDATE_PLANS = {
+  monthly: {
+    id: 'monthly',
+    unitAmountCents: 499,
+    interval: 'month' as const,
+    label: 'Mensual (4,99 €/mes)',
+  },
+  yearly: {
+    id: 'yearly',
+    unitAmountCents: 3990,
+    interval: 'year' as const,
+    label: 'Anual (39,90 €/año · Ahorra 33%)',
+  },
+} as const;
+
+export type PremiumCandidateInterval = keyof typeof PREMIUM_CANDIDATE_PLANS;
+
+export function getExpectedPremiumCandidateAmountCents(rawInterval?: string | null): number {
+  return (rawInterval || '').toString().trim().toLowerCase() === 'yearly'
+    ? PREMIUM_CANDIDATE_PLANS.yearly.unitAmountCents
+    : PREMIUM_CANDIDATE_PLANS.monthly.unitAmountCents;
+}
 
 export const MARKET_REPORT_PLANS = {
   full: { id: 'full', unitAmountCents: 999 },
@@ -76,5 +100,22 @@ export function isValidPaidAmount(amountTotal: unknown, expectedMinCents: number
     expectedMinCents > 0 &&
     amountTotal >= expectedMinCents
   );
+}
+
+/**
+ * M03-009: Valida importe en Stripe Checkout considerando cupones aplicados (`amount_discount > 0`).
+ * Exige que el subtotal previo al cupón cubra el precio esperado y que el pago final sea >= 100 céntimos (1 €).
+ */
+export function isValidCheckoutPaidAmount(params: {
+  amountTotal: unknown;
+  amountSubtotal?: unknown;
+  amountDiscount?: unknown;
+  expectedMinCents: number;
+}): boolean {
+  const { amountTotal, amountSubtotal, amountDiscount, expectedMinCents } = params;
+  if (typeof amountDiscount === 'number' && Number.isFinite(amountDiscount) && amountDiscount > 0) {
+    return isValidPaidAmount(amountSubtotal, expectedMinCents) && isValidPaidAmount(amountTotal, 100);
+  }
+  return isValidPaidAmount(amountTotal, expectedMinCents);
 }
 

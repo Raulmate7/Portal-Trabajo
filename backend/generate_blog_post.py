@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 import psycopg2  # Usa nuestro wrapper psycopg2.py local que desvía a MySQL
+from logic.salary_parser import FX_TO_EUR, parse_salary_eur
 
 def generate_blog_post():
     load_dotenv()
@@ -41,26 +42,37 @@ def generate_blog_post():
         remote_jobs = counts_row[1] or 0
         remote_ratio = round((remote_jobs / total_active_jobs) * 100) if total_active_jobs > 0 else 0
 
-        # Salario promedio (excluyendo extremos y nulos)
+        # Salario promedio usando salary_min/max/currency y parse_salary_eur() (M07-044)
         cur.execute("""
-            SELECT salary 
-            FROM jobs 
-            WHERE is_active = TRUE AND salary IS NOT NULL AND salary != 'Consultar' AND salary != ''
+            SELECT salary, salary_min, salary_max, salary_currency
+            FROM jobs
+            WHERE is_active = TRUE
+              AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected'))
+              AND (salary_min IS NOT NULL OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
         """)
         salaries = []
-        for row in cur.fetchall():
-            salary_str = row[0].replace('.', '').replace(' ', '')
-            import re
-            nums = re.findall(r'\d+', salary_str)
-            if nums:
-                vals = [int(n) for n in nums]
-                val = sum(vals) / len(vals)
-                if val < 5000:
-                    val *= 12  # mensual a anual
-                if 12000 <= val <= 150000:
-                    salaries.append(val)
+        for salary_str, s_min, s_max, s_curr in cur.fetchall():
+            val = None
+            if s_min is not None or s_max is not None:
+                fx = FX_TO_EUR.get(str(s_curr or "EUR").strip().upper(), 1.0)
+                lo = float(s_min) if s_min is not None else float(s_max)
+                hi = float(s_max) if s_max is not None else float(s_min)
+                val = ((lo + hi) / 2.0) * fx
+            elif salary_str:
+                p_min, p_max, _ = parse_salary_eur(salary_str)
+                if p_min is not None or p_max is not None:
+                    lo = float(p_min) if p_min is not None else float(p_max)
+                    hi = float(p_max) if p_max is not None else float(p_min)
+                    val = (lo + hi) / 2.0
+            if val is not None and 12000 <= val <= 150000:
+                salaries.append(val)
 
-        avg_salary = round(sum(salaries) / len(salaries)) if salaries else 42500
+        avg_salary = round(sum(salaries) / len(salaries)) if len(salaries) >= 5 else None
+        salary_headline = (
+            f"el **salario medio bruto anual estimado en España se sitúa en {f'{avg_salary:,}'.replace(',', '.')}€** (muestra de {len(salaries)} vacantes transparentes)."
+            if avg_salary is not None
+            else "las bandas salariales dependen fuertemente de la especialización, la modalidad remota y el nivel de experiencia."
+        )
 
         # 2. Generar el contenido del artículo
         now = datetime.now()
@@ -93,7 +105,7 @@ La flexibilidad sigue siendo la característica más buscada por los programador
 Las empresas internacionales y las startups tecnológicas siguen siendo las que más apuestan por la modalidad remota pura, permitiendo contratar talento fuera de los focos tradicionales de Madrid y Barcelona.
 
 ## 3. Retribución Salarial y Promedios de Mercado
-Analizando los salarios declarados en las vacantes, el **salario medio bruto anual estimado en España se sitúa en {f"{avg_salary:,}".replace(",", ".")}€**.
+Analizando los salarios declarados en las vacantes, {salary_headline}
 
 Este promedio varía significativamente según el nivel de experiencia:
 1. **Junior (0-2 años):** Rangos iniciales recomendados entre 22.000€ y 28.000€.
@@ -112,12 +124,13 @@ El mercado laboral IT en España mantiene una salud excelente en {current_year}.
         date_str = now.strftime("%Y-%m-%d")
         print(f"✍️ Guardando informe de blog para el slug '{slug}'...")
         cur.execute("""
-            INSERT INTO blog_posts (slug, title, excerpt, content, date, author, is_evergreen)
-            VALUES (%s, %s, %s, %s, %s, 'Bot Portal Empleo', TRUE)
+            INSERT INTO blog_posts (slug, title, excerpt, content, date, author, is_evergreen, post_type)
+            VALUES (%s, %s, %s, %s, %s, 'Bot Portal Empleo', TRUE, 'trends')
             ON DUPLICATE KEY UPDATE
                 title = VALUES(title),
                 excerpt = VALUES(excerpt),
                 content = VALUES(content),
+                post_type = VALUES(post_type),
                 updated_at = NOW()
         """, (slug, title, excerpt, content, date_str))
         conn.commit()

@@ -3,8 +3,18 @@ import pool from '@/lib/db';
 import crypto from 'crypto';
 import { getClientIp, unsubscribeLinkLimiter } from '@/lib/rate-limit';
 import { sendTransactionalEmail } from '@/lib/emailSender';
+import { canOverrideEmailSuppression } from '@/lib/emailSync';
 
 export const dynamic = 'force-dynamic';
+
+async function enforceConstantMinLatency(startedAt: number, targetMinMs: number = 380) {
+  const jitter = Math.floor(Math.random() * 40);
+  const elapsed = Date.now() - startedAt;
+  const remaining = targetMinMs + jitter - elapsed;
+  if (remaining > 0) {
+    await new Promise((resolve) => setTimeout(resolve, remaining));
+  }
+}
 
 function getUnsubscribeSecret(): string | null {
   const secret = process.env.UNSUBSCRIBE_SECRET || process.env.CRON_SECRET;
@@ -57,6 +67,7 @@ export async function GET(request: NextRequest) {
 
 // Handler POST: Confirmación explícita con token HMAC verificado (soporta RFC 8058 One-Click, form submit y solicitud de enlace)
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   try {
     const { searchParams } = new URL(request.url);
     const contentType = request.headers.get('content-type') || '';
@@ -210,6 +221,7 @@ export async function POST(request: NextRequest) {
         });
 
         if (!mailResult.sent) {
+          await enforceConstantMinLatency(startedAt, 380);
           return NextResponse.json(
             {
               success: false,
@@ -220,10 +232,62 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      await enforceConstantMinLatency(startedAt, 380);
       return NextResponse.json({
         success: true,
         message: 'Si este correo está suscrito en nuestra lista, te hemos enviado un enlace para cancelar la suscripción con 1 clic en tu bandeja de entrada.',
       });
+    }
+
+    // M02-012: Opción de retención post-baja ("Cambiar a resumen semanal") usando el mismo token HMAC verificado
+    if (body.action === 'downgrade_weekly') {
+      if (!email || !token || !verifyUnsubscribeToken(email, token)) {
+        return NextResponse.json({ success: false, error: 'Token de seguridad inválido o caducado.' }, { status: 403 });
+      }
+      const emailHash = crypto.createHash('sha256').update(email).digest('hex');
+      const client = await pool.connect();
+      try {
+        const supRes = await client.query(
+          'SELECT reason FROM email_suppression_list WHERE email_hash = $1 LIMIT 1',
+          [emailHash]
+        ).catch(() => ({ rows: [] as any[] }));
+        const supReason = supRes.rows?.[0]?.reason ? String(supRes.rows[0].reason) : null;
+        if (supReason && !canOverrideEmailSuppression(supReason, { doubleOptInConfirmed: true })) {
+          return NextResponse.json(
+            { success: false, error: 'Esta cuenta tiene una supresión RGPD definitiva y no puede reactivarse desde este enlace.' },
+            { status: 403 }
+          );
+        }
+
+        await client.query('START TRANSACTION');
+        await client.query(
+          "UPDATE subscribers SET is_active = TRUE, status = 'active', frequency = 'weekly', marketing_accepted = TRUE, unsubscribed_at = NULL WHERE email = $1",
+          [email]
+        );
+        await client.query(
+          'UPDATE users SET email_notifications_enabled = TRUE, email_consent_updated_at = NOW() WHERE email = $1',
+          [email]
+        ).catch(() => {});
+        await client.query(
+          "DELETE FROM email_suppression_list WHERE email_hash = $1 AND reason NOT IN ('gdpr_erasure', 'account_deleted_gdpr')",
+          [emailHash]
+        ).catch(() => {});
+        await client.query(
+          "INSERT INTO consent_audit_log (email_hash, action, marketing_accepted, created_at) VALUES ($1, 'downgrade_weekly_reactivation', TRUE, NOW())",
+          [emailHash]
+        ).catch(() => {});
+        await client.query('COMMIT');
+        return NextResponse.json({
+          success: true,
+          frequency: 'weekly',
+          message: 'Preferencia actualizada a resumen semanal correctamente.',
+        });
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
     }
 
     if (!email) {

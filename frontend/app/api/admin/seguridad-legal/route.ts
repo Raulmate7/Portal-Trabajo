@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
 import pool from '@/lib/db';
-import { verifyAdminSessionTokenAsync } from '@/lib/adminAuth';
+import { requireAdminSession } from '@/lib/adminAuth';
 import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
-import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import { escapeLikePattern } from '@/lib/sqlUtils';
 
 export const dynamic = 'force-dynamic';
@@ -25,11 +23,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Demasiadas peticiones' }, { status: 429 });
     }
 
-    const cookieStore = await cookies();
-    const sessionToken = readCookieWithLegacyFallback((n) => cookieStore.get(n)?.value, 'admin_session');
-    if (!(await verifyAdminSessionTokenAsync(sessionToken))) {
-      return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
-    }
+    const authError = await requireAdminSession();
+    if (authError) return authError;
 
     const sp = req.nextUrl.searchParams;
     const q = (sp.get('q') || '').trim().slice(0, 100);
@@ -64,7 +59,7 @@ export async function GET(req: NextRequest) {
     if (q) {
       const pattern = `%${escapeLikePattern(q)}%`;
       whereParts.push(
-        `(LOWER(title) LIKE LOWER($${idx}) ESCAPE '\\\\' OR LOWER(target) LIKE LOWER($${idx + 1}) ESCAPE '\\\\' OR LOWER(check_id) LIKE LOWER($${idx + 2}) ESCAPE '\\\\')`
+        `(title LIKE $${idx} ESCAPE '\\\\' OR target LIKE $${idx + 1} ESCAPE '\\\\' OR check_id LIKE $${idx + 2} ESCAPE '\\\\')`
       );
       params.push(pattern, pattern, pattern);
       idx += 3;
@@ -79,7 +74,7 @@ export async function GET(req: NextRequest) {
                   last_seen_at, resolved_at, resolution_note
            FROM security_legal_findings
            ${whereSql}
-           ORDER BY FIELD(severity, 'critical', 'high', 'medium', 'low', 'info'), last_seen_at DESC
+           ORDER BY severity ASC, last_seen_at DESC
            LIMIT $${idx} OFFSET $${idx + 1}`;
       const countSql = `SELECT COUNT(*) AS cnt FROM security_legal_findings ${whereSql}`;
 
@@ -94,7 +89,7 @@ export async function GET(req: NextRequest) {
         ),
         client
           .query(
-            `SELECT rr.id, rr.review_id, rr.company_slug, rr.reason, rr.status, rr.created_at,
+            `SELECT rr.id, rr.review_id, rr.company_slug, rr.reason, rr.explanation, rr.status, rr.created_at,
                     cr.rating, cr.review_text, cr.role
              FROM review_reports rr
              LEFT JOIN company_reviews cr ON cr.id = rr.review_id
@@ -147,6 +142,7 @@ export async function GET(req: NextRequest) {
         review_id: r.review_id ? Number(r.review_id) : null,
         company_slug: String(r.company_slug || ''),
         reason: String(r.reason || ''),
+        explanation: r.explanation ? String(r.explanation) : null,
         status: String(r.status || ''),
         created_at: r.created_at,
         rating: r.rating != null ? Number(r.rating) : null,
@@ -154,15 +150,23 @@ export async function GET(req: NextRequest) {
         role: r.role ? String(r.role) : null,
       }));
 
-      return NextResponse.json({
-        timestamp: new Date().toISOString(),
-        openCounts,
-        findings,
-        total,
-        page,
-        totalPages,
-        pendingReviewReports,
-      });
+      return NextResponse.json(
+        {
+          timestamp: new Date().toISOString(),
+          openCounts,
+          findings,
+          total,
+          page,
+          totalPages,
+          pendingReviewReports,
+        },
+        {
+          headers: {
+            'Cache-Control': 'private, no-store, max-age=0',
+            Pragma: 'no-cache',
+          },
+        }
+      );
     } finally {
       client.release();
     }

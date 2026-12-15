@@ -36,7 +36,7 @@ async function getJobById(id: string) {
   if (!id) return null;
   try {
     const res = await pool.query(
-      'SELECT title, title_es, company, location, salary FROM jobs WHERE id = $1 AND is_active = TRUE LIMIT 1',
+      "SELECT title, title_es, company, location, salary FROM jobs WHERE id = $1 AND is_active = TRUE AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected') LIMIT 1",
       [id]
     );
     return res.rows?.[0] ?? null;
@@ -60,10 +60,36 @@ export default async function Image({ params }: { params: Promise<{ id: string }
     return (cleaned || fallback).slice(0, maxLen);
   };
 
-  const title = job ? safeText(job.title_es || job.title, 'Oferta de Empleo IT', 110) : 'Oferta de Empleo IT';
-  const company = job ? safeText(job.company, 'Portal Trabajo IT', 60) : 'Portal Trabajo IT';
-  const location = job ? safeText(job.location, 'España', 50) : 'España';
-  const salary = job && job.salary && job.salary !== 'Consultar' ? safeText(job.salary, 'Sueldo Competitivo', 40) : 'Sueldo Competitivo';
+  if (!job) {
+    return new ImageResponse(
+      (
+        <div
+          style={{
+            height: '100%',
+            width: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center',
+            alignItems: 'center',
+            background: '#0f172a',
+            color: '#ffffff',
+            fontFamily: 'sans-serif',
+            padding: '60px',
+          }}
+        >
+          <div style={{ fontSize: '36px', fontWeight: 800, color: '#a5b4fc' }}>PORTAL TRABAJO IT</div>
+          <div style={{ fontSize: '28px', marginTop: '20px', textAlign: 'center' }}>Ofertas de Empleo Tecnológico en España</div>
+        </div>
+      ),
+      { ...size }
+    );
+  }
+
+  const title = safeText(job.title_es || job.title, 'Oferta de Empleo IT', 85);
+  const titleFontSize = title.length <= 45 ? '56px' : title.length <= 75 ? '44px' : '36px';
+  const company = safeText(job.company, 'Portal Trabajo IT', 60);
+  const location = safeText(job.location, 'España', 50);
+  const salary = job.salary && job.salary !== 'Consultar' ? safeText(job.salary, 'Sueldo Competitivo', 40) : 'Sueldo Competitivo';
 
   try {
     return new ImageResponse(
@@ -125,7 +151,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
             </span>
             <h1
               style={{
-                fontSize: '60px',
+                fontSize: titleFontSize,
                 fontWeight: 900,
                 lineHeight: 1.15,
                 color: 'white',
@@ -159,7 +185,20 @@ export default async function Image({ params }: { params: Promise<{ id: string }
                 color: '#e2e8f0',
               }}
             >
-              <span style={{ marginRight: '8px' }}>📍</span>
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#e2e8f0"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={{ marginRight: '8px' }}
+              >
+                <path d="M12 21s-6-5.686-6-10a6 6 0 1112 0c0 4.314-6 10-6 10z" />
+                <circle cx="12" cy="11" r="2.25" />
+              </svg>
               {location}
             </div>
 
@@ -176,7 +215,22 @@ export default async function Image({ params }: { params: Promise<{ id: string }
                 color: '#fbbf24',
               }}
             >
-              <span style={{ marginRight: '8px' }}>💰</span>
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#fbbf24"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={{ marginRight: '8px' }}
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path d="M15 9.5a3.5 3.5 0 00-5 2.5 3.5 3.5 0 005 2.5" />
+                <line x1="7" y1="11" x2="12" y2="11" />
+                <line x1="7" y1="13" x2="12" y2="13" />
+              </svg>
               {salary}
             </div>
 

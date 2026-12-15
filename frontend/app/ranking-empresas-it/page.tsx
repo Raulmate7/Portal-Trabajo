@@ -8,6 +8,8 @@ import { Metadata } from "next";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { extractAnnualSalaryEur } from "@/lib/salary";
 import { slugify } from "@/lib/slug";
+import { execLocalRedisCommands } from "@/lib/rate-limit";
+import RankingEmpresasClient from "./RankingEmpresasClient";
 
 export const revalidate = 3600; // Cache de 1 hora
 
@@ -70,9 +72,31 @@ function getCompanySlug(companyName: string): string {
   return slugify(companyName);
 }
 
-async function getTopHiringCompanies() {
+interface RankedCompany {
+  name: string;
+  slug: string;
+  openings: number;
+  averageSalary: number | null;
+  remoteRatio: number;
+  rating: number | null;
+  reviewsCount: number;
+  transparencyPct: number;
+}
+
+async function getTopHiringCompanies(): Promise<RankedCompany[]> {
+  const redisUrl = process.env.REDIS_URL;
+  const cacheKey = 'ranking:empresas_it:v2';
+  if (redisUrl) {
+    try {
+      const [cached] = await execLocalRedisCommands(redisUrl, [['GET', cacheKey]]);
+      if (typeof cached === 'string' && cached) {
+        return JSON.parse(cached) as RankedCompany[];
+      }
+    } catch {}
+  }
+
   try {
-    // 1. Obtener todas las ofertas activas agrupadas por empresa
+    // 1. Obtener top 15 empresas activas agregadas en SQL
     const res = await pool.query(`
       SELECT company, COUNT(*) as count
       FROM jobs
@@ -86,67 +110,94 @@ async function getTopHiringCompanies() {
     `);
 
     const rawCompanies = res.rows || [];
-    const enrichedCompanies = [];
+    if (rawCompanies.length === 0) return [];
 
-    for (const row of rawCompanies) {
-      const companyName = row.company;
-      const slug = getCompanySlug(companyName);
-      
-      // Obtener el detalle de ofertas de esta empresa para calcular estadísticas de salario y teletrabajo
-      const detailsRes = await pool.query(`
-        SELECT location, salary, salary_min, salary_max, salary_currency
-        FROM jobs
-        WHERE is_active = TRUE
-          AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
-          AND company = $1
-      `, [companyName]);
+    const companyNames = rawCompanies.map((r: any) => String(r.company));
+    const companySlugs = companyNames.map((n: string) => getCompanySlug(n));
+    const namePlaceholders = companyNames.map((_: string, i: number) => `$${i + 1}`).join(',');
+    const slugPlaceholders = companySlugs.map((_: string, i: number) => `$${i + 1}`).join(',');
 
-      const jobsList = detailsRes.rows || [];
-      let remoteCount = 0;
-      let sumSalary = 0;
-      let salaryCount = 0;
+    // 2. M05-031: 2 consultas batch en paralelo en lugar de 30 consultas secuenciales N+1
+    const [detailsRes, reviewsRes] = await Promise.all([
+      pool.query(
+        `SELECT company, location, salary, salary_min, salary_max, salary_currency
+         FROM jobs
+         WHERE is_active = TRUE
+           AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+           AND company IN (${namePlaceholders})`,
+        companyNames
+      ),
+      pool
+        .query(
+          `SELECT company_slug, AVG(rating) AS avg_rating, COUNT(*) AS reviews_count
+           FROM company_reviews
+           WHERE (is_hidden IS NULL OR is_hidden = FALSE)
+             AND company_slug IN (${slugPlaceholders})
+           GROUP BY company_slug`,
+          companySlugs
+        )
+        .catch(() =>
+          pool.query(
+            `SELECT company_slug, AVG(rating) AS avg_rating, COUNT(*) AS reviews_count
+             FROM company_reviews
+             WHERE company_slug IN (${slugPlaceholders})
+             GROUP BY company_slug`,
+            companySlugs
+          )
+        ),
+    ]);
 
-      for (const j of jobsList) {
-        const loc = (j.location || '').toLowerCase();
-        if (loc.includes('remoto') || loc.includes('teletrabajo') || loc.includes('remote')) {
-          remoteCount++;
-        }
-
-        const eur = extractAnnualSalaryEur(j, { minEur: 12000, maxEur: 180000 });
-        if (eur !== null) {
-          sumSalary += eur;
-          salaryCount++;
-        }
+    const statsByCompany = new Map<string, { total: number; remote: number; sumSalary: number; salaryCount: number }>();
+    for (const j of detailsRes.rows || []) {
+      const cname = String(j.company || '');
+      let entry = statsByCompany.get(cname);
+      if (!entry) {
+        entry = { total: 0, remote: 0, sumSalary: 0, salaryCount: 0 };
+        statsByCompany.set(cname, entry);
       }
-
-      const avgSalary = salaryCount > 0 ? Math.round(sumSalary / salaryCount) : null;
-      const remoteRatio = jobsList.length > 0 ? Math.round((remoteCount / jobsList.length) * 100) : 0;
-
-      // Obtener puntuación real de reseñas no ocultadas de la BD (sin valores sintéticos)
-      const reviewsRes = await pool.query(`
-        SELECT rating FROM company_reviews WHERE company_slug = $1 AND (is_hidden IS NULL OR is_hidden = FALSE)
-      `, [slug]).catch(() => pool.query(`
-        SELECT rating FROM company_reviews WHERE company_slug = $1
-      `, [slug]));
-      
-      const realReviews = reviewsRes.rows || [];
-      const realReviewsCount = realReviews.length;
-      const realReviewsSum = realReviews.reduce((sum: number, r: any) => sum + Number(r.rating || 0), 0);
-      const ratingValue = realReviewsCount > 0
-        ? parseFloat((realReviewsSum / realReviewsCount).toFixed(1))
-        : null;
-
-      enrichedCompanies.push({
-        name: companyName,
-        slug,
-        openings: row.count,
-        averageSalary: avgSalary,
-        remoteRatio,
-        rating: ratingValue,
-        reviewsCount: realReviewsCount
-      });
+      entry.total += 1;
+      const loc = (j.location || '').toLowerCase();
+      if (loc.includes('remoto') || loc.includes('teletrabajo') || loc.includes('remote')) {
+        entry.remote += 1;
+      }
+      const eur = extractAnnualSalaryEur(j, { minEur: 12000, maxEur: 180000 });
+      if (eur !== null) {
+        entry.sumSalary += eur;
+        entry.salaryCount += 1;
+      }
     }
 
+    const reviewsBySlug = new Map<string, { rating: number | null; count: number }>();
+    for (const r of reviewsRes.rows || []) {
+      const cnt = Number(r.reviews_count || 0);
+      const avgR = r.avg_rating !== null && r.avg_rating !== undefined ? parseFloat(Number(r.avg_rating).toFixed(1)) : null;
+      reviewsBySlug.set(String(r.company_slug || ''), { rating: cnt > 0 ? avgR : null, count: cnt });
+    }
+
+    const enrichedCompanies = rawCompanies.map((row: any) => {
+      const companyName = String(row.company);
+      const slug = getCompanySlug(companyName);
+      const st = statsByCompany.get(companyName) || { total: 0, remote: 0, sumSalary: 0, salaryCount: 0 };
+      const rev = reviewsBySlug.get(slug) || { rating: null, count: 0 };
+      return {
+        name: companyName,
+        slug,
+        openings: Number(row.count || st.total),
+        averageSalary: st.salaryCount > 0 ? Math.round(st.sumSalary / st.salaryCount) : null,
+        remoteRatio: st.total > 0 ? Math.round((st.remote / st.total) * 100) : 0,
+        rating: rev.rating,
+        reviewsCount: rev.count,
+        transparencyPct: st.total > 0 ? Math.min(100, Math.round((st.salaryCount / st.total) * 100)) : 0,
+      };
+    });
+
+    if (redisUrl) {
+      try {
+        await execLocalRedisCommands(redisUrl, [
+          ['SET', cacheKey, JSON.stringify(enrichedCompanies), 'EX', '1800'],
+        ]);
+      } catch {}
+    }
     return enrichedCompanies;
   } catch (error) {
     console.error("Error retrieving top hiring companies:", error);
@@ -240,62 +291,7 @@ export default async function RadarEmpresasPage({ searchParams }: Props) {
                 <p className="text-[var(--text-muted)] text-[14px] m-0">No se encontraron empresas con contratación activa en este momento.</p>
               </div>
             ) : (
-              <div className="space-y-4">
-                {companies.map((c, index) => (
-                  <div
-                    key={c.slug}
-                    className="ledger-card ledger-card-interactive p-5 sm:p-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-4"
-                  >
-                    <div className="flex items-center gap-4">
-                      <span className="shrink-0 w-9 h-9 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono tabular-nums font-medium text-[14px] flex items-center justify-center">
-                        {index + 1}
-                      </span>
-
-                      <div className="space-y-1">
-                        <Link
-                          href={`/empresas/${c.slug}${queryParam}`}
-                          className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline text-[18px]"
-                        >
-                          {c.name}
-                        </Link>
-
-                        <div className="flex flex-wrap items-center gap-2 text-[13px]">
-                          {c.rating !== null && c.reviewsCount > 0 ? (
-                            <div className="flex items-center text-[var(--status-amber)] font-mono tabular-nums font-medium">
-                              ★ <span className="ml-1 text-[var(--text-primary)]">{c.rating}</span>
-                              <span className="text-[var(--text-muted)] ml-1">({c.reviewsCount})</span>
-                            </div>
-                          ) : (
-                            <span className="text-[var(--text-muted)]">
-                              {isEnglish ? 'No reviews yet' : 'Sin opiniones aún'}
-                            </span>
-                          )}
-                          <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums text-[var(--accent-primary)] font-medium">
-                            {c.remoteRatio}% Teletrabajo
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between w-full md:w-auto gap-6 border-t md:border-t-0 border-[var(--border-subtle)] pt-3 md:pt-0 shrink-0">
-                      <div className="text-left md:text-right">
-                        <p className="font-mono text-[13px] text-[var(--text-muted)] m-0">Salario estimado</p>
-                        <p className="font-mono tabular-nums font-medium text-[var(--status-emerald)] text-[16px] m-0">
-                          {c.averageSalary ? `${c.averageSalary.toLocaleString('es-ES')}€` : 'Consultar'}
-                        </p>
-                      </div>
-
-                      <Link
-                        href={`/empresas/${c.slug}${queryParam}`}
-                        className="btn-secondary min-h-[44px] px-4 text-[14px]"
-                      >
-                        {c.openings} {isEnglish ? 'Offers' : 'Ofertas'} →
-                      </Link>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <RankingEmpresasClient companies={companies} isEnglish={isEnglish} queryParam={queryParam} />
             )}
           </div>
 

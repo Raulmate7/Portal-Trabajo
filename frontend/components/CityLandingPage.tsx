@@ -8,6 +8,10 @@ import { Metadata } from "next";
 import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { getJobSlug } from "@/lib/slug";
 import Breadcrumbs from "@/components/Breadcrumbs";
+import { ACTIVE_MODERATED_JOB_SQL } from "@/lib/jobFiltersSql";
+import { extractAnnualSalaryEur } from "@/lib/salary";
+import { escapeLikePattern } from "@/lib/sqlUtils";
+import { getIndexableSectorSlugsSet } from "@/lib/seoInsights";
 
 export const revalidate = 3600; // Cache de 1 hora
 
@@ -22,16 +26,17 @@ interface Props {
 async function getCityJobs(city: string, page: number = 1) {
   const limit = 20;
   const offset = (page - 1) * limit;
+  const safeCity = escapeLikePattern(city);
   const client = await pool.connect();
   try {
     const sql = `
       SELECT id, title, title_es, company, location, salary, created_at, url_source, description_snippet, category, is_featured FROM jobs 
-      WHERE is_active = TRUE 
-        AND location ILIKE $1
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
+        AND location ILIKE $1 ESCAPE '\\\\'
       ORDER BY created_at DESC 
       LIMIT $2 OFFSET $3
     `;
-    const result = await client.query(sql, [`%${city}%`, limit, offset]);
+    const result = await client.query(sql, [`%${safeCity}%`, limit, offset]);
     return result.rows;
   } catch (error) {
     console.error(`Error fetching jobs for ${city}:`, error);
@@ -43,33 +48,66 @@ async function getCityJobs(city: string, page: number = 1) {
 
 // 2. Obtener estadísticas locales
 async function getCityStats(city: string) {
+  const safeCity = escapeLikePattern(city);
   const client = await pool.connect();
   try {
-    const totalRes = await client.query(`
-      SELECT COUNT(*) as count
-      FROM jobs 
-      WHERE is_active = TRUE 
-        AND location ILIKE $1
-    `, [`%${city}%`]);
-    
-    // Calcular salario medio en la ciudad
-    const salaryRes = await client.query(`
-      SELECT AVG((salary_min + salary_max) / 2) as avg_sal
-      FROM jobs
-      WHERE is_active = TRUE
-        AND location ILIKE $1
-        AND salary_min IS NOT NULL
-        AND salary_max IS NOT NULL
-        AND salary_min >= 12000
-        AND salary_max <= 150000
-    `, [`%${city}%`]);
+    const [totalRes, salaryRes, techRes] = await Promise.all([
+      client.query(`
+        SELECT COUNT(*) as count
+        FROM jobs 
+        WHERE ${ACTIVE_MODERATED_JOB_SQL}
+          AND location ILIKE $1 ESCAPE '\\\\'
+      `, [`%${safeCity}%`]),
+      client.query(`
+        SELECT salary, salary_min, salary_max, salary_currency
+        FROM jobs
+        WHERE ${ACTIVE_MODERATED_JOB_SQL}
+          AND location ILIKE $1 ESCAPE '\\\\'
+          AND (salary IS NOT NULL OR salary_min IS NOT NULL OR salary_max IS NOT NULL)
+        ORDER BY created_at DESC
+        LIMIT 400
+      `, [`%${safeCity}%`]),
+      client.query(`
+        SELECT
+          SUM(CASE WHEN title ILIKE '%react%' THEN 1 ELSE 0 END) AS react,
+          SUM(CASE WHEN title ILIKE '%node%' THEN 1 ELSE 0 END) AS node,
+          SUM(CASE WHEN title ILIKE '%python%' THEN 1 ELSE 0 END) AS python,
+          SUM(CASE WHEN title ILIKE '%typescript%' THEN 1 ELSE 0 END) AS typescript,
+          SUM(CASE WHEN (title ILIKE '%java%' AND title NOT ILIKE '%javascript%') THEN 1 ELSE 0 END) AS java,
+          SUM(CASE WHEN title ILIKE '%devops%' OR title ILIKE '%docker%' OR title ILIKE '%kubernetes%' THEN 1 ELSE 0 END) AS devops,
+          SUM(CASE WHEN category = 'Backend' OR title ILIKE '%backend%' THEN 1 ELSE 0 END) AS backend,
+          SUM(CASE WHEN category = 'Frontend' OR title ILIKE '%frontend%' THEN 1 ELSE 0 END) AS frontend
+        FROM jobs
+        WHERE ${ACTIVE_MODERATED_JOB_SQL}
+          AND location ILIKE $1 ESCAPE '\\\\'
+      `, [`%${safeCity}%`]),
+    ]);
+
+    const salaries = (salaryRes.rows || [])
+      .map((r: any) => extractAnnualSalaryEur(r, { minEur: 12000, maxEur: 180000 }))
+      .filter((v: number | null): v is number => v !== null);
     
     const count = parseInt(totalRes.rows[0]?.count || '0', 10);
-    const avgSalary = salaryRes.rows[0]?.avg_sal ? Math.round(parseFloat(salaryRes.rows[0].avg_sal)) : null;
+    const avgSalary =
+      salaries.length >= 2
+        ? Math.round(salaries.reduce((sum: number, v: number) => sum + v, 0) / salaries.length)
+        : null;
+    const rawTech = techRes.rows?.[0] || {};
+    const techCounts: Record<string, number> = {
+      react: Number(rawTech.react || 0),
+      node: Number(rawTech.node || 0),
+      python: Number(rawTech.python || 0),
+      typescript: Number(rawTech.typescript || 0),
+      java: Number(rawTech.java || 0),
+      devops: Number(rawTech.devops || 0),
+      backend: Number(rawTech.backend || 0),
+      frontend: Number(rawTech.frontend || 0),
+    };
 
     return {
       total: count,
-      avgSalary: avgSalary
+      avgSalary,
+      techCounts,
     };
   } catch (error) {
     console.error(`Error fetching stats for ${city}:`, error);
@@ -160,9 +198,21 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
   const isCatalan = lang === 'ca';
   const isBasque = lang === 'eu';
 
-  const [jobs, stats] = await Promise.all([
+  const cityTechs = [
+    { name: 'React', slug: 'react', tag: 'FE' },
+    { name: 'Node.js', slug: 'node', tag: 'BE' },
+    { name: 'Python', slug: 'python', tag: 'PY' },
+    { name: 'TypeScript', slug: 'typescript', tag: 'TS' },
+    { name: 'Java', slug: 'java', tag: 'JV' },
+    { name: 'DevOps', slug: 'devops', tag: 'OPS' },
+    { name: 'Backend', slug: 'backend', tag: 'API' },
+    { name: 'Frontend', slug: 'frontend', tag: 'UI' },
+  ];
+
+  const [jobs, stats, indexableLocalSet] = await Promise.all([
     getCityJobs(cityName, validPage),
     getCityStats(cityName),
+    getIndexableSectorSlugsSet(cityTechs.map((t) => `${t.slug}-en-${citySlug}`)),
   ]);
 
   const routeBase = isCatalan ? `/ca/trabajo-${citySlug}` : isBasque ? `/eu/trabajo-${citySlug}` : `/trabajo-${citySlug}`;
@@ -322,8 +372,13 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
                 {isEnglish ? 'Estimated avg salary' : isCatalan ? 'Salari mitjà estimat' : isBasque ? 'Batez besteko soldata' : 'Salario medio estimado'}
               </span>
               <span className="font-mono tabular-nums text-[22px] font-medium text-[var(--status-emerald)]">
-                {stats.avgSalary ? `${stats.avgSalary.toLocaleString('es-ES')}€` : '38.500€'}
+                {stats.avgSalary ? `${stats.avgSalary.toLocaleString('es-ES')}€` : 'N/D'}
               </span>
+              {!stats.avgSalary && (
+                <Link href="/salarios" className="block text-[11px] text-[var(--accent-primary)] hover:underline mt-0.5">
+                  Consultar bandas en Calculadora Salarial →
+                </Link>
+              )}
             </div>
             <div className="p-4">
               <span className="block font-mono text-[13px] text-[var(--text-muted)]">
@@ -358,29 +413,38 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
           </p>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {[
-            { name: 'React', slug: 'react', tag: 'FE' },
-            { name: 'Node.js', slug: 'node', tag: 'BE' },
-            { name: 'Python', slug: 'python', tag: 'PY' },
-            { name: 'TypeScript', slug: 'typescript', tag: 'TS' },
-            { name: 'Java', slug: 'java', tag: 'JV' },
-            { name: 'DevOps', slug: 'devops', tag: 'OPS' },
-            { name: 'Backend', slug: 'backend', tag: 'API' },
-            { name: 'Frontend', slug: 'frontend', tag: 'UI' },
-          ].map((tech) => (
-            <Link
-              key={tech.slug}
-              href={`/trabajos/${tech.slug}-en-${citySlug}${queryParam}`}
-              className="ledger-card ledger-card-interactive flex items-center gap-3 p-3.5 min-h-[52px] group"
-            >
-              <span className="w-9 h-9 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] font-medium text-[var(--accent-primary)] flex items-center justify-center shrink-0">
-                {tech.tag}
-              </span>
-              <span className="text-[14px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
-                {tech.name}
-              </span>
-            </Link>
-          ))}
+          {cityTechs
+            .filter((tech) => !indexableLocalSet || indexableLocalSet.has(`${tech.slug}-en-${citySlug}`))
+            .concat(
+              indexableLocalSet && cityTechs.every((t) => !indexableLocalSet.has(`${t.slug}-en-${citySlug}`))
+                ? cityTechs.slice(0, 4)
+                : []
+            )
+            .map((tech) => {
+              const localSlug = `${tech.slug}-en-${citySlug}`;
+              const isLocalIndexable = !indexableLocalSet || indexableLocalSet.has(localSlug);
+              const baseTechPath = isLocalIndexable ? `/trabajos/${localSlug}` : `/trabajos/${tech.slug}`;
+              const techHref = isEnglish ? `/en${baseTechPath}` : baseTechPath;
+              return (
+                <Link
+                  key={tech.slug}
+                  href={techHref}
+                  className="ledger-card ledger-card-interactive flex items-center gap-3 p-3.5 min-h-[52px] group"
+                >
+                  <span className="w-9 h-9 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] font-medium text-[var(--accent-primary)] flex items-center justify-center shrink-0">
+                    {tech.tag}
+                  </span>
+                  <span className="flex-1 text-[14px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
+                    {tech.name}
+                  </span>
+                  {typeof stats.techCounts?.[tech.slug] === 'number' && stats.techCounts[tech.slug] > 0 && (
+                    <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
+                      {stats.techCounts[tech.slug]}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
         </div>
       </section>
 

@@ -106,6 +106,7 @@ export default function robots(): MetadataRoute.Robots {
           '/primer-empleo-it',
           '/recursos',
           '/llms.txt',
+          '/llms-full.txt',
           '/_next/static/',
           '/_next/image',
         ],

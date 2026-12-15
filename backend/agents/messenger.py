@@ -233,6 +233,70 @@ class MessengerAgent(BaseAgentRunner):
             if cb:
                 cb_sender = str((cb.get("from") or {}).get("id") or "")
                 cb_data = str(cb.get("data") or "")
+                cb_msg = cb.get("message") or {}
+                cb_chat_id = (cb_msg.get("chat") or {}).get("id")
+                cb_thread_id = cb_msg.get("message_thread_id")
+
+                if cb_sender == str(admin_id).strip() and cb_data.startswith("cb_resume:"):
+                    target_agent = cb_data.split(":", 1)[1].strip().lower()
+                    with context.conn.cursor() as cur:
+                        cur.execute(
+                            "UPDATE agent_registry SET is_enabled = TRUE, status = 'idle', consecutive_failures = 0 WHERE agent_key = %s",
+                            (target_agent,),
+                        )
+                        changed = cur.rowcount
+                    cb_reply = f"▶️ Circuit breaker reiniciado en {target_agent}" if changed else f"❓ Agente desconocido: {target_agent}"
+                    try:
+                        requests.post(
+                            f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                            json={"callback_query_id": cb.get("id"), "text": cb_reply},
+                            timeout=6,
+                        )
+                    except Exception:
+                        pass
+                    self._send_to_topic(
+                        token,
+                        admin_id,
+                        f"{cb_reply}",
+                        topic="agents",
+                        chat_id_override=cb_chat_id,
+                        thread_id_override=cb_thread_id,
+                    )
+                    handled += 1
+                    continue
+
+                if cb_sender == str(admin_id).strip() and cb_data.startswith("ev_resolve:"):
+                    raw_ev_id = cb_data.split(":", 1)[1].strip()
+                    if raw_ev_id.isdigit():
+                        ev_num = int(raw_ev_id)
+                        with context.conn.cursor() as cur:
+                            cur.execute(
+                                "UPDATE agent_events SET review_status = 'approved' WHERE id = %s AND review_status = 'pending'",
+                                (ev_num,),
+                            )
+                        cleanup_resolved_telegram_messages(context.conn, [ev_num])
+                        cb_reply = f"✅ Incidencia #{ev_num} resuelta."
+                    else:
+                        cb_reply = "❌ ID de incidencia inválido."
+                    try:
+                        requests.post(
+                            f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                            json={"callback_query_id": cb.get("id"), "text": cb_reply},
+                            timeout=6,
+                        )
+                    except Exception:
+                        pass
+                    self._send_to_topic(
+                        token,
+                        admin_id,
+                        cb_reply,
+                        topic="agents",
+                        chat_id_override=cb_chat_id,
+                        thread_id_override=cb_thread_id,
+                    )
+                    handled += 1
+                    continue
+
                 if cb_sender == str(admin_id).strip() and (
                     cb_data.startswith("flagged_approve:") or cb_data.startswith("flagged_reject:")
                 ):
@@ -412,6 +476,134 @@ class MessengerAgent(BaseAgentRunner):
                         chat_id_override=msg_chat_id,
                         thread_id_override=msg_thread_id,
                     )
+                handled += 1
+
+            elif cmd == "/help":
+                help_msg = (
+                    "🤖 <b>Comandos Admin · Oficina 24/7</b>\n"
+                    "• <code>/status</code> — Estado de agentes y vacantes\n"
+                    "• <code>/budgets</code> — Cuotas LLM gratuitas hoy\n"
+                    "• <code>/quarantine</code> — Pendientes de revisión\n"
+                    "• <code>/diagnostico</code> — Chequeo en vivo sin PII\n"
+                    "• <code>/run &lt;agent&gt;</code> · <code>/pause &lt;agent&gt;</code> · <code>/resume &lt;agent&gt;</code>\n"
+                    "• <code>/resolve &lt;event_id&gt;</code> — Aprobar incidencia"
+                )
+                self._send_to_topic(
+                    token,
+                    admin_id,
+                    help_msg,
+                    chat_id_override=msg_chat_id,
+                    thread_id_override=msg_thread_id,
+                )
+                handled += 1
+
+            elif cmd == "/budgets":
+                today_madrid = datetime.now(MADRID_TZ).date().isoformat()
+                with context.conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT scope_key, used_requests, max_requests, used_tokens, max_tokens
+                        FROM agent_daily_budgets
+                        WHERE budget_date = %s AND scope_key LIKE 'llm:%%'
+                        ORDER BY scope_key
+                        """,
+                        (today_madrid,),
+                    )
+                    b_rows = cur.fetchall() or []
+                lines = [f"💳 <b>Cuotas LLM Hoy ({today_madrid})</b>"]
+                if b_rows:
+                    for sk, ur, mr, ut, mt in b_rows:
+                        lines.append(f"• <code>{html.escape(str(sk).replace('llm:', ''))}</code>: {int(ur or 0)}/{int(mr or 0)} req · {int(ut or 0)}/{int(mt or 0)} tok")
+                else:
+                    lines.append("Sin consumo registrado hoy.")
+                self._send_to_topic(
+                    token,
+                    admin_id,
+                    "\n".join(lines),
+                    chat_id_override=msg_chat_id,
+                    thread_id_override=msg_thread_id,
+                )
+                handled += 1
+
+            elif cmd == "/quarantine":
+                with context.conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT id, title, company
+                        FROM jobs
+                        WHERE moderation_status IN ('pending_ai', 'flagged_ai')
+                        ORDER BY created_at DESC
+                        LIMIT 5
+                        """
+                    )
+                    q_rows = cur.fetchall() or []
+                    cur.execute(
+                        """
+                        SELECT id, agent_key, severity, title
+                        FROM agent_events
+                        WHERE requires_human_review = 1 AND review_status = 'pending'
+                        ORDER BY id DESC
+                        LIMIT 5
+                        """
+                    )
+                    ev_rows = cur.fetchall() or []
+                lines = ["📥 <b>Cola pendiente de revisión</b>"]
+                if q_rows:
+                    lines.append("<b>Ofertas en cuarentena:</b>")
+                    for qid, qtitle, qcomp in q_rows:
+                        lines.append(f"  - <code>{html.escape(str(qid))}</code> {html.escape(str(qtitle)[:50])} ({html.escape(str(qcomp)[:30])})")
+                if ev_rows:
+                    lines.append("<b>Eventos pendientes:</b>")
+                    for eid, eag, esev, ettl in ev_rows:
+                        lines.append(f"  - <code>#{eid}</code> [{html.escape(str(esev))}] {html.escape(str(eag))}: {html.escape(str(ettl)[:60])}")
+                if not q_rows and not ev_rows:
+                    lines.append("Bandeja limpia (0 pendientes).")
+                self._send_to_topic(
+                    token,
+                    admin_id,
+                    "\n".join(lines),
+                    chat_id_override=msg_chat_id,
+                    thread_id_override=msg_thread_id,
+                )
+                handled += 1
+
+            elif cmd == "/diagnostico":
+                try:
+                    from agents.server_doctor import format_telegram_summary, run_server_doctor
+
+                    report = run_server_doctor(check_routes=True, log_lines=60)
+                    diag_text = format_telegram_summary(report)
+                except Exception as exc:
+                    diag_text = f"⚠️ Error en diagnóstico local: <code>{html.escape(str(exc)[:140])}</code>"
+                self._send_to_topic(
+                    token,
+                    admin_id,
+                    diag_text,
+                    chat_id_override=msg_chat_id,
+                    thread_id_override=msg_thread_id,
+                )
+                handled += 1
+
+            elif cmd == "/resolve" and arg.isdigit():
+                ev_num = int(arg)
+                with context.conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE agent_events SET review_status = 'approved' WHERE id = %s AND review_status = 'pending'",
+                        (ev_num,),
+                    )
+                    changed = cur.rowcount
+                if changed:
+                    cleanup_resolved_telegram_messages(context.conn, [ev_num])
+                    rep_msg = f"✅ Incidencia <code>#{ev_num}</code> marcada como resuelta."
+                else:
+                    rep_msg = f"ℹ️ Incidencia <code>#{ev_num}</code> no encontrada o ya resuelta."
+                self._send_to_topic(
+                    token,
+                    admin_id,
+                    rep_msg,
+                    chat_id_override=msg_chat_id,
+                    thread_id_override=msg_thread_id,
+                )
                 handled += 1
 
         if max_update_id >= offset:
@@ -623,8 +815,22 @@ class MessengerAgent(BaseAgentRunner):
             p0_rows = cur.fetchall()
 
         for ev_id, ev_agent, ev_title in p0_rows:
-            msg = f"🚨 <b>ALERTA P0 [{html.escape(str(ev_agent))}]</b>\n{html.escape(str(ev_title))}"
-            ok_p0, p0_chat, p0_msg_id = self._send_to_topic_with_ref(token, admin_id, msg, topic="security")
+            base_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com").rstrip("/")
+            msg = (
+                f"🚨 <b>ALERTA P0 [{html.escape(str(ev_agent))}]</b>\n"
+                f"{html.escape(str(ev_title))}\n"
+                f"🔗 <a href=\"{base_url}/admin/oficina\">Abrir La Oficina Admin</a>"
+            )
+            p0_markup = {
+                "inline_keyboard": [[{"text": "✅ Resolver P0", "callback_data": f"ev_resolve:{ev_id}"}]]
+            }
+            ok_p0, p0_chat, p0_msg_id = self._send_to_topic_with_ref(
+                token,
+                admin_id,
+                msg,
+                topic="security",
+                reply_markup=p0_markup,
+            )
             if ok_p0:
                 with context.conn.cursor() as cur:
                     if p0_chat and p0_msg_id is not None:

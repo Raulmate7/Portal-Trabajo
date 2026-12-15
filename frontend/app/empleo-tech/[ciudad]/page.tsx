@@ -3,8 +3,10 @@ import JobCard from '@/components/JobCard';
 import AdBanner from '@/components/AdBanner';
 import Link from 'next/link';
 import { Metadata } from 'next';
-import { notFound } from 'next/navigation';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { notFound, permanentRedirect } from 'next/navigation';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
+import { escapeLikePattern } from '@/lib/sqlUtils';
 
 interface Job {
   id: string | number;
@@ -47,69 +49,66 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { ciudad } = await params;
-  const cityName = cityNamesMap[ciudad] || (ciudad.charAt(0).toUpperCase() + ciudad.slice(1));
-  let activeCount = 0;
-  try {
-    const res = await pool.query(
-      'SELECT COUNT(*) as total FROM jobs WHERE is_active = TRUE AND LOWER(location) LIKE $1',
-      [`%${ciudad.toLowerCase()}%`]
-    );
-    activeCount = Number(res.rows?.[0]?.total || 0);
-  } catch {
-    activeCount = 3; // fail-open solo si falla BD puntual
-  }
+  const cleanSlug = ciudad.toLowerCase().trim();
+  const cityName = cityNamesMap[cleanSlug] || (ciudad.charAt(0).toUpperCase() + ciudad.slice(1));
+  const canonicalTarget = cityNamesMap[cleanSlug]
+    ? `${BASE_URL}/trabajo-${cleanSlug}`
+    : cleanSlug === 'remoto'
+      ? `${BASE_URL}/trabajo-remoto`
+      : `${BASE_URL}/empleo-tech/${cleanSlug}`;
 
   return {
     title: `Trabajo IT en ${cityName} | Ofertas de Empleo en Tecnología`,
     description: `Encuentra las últimas ofertas de empleo tecnológico en ${cityName}. Vacantes de programación, salarios de desarrolladores y teletrabajo en ${cityName}.`,
     robots: {
-      index: activeCount >= 3,
+      index: false,
       follow: true,
     },
     alternates: {
-      canonical: `${BASE_URL}/empleo-tech/${ciudad}`,
+      canonical: canonicalTarget,
     },
     openGraph: {
       title: `Trabajo IT en ${cityName} | Ofertas de Empleo en Tecnología`,
-      description: `Encuentra las últimas ofertas de empleo de programación y desarrollo de software en ${cityName} con salarios estimados.`,
-      url: `${BASE_URL}/empleo-tech/${ciudad}`,
+      description: `Encuentra las últimas ofertas de empleo de programación y desarrollo de software en ${cityName}.`,
+      url: canonicalTarget,
     }
   };
 }
 
 async function getCityData(ciudadSlug: string) {
   const cityName = cityNamesMap[ciudadSlug] || (ciudadSlug.charAt(0).toUpperCase() + ciudadSlug.slice(1));
+  const safeCity = escapeLikePattern(cityName);
   const client = await pool.connect();
   
   try {
-    // 1. Total active jobs in the city
+    // 1. Total active moderated jobs in the city
     const totalRes = await client.query(
       `SELECT COUNT(*) as count FROM jobs 
-       WHERE is_active = TRUE AND location LIKE $1`,
-      [`%${cityName}%`]
+       WHERE ${ACTIVE_MODERATED_JOB_SQL} AND location ILIKE $1 ESCAPE '\\\\'`,
+      [`%${safeCity}%`]
     );
     const count = parseInt(totalRes.rows[0]?.count || '0', 10);
 
     // 2. Most demanded technologies in the city
     const techRes = await client.query(`
       SELECT 
-        SUM(CASE WHEN title LIKE '%react%' OR description_snippet LIKE '%react%' THEN 1 ELSE 0 END) as react,
-        SUM(CASE WHEN title LIKE '%angular%' OR description_snippet LIKE '%angular%' THEN 1 ELSE 0 END) as angular,
-        SUM(CASE WHEN title LIKE '%vue%' OR description_snippet LIKE '%vue%' THEN 1 ELSE 0 END) as vue,
-        SUM(CASE WHEN title LIKE '%node%' OR description_snippet LIKE '%node%' THEN 1 ELSE 0 END) as node,
-        SUM(CASE WHEN title LIKE '%python%' OR description_snippet LIKE '%python%' THEN 1 ELSE 0 END) as python,
-        SUM(CASE WHEN title LIKE '%java%' OR description_snippet LIKE '%java%' THEN 1 ELSE 0 END) as java,
-        SUM(CASE WHEN title LIKE '%php%' OR description_snippet LIKE '%php%' THEN 1 ELSE 0 END) as php,
-        SUM(CASE WHEN title LIKE '%c#%' OR title LIKE '%csharp%' OR description_snippet LIKE '%c#%' OR description_snippet LIKE '%csharp%' THEN 1 ELSE 0 END) as csharp,
-        SUM(CASE WHEN title LIKE '%go %' OR title LIKE '%golang%' OR description_snippet LIKE '%go %' OR description_snippet LIKE '%golang%' THEN 1 ELSE 0 END) as go,
-        SUM(CASE WHEN title LIKE '%typescript%' OR description_snippet LIKE '%typescript%' THEN 1 ELSE 0 END) as typescript,
-        SUM(CASE WHEN title LIKE '%javascript%' OR description_snippet LIKE '%javascript%' THEN 1 ELSE 0 END) as javascript,
-        SUM(CASE WHEN title LIKE '%aws%' OR description_snippet LIKE '%aws%' THEN 1 ELSE 0 END) as aws,
-        SUM(CASE WHEN title LIKE '%docker%' OR description_snippet LIKE '%docker%' THEN 1 ELSE 0 END) as docker,
-        SUM(CASE WHEN title LIKE '%kubernetes%' OR description_snippet LIKE '%kubernetes%' THEN 1 ELSE 0 END) as kubernetes
+        SUM(CASE WHEN title ILIKE '%react%' OR description_snippet ILIKE '%react%' THEN 1 ELSE 0 END) as react,
+        SUM(CASE WHEN title ILIKE '%angular%' OR description_snippet ILIKE '%angular%' THEN 1 ELSE 0 END) as angular,
+        SUM(CASE WHEN title ILIKE '%vue%' OR description_snippet ILIKE '%vue%' THEN 1 ELSE 0 END) as vue,
+        SUM(CASE WHEN title ILIKE '%node%' OR description_snippet ILIKE '%node%' THEN 1 ELSE 0 END) as node,
+        SUM(CASE WHEN title ILIKE '%python%' OR description_snippet ILIKE '%python%' THEN 1 ELSE 0 END) as python,
+        SUM(CASE WHEN (title ILIKE '%java%' AND title NOT ILIKE '%javascript%') OR (description_snippet ILIKE '%java%' AND description_snippet NOT ILIKE '%javascript%') THEN 1 ELSE 0 END) as java,
+        SUM(CASE WHEN title ILIKE '%php%' OR description_snippet ILIKE '%php%' THEN 1 ELSE 0 END) as php,
+        SUM(CASE WHEN title ILIKE '%c#%' OR title ILIKE '%csharp%' OR description_snippet ILIKE '%c#%' OR description_snippet ILIKE '%csharp%' THEN 1 ELSE 0 END) as csharp,
+        SUM(CASE WHEN title ILIKE '%golang%' OR LOWER(title) REGEXP '(^|[^a-z0-9])go([^a-z0-9]|$)' THEN 1 ELSE 0 END) as go,
+        SUM(CASE WHEN title ILIKE '%typescript%' OR description_snippet ILIKE '%typescript%' THEN 1 ELSE 0 END) as typescript,
+        SUM(CASE WHEN title ILIKE '%javascript%' OR description_snippet ILIKE '%javascript%' THEN 1 ELSE 0 END) as javascript,
+        SUM(CASE WHEN title ILIKE '%aws%' OR description_snippet ILIKE '%aws%' THEN 1 ELSE 0 END) as aws,
+        SUM(CASE WHEN title ILIKE '%docker%' OR description_snippet ILIKE '%docker%' THEN 1 ELSE 0 END) as docker,
+        SUM(CASE WHEN title ILIKE '%kubernetes%' OR description_snippet ILIKE '%kubernetes%' THEN 1 ELSE 0 END) as kubernetes
       FROM jobs 
-      WHERE is_active = TRUE AND location LIKE $1
-    `, [`%${cityName}%`]);
+      WHERE ${ACTIVE_MODERATED_JOB_SQL} AND location ILIKE $1 ESCAPE '\\\\'
+    `, [`%${safeCity}%`]);
     
     const techRaw = techRes.rows[0] || {};
     const techData = [
@@ -132,20 +131,21 @@ async function getCityData(ciudadSlug: string) {
     // 3. Highlighted local companies
     const companiesRes = await client.query(
       `SELECT DISTINCT company FROM jobs 
-       WHERE is_active = TRUE AND location LIKE $1
-         AND company IS NOT NULL AND company != 'Desconocida'
+       WHERE ${ACTIVE_MODERATED_JOB_SQL} AND location ILIKE $1 ESCAPE '\\\\'
+         AND company IS NOT NULL
+         AND LOWER(TRIM(company)) NOT IN ('desconocida', 'confidencial', 'confidential', 'startup', 'n/a', 'unknown', 'empresa', '')
        LIMIT 5`,
-      [`%${cityName}%`]
+      [`%${safeCity}%`]
     );
     const companies = companiesRes.rows.map((row: any) => row.company);
 
     // 4. List of 10 most recent jobs in that city
     const jobsRes = await client.query(
       `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, created_at, url_source, description_snippet, category, is_featured FROM jobs 
-       WHERE is_active = TRUE AND location LIKE $1
+       WHERE ${ACTIVE_MODERATED_JOB_SQL} AND location ILIKE $1 ESCAPE '\\\\'
        ORDER BY created_at DESC 
        LIMIT 10`,
-      [`%${cityName}%`]
+      [`%${safeCity}%`]
     );
     const recentJobs = jobsRes.rows;
 
@@ -162,13 +162,9 @@ async function getCityData(ciudadSlug: string) {
     return {
       cityName,
       citySlug: ciudadSlug,
-      count: 150,
-      techData: [
-        { name: 'React', count: 45, slug: 'react' },
-        { name: 'Java', count: 35, slug: 'java' },
-        { name: 'TypeScript', count: 28, slug: 'typescript' }
-      ],
-      companies: ['Softtek', 'Indra', 'Capgemini'],
+      count: 0,
+      techData: [],
+      companies: [],
       recentJobs: []
     };
   } finally {
@@ -178,11 +174,16 @@ async function getCityData(ciudadSlug: string) {
 
 export default async function CityPage({ params }: Props) {
   const { ciudad } = await params;
-  
-  if (!cityNamesMap[ciudad] && ciudad !== 'remoto') {
-    notFound();
+  const cleanSlug = ciudad.toLowerCase().trim();
+
+  if (cityNamesMap[cleanSlug]) {
+    permanentRedirect(`/trabajo-${cleanSlug}`);
+  }
+  if (cleanSlug === 'remoto') {
+    permanentRedirect('/trabajo-remoto');
   }
 
+  notFound();
   const {
     cityName,
     citySlug,
@@ -190,7 +191,7 @@ export default async function CityPage({ params }: Props) {
     techData,
     companies,
     recentJobs
-  } = await getCityData(ciudad);
+  } = await getCityData(cleanSlug);
 
   const faqSchema = {
     '@context': 'https://schema.org',

@@ -12,7 +12,7 @@ export default function SearchFilters() {
   const [isPending, startTransition] = useTransition();
   
   const [query, setQuery] = useState(searchParams?.get("q") || "");
-  const [location, setLocation] = useState(searchParams?.get("location") || "");
+  const [location, setLocation] = useState(searchParams?.get("location") || searchParams?.get("ubicacion") || "");
   const [modality, setModality] = useState(searchParams?.get("modality") || "");
   const [experience, setExperience] = useState(searchParams?.get("experience") || "");
   const [minSalary, setMinSalary] = useState(searchParams?.get("min_salary") || "");
@@ -22,9 +22,12 @@ export default function SearchFilters() {
 
   const [showTechSuggestions, setShowTechSuggestions] = useState(false);
   const [showLocSuggestions, setShowLocSuggestions] = useState(false);
+  const [activeTechIdx, setActiveTechIdx] = useState(-1);
+  const [activeLocIdx, setActiveLocIdx] = useState(-1);
   const techRef = useRef<HTMLDivElement>(null);
   const locRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const lastPushedQsRef = useRef<string | null>(null);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -70,12 +73,28 @@ export default function SearchFilters() {
     !!searchParams?.get("date_range")
   );
 
+  useEffect(() => {
+    const currentQs = searchParams?.toString() || "";
+    if (lastPushedQsRef.current !== null && currentQs === lastPushedQsRef.current) {
+      return;
+    }
+    lastPushedQsRef.current = currentQs;
+    setQuery(searchParams?.get("q") || "");
+    setLocation(searchParams?.get("location") || searchParams?.get("ubicacion") || "");
+    setModality(searchParams?.get("modality") || "");
+    setExperience(searchParams?.get("experience") || "");
+    setMinSalary(searchParams?.get("min_salary") || "");
+    setDateRange(searchParams?.get("date_range") || "");
+    setWithSalary(searchParams?.get("with_salary") === "1");
+    setSort(searchParams?.get("sort") || "recent");
+  }, [searchParams]);
+
   // BÚSQUEDA AUTOMÁTICA CON DEBOUNCE (400ms) sin sobrescribir ?page= en el montaje inicial (CAT-008)
   const mountedRef = useRef(false);
   useEffect(() => {
     const params = new URLSearchParams();
-    if (query.trim()) params.set("q", query);
-    if (location.trim()) params.set("location", location);
+    if (query.trim()) params.set("q", query.trim());
+    if (location.trim()) params.set("location", location.trim());
     if (modality) params.set("modality", modality);
     if (experience) params.set("experience", experience);
     if (minSalary) params.set("min_salary", minSalary);
@@ -90,6 +109,10 @@ export default function SearchFilters() {
 
     const currentWithoutPage = new URLSearchParams(searchParams?.toString() || "");
     currentWithoutPage.delete("page");
+    if (currentWithoutPage.has("ubicacion") && !currentWithoutPage.has("location")) {
+      currentWithoutPage.set("location", currentWithoutPage.get("ubicacion") || "");
+      currentWithoutPage.delete("ubicacion");
+    }
     const currQsWithoutPage = currentWithoutPage.toString();
 
     if (!mountedRef.current) {
@@ -102,6 +125,7 @@ export default function SearchFilters() {
     }
 
     const timer = setTimeout(() => {
+      lastPushedQsRef.current = nextQsWithoutPage;
       startTransition(() => {
         replace(nextQsWithoutPage ? `/?${nextQsWithoutPage}` : "/");
       });
@@ -138,7 +162,16 @@ export default function SearchFilters() {
       {/* BARRA UNIFICADA SPOTLIGHT / COMMAND-BAR (48px, 0ms focus) */}
       <div className="bg-[var(--bg-canvas)] border border-[var(--border-strong)] rounded-[var(--r-md)] flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)] focus-within:border-[var(--accent-primary)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--accent-primary)] focus-within:outline-offset-1">
         {/* BUSCADOR */}
-        <div className="flex-1 relative min-h-[48px] flex items-center" ref={techRef}>
+        <div
+          className="flex-1 relative min-h-[48px] flex items-center"
+          ref={techRef}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setShowTechSuggestions(false);
+              setActiveTechIdx(-1);
+            }
+          }}
+        >
           <label htmlFor="search-tech-input" className="sr-only">
             ¿Qué cargo o tecnología buscas?
           </label>
@@ -152,14 +185,43 @@ export default function SearchFilters() {
             name="q"
             ref={searchInputRef}
             type="text"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={showTechSuggestions && filteredTech.length > 0}
+            aria-controls="search-tech-listbox"
+            aria-activedescendant={activeTechIdx >= 0 && filteredTech[activeTechIdx] ? `tech-opt-${activeTechIdx}` : undefined}
+            enterKeyHint="search"
             placeholder="Cargo, stack o empresa (React, Go, Python...)"
             className="w-full min-h-[48px] pl-11 pr-12 py-2.5 bg-transparent outline-none text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
               setShowTechSuggestions(true);
+              setActiveTechIdx(-1);
             }}
             onFocus={() => setShowTechSuggestions(true)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setShowTechSuggestions(false);
+                setActiveTechIdx(-1);
+              } else if (e.key === "ArrowDown") {
+                if (!showTechSuggestions) setShowTechSuggestions(true);
+                if (filteredTech.length > 0) {
+                  e.preventDefault();
+                  setActiveTechIdx((prev) => (prev + 1) % filteredTech.length);
+                }
+              } else if (e.key === "ArrowUp") {
+                if (showTechSuggestions && filteredTech.length > 0) {
+                  e.preventDefault();
+                  setActiveTechIdx((prev) => (prev <= 0 ? filteredTech.length - 1 : prev - 1));
+                }
+              } else if (e.key === "Enter" && showTechSuggestions && activeTechIdx >= 0 && filteredTech[activeTechIdx]) {
+                e.preventDefault();
+                setQuery(filteredTech[activeTechIdx]);
+                setShowTechSuggestions(false);
+                setActiveTechIdx(-1);
+              }
+            }}
           />
           {query ? (
             <button
@@ -182,14 +244,28 @@ export default function SearchFilters() {
             </kbd>
           )}
           {showTechSuggestions && filteredTech.length > 0 && (
-            <ul className="absolute z-20 left-0 right-0 top-full mt-1.5 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--r-md)] shadow-[var(--shadow-overlay)] max-h-56 overflow-y-auto py-1">
-              {filteredTech.map(tech => (
+            <ul
+              id="search-tech-listbox"
+              role="listbox"
+              aria-label="Sugerencias de tecnología"
+              className="absolute z-20 left-0 right-0 top-full mt-1.5 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--r-md)] shadow-[var(--shadow-overlay)] max-h-56 overflow-y-auto py-1"
+            >
+              {filteredTech.map((tech, idx) => (
                 <li
                   key={tech}
-                  className="px-3.5 min-h-[44px] flex items-center hover:bg-[var(--bg-subtle)] cursor-pointer text-[14px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-mono"
-                  onMouseDown={() => {
+                  id={`tech-opt-${idx}`}
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={idx === activeTechIdx}
+                  className={`px-3.5 min-h-[44px] flex items-center cursor-pointer text-[14px] font-mono ${
+                    idx === activeTechIdx
+                      ? "bg-[var(--accent-tint)] text-[var(--accent-primary)] font-medium"
+                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                  }`}
+                  onClick={() => {
                     setQuery(tech);
                     setShowTechSuggestions(false);
+                    setActiveTechIdx(-1);
                   }}
                 >
                   {tech}
@@ -200,7 +276,16 @@ export default function SearchFilters() {
         </div>
 
         {/* UBICACIÓN */}
-        <div className="flex-1 md:max-w-xs relative min-h-[48px] flex items-center" ref={locRef}>
+        <div
+          className="flex-1 md:max-w-xs relative min-h-[48px] flex items-center"
+          ref={locRef}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setShowLocSuggestions(false);
+              setActiveLocIdx(-1);
+            }
+          }}
+        >
           <label htmlFor="search-loc-input" className="sr-only">
             ¿En qué ciudad o provincia?
           </label>
@@ -213,14 +298,43 @@ export default function SearchFilters() {
           <input
             id="search-loc-input"
             type="text"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={showLocSuggestions && filteredLoc.length > 0}
+            aria-controls="search-loc-listbox"
+            aria-activedescendant={activeLocIdx >= 0 && filteredLoc[activeLocIdx] ? `loc-opt-${activeLocIdx}` : undefined}
+            enterKeyHint="search"
             placeholder="Madrid, Barcelona, Remoto..."
             className="w-full min-h-[48px] pl-11 pr-11 py-2.5 bg-transparent outline-none text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             value={location}
             onChange={(e) => {
               setLocation(e.target.value);
               setShowLocSuggestions(true);
+              setActiveLocIdx(-1);
             }}
             onFocus={() => setShowLocSuggestions(true)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setShowLocSuggestions(false);
+                setActiveLocIdx(-1);
+              } else if (e.key === "ArrowDown") {
+                if (!showLocSuggestions) setShowLocSuggestions(true);
+                if (filteredLoc.length > 0) {
+                  e.preventDefault();
+                  setActiveLocIdx((prev) => (prev + 1) % filteredLoc.length);
+                }
+              } else if (e.key === "ArrowUp") {
+                if (showLocSuggestions && filteredLoc.length > 0) {
+                  e.preventDefault();
+                  setActiveLocIdx((prev) => (prev <= 0 ? filteredLoc.length - 1 : prev - 1));
+                }
+              } else if (e.key === "Enter" && showLocSuggestions && activeLocIdx >= 0 && filteredLoc[activeLocIdx]) {
+                e.preventDefault();
+                setLocation(filteredLoc[activeLocIdx]);
+                setShowLocSuggestions(false);
+                setActiveLocIdx(-1);
+              }
+            }}
           />
           {location && (
             <button
@@ -236,14 +350,28 @@ export default function SearchFilters() {
             </button>
           )}
           {showLocSuggestions && filteredLoc.length > 0 && (
-            <ul className="absolute z-20 left-0 right-0 top-full mt-1.5 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--r-md)] shadow-[var(--shadow-overlay)] max-h-56 overflow-y-auto py-1">
-              {filteredLoc.map(loc => (
+            <ul
+              id="search-loc-listbox"
+              role="listbox"
+              aria-label="Sugerencias de ubicación"
+              className="absolute z-20 left-0 right-0 top-full mt-1.5 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--r-md)] shadow-[var(--shadow-overlay)] max-h-56 overflow-y-auto py-1"
+            >
+              {filteredLoc.map((loc, idx) => (
                 <li
                   key={loc}
-                  className="px-3.5 min-h-[44px] flex items-center hover:bg-[var(--bg-subtle)] cursor-pointer text-[14px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  onMouseDown={() => {
+                  id={`loc-opt-${idx}`}
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={idx === activeLocIdx}
+                  className={`px-3.5 min-h-[44px] flex items-center cursor-pointer text-[14px] ${
+                    idx === activeLocIdx
+                      ? "bg-[var(--accent-tint)] text-[var(--accent-primary)] font-medium"
+                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                  }`}
+                  onClick={() => {
                     setLocation(loc);
                     setShowLocSuggestions(false);
+                    setActiveLocIdx(-1);
                   }}
                 >
                   {loc}

@@ -7,6 +7,7 @@ import { hashClientIp } from '@/lib/ipHash';
 import { canOverrideEmailSuppression } from '@/lib/emailSync';
 import { createDoubleOptInToken } from '@/lib/doiToken';
 import { sendTransactionalEmail } from '@/lib/emailSender';
+import { resolveReferrerEmailFromCookie } from '@/lib/referral';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,7 +54,18 @@ export async function POST(request: NextRequest) {
     }
 
     // SEC-052: Verificación anti-bot Turnstile cuando TURNSTILE_SECRET_KEY está configurada
-    const turnstileOk = await verifyTurnstileToken(body.turnstileToken || body['cf-turnstile-response'], clientIp);
+    // M02-024: Eximir Turnstile cuando un usuario ya autenticado y verificado activa recordatorio de racha en 1 clic
+    let skipTurnstileForVerifiedStreak = false;
+    if (source === 'streak_reminder') {
+      const { getCurrentUser } = await import('@/lib/userAuth');
+      const authUser = await getCurrentUser().catch(() => null);
+      if (authUser && authUser.emailVerified && authUser.email.trim().toLowerCase() === email) {
+        skipTurnstileForVerifiedStreak = true;
+      }
+    }
+    const turnstileOk = skipTurnstileForVerifiedStreak
+      ? true
+      : await verifyTurnstileToken(body.turnstileToken || body['cf-turnstile-response'], clientIp);
     if (!turnstileOk) {
       return NextResponse.json(
         { success: false, error: 'Verificación anti-bot inválida o ausente.' },
@@ -100,8 +112,21 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      // Guardar con frecuencia puntual para recordatorios de guardado o racha
-      const frequency = source.includes('reminder') ? 'once' : 'weekly';
+      // M02-009: Persistir recordatorios de racha en su tabla dedicada sin contaminar subscribers.frequency
+      if (source === 'streak_reminder') {
+        try {
+          await client.query(
+            `INSERT IGNORE INTO streak_reminders (email, date_sent, sent_at) VALUES ($1, CURDATE(), NOW())`,
+            [email]
+          );
+        } catch {}
+        return NextResponse.json({
+          success: true,
+          message: 'Recordatorio de racha activado correctamente.',
+        });
+      }
+
+      const frequency = 'weekly';
       const techKeywords = 'todas';
 
       // RGPD Art. 7.1: Trazabilidad del consentimiento y Double Opt-In con token expirado (48h)
@@ -110,84 +135,110 @@ export async function POST(request: NextRequest) {
       const optInToken = requireDoubleOptIn ? createDoubleOptInToken(email) : null;
       const initialActive = !requireDoubleOptIn;
       const initialStatus = requireDoubleOptIn ? 'pending_confirmation' : 'active';
+      const referredBy = resolveReferrerEmailFromCookie(request.cookies.get('referrer_email')?.value, email);
 
-      if (existingSub) {
-        try {
-          await client.query(
-            `UPDATE subscribers
-             SET tech_keywords = COALESCE(NULLIF(tech_keywords, ''), $2),
-                 frequency = COALESCE(NULLIF(frequency, ''), $3),
-                 source = $4,
-                 is_active = $5,
-                 status = $6,
-                 unsubscribed_at = NULL,
-                 consent_timestamp = NOW(),
-                 consent_ip_hash = $7,
-                 consent_policy_version = $8,
-                 marketing_accepted = COALESCE(marketing_accepted, FALSE) OR $9,
-                 consent_alerts_at = NOW(),
-                 consent_marketing_at = CASE WHEN $9 THEN NOW() ELSE consent_marketing_at END
-             WHERE id = $1`,
-            [existingSub.id, techKeywords, frequency, source, initialActive, initialStatus, consentIpHash, consentPolicyVersion, marketingAccepted]
-          );
-        } catch (updErr: any) {
-          const msg = (updErr?.message || '').toLowerCase();
-          if (msg.includes('unknown column') || msg.includes('er_bad_field_error')) {
-            await client.query(
-              `UPDATE subscribers SET is_active = $2, status = $3 WHERE id = $1`,
-              [existingSub.id, initialActive, initialStatus]
-            );
-          } else {
-            throw updErr;
-          }
-        }
-      } else {
-        try {
-          await client.query(
-            `INSERT INTO subscribers (email, tech_keywords, location_pref, frequency, source, is_active, status, created_at, consent_timestamp, consent_ip_hash, consent_policy_version, marketing_accepted, consent_alerts_at, consent_marketing_at)
-             VALUES ($1, $2, 'Remoto/España', $3, $4, $5, $6, NOW(), NOW(), $7, $8, $9, NOW(), ${marketingAccepted ? 'NOW()' : 'NULL'})`,
-            [email, techKeywords, frequency, source, initialActive, initialStatus, consentIpHash, consentPolicyVersion, marketingAccepted]
-          );
-        } catch (insertErr: any) {
-          const msg = (insertErr?.message || '').toLowerCase();
-          if (msg.includes('unknown column') || msg.includes('er_bad_field_error')) {
-            await client.query(
-              `INSERT INTO subscribers (email, tech_keywords, location_pref, frequency, created_at)
-               VALUES ($1, $2, 'Remoto/España', $3, NOW())`,
-              [email, techKeywords, frequency]
-            );
-          } else {
-            throw insertErr;
-          }
-        }
-      }
-
+      // M02-008: Envolver escritura + auditoría en transacción para no dejar filas huérfanas si falla DOI
+      await client.query('START TRANSACTION');
       try {
-        await client.query(
-          "INSERT INTO consent_audit_log (email_hash, action, policy_version, marketing_accepted, ip_hash, created_at) VALUES ($1, $2, $3, $4, $5, NOW())",
-          [emailHash, requireDoubleOptIn ? 'subscribe_pending_doi' : 'subscribe_active', consentPolicyVersion, marketingAccepted, consentIpHash]
-        );
-      } catch {}
-
-      if (requireDoubleOptIn && optInToken) {
-        const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
-        const confirmUrl = `${baseUrl}/api/subscribe/confirm?email=${encodeURIComponent(email)}&token=${encodeURIComponent(optInToken)}`;
-        const mailRes = await sendTransactionalEmail({
-          to: email,
-          from: process.env.EMAIL_FROM || 'Portal Trabajo IT <no-reply@portalempleoit.com>',
-          subject: 'Confirma tu suscripción a Portal Trabajo IT',
-          context: 'api_subscribe_doi',
-          html: `<p>Hola, pulsa en el siguiente enlace para confirmar tu correo y activar tus alertas: <a href="${confirmUrl}">Confirmar suscripción</a></p>`,
-        });
-        if (!mailRes.sent) {
-          return NextResponse.json(
-            {
-              success: false,
-              error: 'No se pudo enviar el correo de confirmación en este momento. Inténtalo de nuevo más tarde.',
-            },
-            { status: 503 }
-          );
+        if (existingSub) {
+          try {
+            await client.query(
+              `UPDATE subscribers
+               SET tech_keywords = COALESCE(NULLIF(tech_keywords, ''), $2),
+                   frequency = COALESCE(NULLIF(frequency, ''), $3),
+                   source = $4,
+                   is_active = $5,
+                   status = $6,
+                   unsubscribed_at = NULL,
+                   consent_timestamp = NOW(),
+                   consent_ip_hash = $7,
+                   consent_policy_version = $8,
+                   marketing_accepted = COALESCE(marketing_accepted, FALSE) OR $9,
+                   referred_by = COALESCE(referred_by, $10),
+                   consent_alerts_at = NOW(),
+                   consent_marketing_at = CASE WHEN $9 THEN NOW() ELSE consent_marketing_at END
+               WHERE id = $1`,
+              [existingSub.id, techKeywords, frequency, source, initialActive, initialStatus, consentIpHash, consentPolicyVersion, marketingAccepted, referredBy]
+            );
+          } catch (updErr: any) {
+            const msg = (updErr?.message || '').toLowerCase();
+            if (msg.includes('unknown column') || msg.includes('er_bad_field_error')) {
+              await client.query(
+                `UPDATE subscribers SET is_active = $2, status = $3 WHERE id = $1`,
+                [existingSub.id, initialActive, initialStatus]
+              );
+            } else {
+              throw updErr;
+            }
+          }
+        } else {
+          try {
+            await client.query(
+              `INSERT INTO subscribers (email, tech_keywords, location_pref, frequency, source, is_active, status, referred_by, created_at, consent_timestamp, consent_ip_hash, consent_policy_version, marketing_accepted, consent_alerts_at, consent_marketing_at)
+               VALUES ($1, $2, 'Remoto/España', $3, $4, $5, $6, $7, NOW(), NOW(), $8, $9, $10, NOW(), ${marketingAccepted ? 'NOW()' : 'NULL'})`,
+              [email, techKeywords, frequency, source, initialActive, initialStatus, referredBy, consentIpHash, consentPolicyVersion, marketingAccepted]
+            );
+          } catch (insertErr: any) {
+            const msg = (insertErr?.message || '').toLowerCase();
+            if (msg.includes('unknown column') || msg.includes('er_bad_field_error')) {
+              await client.query(
+                `INSERT INTO subscribers (email, tech_keywords, location_pref, frequency, created_at)
+                 VALUES ($1, $2, 'Remoto/España', $3, NOW())`,
+                [email, techKeywords, frequency]
+              );
+            } else {
+              throw insertErr;
+            }
+          }
         }
+
+        if (initialActive && referredBy) {
+          try {
+            const countRes = await client.query(
+              'SELECT COUNT(*) AS total FROM subscribers WHERE referred_by = $1 AND is_active = TRUE',
+              [referredBy]
+            );
+            const total = Number(countRes.rows?.[0]?.total || 0);
+            await client.query(
+              'UPDATE subscribers SET referrals_count = $1, is_premium = CASE WHEN $1 >= 3 THEN TRUE ELSE is_premium END WHERE email = $2',
+              [total, referredBy]
+            );
+          } catch {}
+        }
+
+        try {
+          await client.query(
+            "INSERT INTO consent_audit_log (email_hash, action, policy_version, marketing_accepted, ip_hash, created_at) VALUES ($1, $2, $3, $4, $5, NOW())",
+            [emailHash, requireDoubleOptIn ? 'subscribe_pending_doi' : 'subscribe_active', consentPolicyVersion, marketingAccepted, consentIpHash]
+          );
+        } catch {}
+
+        if (requireDoubleOptIn && optInToken) {
+          const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
+          const confirmUrl = `${baseUrl}/api/subscribe/confirm?email=${encodeURIComponent(email)}&token=${encodeURIComponent(optInToken)}`;
+          const mailRes = await sendTransactionalEmail({
+            to: email,
+            from: process.env.EMAIL_FROM || 'Portal Trabajo IT <no-reply@portalempleoit.com>',
+            subject: 'Confirma tu suscripción a Portal Trabajo IT',
+            context: 'api_subscribe_doi',
+            html: `<p>Hola, pulsa en el siguiente enlace para confirmar tu correo y activar tus alertas: <a href="${confirmUrl}">Confirmar suscripción</a></p>`,
+          });
+          if (!mailRes.sent) {
+            await client.query('ROLLBACK').catch(() => {});
+            return NextResponse.json(
+              {
+                success: false,
+                error: 'No se pudo enviar el correo de confirmación en este momento. Inténtalo de nuevo más tarde.',
+              },
+              { status: 503 }
+            );
+          }
+        }
+
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw txErr;
       }
 
       return NextResponse.json({

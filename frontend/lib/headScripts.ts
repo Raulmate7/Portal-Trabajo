@@ -13,7 +13,14 @@ export const CONSENT_MODE_INIT_SCRIPT = `
     var saved = localStorage.getItem('cookies_consent');
     if (saved) {
       var parsed = JSON.parse(saved);
-      if (parsed && typeof parsed === 'object') {
+      var maxAgeMs = 365 * 24 * 60 * 60 * 1000;
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        typeof parsed.updatedAt === 'number' &&
+        parsed.updatedAt > 0 &&
+        Date.now() - parsed.updatedAt <= maxAgeMs
+      ) {
         if (parsed.analytics === true) defaultConsent.analytics_storage = 'granted';
         if (parsed.advertising === true) {
           defaultConsent.ad_storage = 'granted';
@@ -32,12 +39,20 @@ export const THEME_INITIALIZER_SCRIPT = `
     var savedTheme = null;
     try { savedTheme = localStorage.getItem('theme'); } catch(e) {}
     var mq = window.matchMedia('(prefers-color-scheme: dark)');
+    function updateThemeMeta(isDark) {
+      var color = isDark ? '#0a0d14' : '#ffffff';
+      var metas = document.querySelectorAll('meta[name="theme-color"]');
+      for (var i = 0; i < metas.length; i++) {
+        metas[i].setAttribute('content', color);
+      }
+    }
     function applyTheme(isDark) {
       if (isDark) {
         document.documentElement.classList.add('dark');
       } else {
         document.documentElement.classList.remove('dark');
       }
+      updateThemeMeta(isDark);
     }
     if (savedTheme === 'dark') {
       applyTheme(true);

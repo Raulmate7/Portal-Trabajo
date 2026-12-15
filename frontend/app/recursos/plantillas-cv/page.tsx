@@ -25,11 +25,13 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     ? 'Download free professional developer resume templates designed specifically to pass automatic recruiter ATS scanners.'
     : 'Descarga gratis plantillas profesionales de currículum para programadores e ingenieros de software, diseñadas para pasar filtros ATS.';
 
+  const canonicalUrl = `${BASE_URL}/recursos/plantillas-cv${isEnglish ? '?lang=en' : ''}`;
+
   return {
     title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     alternates: {
-      canonical: `${BASE_URL}/recursos/plantillas-cv`,
+      canonical: canonicalUrl,
       languages: {
         'es-ES': `${BASE_URL}/recursos/plantillas-cv`,
         'en': `${BASE_URL}/recursos/plantillas-cv?lang=en`,
@@ -97,7 +99,7 @@ export default async function PlantillasCvPage({ searchParams }: Props) {
       <div className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] py-12 px-4">
         <div className="wrap">
           <span className="inline-flex items-center px-3 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] font-medium text-[var(--accent-primary)] uppercase tracking-[0.04em] mb-4">
-            Formato Profesional Aprobado por Recruiters
+            {isEnglish ? 'Recruiter-Approved ATS Format' : 'Formato Profesional Aprobado por Recruiters'}
           </span>
           <h1 className="text-3xl md:text-4xl font-medium mb-3 tracking-[-0.025em] leading-tight text-[var(--text-primary)]">
             {isEnglish ? 'ATS-Optimized Resume Templates' : 'Plantillas de CV para Programadores'}
@@ -112,9 +114,9 @@ export default async function PlantillasCvPage({ searchParams }: Props) {
 
       <div className="wrap pt-6">
         <Breadcrumbs items={[
-          { label: 'Inicio', href: '/' },
-          { label: 'Recursos', href: '/recursos' },
-          { label: 'Plantillas de CV' }
+          { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
+          { label: isEnglish ? 'Resources' : 'Recursos', href: '/recursos' },
+          { label: isEnglish ? 'Resume Templates' : 'Plantillas de CV' }
         ]} />
       </div>
 
@@ -128,21 +130,47 @@ export default async function PlantillasCvPage({ searchParams }: Props) {
           {/* Guía ATS */}
           <div className="ledger-card p-6 md:p-8 space-y-4">
             <h2 className="text-xl font-medium text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">
-              ¿Qué es un CV compatible con ATS y por qué lo necesitas?
+              {isEnglish ? 'What is an ATS-Friendly Resume and Why Do You Need One?' : '¿Qué es un CV compatible con ATS y por qué lo necesitas?'}
             </h2>
             <div className="text-[var(--text-secondary)] text-[16px] leading-[1.7] space-y-3">
               <p>
-                Los **ATS (Applicant Tracking Systems)** son sistemas informáticos que los reclutadores de las grandes empresas tecnológicas en España (y startups de rápido crecimiento) utilizan para automatizar y filtrar las candidaturas de empleo.
+                {isEnglish
+                  ? 'Applicant Tracking Systems (ATS) are automated screening tools used by tech recruiters and fast-growing startups to parse and rank incoming resumes.'
+                  : 'Los ATS (Applicant Tracking Systems) son sistemas informáticos que los reclutadores de las grandes empresas tecnológicas en España (y startups de rápido crecimiento) utilizan para automatizar y filtrar las candidaturas de empleo.'}
               </p>
               <p>
-                Casi el **70% de los CVs en formato PDF son descartados de forma automática** por robots de cribado antes de que un ser humano llegue a leerlos, debido a layouts complejos con múltiples columnas, tablas, barras de progreso de habilidades gráficas o formatos de archivo ilegibles para el parser del sistema.
+                {isEnglish
+                  ? 'Multi-column layouts, tables, decorative graphics, and percentage skill bars frequently break automated text extraction before a human engineer reviews your application.'
+                  : 'Casi el 70% de los CVs en formato PDF son descartados de forma automática por robots de cribado antes de que un ser humano llegue a leerlos, debido a layouts complejos con múltiples columnas, tablas, barras de progreso de habilidades gráficas o formatos de archivo ilegibles para el parser del sistema.'}
               </p>
-              <h3 className="font-mono text-[13px] font-medium text-[var(--text-primary)] pt-2 uppercase tracking-[0.04em]">Claves para un currículum técnico perfecto:</h3>
+              <h3 className="font-mono text-[13px] font-medium text-[var(--text-primary)] pt-2 uppercase tracking-[0.04em]">
+                {isEnglish ? 'Key principles for a clean technical CV:' : 'Claves para un currículum técnico perfecto:'}
+              </h3>
               <ul className="list-disc pl-5 space-y-1.5">
-                <li><strong>Layout de una sola columna:</strong> Los parsers leen de arriba a abajo y de izquierda a derecha. Las columnas cruzadas rompen la lógica de lectura.</li>
-                <li><strong>Texto plano legible:</strong> Evita cajas de texto y gráficos. Usa tipografía estándar (Arial, Calibri o Inter).</li>
-                <li><strong>Palabras clave contextuales:</strong> Integra los nombres de las tecnologías tal cual aparecen en la descripción de la oferta.</li>
-                <li><strong>Sin barras de nivel de habilidad:</strong> Indicar "React: 80%" no aporta valor estadístico al robot y puede confundir al parser. Describe tus años de experiencia práctica.</li>
+                <li id="step1">
+                  <strong>{isEnglish ? 'Single-column layout:' : 'Layout de una sola columna:'}</strong>{' '}
+                  {isEnglish
+                    ? 'ATS parsers read cleanly top-to-bottom without mixing sidebar fields.'
+                    : 'Los parsers leen de arriba a abajo y de izquierda a derecha. Las columnas cruzadas rompen la lógica de lectura.'}
+                </li>
+                <li id="step2">
+                  <strong>{isEnglish ? 'Standard readable text:' : 'Texto plano legible:'}</strong>{' '}
+                  {isEnglish
+                    ? 'Avoid nested text boxes or tables. Stick to clean system fonts such as Inter, Arial, or Calibri.'
+                    : 'Evita cajas de texto y gráficos. Usa tipografía estándar (Arial, Calibri o Inter).'}
+                </li>
+                <li id="step3">
+                  <strong>{isEnglish ? 'Contextual stack keywords:' : 'Palabras clave contextuales:'}</strong>{' '}
+                  {isEnglish
+                    ? 'Include exact technology names matching the job description.'
+                    : 'Integra los nombres de las tecnologías tal cual aparecen en la descripción de la oferta.'}
+                </li>
+                <li id="step4">
+                  <strong>{isEnglish ? 'No percentage skill bars:' : 'Sin barras de nivel de habilidad:'}</strong>{' '}
+                  {isEnglish
+                    ? 'Avoid visual gauges like "React: 80%". State measurable impact and hands-on years instead.'
+                    : 'No uses porcentajes gráficos para puntuar tus stacks (ej. React: 80%). Especifica tus años de experiencia práctica.'}
+                </li>
               </ul>
             </div>
           </div>
@@ -150,20 +178,24 @@ export default async function PlantillasCvPage({ searchParams }: Props) {
           {/* Listado de Plantillas descargables */}
           <div className="space-y-6">
             <h2 className="text-xl font-medium text-[var(--text-primary)]">
-              Plantillas Gratuitas para Descargar
+              {isEnglish ? 'Free Downloadable Templates' : 'Plantillas Gratuitas para Descargar'}
             </h2>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {[
                 {
-                  title: 'Plantilla de CV Minimalista ATS',
-                  desc: 'El diseño limpio definitivo de una sola columna recomendado por Google y Amazon. Ideal para desarrolladores de cualquier nivel.',
+                  title: isEnglish ? 'Minimalist ATS Developer CV' : 'Plantilla de CV Minimalista ATS',
+                  desc: isEnglish
+                    ? 'Clean single-column format suited for Backend, Frontend, and Fullstack roles.'
+                    : 'El diseño limpio definitivo de una sola columna recomendado por Google y Amazon. Ideal para desarrolladores de cualquier nivel.',
                   format: 'PDF / Word (.docx)',
                   href: '/descargas/plantilla_cv_minimalista_it.docx',
                 },
                 {
-                  title: 'Plantilla para Ingenieros de Datos / Cloud',
-                  desc: 'Estructurada para dar visibilidad clara a las certificaciones cloud, arquitecturas complejas y herramientas de datos.',
+                  title: isEnglish ? 'Cloud & Data Engineering CV' : 'Plantilla para Ingenieros de Datos / Cloud',
+                  desc: isEnglish
+                    ? 'Structured layout highlighting cloud certifications, distributed architecture, and data stacks.'
+                    : 'Estructurada para dar visibilidad clara a las certificaciones cloud, arquitecturas complejas y herramientas de datos.',
                   format: 'PDF / Word (.docx)',
                   href: '/descargas/plantilla_cv_cloud_data.docx',
                 }
@@ -182,7 +214,7 @@ export default async function PlantillasCvPage({ searchParams }: Props) {
                       download 
                       className="btn-primary w-full min-h-[44px] flex items-center justify-center px-4 text-[14px] font-medium cursor-pointer"
                     >
-                      Descargar Plantilla Gratis
+                      {isEnglish ? 'Download Free Template' : 'Descargar Plantilla Gratis'}
                     </a>
                   </div>
                 </div>
@@ -198,13 +230,19 @@ export default async function PlantillasCvPage({ searchParams }: Props) {
         <div className="lg:col-span-1 space-y-6">
           
           <div className="ledger-card border-l-2 border-l-[var(--accent-primary)] p-6 space-y-3">
-            <h3 className="font-medium text-[var(--text-primary)] text-[15px]">¿Quieres recibir ofertas adaptadas a tu perfil?</h3>
-            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">Únete a nuestra newsletter semanal y recibe vacantes de empleo con salarios visibles acordes a tu currículum.</p>
+            <h3 className="font-medium text-[var(--text-primary)] text-[15px]">
+              {isEnglish ? 'Want tailored tech job alerts?' : '¿Quieres recibir ofertas adaptadas a tu perfil?'}
+            </h3>
+            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
+              {isEnglish
+                ? 'Join our weekly newsletter for curated roles with transparent salary bands.'
+                : 'Únete a nuestra newsletter semanal y recibe vacantes de empleo con salarios visibles acordes a tu currículum.'}
+            </p>
             <Link 
               href="/newsletter"
               className="btn-primary flex items-center justify-center w-full min-h-[44px] px-4 text-[14px] font-medium"
             >
-              Suscribirme al Boletín →
+              {isEnglish ? 'Subscribe to Newsletter →' : 'Suscribirme al Boletín →'}
             </Link>
           </div>
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 from typing import Literal, Optional
@@ -15,7 +14,7 @@ from pydantic import BaseModel, Field, model_validator
 
 import build_seo_metrics
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
-from agents.db import build_agent_database_url
+from agents.db import build_agent_database_url, enqueue_agent_trigger
 from agents.llm_router import (
     PROFILE_FAST_STRUCTURED,
     FreeLLMRouter,
@@ -59,6 +58,19 @@ class EnrichBatchResponse(BaseModel):
     jobs: list[EnrichedJobItem] = Field(default_factory=list)
 
 
+_EN_TITLE_RE = re.compile(
+    r"\b(engineer|developer|software|manager|architect|senior|remote|"
+    r"analyst|scientist|specialist|lead|staff|principal|frontend|backend|"
+    r"full[\s-]?stack|security|support|consultant|designer|hiring|looking\s+for|work\s+from)\b",
+    re.I,
+)
+_EN_DESC_STOPWORDS_RE = re.compile(
+    r"\b(the|and|with|for|we\s+are|looking\s+for|you\s+will|requirements|responsibilities)\b",
+    re.I,
+)
+_ES_DESC_STOPWORDS_RE = re.compile(r"\b(para|con|requisitos|empresa|buscamos|experiencia)\b", re.I)
+
+
 def _needs_llm_refinement(
     skills: list[str],
     work_mode: Optional[str],
@@ -66,6 +78,8 @@ def _needs_llm_refinement(
     normalized_city: Optional[str],
     title_es: Optional[str],
     title: str,
+    snippet: str = "",
+    desc_es: Optional[str] = None,
 ) -> bool:
     if not skills:
         return True
@@ -75,8 +89,13 @@ def _needs_llm_refinement(
         return True
     if not normalized_city and work_mode != "remote":
         return True
-    if not title_es and re.search(r"\b(engineer|developer|software|manager|architect|senior|remote)\b", title or "", re.I):
+    if not title_es and _EN_TITLE_RE.search(title or ""):
         return True
+    if not desc_es and snippet:
+        en_hits = len(_EN_DESC_STOPWORDS_RE.findall(snippet))
+        es_hits = len(_ES_DESC_STOPWORDS_RE.findall(snippet))
+        if en_hits >= 2 and es_hits == 0:
+            return True
     return False
 
 
@@ -194,7 +213,16 @@ class EnricherAgent(BaseAgentRunner):
             }
             pre_items[jid] = entry
 
-            if _needs_llm_refinement(det_skills, det_mode, det_seniority, det_city, raw_title_es, title or "") or (not raw_desc_es and raw_title_es):
+            if _needs_llm_refinement(
+                det_skills,
+                det_mode,
+                det_seniority,
+                det_city,
+                raw_title_es,
+                title or "",
+                snippet=snippet or "",
+                desc_es=raw_desc_es,
+            ) or (not raw_desc_es and raw_title_es):
                 needs_llm.append(entry)
 
         # Paso 2 (LLM rápido en lotes de hasta 5 ofertas)
@@ -224,6 +252,7 @@ class EnricherAgent(BaseAgentRunner):
                 )
                 blocks.append(wrap_untrusted_input(f"job_{idx}", payload_txt, max_chars=1200))
 
+            context.touch_lock()
             prompt = (
                 "Analiza estas ofertas IT y completa SOLO los campos deducibles (skills técnicas clave, "
                 "work_mode ['remote'|'hybrid'|'onsite'], seniority_level ['junior'|'mid'|'senior'|'lead'], "
@@ -247,13 +276,11 @@ class EnricherAgent(BaseAgentRunner):
             total_tok_in += meta.tokens_in
             total_tok_out += meta.tokens_out
 
-            for chunk_item in chunk:
-                llm_completed_ids.add(str(chunk_item["id"]))
-
             for llm_item in parsed.jobs:
                 target = pre_items.get(llm_item.id)
                 if not target:
                     continue
+                llm_completed_ids.add(str(llm_item.id))
                 if llm_item.skills and not target["skills"]:
                     target["skills"] = [bleach.clean(s, tags=[], strip=True).lower()[:40] for s in llm_item.skills if s][:10]
                 if llm_item.work_mode in ALLOWED_WORK_MODES:
@@ -289,6 +316,12 @@ class EnricherAgent(BaseAgentRunner):
                 version_to_store = ENRICHMENT_VERSION if resolved else 0
                 if not resolved:
                     pending_llm_retry += 1
+                s_min_val = item["salary_min"]
+                s_max_val = item["salary_max"]
+                s_curr_val = str(item.get("salary_currency") or "EUR").upper().strip()
+                fx_rate = 0.92 if s_curr_val == "USD" else (1.17 if s_curr_val == "GBP" else 1.0)
+                s_min_eur = round(s_min_val * fx_rate) if isinstance(s_min_val, (int, float)) and 0 < s_min_val <= 300000 else None
+                s_max_eur = round(s_max_val * fx_rate) if isinstance(s_max_val, (int, float)) and 0 < s_max_val <= 300000 else None
                 cur.execute(
                     """
                     UPDATE jobs
@@ -302,6 +335,8 @@ class EnricherAgent(BaseAgentRunner):
                         salary_min = COALESCE(salary_min, %s),
                         salary_max = COALESCE(salary_max, %s),
                         salary_currency = COALESCE(NULLIF(%s, ''), salary_currency),
+                        salary_min_eur = COALESCE(salary_min_eur, %s),
+                        salary_max_eur = COALESCE(salary_max_eur, %s),
                         enriched_at = IF(%s >= 1, NOW(), enriched_at),
                         enrichment_version = %s
                     WHERE id = %s
@@ -317,6 +352,8 @@ class EnricherAgent(BaseAgentRunner):
                         item["salary_min"],
                         item["salary_max"],
                         item.get("salary_currency"),
+                        s_min_eur,
+                        s_max_eur,
                         version_to_store,
                         version_to_store,
                         item["id"],
@@ -339,11 +376,12 @@ class EnricherAgent(BaseAgentRunner):
                 )
 
         seo_metrics_updated = False
-        try:
-            build_seo_metrics.build_metrics()
-            seo_metrics_updated = True
-        except Exception:
-            seo_metrics_updated = False
+        if updated > 0:
+            try:
+                build_seo_metrics.build_metrics()
+                seo_metrics_updated = True
+            except Exception:
+                seo_metrics_updated = False
 
         revalidated = False
         if updated > 0:
@@ -352,17 +390,32 @@ class EnricherAgent(BaseAgentRunner):
         messenger_triggered = False
         if context.trigger_type == "event" and updated > 0:
             try:
-                py_bin = str(BACKEND_DIR / "venv" / "bin" / "python3")
-                if not os.path.exists(py_bin):
-                    py_bin = sys.executable
-                subprocess.Popen(
-                    ["nice", "-n", "10", py_bin, "-m", "agents.cli", "--run", "messenger", "--trigger", "event"],
-                    cwd=str(BACKEND_DIR),
-                    start_new_session=True,
-                )
+                enqueue_agent_trigger(conn, "messenger", self.agent_key, reason="enriched_jobs")
                 messenger_triggered = True
             except Exception:
                 messenger_triggered = False
+
+        queue_drain_enqueued = False
+        if context.trigger_type != "autofix_dryrun":
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT COUNT(*)
+                        FROM jobs
+                        WHERE is_active = 1
+                          AND (enriched_at IS NULL OR enrichment_version < %s)
+                        """,
+                        (ENRICHMENT_VERSION,),
+                    )
+                    rem_row = cur.fetchone()
+                    remaining = int(rem_row[0] or 0) if rem_row else 0
+                if remaining > 0 and updated > 0:
+                    queue_drain_enqueued = enqueue_agent_trigger(
+                        conn, "enricher", self.agent_key, reason="queue_drain"
+                    )
+            except Exception:
+                queue_drain_enqueued = False
 
         return AgentRunResult(
             status="success",
@@ -373,6 +426,7 @@ class EnricherAgent(BaseAgentRunner):
                 "enriched_jobs": updated,
                 "llm_candidates": len(needs_llm),
                 "llm_batches": llm_batches,
+                "queue_drain_enqueued": queue_drain_enqueued,
                 "pending_llm_retry": pending_llm_retry,
                 "tokens_in": total_tok_in,
                 "tokens_out": total_tok_out,

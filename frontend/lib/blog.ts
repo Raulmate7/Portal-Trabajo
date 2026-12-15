@@ -1,5 +1,8 @@
 import pool from './db';
 import { cache } from 'react';
+import { unstable_cache } from 'next/cache';
+import { PSEO_ROLES } from './pseoMatrix';
+import { ACTIVE_MODERATED_JOB_SQL } from './jobFiltersSql';
 
 export interface BlogPost {
   slug: string;
@@ -10,6 +13,7 @@ export interface BlogPost {
   author: string;
   updatedAt?: string;
   isEvergreen?: boolean;
+  postType?: 'guide' | 'news';
 }
 
 const STATIC_BLOG_POSTS: BlogPost[] = [
@@ -2901,11 +2905,17 @@ export const getBlogPosts = cache(async (): Promise<BlogPost[]> => {
 
   try {
     const res = await pool.query(
-      "SELECT slug, title, excerpt, content, date, author, updated_at as updatedAt, is_evergreen as isEvergreen FROM blog_posts ORDER BY date DESC"
+      "SELECT slug, title, excerpt, content, date, author, updated_at as updatedAt, is_evergreen as isEvergreen, post_type as postType FROM blog_posts ORDER BY date DESC"
+    ).catch(() =>
+      pool.query(
+        "SELECT slug, title, excerpt, content, date, author, updated_at as updatedAt, is_evergreen as isEvergreen FROM blog_posts ORDER BY date DESC"
+      )
     );
     if (res.rows && res.rows.length > 0) {
       for (const post of res.rows) {
         const isEvergreen = post.isEvergreen === 1 || post.isEvergreen === true || post.isEvergreen === '1';
+        const postType: 'guide' | 'news' =
+          post.postType === 'news' || String(post.slug || '').startsWith('tendencias-') ? 'news' : 'guide';
         mergedMap.set(post.slug, {
           slug: post.slug,
           title: isEvergreen ? post.title.replace(/2026/g, currentYear) : post.title,
@@ -2915,6 +2925,7 @@ export const getBlogPosts = cache(async (): Promise<BlogPost[]> => {
           author: post.author,
           updatedAt: post.updatedAt || undefined,
           isEvergreen,
+          postType,
         });
       }
     }
@@ -2946,31 +2957,168 @@ export async function getPostBySlug(slug: string): Promise<BlogPost | null> {
  * la BD con LIMIT N (evitando cargar el array estático de 300+ KB en memoria)
  * y solo cae al fallback estático si la BD falla.
  */
-export async function getLatestBlogPosts(limit: number = 3): Promise<Pick<BlogPost, 'slug' | 'title' | 'excerpt' | 'date' | 'author'>[]> {
-  const currentYear = new Date().getFullYear().toString();
-  try {
-    const res = await pool.query(
-      `SELECT slug, title, excerpt, date, author FROM blog_posts ORDER BY date DESC LIMIT $1`,
-      [limit]
-    );
-    if (res.rows && res.rows.length > 0) {
-      return res.rows.map((post: any) => ({
-        slug: post.slug,
-        title: post.title.replace(/2026/g, currentYear),
-        excerpt: post.excerpt.replace(/2026/g, currentYear),
-        date: post.date,
-        author: post.author,
-      }));
+const getCachedLatestBlogPosts = unstable_cache(
+  async (
+    limit: number,
+    excludeNews: boolean = true
+  ): Promise<Pick<BlogPost, 'slug' | 'title' | 'excerpt' | 'date' | 'author'>[]> => {
+    const currentYear = new Date().getFullYear().toString();
+    try {
+      const newsClause = excludeNews ? " AND bp.slug NOT LIKE 'tendencias-%'" : '';
+      const res = await pool.query(
+        `SELECT bp.slug, bp.title, bp.excerpt, bp.date, bp.author, bp.is_evergreen AS isEvergreen
+         FROM blog_posts bp
+         LEFT JOIN blog_tombstones bt ON bt.slug COLLATE utf8mb4_unicode_ci = bp.slug COLLATE utf8mb4_unicode_ci
+         WHERE bt.slug IS NULL${newsClause}
+         ORDER BY bp.date DESC
+         LIMIT $1`,
+        [limit]
+      );
+      if (res.rows && res.rows.length > 0) {
+        return res.rows.map((post: any) => {
+          const isEvergreen = post.isEvergreen === 1 || post.isEvergreen === true || post.isEvergreen === '1';
+          return {
+            slug: post.slug,
+            title: isEvergreen ? post.title.replace(/2026/g, currentYear) : post.title,
+            excerpt: isEvergreen ? post.excerpt.replace(/2026/g, currentYear) : post.excerpt,
+            date: post.date,
+            author: post.author,
+          };
+        });
+      }
+    } catch (error) {
+      console.error("Error fetching latest blog posts from DB, using static fallback:", error);
     }
-  } catch (error) {
-    console.error("Error fetching latest blog posts from DB, using static fallback:", error);
+    // Fallback: devolver los N primeros del array estático (sin cargar contenido completo)
+    return BLOG_POSTS
+      .filter((p) => (!excludeNews || !p.slug.startsWith('tendencias-')))
+      .slice(0, limit)
+      .map((p) => ({
+        slug: p.slug,
+        title: p.title,
+        excerpt: p.excerpt,
+        date: p.date,
+        author: p.author,
+      }));
+  },
+  ['latest-blog-posts'],
+  { revalidate: 600, tags: ['blog'] }
+);
+
+export async function getLatestBlogPosts(
+  limit: number = 3,
+  options?: { excludeNews?: boolean }
+): Promise<Pick<BlogPost, 'slug' | 'title' | 'excerpt' | 'date' | 'author'>[]> {
+  return getCachedLatestBlogPosts(limit, options?.excludeNews ?? true);
+}
+
+/**
+ * M06-039: Extrae pares Pregunta/Respuesta limpios (sin residuos Markdown) para FAQPage.
+ */
+export function extractFaqsFromContent(content: string): { question: string; answer: string }[] {
+  const faqs: { question: string; answer: string }[] = [];
+  const regex = /#{2,3}\s+([^\n]*\?)\s*\n+([\s\S]*?)(?=\n#{1,3}\s+|$)/g;
+  let match;
+  while ((match = regex.exec(content)) !== null) {
+    const question = match[1].replace(/\*\*/g, '').replace(/`/g, '').trim();
+    const rawAnswer = match[2]
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/\*\*/g, '')
+      .replace(/`/g, '')
+      .replace(/^[•\-*]\s+/gm, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (question && rawAnswer.length > 20) {
+      const answer = rawAnswer.length > 300 ? `${rawAnswer.slice(0, 300).trim()}...` : rawAnswer;
+      faqs.push({ question, answer });
+    }
   }
-  // Fallback: devolver los N primeros del array estático (sin cargar contenido completo)
-  return BLOG_POSTS.slice(0, limit).map(p => ({
-    slug: p.slug,
-    title: p.title,
-    excerpt: p.excerpt,
-    date: p.date,
-    author: p.author,
-  }));
+  return faqs;
+}
+
+const TECH_BOUNDARY_KEYS = new Set(['go', 'sql', 'aws', 'php', 'ia', 'qa', 'ux']);
+
+function matchesTechTerm(haystack: string, term: string, key: string): boolean {
+  const cleanTerm = term.trim().toLowerCase();
+  if (!cleanTerm) return false;
+  if (cleanTerm.length <= 3 || TECH_BOUNDARY_KEYS.has(key)) {
+    const escaped = cleanTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^a-z0-9+])${escaped}([^a-z0-9+#]|$)`, 'i').test(haystack);
+  }
+  return haystack.includes(cleanTerm);
+}
+
+/**
+ * Detecta la tecnología / rol principal de un artículo o noticia usando PSEO_ROLES (26 stacks).
+ */
+export function detectPostTechnology(slug: string, title: string = '', content: string = ''): string {
+  const slugLower = slug.toLowerCase();
+  const titleLower = title.toLowerCase();
+  const contentHead = content.substring(0, 700).toLowerCase();
+  const entries = Object.entries(PSEO_ROLES);
+
+  for (const source of [slugLower, titleLower, contentHead]) {
+    if (!source) continue;
+    for (const [key, info] of entries) {
+      if (matchesTechTerm(source, key, key)) return key;
+      for (const term of info.searchTerms) {
+        if (matchesTechTerm(source, term, key)) return key;
+      }
+    }
+  }
+
+  return 'general';
+}
+
+/**
+ * Obtiene hasta 4 ofertas activas y moderadas relacionadas con el post/noticia.
+ */
+export async function getRelatedJobsByPost(
+  slug: string,
+  title: string = '',
+  content: string = ''
+): Promise<any[]> {
+  try {
+    const techKey = detectPostTechnology(slug, title, content);
+    const roleInfo = techKey !== 'general' ? PSEO_ROLES[techKey] : undefined;
+    const searchTerms = roleInfo
+      ? Array.from(new Set([techKey, ...roleInfo.searchTerms].map((t) => t.trim().toLowerCase()).filter(Boolean))).slice(0, 4)
+      : [];
+
+    if (searchTerms.length > 0) {
+      const clauses: string[] = [];
+      const params: any[] = [];
+      for (const term of searchTerms) {
+        const like = `%${term}%`;
+        clauses.push('(LOWER(title) LIKE ? OR LOWER(COALESCE(category, \'\')) LIKE ? OR LOWER(COALESCE(skills_json, \'\')) LIKE ?)');
+        params.push(like, like, like);
+      }
+
+      const [rows]: any = await pool.query(
+        `SELECT id, title, company, location, salary, created_at
+         FROM jobs
+         WHERE ${ACTIVE_MODERATED_JOB_SQL}
+           AND (${clauses.join(' OR ')})
+         ORDER BY created_at DESC, id DESC
+         LIMIT 4`,
+        params
+      );
+      if (Array.isArray(rows) && rows.length > 0) {
+        return rows;
+      }
+    }
+
+    const [fallbackRows]: any = await pool.query(
+      `SELECT id, title, company, location, salary, created_at
+       FROM jobs
+       WHERE ${ACTIVE_MODERATED_JOB_SQL}
+       ORDER BY created_at DESC, id DESC
+       LIMIT 4`
+    );
+    return Array.isArray(fallbackRows) ? fallbackRows : [];
+  } catch (err) {
+    console.error('Error fetching related jobs by post:', err);
+    return [];
+  }
 }

@@ -6,23 +6,31 @@ import SubscribeForm from '@/components/SubscribeForm';
 import AdBanner from '@/components/AdBanner';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
 
 export const revalidate = 7200; // Cache de 2 horas (ISR)
 
-export const metadata: Metadata = {
-  title: 'Trabajo a Media Jornada y Part-time en Tecnología',
-  description: 'Explora ofertas de empleo a media jornada, part-time y horarios flexibles para programadores y técnicos de sistemas en España.',
-  alternates: {
-    canonical: '/trabajo-media-jornada-it',
-  }
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const jobs = await getPartTimeJobs();
+  return {
+    title: 'Trabajo a Media Jornada y Part-time en Tecnología',
+    description: 'Explora ofertas de empleo a media jornada, part-time y horarios flexibles para programadores y técnicos de sistemas en España.',
+    alternates: {
+      canonical: `${BASE_URL}/trabajo-media-jornada-it`,
+    },
+    robots: {
+      index: jobs.length >= 3,
+      follow: true,
+    },
+  };
+}
 
 async function getPartTimeJobs() {
   const client = await pool.connect();
   try {
     const sql = `
-      SELECT * FROM jobs 
-      WHERE is_active = TRUE 
+      SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, category, is_featured FROM jobs 
+      WHERE ${ACTIVE_MODERATED_JOB_SQL}
         AND (title ILIKE '%media jornada%' 
              OR title ILIKE '%media-jornada%' 
              OR title ILIKE '%part time%' 

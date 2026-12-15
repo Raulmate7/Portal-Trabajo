@@ -38,12 +38,20 @@ export default function PublicarOfertaPage() {
             Tu oferta aparecerá en nuestra web, canal de Telegram y newsletter.
           </p>
 
-          <a
-            href="#formulario"
-            className="btn-primary inline-flex items-center justify-center min-h-[48px] px-7 text-[15px] font-medium"
-          >
-            Publicar oferta gratis ↓
-          </a>
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href="#formulario"
+              className="btn-primary inline-flex items-center justify-center min-h-[48px] px-7 text-[15px] font-medium"
+            >
+              Publicar oferta →
+            </a>
+            <a
+              href="#planes"
+              className="btn-secondary inline-flex items-center justify-center min-h-[48px] px-6 text-[14px] font-medium"
+            >
+              Ver planes destacados ↓
+            </a>
+          </div>
         </div>
       </header>
 

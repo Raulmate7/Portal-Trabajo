@@ -21,6 +21,7 @@ from agents.seclegal.discrimination_patterns import scan_job_discrimination
 from agents.seclegal.findings import Finding
 from agents.seclegal.llm import summarize_with_free_llm
 from agents.seclegal.state import load_state, save_state
+from logic.privacy import DEFAULT_USER_AGENT
 from logic.ssrf import safe_http_get
 
 
@@ -199,7 +200,7 @@ class LegalContentAgent(SecLegalAgent):
     def _fetch_eurlex_items(self, rss_url: str) -> list[dict[str, str]]:
         resp = safe_http_get(
             rss_url,
-            headers={"User-Agent": "PortalTrabajoITBot/1.0", "Accept": "application/xml, text/xml, */*"},
+            headers={"User-Agent": DEFAULT_USER_AGENT, "Accept": "application/xml, text/xml, */*"},
             timeout=(5, 15),
             max_bytes=2 * 1024 * 1024,
         )
@@ -218,16 +219,25 @@ class LegalContentAgent(SecLegalAgent):
     def _fetch_boe_sumario_items(self) -> list[dict[str, str]]:
         items: list[dict[str, str]] = []
         today = datetime.now(MADRID_TZ).date()
+        checked_state = load_state("boe_checked_dates", default={"dates": []})
+        checked_dates: list[str] = [str(d) for d in (checked_state.get("dates") or [])]
+        checked_set = set(checked_dates)
+        newly_checked: list[str] = []
+
         for delta in range(1, 8):
             d_str = (today - timedelta(days=delta)).strftime("%Y%m%d")
+            if d_str in checked_set:
+                continue
             url = f"https://www.boe.es/datosabiertos/api/boe/sumario/{d_str}"
             try:
                 resp = safe_http_get(
                     url,
-                    headers={"User-Agent": "PortalTrabajoITBot/1.0", "Accept": "application/json"},
+                    headers={"User-Agent": DEFAULT_USER_AGENT, "Accept": "application/json"},
                     timeout=(5, 15),
                     max_bytes=4 * 1024 * 1024,
                 )
+                if resp.status_code in (200, 404):
+                    newly_checked.append(d_str)
                 if resp.status_code != 200:
                     continue
                 payload = resp.json()
@@ -260,6 +270,9 @@ class LegalContentAgent(SecLegalAgent):
                                         items.append({"source": "BOE", "title": t, "link": u, "summary": str(dept.get("nombre") or "")})
             except Exception:
                 continue
+        if newly_checked:
+            merged = list(dict.fromkeys(checked_dates + newly_checked))[-30:]
+            save_state("boe_checked_dates", {"dates": merged})
         return items
 
     def _check_regulatory_watch(self, context: AgentContext) -> tuple[list[Finding], set[str]]:
