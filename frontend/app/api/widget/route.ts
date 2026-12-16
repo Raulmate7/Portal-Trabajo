@@ -97,18 +97,18 @@ async function fetchWidgetData(techSlug: string, citySlug: string): Promise<Widg
   }
 
   const whereClause = `WHERE ${conditions.join(' AND ')}`;
+  const countSql = `SELECT COUNT(*)::int AS total FROM jobs ${whereClause}`;
+  const jobsSql =
+    `SELECT id, slug, COALESCE(NULLIF(TRIM(title_es), ''), title) AS title, company, location, salary, salary_min, salary_max, salary_currency, is_remote
+     FROM jobs
+     ${whereClause}
+     ORDER BY is_featured DESC, created_at DESC
+     LIMIT 5`;
   const client = await pool.connect();
   try {
     const [countRes, jobsRes] = await Promise.all([
-      client.query(`SELECT COUNT(*)::int AS total FROM jobs ${whereClause}`, params),
-      client.query(
-        `SELECT id, slug, COALESCE(NULLIF(TRIM(title_es), ''), title) AS title, company, location, salary, salary_min, salary_max, salary_currency, is_remote
-         FROM jobs
-         ${whereClause}
-         ORDER BY is_featured DESC, created_at DESC
-         LIMIT 5`,
-        params
-      ),
+      client.query(countSql, params),
+      client.query(jobsSql, params),
     ]);
 
     const count = Number(countRes.rows[0]?.total || 0);

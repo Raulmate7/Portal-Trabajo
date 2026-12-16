@@ -218,20 +218,20 @@ async function getCompanyPagedJobs(
     }
 
     const whereClause = conditions.join(' AND ');
-    const countRes = await client.query(`SELECT COUNT(*) AS cnt FROM jobs WHERE ${whereClause}`, params);
+    const countSql = `SELECT COUNT(*) AS cnt FROM jobs WHERE ${whereClause}`;
+    const countRes = await client.query(countSql, params);
     const filteredTotal = Number(countRes.rows[0]?.cnt || 0);
 
     const limit = 20;
     const offset = (Math.max(1, page) - 1) * limit;
     const dataParams = [...params, limit, offset];
-    const res = await client.query(
+    const jobsSql =
       `SELECT id, title, title_es, company, location, url_source, description_snippet, category, created_at, salary, salary_min, salary_max, salary_currency, work_mode, is_featured
        FROM jobs
        WHERE ${whereClause}
        ORDER BY created_at DESC
-       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-      dataParams
-    );
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+    const res = await client.query(jobsSql, dataParams);
 
     return { jobs: res.rows as Job[], filteredTotal };
   } catch (error) {

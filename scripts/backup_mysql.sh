@@ -175,11 +175,15 @@ if [ -n "${BACKUP_REMOTE_DEST:-}" ]; then
         exit 1
     fi
     RCLONE_CONF="${RCLONE_CONFIG:-/etc/proyecto_empleo/rclone.conf}"
-    rclone copy --config "$RCLONE_CONF" "$FINAL_BACKUP" "$BACKUP_REMOTE_DEST"
-    rclone copy --config "$RCLONE_CONF" "${FINAL_BACKUP}.sha256" "$BACKUP_REMOTE_DEST"
+    RCLONE_S3_FLAGS=()
+    if [[ "${BACKUP_REMOTE_DEST}" == r2:* ]]; then
+        RCLONE_S3_FLAGS+=(--s3-no-check-bucket)
+    fi
+    rclone copy --config "$RCLONE_CONF" "${RCLONE_S3_FLAGS[@]}" "$FINAL_BACKUP" "$BACKUP_REMOTE_DEST"
+    rclone copy --config "$RCLONE_CONF" "${RCLONE_S3_FLAGS[@]}" "${FINAL_BACKUP}.sha256" "$BACKUP_REMOTE_DEST"
     R2_SYNCED="true"
     FINAL_BASENAME="$(basename "$FINAL_BACKUP")"
-    if rclone check --config "$RCLONE_CONF" --size-only --one-way \
+    if rclone check --config "$RCLONE_CONF" "${RCLONE_S3_FLAGS[@]}" --size-only --one-way \
         --include "$FINAL_BASENAME" --include "${FINAL_BASENAME}.sha256" \
         "$(dirname "$FINAL_BACKUP")" "$BACKUP_REMOTE_DEST"; then
         R2_VERIFIED="true"

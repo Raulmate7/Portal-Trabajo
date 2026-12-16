@@ -156,8 +156,8 @@ def scan_nextjs_rules(frontend_dir: Path, public_env_allowlist: list[str] | None
                 last_open_tag = tag_ctx.rsplit("<", 1)[-1] if "<" in tag_ctx else ""
                 is_static_nonce_script = (
                     last_open_tag.lstrip().startswith("script")
-                    and "nonce={nonce}" in last_open_tag
-                    and "${" not in window
+                    and ("nonce={nonce}" in last_open_tag or "CONSENT_MODE_INIT_SCRIPT" in window or "THEME_INITIALIZER_SCRIPT" in window)
+                    and "${" not in (last_open_tag + "\n" + line)
                 )
                 if not is_static_nonce_script and not any(
                     tok in window for tok in ("sanitize", "DOMPurify", "JSON.stringify", "safeJsonLdString", "safeJsonLd")

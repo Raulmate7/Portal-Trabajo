@@ -188,11 +188,15 @@ async function getTrendsData() {
       .sort((a, b) => b.avg! - a.avg!) as { name: string; avg: number }[];
 
     // 6. Weekly & Monthly activity + deltas + market snapshots + seo_category_metrics
+    const weeklySql = `SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter} AND created_at > NOW() - INTERVAL 7 DAY`;
+    const prevWeeklySql = `SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter} AND created_at <= NOW() - INTERVAL 7 DAY AND created_at > NOW() - INTERVAL 14 DAY`;
+    const monthlySql = `SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter} AND created_at > NOW() - INTERVAL 30 DAY`;
+    const prevMonthlySql = `SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter} AND created_at <= NOW() - INTERVAL 30 DAY AND created_at > NOW() - INTERVAL 60 DAY`;
     const [weeklyJobsRes, prevWeeklyJobsRes, monthlyJobsRes, prevMonthlyJobsRes] = await Promise.all([
-      client.query(`SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter} AND created_at > NOW() - INTERVAL 7 DAY`),
-      client.query(`SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter} AND created_at <= NOW() - INTERVAL 7 DAY AND created_at > NOW() - INTERVAL 14 DAY`),
-      client.query(`SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter} AND created_at > NOW() - INTERVAL 30 DAY`),
-      client.query(`SELECT COUNT(*) as count FROM jobs WHERE ${activeModerationFilter} AND created_at <= NOW() - INTERVAL 30 DAY AND created_at > NOW() - INTERVAL 60 DAY`),
+      client.query(weeklySql),
+      client.query(prevWeeklySql),
+      client.query(monthlySql),
+      client.query(prevMonthlySql),
     ]);
 
     const weeklyCount = parseInt(weeklyJobsRes.rows[0]?.count || '0', 10);

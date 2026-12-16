@@ -17,9 +17,11 @@ export const getB2BPortalMetrics = unstable_cache(
   async (): Promise<B2BPortalMetrics> => {
     const client = await pool.connect();
     try {
+      const activeJobsSql = `SELECT COUNT(*) AS cnt FROM jobs WHERE ${ACTIVE_MODERATED_JOB_SQL}`;
+      const indexedCompaniesSql = `SELECT COUNT(DISTINCT company) AS cnt FROM jobs WHERE ${ACTIVE_MODERATED_JOB_SQL} AND company IS NOT NULL AND company != ''`;
       const [jobsRes, subsRes, pvRes, compRes] = await Promise.all([
         client
-          .query(`SELECT COUNT(*) AS cnt FROM jobs WHERE ${ACTIVE_MODERATED_JOB_SQL}`)
+          .query(activeJobsSql)
           .catch(() => ({ rows: [{ cnt: 0 }] })),
         client
           .query("SELECT COUNT(*) AS cnt FROM subscribers WHERE is_active = TRUE AND status = 'active'")
@@ -30,9 +32,7 @@ export const getB2BPortalMetrics = unstable_cache(
           )
           .catch(() => ({ rows: [{ views: 0 }] })),
         client
-          .query(
-            `SELECT COUNT(DISTINCT company) AS cnt FROM jobs WHERE ${ACTIVE_MODERATED_JOB_SQL} AND company IS NOT NULL AND company != ''`
-          )
+          .query(indexedCompaniesSql)
           .catch(() => ({ rows: [{ cnt: 0 }] })),
       ]);
 

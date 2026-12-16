@@ -42,6 +42,7 @@
     "typescript": "^5"
   },
   "overrides": {
-    "postcss": "^8.5.34"
+    "postcss": "^8.5.34",
+    "semver": "^7.6.3"
   }
 }

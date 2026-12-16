@@ -131,7 +131,7 @@ def fingerprint_line(line: str) -> str:
     norm = _FP_HEX_RE.sub("<HEX>", norm)
     norm = _FP_NUM_RE.sub("<N>", norm)
     norm = _FP_WS_RE.sub(" ", norm).strip().lower()
-    return hashlib.sha1(norm.encode("utf-8", errors="replace")).hexdigest()[:12]
+    return hashlib.sha1(norm.encode("utf-8", errors="replace"), usedforsecurity=False).hexdigest()[:12]
 
 
 def _default_run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:

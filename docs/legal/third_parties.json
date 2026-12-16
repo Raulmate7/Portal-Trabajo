@@ -139,6 +139,20 @@
     "in_privacy_policy": false,
     "privacy_keywords": ["stripe"]
   },
+  "api.stripe.com": {
+    "provider": "Stripe Payments Europe, Ltd.",
+    "purpose": "API servidor de pagos y suscripciones Stripe (opcional/inactivo sin clave)",
+    "legal_basis": "contract",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["stripe"]
+  },
+  "www.ecb.europa.eu": {
+    "provider": "Banco Central Europeo (Eurofxref)",
+    "purpose": "Tipos de cambio EUR diarios sin datos personales para normalización salarial",
+    "legal_basis": "legitimate_interest",
+    "in_privacy_policy": false,
+    "privacy_keywords": ["ecb"]
+  },
   "onesignal.com": {
     "provider": "OneSignal, Inc.",
     "purpose": "API push OneSignal (CSP)",
