@@ -20,6 +20,14 @@ cd frontend
 npm ci
 npm run build
 
+if getent group portal-web >/dev/null 2>&1 && [ -d ".next" ]; then
+  chgrp -R portal-web .next 2>/dev/null || true
+  chmod -R g+rX .next 2>/dev/null || true
+  mkdir -p .next/cache .next/server/route-cache .next/server/app
+  chgrp -R portal-web .next/cache .next/server 2>/dev/null || true
+  chmod -R g+rwX .next/cache .next/server 2>/dev/null || true
+fi
+
 echo "🔄 Reiniciando servicio portal-web.service..."
 if systemctl list-unit-files portal-web.service >/dev/null 2>&1 && systemctl is-enabled --quiet portal-web.service 2>/dev/null; then
   sudo /usr/bin/systemctl restart portal-web.service
