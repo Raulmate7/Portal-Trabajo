@@ -55,3 +55,11 @@ test('M03-019: Packs Multi-Vacante B2B y bolsa recruiter_credits', () => {
   const schemaPy = fs.readFileSync(path.join(REPO_ROOT, 'backend/consolidate_production_schema.py'), 'utf8');
   assert.match(schemaPy, /CREATE TABLE IF NOT EXISTS recruiter_credits/);
 });
+
+test('Prod fix: getRelatedJobsByPost y /api/og/salarios cumplen contrato pool.query y Satori', () => {
+  const blogSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'lib/blog.ts'), 'utf8');
+  assert.doesNotMatch(blogSrc, /const\s+\[\s*(?:rows|fallbackRows)\s*\][^=]*=\s*await\s+pool\.query/);
+
+  const ogSalariosSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/api/og/salarios/route.tsx'), 'utf8');
+  assert.match(ogSalariosSrc, /display:\s*'flex',\s*fontSize:\s*48/);
+});

@@ -3095,7 +3095,7 @@ export async function getRelatedJobsByPost(
         params.push(like, like, like);
       }
 
-      const [rows]: any = await pool.query(
+      const res = await pool.query(
         `SELECT id, title, company, location, salary, created_at
          FROM jobs
          WHERE ${ACTIVE_MODERATED_JOB_SQL}
@@ -3104,19 +3104,20 @@ export async function getRelatedJobsByPost(
          LIMIT 4`,
         params
       );
-      if (Array.isArray(rows) && rows.length > 0) {
+      const rows = Array.isArray(res?.rows) ? res.rows : [];
+      if (rows.length > 0) {
         return rows;
       }
     }
 
-    const [fallbackRows]: any = await pool.query(
+    const fallbackRes = await pool.query(
       `SELECT id, title, company, location, salary, created_at
        FROM jobs
        WHERE ${ACTIVE_MODERATED_JOB_SQL}
        ORDER BY created_at DESC, id DESC
        LIMIT 4`
     );
-    return Array.isArray(fallbackRows) ? fallbackRows : [];
+    return Array.isArray(fallbackRes?.rows) ? fallbackRes.rows : [];
   } catch (err) {
     console.error('Error fetching related jobs by post:', err);
     return [];

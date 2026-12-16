@@ -64,9 +64,8 @@ export async function GET(request: NextRequest) {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <div style={{ fontSize: 48, fontWeight: 700, lineHeight: 1.15 }}>
-            {techLabel}
-            {expLabel ? ` (${expLabel})` : ''} · {locLabel}
+          <div style={{ display: 'flex', fontSize: 48, fontWeight: 700, lineHeight: 1.15 }}>
+            {`${techLabel}${expLabel ? ` (${expLabel})` : ''} · ${locLabel}`}
           </div>
           {badgeDelta ? (
             <div
@@ -91,13 +90,13 @@ export async function GET(request: NextRequest) {
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <span style={{ fontSize: 18, color: '#94a3b8' }}>MEDIA ANUAL</span>
             <span style={{ fontSize: 44, fontWeight: 700, color: '#f8fafc' }}>
-              {avg.toLocaleString('es-ES')} €
+              {`${avg.toLocaleString('es-ES')} €`}
             </span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <span style={{ fontSize: 18, color: '#94a3b8' }}>MEDIANA (P50)</span>
             <span style={{ fontSize: 44, fontWeight: 700, color: '#34d399' }}>
-              {med.toLocaleString('es-ES')} €
+              {`${med.toLocaleString('es-ES')} €`}
             </span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>

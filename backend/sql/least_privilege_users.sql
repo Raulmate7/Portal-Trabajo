@@ -53,6 +53,8 @@ GRANT SELECT, INSERT, UPDATE ON portal_empleo.review_reports TO 'portal_user'@'l
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.sponsored_jobs TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.newsletter_sponsors TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.display_sponsors TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON portal_empleo.recruiter_credits TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
+GRANT SELECT ON portal_empleo.newsletter_editions TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
 GRANT SELECT, INSERT ON portal_empleo.consent_audit_log TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
 GRANT SELECT, INSERT ON portal_empleo.admin_audit_logs TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.admin_security_state TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
