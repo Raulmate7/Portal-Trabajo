@@ -251,23 +251,29 @@ class FindingSink:
             )
         self.closed_count += len(to_close_ids)
 
-        # Resolver también los agent_events asociados y limpiar sus mensajes de Telegram
+        # Resolver también los agent_events asociados y limpiar sus mensajes de Telegram (pending y not_needed)
         try:
-            ev_ids: list[int] = []
+            all_ev_ids: list[int] = []
+            pending_ev_ids: list[int] = []
             with self.conn.cursor() as cur:
                 cur.execute(
                     f"""
-                    SELECT id FROM agent_events
+                    SELECT id, review_status FROM agent_events
                     WHERE agent_key = %s
-                      AND requires_human_review = 1
-                      AND review_status = 'pending'
+                      AND ((requires_human_review = 1 AND review_status = 'pending') OR telegram_message_id IS NOT NULL)
                       AND CAST(JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.finding_id')) AS UNSIGNED) IN ({id_placeholders})
                     """,
                     (self.agent_key, *to_close_ids),
                 )
-                ev_ids = [int(r[0]) for r in (cur.fetchall() or []) if r and r[0] is not None]
-                if ev_ids:
-                    ev_ph = ", ".join(["%s"] * len(ev_ids))
+                for row in cur.fetchall() or []:
+                    if not row or row[0] is None:
+                        continue
+                    eid = int(row[0])
+                    all_ev_ids.append(eid)
+                    if len(row) < 2 or str(row[1]) == "pending":
+                        pending_ev_ids.append(eid)
+                if pending_ev_ids:
+                    ev_ph = ", ".join(["%s"] * len(pending_ev_ids))
                     cur.execute(
                         f"""
                         UPDATE agent_events
@@ -276,10 +282,10 @@ class FindingSink:
                           AND requires_human_review = 1
                           AND review_status = 'pending'
                         """,
-                        tuple(ev_ids),
+                        tuple(pending_ev_ids),
                     )
-            if ev_ids:
-                cleanup_resolved_telegram_messages(self.conn, ev_ids)
+            if all_ev_ids:
+                cleanup_resolved_telegram_messages(self.conn, all_ev_ids)
         except Exception:
             pass
 

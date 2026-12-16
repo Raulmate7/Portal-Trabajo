@@ -99,12 +99,18 @@ def resolve_pending_agent_events(
     target_name: Optional[str] = None,
     job_id: Optional[str] = None,
     resolution: str = "approved",
+    include_telegram_notified: bool = False,
 ) -> int:
-    """Marca como revisados/completados los eventos pendientes cuando el problema se ha resuelto."""
+    """Marca como revisados/completados los eventos pendientes y limpia Telegram cuando el problema se ha resuelto."""
     if conn is None:
         return 0
     safe_resolution = resolution if resolution in ("approved", "rejected") else "approved"
-    clauses = ["requires_human_review = 1", "review_status = 'pending'"]
+    if include_telegram_notified:
+        clauses = ["((requires_human_review = 1 AND review_status = 'pending') OR telegram_message_id IS NOT NULL)"]
+        select_cols = "id, details_json, review_status"
+    else:
+        clauses = ["requires_human_review = 1", "review_status = 'pending'"]
+        select_cols = "id, details_json"
     params: list[Any] = []
     if agent_key:
         clauses.append("agent_key = %s")
@@ -116,7 +122,7 @@ def resolve_pending_agent_events(
             clauses.append(f"event_type IN ({placeholders})")
             params.extend(types_list)
 
-    sql = f"SELECT id, details_json FROM agent_events WHERE {' AND '.join(clauses)} ORDER BY id DESC LIMIT 500"
+    sql = f"SELECT {select_cols} FROM agent_events WHERE {' AND '.join(clauses)} ORDER BY id DESC LIMIT 500"
     with conn.cursor() as cur:
         cur.execute(sql, tuple(params))
         rows = cur.fetchall()
@@ -125,9 +131,15 @@ def resolve_pending_agent_events(
         return 0
 
     matched_ids: list[int] = []
-    for ev_id, raw_det in rows:
+    pending_ids: list[int] = []
+    for row in rows:
+        ev_id = int(row[0])
+        raw_det = row[1]
+        rev_status = str(row[2]) if include_telegram_notified and len(row) >= 3 else "pending"
         if target_name is None and job_id is None:
-            matched_ids.append(int(ev_id))
+            matched_ids.append(ev_id)
+            if rev_status == "pending":
+                pending_ids.append(ev_id)
             continue
         det: dict[str, Any] = {}
         if raw_det:
@@ -140,19 +152,24 @@ def resolve_pending_agent_events(
             or det.get("source") == target_name
             or det.get("component") == target_name
         ):
-            matched_ids.append(int(ev_id))
+            matched_ids.append(ev_id)
+            if rev_status == "pending":
+                pending_ids.append(ev_id)
         elif job_id is not None and str(det.get("job_id") or "") == str(job_id):
-            matched_ids.append(int(ev_id))
+            matched_ids.append(ev_id)
+            if rev_status == "pending":
+                pending_ids.append(ev_id)
 
     if not matched_ids:
         return 0
 
-    id_placeholders = ", ".join(["%s"] * len(matched_ids))
-    with conn.cursor() as cur:
-        cur.execute(
-            f"UPDATE agent_events SET review_status = %s WHERE id IN ({id_placeholders})",
-            (safe_resolution, *matched_ids),
-        )
+    if pending_ids:
+        id_placeholders = ", ".join(["%s"] * len(pending_ids))
+        with conn.cursor() as cur:
+            cur.execute(
+                f"UPDATE agent_events SET review_status = %s WHERE id IN ({id_placeholders})",
+                (safe_resolution, *pending_ids),
+            )
     cleanup_resolved_telegram_messages(conn, matched_ids)
     return len(matched_ids)
 

@@ -973,6 +973,49 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
             self.assertFalse(agent._maybe_send_morning_dm_alerts(ctx_late, "tok", "999", datetime(2026, 12, 6, 8, 2, tzinfo=tz)))
         mock_late.assert_not_called()
 
+    def test_resolve_pending_agent_events_cleans_not_needed_telegram_alerts(self):
+        cursor = FakeCursor(
+            fetchall_queue=[
+                [
+                    (313, json.dumps({"warn_count": 1}), "not_needed"),
+                    (314, json.dumps({"source": "RemoteOK"}), "pending"),
+                ]
+            ]
+        )
+        conn = FakeConnection(cursor)
+        with patch("agents.db.cleanup_resolved_telegram_messages", return_value=2) as mock_clean:
+            resolved = resolve_pending_agent_events(
+                conn,
+                agent_key="watchdog_maintainer",
+                event_types=("seo_monitor_warnings", "scraper_failing_2x"),
+                include_telegram_notified=True,
+            )
+
+        self.assertEqual(resolved, 2)
+        updates = [(sql, p) for sql, p in cursor.executed if "UPDATE agent_events SET review_status = %s" in sql]
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0][1], ("approved", 314))
+        mock_clean.assert_called_once_with(conn, [313, 314])
+
+    def test_check_affiliate_links_skips_template_literals(self):
+        agent = WatchdogAgent()
+        seen_urls: list[str] = []
+
+        class FakeResp:
+            status_code = 200
+
+        def fake_head(url, timeout=6.0):
+            seen_urls.append(url)
+            return FakeResp()
+
+        with patch("agents.watchdog.is_safe_public_url", return_value=True), \
+             patch("agents.watchdog.safe_http_head", side_effect=fake_head):
+            broken = agent._check_affiliate_links()
+
+        self.assertEqual(broken, [])
+        self.assertGreater(len(seen_urls), 10)
+        self.assertFalse(any("${" in u for u in seen_urls))
+
 
 if __name__ == "__main__":
     unittest.main()

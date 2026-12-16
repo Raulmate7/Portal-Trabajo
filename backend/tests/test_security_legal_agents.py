@@ -642,6 +642,39 @@ class TestSecurityLegalAgents(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 agent._check_http_headers(ctx)
 
+    def test_close_missing_cleans_not_needed_telegram_events(self):
+        from unittest.mock import patch
+
+        class EventAwareCursor(_MockFindingsCursor):
+            def execute(self, sql: str, params=None) -> None:
+                norm = " ".join(sql.split()).upper()
+                if norm.startswith("SELECT ID, REVIEW_STATUS FROM AGENT_EVENTS"):
+                    self._rows = [(294, "not_needed"), (295, "pending")]
+                    return
+                if norm.startswith("UPDATE AGENT_EVENTS SET REVIEW_STATUS"):
+                    self.db.updated_event_params.append(params)
+                    return
+                super().execute(sql, params)
+
+        class EventAwareDB(InMemoryFindingsDB):
+            def __init__(self) -> None:
+                super().__init__()
+                self.updated_event_params: list = []
+
+            def cursor(self):
+                return EventAwareCursor(self)
+
+        db = EventAwareDB()
+        sink1 = FindingSink(db, "sec_codeguard", "security", run_id=1, bootstrap=False)
+        sink1.report(Finding("nextjs_sql_interpolation", "a.ts:10", "high", "low", "SQLi"))
+        sink2 = FindingSink(db, "sec_codeguard", "security", run_id=2, bootstrap=False)
+        with patch("agents.seclegal.findings.cleanup_resolved_telegram_messages", return_value=2) as mock_clean:
+            closed = sink2.close_missing({"nextjs_sql_interpolation"})
+
+        self.assertEqual(closed, 1)
+        self.assertEqual(db.updated_event_params, [(295,)])
+        mock_clean.assert_called_once_with(db, [294, 295])
+
 
 if __name__ == "__main__":
     unittest.main()

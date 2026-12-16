@@ -44,7 +44,7 @@ SCHEMA_CHECKS = [
         "required_types": ["FAQPage"],
     },
     {
-        "url": f"{BASE_URL}/convertirse-en/fullstack",
+        "url": f"{BASE_URL}/convertirse-en/fullstack-developer",
         "label": "Guía Convertirse en Fullstack",
         "required_types": ["HowTo"],
     },

@@ -411,6 +411,7 @@ class WatchdogAgent(BaseAgentRunner):
                         context.conn,
                         agent_key=self.agent_key,
                         event_types=("seo_monitor_warnings", "seo_monitor_failed"),
+                        include_telegram_notified=True,
                     )
             except Exception as seo_exc:
                 record_agent_event(
@@ -447,6 +448,7 @@ class WatchdogAgent(BaseAgentRunner):
                         context.conn,
                         agent_key=self.agent_key,
                         event_types=("broken_affiliate_links",),
+                        include_telegram_notified=True,
                     )
             except Exception as aff_exc:
                 record_agent_event(
@@ -487,6 +489,29 @@ class WatchdogAgent(BaseAgentRunner):
                 from agents.maintainer import detect_failing_scrapers
 
                 failing = detect_failing_scrapers(context.conn)
+                failing_sources = {s for s, _ in failing}
+                with context.conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT DISTINCT JSON_UNQUOTE(JSON_EXTRACT(details_json, '$.source'))
+                        FROM agent_events
+                        WHERE agent_key = %s
+                          AND event_type = 'scraper_failing_2x'
+                          AND ((requires_human_review = 1 AND review_status = 'pending') OR telegram_message_id IS NOT NULL)
+                        """,
+                        (self.agent_key,),
+                    )
+                    prev_rows = cur.fetchall() or []
+                for row in prev_rows:
+                    src_name = str(row[0] or "").strip() if row else ""
+                    if src_name and src_name not in failing_sources:
+                        resolve_pending_agent_events(
+                            context.conn,
+                            agent_key=self.agent_key,
+                            event_types=("scraper_failing_2x",),
+                            target_name=src_name,
+                            include_telegram_notified=True,
+                        )
                 for source_name, reason in failing:
                     record_agent_event(
                         context.conn,
@@ -535,9 +560,12 @@ class WatchdogAgent(BaseAgentRunner):
         if not affiliates_path.exists():
             return []
         raw_text = affiliates_path.read_text(encoding="utf-8", errors="ignore")
-        urls = sorted(set(re.findall(r"https://[^\s'\"`]+", raw_text)))
+        urls = sorted(
+            u for u in set(re.findall(r"https://[^\s'\"`]+", raw_text))
+            if "${" not in u
+        )
         broken: list[dict[str, Any]] = []
-        for url in urls[:25]:
+        for url in urls[:40]:
             if not is_safe_public_url(url):
                 continue
             try:

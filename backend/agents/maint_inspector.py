@@ -587,6 +587,23 @@ def check_flapping(
                 continue
             runs_by_agent.setdefault(str(r_ag), []).append((r_status, r_started))
 
+    seclegal_open_counts: dict[tuple[str, str], int] = {}
+    seclegal_pairs = sorted(
+        {(ag, ev[len("seclegal_"):]) for ag, ev, _sc, _cnt, pend, _last in candidates if pend == 0 and ev.startswith("seclegal_")}
+    )
+    if seclegal_pairs:
+        try:
+            with conn.cursor() as cur:
+                for ag_k, chk_id in seclegal_pairs:
+                    cur.execute(
+                        "SELECT COUNT(*) FROM security_legal_findings WHERE agent_key = %s AND check_id = %s AND status = 'open'",
+                        (ag_k, chk_id),
+                    )
+                    cnt_row = cur.fetchone()
+                    seclegal_open_counts[(ag_k, chk_id)] = int(cnt_row[0] or 0) if cnt_row else -1
+        except Exception:
+            seclegal_open_counts.clear()
+
     candidates.sort(key=lambda item: (-item[3], item[0], item[1], item[2]))
     findings: list[dict[str, Any]] = []
     top_recurring: list[dict[str, Any]] = []
@@ -607,6 +624,10 @@ def check_flapping(
                     break
             if clean_after >= FLAPPING_RECOVERY_CLEAN_RUNS:
                 continue
+            if ev.startswith("seclegal_") and clean_after >= 1:
+                open_rem = seclegal_open_counts.get((ag, ev[len("seclegal_"):]))
+                if open_rem == 0:
+                    continue
 
         comp = f"{ag}:{ev}:{scope}"[:120]
         findings.append(
