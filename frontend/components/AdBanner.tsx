@@ -4,11 +4,12 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
 import { sendSafeGAEvent as sendGAEvent, trackPortalMetric } from '@/lib/analytics';
 import {
-  getAmazonBookUrl,
   getCourseraUrl,
   getDomestikaUrl,
   getLinkedinLearningUrl,
+  getPlatziUrl,
   getUdemyUrl,
+  TECH_AFFILIATE_COURSE_DEFS,
 } from '@/lib/affiliates';
 
 interface DirectDisplaySponsor {
@@ -67,25 +68,6 @@ function subscribeActivityTracker(): () => void {
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
-
-// Banners de afiliado internos (no AdSense) — rápidos, sin JS externo, sin ad-blockers.
-const BOOKS = [
-  {
-    title: 'Libro: Código Limpio (Clean Code)',
-    desc: 'El manual clásico de Robert C. Martin para escribir software limpio, legible y fácil de mantener.',
-    href: getAmazonBookUrl('8441532109'),
-  },
-  {
-    title: 'Libro: El Programador Pragmático',
-    desc: 'La guía fundamental para perfeccionar tu oficio como desarrollador y crear software de alta calidad.',
-    href: getAmazonBookUrl('8441542694'),
-  },
-  {
-    title: 'Libro: Designing Data-Intensive Applications',
-    desc: 'La biblia de Martin Kleppmann para comprender la arquitectura de datos, escalabilidad y sistemas distribuidos.',
-    href: getAmazonBookUrl('1449373321'),
-  }
-];
 
 const ADS = [
   {
@@ -158,7 +140,7 @@ const ADS = [
     title: 'Crece profesionalmente con Platzi',
     desc: 'Cursos online de programación, servidores, base de datos y diseño.',
     cta: 'Ver Planes →',
-    href: 'https://platzi.com/r/portalit/',
+    href: getPlatziUrl('adbanner'),
   },
 ];
 
@@ -272,7 +254,6 @@ export default function AdBanner({
   const [refreshKey, setRefreshKey] = useState(0);
   const [adError, setAdError] = useState(!shouldTryAdsense);
   const [isLoading, setIsLoading] = useState(shouldTryAdsense);
-  const [bookIndex, setBookIndex] = useState(0);
 
   const [hourAdIndex, setHourAdIndex] = useState(0);
   const [directSponsor, setDirectSponsor] = useState<DirectDisplaySponsor | null>(null);
@@ -549,94 +530,20 @@ export default function AdBanner({
 
   let ad = ADS[adIndex];
 
-  // Mapeo contextual específico por tecnología para maximizar CTR
-  const TECH_COURSE_MAP: Record<string, typeof ad> = {
-    'react': {
-      id: 'react-advanced',
-      emoji: '⚛️',
-      title: 'Advanced React & Architecture',
-      desc: 'Patrones avanzados, rendimiento y diseño de sistemas en frontend.',
-      cta: 'Ver Curso →',
-      href: getCourseraUrl('react-advanced'),
-    },
-    'node': {
-      id: 'node-backend',
-      emoji: '🟢',
-      title: 'Node.js: Backend de Cero a Experto',
-      desc: 'Crea APIs robustas, autenticación y despliegue real en producción.',
-      cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/node-de-cero-a-master/', 'node-backend', 'adbanner-node'),
-    },
-    'python': {
-      id: 'python-bootcamp',
-      emoji: '🐍',
-      title: 'Masterclass Completa de Python',
-      desc: 'Aprende programación, análisis de datos y machine learning con Python.',
-      cta: 'Empezar →',
-      href: getUdemyUrl('https://www.udemy.com/course/complete-python-bootcamp/', 'python-bootcamp', 'adbanner-python'),
-    },
-    'java': {
-      id: 'java-master',
-      emoji: '☕',
-      title: 'Java Master Class & Spring Boot',
-      desc: 'El lenguaje corporativo más cotizado. De cero a arquitecto de software.',
-      cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/java-the-complete-reference/', 'java-master', 'adbanner-java'),
-    },
-    'typescript': {
-      id: 'typescript-master',
-      emoji: '🟦',
-      title: 'TypeScript: Guía Completa de Programación',
-      desc: 'Domina tipos, genéricos, clases y diseño de tipos seguros en frontend y backend.',
-      cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/understanding-typescript/', 'typescript-master', 'adbanner-typescript'),
-    },
-    'aws': {
-      id: 'aws-cert',
-      emoji: '☁️',
-      title: 'AWS Certified Solutions Architect',
-      desc: 'Certifícate oficialmente en la nube con mayor demanda laboral en España.',
-      cta: 'Ver Curso →',
-      href: getCourseraUrl('aws-cert'),
-    },
-    'docker': {
-      id: 'docker-k8s',
-      emoji: '🐳',
-      title: 'Docker y Kubernetes de Cero a Héroe',
-      desc: 'Automatiza, escala y administra contenedores en producción.',
-      cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/docker-and-kubernetes-the-complete-guide/', 'docker-k8s', 'adbanner-docker-k8s'),
-    },
-    'rust': {
-      id: 'rust-lang',
-      emoji: '🦀',
-      title: 'Rust Programming: The Complete Guide',
-      desc: 'Domina la gestión de memoria sin recolector y concurrencia segura en Rust.',
-      cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/rust-programming/', 'rust-lang', 'adbanner-rust'),
-    },
-    'go': {
-      id: 'go-lang',
-      emoji: '🐹',
-      title: 'Desarrollo Backend con Go (Golang)',
-      desc: 'Aprende el lenguaje de Google para crear microservicios ultrarrápidos.',
-      cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/go-the-complete-developers-guide/', 'go-lang', 'adbanner-go'),
-    },
-    'php': {
-      id: 'php-laravel',
-      emoji: '🐘',
-      title: 'PHP con Laravel de Principiante a Master',
-      desc: 'Crea aplicaciones dinámicas robustas y seguras usando el framework Laravel.',
-      cta: 'Ver Curso →',
-      href: getUdemyUrl('https://www.udemy.com/course/php-with-laravel-for-beginners/', 'php-laravel', 'adbanner-php'),
-    }
-  };
-
-  // Intentar emparejar por tecnología para máxima contextualización
-  for (const [techKey, techAd] of Object.entries(TECH_COURSE_MAP)) {
-    if (resolvedTech.includes(techKey)) {
-      ad = techAd;
+  // Mapeo contextual específico por tecnología usando catálogo centralizado y límites de palabra (M03-043 / M03-049)
+  for (const entry of TECH_AFFILIATE_COURSE_DEFS) {
+    if (new RegExp(entry.pattern, 'i').test(resolvedTech)) {
+      ad = {
+        id: entry.id,
+        emoji: entry.emoji,
+        title: entry.title,
+        desc: entry.desc,
+        cta: entry.cta,
+        href:
+          entry.provider === 'coursera'
+            ? getCourseraUrl(entry.id)
+            : getUdemyUrl(entry.url, entry.id, `adbanner-${entry.key}`),
+      };
       break;
     }
   }
@@ -688,8 +595,6 @@ export default function AdBanner({
       ? 'Domestika'
       : ad.id.includes('platzi')
       ? 'Platzi'
-      : ad.id.includes('books')
-      ? 'Amazon'
       : 'Udemy';
 
     if (variant === 'inline' || variant === 'leaderboard') {
@@ -780,7 +685,7 @@ export default function AdBanner({
     }
 
     if (variant === 'infeed') {
-      const isUrgent = ad.id === 'bootcamp' || ad.id === 'linkedin-premium';
+      const isUrgent = ad.id === 'bootcamp' || ad.id === 'linkedin-learning';
       return (
         <article className="relative group ui-card ui-card-interactive rounded-xl border-[var(--border-featured)] p-4 sm:p-5 flex flex-col h-full text-left overflow-hidden">
           <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />

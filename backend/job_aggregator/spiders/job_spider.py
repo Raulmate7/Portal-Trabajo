@@ -1,5 +1,6 @@
 import scrapy
 from datetime import datetime
+from logic.job_identity import canonicalize_job_url, normalize_location
 from logic.ssrf import is_safe_public_url
 from logic.tdm import DEFAULT_USER_AGENT, has_html_tdm_reservation, truncate_snippet
 
@@ -94,7 +95,7 @@ class JobSpider(scrapy.Spider):
             if not title or not relative_url or len(title) < 5:
                 continue
 
-            full_url = response.urljoin(relative_url)
+            full_url = canonicalize_job_url(response.urljoin(relative_url))
             if not is_safe_public_url(full_url, resolve_dns=False):
                 continue
 
@@ -137,37 +138,13 @@ class JobSpider(scrapy.Spider):
             if not location:
                 location = container.css('.bg-light.text-secondary::text').get()
 
-            # Sanitización y normalización para evitar textos largos (párrafos de descripción)
-            if location:
-                location = location.strip()
-                if len(location) > 60 or '\n' in location or '\r' in location:
-                    ciudades_populares = [
-                        'Madrid', 'Barcelona', 'Valencia', 'Sevilla', 'Zaragoza', 'Málaga', 'Murcia', 
-                        'Palma', 'Las Palmas', 'Bilbao', 'Alicante', 'Córdoba', 'Valladolid', 'Vigo', 
-                        'Gijón', 'Hospitalet', 'Vitoria', 'A Coruña', 'Coruña', 'Granada', 'Elche', 'Oviedo', 
-                        'Terrassa', 'Badalona', 'Cartagena', 'Jerez', 'Sabadell', 'Móstoles', 'Pamplona', 
-                        'Almería', 'Leganés', 'San Sebastián', 'Getafe', 'Burgos', 'Santander', 'Albacete', 
-                        'Castellón', 'Logroño', 'Badajoz', 'Huelva', 'Salamanca', 'Lleida', 'Tarragona', 
-                        'León', 'Cádiz', 'Jaén', 'Ourense', 'Girona', 'Lugo', 'Cáceres', 'Toledo'
-                    ]
-                    location_lower = location.lower()
-                    found_city = None
-                    for ciudad in ciudades_populares:
-                        if ciudad.lower() in location_lower:
-                            found_city = ciudad
-                            break
-                    
-                    if "remoto" in location_lower or "teletrabajo" in location_lower or "remote" in location_lower:
-                        if found_city:
-                            location = f"Remoto ({found_city})"
-                        else:
-                            location = "Remoto"
-                    elif found_city:
-                        location = f"{found_city}, España"
-                    else:
-                        location = "España"
-            else:
-                location = "España"
+            # Sanitización y normalización centralizada (M07-018)
+            location = normalize_location(
+                location,
+                default="España",
+                remote_country_label="Remoto",
+                append_spain=True,
+            )
             # --------------------------------------
 
             page_urls.append(full_url)

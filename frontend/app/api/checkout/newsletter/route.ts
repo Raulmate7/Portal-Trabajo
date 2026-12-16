@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
 import { BASE_URL } from '@/lib/constants';
 import { isValidApiOrigin } from '@/lib/urlSafety';
+import { isSafePublicUrlWithDns } from '@/lib/urlSafetyServer';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 import { NEWSLETTER_SPONSOR_AMOUNT_CENTS } from '@/lib/pricingPlans';
 
@@ -32,6 +33,10 @@ export async function POST(request: Request) {
       company_email,
       company_nif,
       company_fiscal_address,
+      headline,
+      ad_copy,
+      target_url,
+      scheduled_edition_date,
       plan = 'newsletter_sponsorship',
       privacy_accepted,
     } = body;
@@ -62,6 +67,19 @@ export async function POST(request: Request) {
       );
     }
 
+    // M03-031: Captura anticipada de creatividad y fecha preferida para la edición semanal
+    const cleanHeadline = typeof headline === 'string' ? headline.trim().slice(0, 120) : '';
+    const cleanAdCopy = typeof ad_copy === 'string' ? ad_copy.trim().slice(0, 280) : '';
+    const rawTargetUrl = typeof target_url === 'string' ? target_url.trim().slice(0, 500) : '';
+    if (rawTargetUrl && !(await isSafePublicUrlWithDns(rawTargetUrl))) {
+      return NextResponse.json(
+        { error: 'La URL de destino del patrocinio debe ser un enlace público HTTPS/HTTP válido.' },
+        { status: 400 }
+      );
+    }
+    const rawDate = typeof scheduled_edition_date === 'string' ? scheduled_edition_date.trim() : '';
+    const cleanScheduledDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
+
     // VULN-16: Validación estricta contra lista blanca para plan de patrocinio
     const ALLOWED_NEWSLETTER_PLANS = new Set(['newsletter_sponsorship', 'newsletter_edition_sponsor']);
     const safePlan = (plan && ALLOWED_NEWSLETTER_PLANS.has(plan)) ? plan : 'newsletter_sponsorship';
@@ -83,9 +101,24 @@ export async function POST(request: Request) {
     try {
       try {
         await client.query(
-          `INSERT INTO newsletter_sponsors (company_name, company_email, company_nif, company_fiscal_address, plan, status, stripe_session_id, created_at)
-           VALUES ($1, $2, $3, $4, $5, 'pendiente', $6, NOW())`,
-          [cleanName, cleanEmail, cleanNif, cleanFiscalAddress, safePlan, clientRef]
+          `INSERT INTO newsletter_sponsors (
+             company_name, company_email, company_nif, company_fiscal_address,
+             headline, ad_copy, target_url, scheduled_edition_date,
+             plan, status, stripe_session_id, created_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pendiente', $10, NOW())`,
+          [
+            cleanName,
+            cleanEmail,
+            cleanNif,
+            cleanFiscalAddress,
+            cleanHeadline || null,
+            cleanAdCopy || null,
+            rawTargetUrl || null,
+            cleanScheduledDate,
+            safePlan,
+            clientRef,
+          ]
         );
       } catch (insErr: any) {
         const msg = (insErr?.message || '').toLowerCase();
@@ -149,6 +182,7 @@ export async function POST(request: Request) {
           company_email: cleanEmail,
           company_nif: cleanNif.slice(0, 64),
           company_fiscal_address: cleanFiscalAddress.slice(0, 200),
+          scheduled_edition_date: cleanScheduledDate || '',
           type: 'newsletter_sponsor',
         },
       });

@@ -105,26 +105,46 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const resolvedSearchParams = await searchParams;
   const page = typeof resolvedSearchParams.page === 'string' ? parseInt(resolvedSearchParams.page, 10) : 1;
   const isPaged = !isNaN(page) && page > 1;
+  const isEnglish = resolvedSearchParams.lang === 'en';
+  const currentYear = new Date().getFullYear();
 
   const stats = await getRemoteStats();
   const hasNextPage = page * 30 < stats.total;
+  const canonicalBase = isEnglish ? `${BASE_URL}/en/trabajo-remoto` : `${BASE_URL}/trabajo-remoto`;
 
   const metadata: Metadata = {
-    title: `Trabajo Remoto IT y Programación en España${isPaged ? ` - Página ${page}` : ''} [2026]`,
-    description: `Encuentra las mejores ofertas de empleo 100% remoto para desarrolladores y profesionales tech. Trabaja desde casa en React, Python, Java, DevOps y más.${isPaged ? ` (Página ${page})` : ''}`,
+    title: isEnglish
+      ? { absolute: `Remote IT & Software Jobs in Spain${isPaged ? ` - Page ${page}` : ''} [${currentYear}] | IT Job Portal` }
+      : `Trabajo Remoto IT y Programación en España${isPaged ? ` - Página ${page}` : ''} [${currentYear}]`,
+    description: isEnglish
+      ? `Find 100% remote software developer and engineering jobs compatible with Spain (React, Python, Java, DevOps).${isPaged ? ` (Page ${page})` : ''}`
+      : `Encuentra las mejores ofertas de empleo 100% remoto para desarrolladores y profesionales tech. Trabaja desde casa en React, Python, Java, DevOps y más.${isPaged ? ` (Página ${page})` : ''}`,
     alternates: {
-      canonical: `${BASE_URL}/trabajo-remoto`,
+      canonical: canonicalBase,
+      ...(isPaged
+        ? {}
+        : {
+            languages: {
+              'es-ES': `${BASE_URL}/trabajo-remoto`,
+              en: `${BASE_URL}/en/trabajo-remoto`,
+              'x-default': `${BASE_URL}/trabajo-remoto`,
+            },
+          }),
     },
     openGraph: {
-      title: `Empleo IT 100% Remoto — Trabaja desde Casa${isPaged ? ` (Página ${page})` : ''}`,
-      description: "Listado exclusivo de ofertas de trabajo en modalidad remota y teletrabajo para programadores. Actualizado constantemente.",
-      url: `${BASE_URL}/trabajo-remoto`,
+      title: isEnglish
+        ? `100% Remote IT Jobs — Work from Spain${isPaged ? ` (Page ${page})` : ''}`
+        : `Empleo IT 100% Remoto — Trabaja desde Casa${isPaged ? ` (Página ${page})` : ''}`,
+      description: isEnglish
+        ? 'Curated 100% remote engineering and developer jobs updated every 6 hours.'
+        : 'Listado exclusivo de ofertas de trabajo en modalidad remota y teletrabajo para programadores. Actualizado constantemente.',
+      url: canonicalBase,
       images: [
         {
           url: `${BASE_URL}/og-image.png`,
           width: 1200,
           height: 630,
-          alt: "Trabajo Remoto IT",
+          alt: isEnglish ? 'Remote IT Jobs' : 'Trabajo Remoto IT',
         },
       ],
     },
@@ -141,6 +161,8 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
   const resolvedSearchParams = await searchParams;
   const page = typeof resolvedSearchParams.page === 'string' ? parseInt(resolvedSearchParams.page, 10) : 1;
   const validPage = isNaN(page) || page < 1 ? 1 : page;
+  const isEnglish = resolvedSearchParams.lang === 'en';
+  const routeBase = isEnglish ? '/en/trabajo-remoto' : '/trabajo-remoto';
 
   const [jobs, stats] = await Promise.all([
     getRemoteJobs(validPage),
@@ -149,8 +171,8 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
 
   const isPaged = validPage > 1;
   const hasNextPage = validPage * 30 < stats.total;
-  const prevUrl = isPaged ? `${BASE_URL}/trabajo-remoto${validPage > 2 ? `?page=${validPage - 1}` : ''}` : null;
-  const nextUrl = hasNextPage ? `${BASE_URL}/trabajo-remoto?page=${validPage + 1}` : null;
+  const prevUrl = isPaged ? `${BASE_URL}${routeBase}${validPage > 2 ? `?page=${validPage - 1}` : ''}` : null;
+  const nextUrl = hasNextPage ? `${BASE_URL}${routeBase}?page=${validPage + 1}` : null;
 
   const howToJsonLd = {
     '@context': 'https://schema.org',
@@ -186,14 +208,14 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
     numberOfItems: jobs.length,
     itemListElement: jobs.map((job: any, idx: number) => ({
       '@type': 'ListItem',
-      position: idx + 1,
+      position: (validPage - 1) * 30 + idx + 1,
       name: job.title,
       url: `${BASE_URL}/job/${getJobSlug(job)}`
     }))
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 font-sans">
+    <main className="min-h-screen bg-gray-50 font-sans">
       {prevUrl && <link rel="prev" href={prevUrl} />}
       {nextUrl && <link rel="next" href={nextUrl} />}
       <script
@@ -208,14 +230,16 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
       {/* Operate Header */}
       <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
         <div className="wrap">
-          <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
-            Modalidad Teletrabajo
+            <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
+            {isEnglish ? '100% Remote Work' : 'Modalidad Teletrabajo'}
           </span>
           <h1 className="text-3xl sm:text-4xl font-medium tracking-tight text-[var(--text-primary)] mb-3 leading-tight">
-            Trabajo Remoto IT para Programadores y Techs
+            {isEnglish ? 'Remote IT & Software Engineering Jobs' : 'Trabajo Remoto IT para Programadores y Techs'}
           </h1>
           <p className="text-[15px] text-[var(--text-secondary)] max-w-3xl leading-relaxed mb-8">
-            Encuentra las mejores oportunidades en programación, sistemas y datos 100% remotas de España y del extranjero. Sin desplazamientos, con flexibilidad horaria y conciliación real.
+            {isEnglish
+              ? 'Find 100% remote software development, cloud, and data roles from Spain or worldwide with transparent salary bands.'
+              : 'Encuentra las mejores oportunidades en programación, sistemas y datos 100% remotas de España y del extranjero. Sin desplazamientos, con flexibilidad horaria y conciliación real.'}
           </p>
 
           {/* Estadísticas */}
@@ -391,6 +415,6 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
 
         </div>
       </div>
-    </div>
+    </main>
   );
 }

@@ -17,9 +17,10 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
+  const currentYear = new Date().getFullYear();
   const title = isEnglish
-    ? 'IT Salary Guide Spain [2026] | Tech Compensation Roadmap'
-    : 'Guía de Salarios IT en España [2026] | Informe de Remuneración Tech';
+    ? `IT Salary Guide Spain [${currentYear}] | Tech Compensation Roadmap`
+    : `Guía de Salarios IT en España [${currentYear}] | Informe de Remuneración Tech`;
 
   const description = isEnglish
     ? 'Complete salary guide for software developers in Spain. Average compensation by role, experience level (Junior, Mid, Senior), and remote vs on-site.'
@@ -46,10 +47,11 @@ export default async function GuiaSalariosITPage({ searchParams }: Props) {
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
+  const currentYear = new Date().getFullYear();
   const articleSchema = {
     "@context": "https://schema.org",
     "@type": "Article",
-    "headline": isEnglish ? "Tech Salary Guide in Spain 2026" : "Guía de Salarios e Informe Retributivo IT en España 2026",
+    "headline": isEnglish ? `Tech Salary Guide in Spain ${currentYear}` : `Guía de Salarios e Informe Retributivo IT en España ${currentYear}`,
     "description": isEnglish
       ? "Comprehensive reference for software engineering compensation in Spain."
       : "Informe de remuneración de referencia para ingenieros de software, DevOps, Data y desarrolladores móviles en España.",
@@ -132,7 +134,7 @@ export default async function GuiaSalariosITPage({ searchParams }: Props) {
             {isEnglish ? 'Market Compensation Report' : 'Informe Retributivo de Mercado'}
           </span>
           <h1 className="text-3xl md:text-4xl font-medium mb-3 tracking-[-0.025em] leading-tight text-[var(--text-primary)]">
-            {isEnglish ? 'IT Salary Guide in Spain (2026)' : 'Guía de Salarios IT en España'}
+            {isEnglish ? `IT Salary Guide in Spain (${currentYear})` : 'Guía de Salarios IT en España'}
           </h1>
           <p className="text-[var(--text-secondary)] text-[17px] max-w-2xl leading-[1.6]">
             {isEnglish

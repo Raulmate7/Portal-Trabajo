@@ -78,7 +78,7 @@ export default async function TrabajoMediaJornadaPage() {
   };
 
   return (
-    <div className="container mx-auto px-4 py-8 font-sans max-w-6xl min-h-screen">
+    <main className="container mx-auto px-4 py-8 font-sans max-w-6xl min-h-screen">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }}
@@ -140,6 +140,6 @@ export default async function TrabajoMediaJornadaPage() {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

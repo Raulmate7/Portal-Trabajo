@@ -28,7 +28,7 @@ DEFAULT_SYSTEMD_UNITS: tuple[str, ...] = (
 )
 
 MANAGED_EVENT_TYPES: dict[str, tuple[str, ...]] = {
-    "stale_agents": ("agent_stale",),
+    "stale_agents": ("agent_stale", "agent_never_succeeded"),
     "chronic_failures": ("agent_failing_repeatedly",),
     "stuck_runs": ("agent_run_stuck",),
     "paused_long": ("agent_paused_long",),
@@ -140,7 +140,7 @@ def check_stale_agents(
     pending_enrich_count: Optional[int] = None
 
     for row in rows:
-        agent_key, status, is_enabled, _last_run_at, last_success_at, _consec = row
+        agent_key, status, is_enabled, last_run_at, last_success_at, consec = row
         key = str(agent_key)
         if key == "maint_inspector":
             continue
@@ -151,6 +151,22 @@ def check_stale_agents(
         last_ok = _to_aware_dt(last_success_at, db_tz)
         if last_ok is None:
             never_succeeded.append(key)
+            last_run = _to_aware_dt(last_run_at, db_tz)
+            consec_cnt = int(consec or 0)
+            if last_run is not None or consec_cnt >= 2:
+                findings.append(
+                    {
+                        "event_type": "agent_never_succeeded",
+                        "severity": "warn",
+                        "component": key,
+                        "title": f"Agente habilitado nunca completó con éxito: {key} (fallos={consec_cnt})",
+                        "details": {
+                            "agent_key": key,
+                            "consecutive_failures": consec_cnt,
+                            "last_run_at": last_run.isoformat() if last_run else None,
+                        },
+                    }
+                )
             continue
 
         elapsed_min = max(0.0, (current - last_ok).total_seconds() / 60.0)
@@ -805,25 +821,45 @@ def check_llm_budgets(conn: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         rows = cur.fetchall()
 
     findings: list[dict[str, Any]] = []
+    exhausted_scopes: list[str] = []
+    max_utilization = 0.0
     for scope_key, max_req, used_req, max_tok, used_tok in rows:
         scope = str(scope_key)
+        m_req = int(max_req or 0)
+        u_req = int(used_req or 0)
+        m_tok = int(max_tok or 0)
+        u_tok = int(used_tok or 0)
+        if m_req <= 0 and m_tok <= 0:
+            continue
+        req_pct = (u_req / m_req * 100.0) if m_req > 0 else 0.0
+        tok_pct = (u_tok / m_tok * 100.0) if m_tok > 0 else 0.0
+        util_pct = round(max(req_pct, tok_pct), 1)
+        max_utilization = max(max_utilization, util_pct)
+        if util_pct >= 100.0:
+            exhausted_scopes.append(scope)
+        sev = "error" if util_pct >= 100.0 else "warn"
         findings.append(
             {
                 "event_type": "llm_budget_near_limit",
-                "severity": "warn",
+                "severity": sev,
                 "component": scope,
-                "title": f"Presupuesto diario al >=90%: {scope}",
+                "title": f"Presupuesto diario al {util_pct:.0f}%: {scope}",
                 "details": {
                     "scope_key": scope,
-                    "used_requests": int(used_req or 0),
-                    "max_requests": int(max_req or 0),
-                    "used_tokens": int(used_tok or 0),
-                    "max_tokens": int(max_tok or 0),
+                    "used_requests": u_req,
+                    "max_requests": m_req,
+                    "used_tokens": u_tok,
+                    "max_tokens": m_tok,
+                    "utilization_pct": util_pct,
                 },
             }
         )
 
-    return findings, {"near_limit_count": len(findings)}
+    return findings, {
+        "near_limit_count": len(findings),
+        "exhausted_scopes": exhausted_scopes,
+        "max_utilization_pct": max_utilization,
+    }
 
 
 def check_runtime_dir(
@@ -837,14 +873,26 @@ def check_runtime_dir(
 
     limit_gb = float(max_gb if max_gb is not None else os.getenv("MAINT_RUNTIME_MAX_GB", "5"))
     total_bytes = 0
+    subdir_bytes: dict[str, int] = {}
     for root, _dirs, files in os.walk(path, onerror=lambda _e: None):
         for fname in files:
             fpath = os.path.join(root, fname)
             try:
-                total_bytes += os.path.getsize(fpath)
+                fsize = os.path.getsize(fpath)
             except OSError:
                 continue
+            total_bytes += fsize
+            try:
+                rel = os.path.relpath(fpath, path)
+                top_dir = rel.split(os.sep, 1)[0] if os.sep in rel else "_root"
+            except Exception:
+                top_dir = "_root"
+            subdir_bytes[top_dir] = subdir_bytes.get(top_dir, 0) + fsize
 
+    by_subdir_mb = {
+        k: round(v / (1024**2), 2)
+        for k, v in sorted(subdir_bytes.items(), key=lambda kv: kv[1], reverse=True)[:5]
+    }
     used_gb = round(total_bytes / (1024**3), 3)
     findings: list[dict[str, Any]] = []
     if total_bytes > limit_gb * (1024**3):
@@ -854,10 +902,10 @@ def check_runtime_dir(
                 "severity": "warn",
                 "component": "runtime_dir",
                 "title": f"Carpeta runtime ocupa {used_gb} GB (límite {limit_gb} GB)",
-                "details": {"used_gb": used_gb, "max_gb": limit_gb},
+                "details": {"used_gb": used_gb, "max_gb": limit_gb, "by_subdir_mb": by_subdir_mb},
             }
         )
-    return findings, {"used_gb": used_gb, "max_gb": limit_gb}
+    return findings, {"used_gb": used_gb, "max_gb": limit_gb, "by_subdir_mb": by_subdir_mb}
 
 
 def check_repo_tree(

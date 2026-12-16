@@ -61,10 +61,13 @@ export default function WelcomeToast() {
 
   return (
     <div
-      className="fixed left-4 sm:left-6 z-[85] max-w-sm w-[calc(100%-32px)] bg-[var(--bg-surface)] border border-[var(--border-strong)] border-l-[3px] border-l-[var(--accent-primary)] rounded-[var(--r-lg)] p-5 shadow-[var(--shadow-overlay)]"
-      style={{ bottom: 'calc(1.5rem + var(--safe-bottom, 0px) + var(--bottom-sticky-offset, 0px))' }}
+      className="fixed z-[85] max-w-sm w-[calc(100%-32px)] bg-[var(--bg-surface)] border border-[var(--border-strong)] border-l-[3px] border-l-[var(--accent-primary)] rounded-[var(--r-lg)] p-5 shadow-[var(--shadow-overlay)]"
+      style={{
+        left: 'max(1rem, var(--safe-left, 0px))',
+        bottom: 'calc(1.5rem + var(--safe-bottom, 0px) + var(--bottom-sticky-offset, 0px))',
+      }}
       role="region"
-      aria-label="Guía rápida de bienvenida"
+      aria-labelledby="welcome-toast-title"
     >
       <button
         type="button"
@@ -79,9 +82,9 @@ export default function WelcomeToast() {
         <p className="font-mono text-[13px] font-medium text-[var(--accent-primary)] mb-1">
           Primeros pasos
         </p>
-        <h4 className="text-[16px] font-medium text-[var(--text-primary)] mb-1">
+        <p id="welcome-toast-title" className="text-[16px] font-medium text-[var(--text-primary)] mb-1">
           Bienvenido a Portal Trabajo IT
-        </h4>
+        </p>
         <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed">
           Tres acciones rápidas para aprovechar el buscador y los datos salariales:
         </p>

@@ -85,7 +85,8 @@ async function getEnglishRequiredJobs(): Promise<{ jobs: Job[]; fallbackJobs: Jo
 
 export async function generateMetadata(): Promise<Metadata> {
   const { jobs } = await getEnglishRequiredJobs();
-  const title = "Ofertas de Empleo IT con Inglés Requerido [2026]";
+  const currentYear = new Date().getFullYear();
+  const title = `Ofertas de Empleo IT con Inglés Requerido [${currentYear}]`;
   const description = "Encuentra ofertas de trabajo de programación y tecnología que requieren inglés en España. Guía de preparación de currículum y entrevistas en inglés.";
   const canonicalUrl = `${BASE_URL}/trabajos/ingles-requerido`;
 

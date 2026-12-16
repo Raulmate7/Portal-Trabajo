@@ -152,6 +152,38 @@ export function isExcludedMetricsPath(rawPath: string | null | undefined): boole
   return false;
 }
 
+export async function isDuplicateEphemeralKey(
+  prefix: string,
+  dedupKey: string,
+  ttlSeconds: number,
+  fallbackMap: Map<string, number>
+): Promise<boolean> {
+  const redisUrl = process.env.REDIS_URL;
+  if (redisUrl) {
+    try {
+      const res = await execLocalRedisCommands(redisUrl, [
+        ['SET', `${prefix}:${dedupKey}`, '1', 'EX', String(ttlSeconds), 'NX'],
+      ]);
+      if (res && res[0] === null) return true;
+      if (res && res[0] === 'OK') return false;
+    } catch {
+      // Fallback en memoria si Redis falla puntualmente
+    }
+  }
+  const now = Date.now();
+  const prevExp = fallbackMap.get(dedupKey);
+  if (prevExp && prevExp > now) {
+    return true;
+  }
+  if (fallbackMap.size > 4000) {
+    for (const [k, exp] of fallbackMap.entries()) {
+      if (exp <= now) fallbackMap.delete(k);
+    }
+  }
+  fallbackMap.set(dedupKey, now + ttlSeconds * 1000);
+  return false;
+}
+
 export function classifyRouteGroup(rawPath: string): {
   routeGroup: string;
   entitySlug: string | null;
@@ -177,11 +209,23 @@ export function classifyRouteGroup(rawPath: string): {
   if (path === '/blog' || path === '/noticias' || path === '/tendencias') {
     return { routeGroup: 'editorial', entitySlug: path.slice(1) };
   }
+  if (path === '/empresas' || path.startsWith('/empresas/')) {
+    const slug = path.split('/').filter(Boolean).slice(1).join(':') || 'index';
+    return { routeGroup: 'companies', entitySlug: slug.slice(0, 180) };
+  }
   if (
     path.startsWith('/trabajo/') ||
     path.startsWith('/trabajo-') ||
     path.startsWith('/trabajos/') ||
-    path.startsWith('/empleo-tech/')
+    path.startsWith('/empleo-tech/') ||
+    path.startsWith('/empresas-remotas') ||
+    path.startsWith('/empleadores') ||
+    path.startsWith('/primer-empleo-it') ||
+    path.startsWith('/practicas-informatica') ||
+    path.startsWith('/ciudades') ||
+    path === '/ofertas-hoy' ||
+    path === '/mejores-ofertas-semana' ||
+    path === '/empleo-del-dia'
   ) {
     const slug = path.slice(1).replace(/\//g, ':').slice(0, 180) || null;
     return { routeGroup: 'pseo_jobs', entitySlug: slug };
@@ -199,7 +243,10 @@ export function classifyRouteGroup(rawPath: string): {
     path.startsWith('/convertirse') ||
     path.startsWith('/entrevistas') ||
     path.startsWith('/certificaciones') ||
-    path.startsWith('/test-nivel')
+    path.startsWith('/test-nivel') ||
+    path.startsWith('/herramientas') ||
+    path.startsWith('/recursos') ||
+    path.startsWith('/eventos-it')
   ) {
     const slug = path.slice(1).replace(/\//g, ':').slice(0, 180) || null;
     return { routeGroup: 'resources', entitySlug: slug };

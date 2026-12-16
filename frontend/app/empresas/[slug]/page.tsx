@@ -17,6 +17,7 @@ import ReportReviewModal from "@/components/ReportReviewModal";
 import CompanyLogo from "@/components/CompanyLogo";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import SalaryPercentileBar from "@/components/SalaryPercentileBar";
+import { resolveCanonicalJobsSlug, resolveTechTaxonomy } from "@/lib/techTaxonomy";
 import { getCompanyReviews } from "@/app/actions";
 
 export const revalidate = 3600; // Cache de 1 hora (ISR)
@@ -44,29 +45,13 @@ type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
 
-const techSlugMap: Record<string, string> = {
-  'React': 'react',
-  'Angular': 'angular',
-  'Vue': 'vue',
-  'Node.js': 'node',
-  'Python': 'python',
-  'java': 'java',
-  'Java': 'java',
-  'TypeScript': 'typescript',
-  'JavaScript': 'javascript',
-  'AWS': 'aws',
-  'Docker': 'docker',
-  'Kubernetes': 'kubernetes',
-  'Next.js': 'nextjs',
-  'Flutter': 'flutter',
-  'SQL': 'sql',
-  'PHP': 'php',
-  'C# / .NET': 'csharp',
-  'Go': 'go',
-  'Symfony': 'php',
-  'Laravel': 'php',
-  'Spring Boot': 'java'
-};
+function getTechJobsSlug(techName: string): string {
+  const tax = resolveTechTaxonomy(techName);
+  if (tax) return resolveCanonicalJobsSlug(tax.canonicalSlug);
+  const lower = techName.trim().toLowerCase();
+  if (lower === 'spring boot') return 'java';
+  return 'informatica-tecnologia';
+}
 
 const categorySlugMap: Record<string, string> = {
   'backend': 'Backend',
@@ -511,7 +496,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   const crossLinks: { label: string; href: string }[] = [];
   if (techStack.length > 0 && uniqueCities.length > 0) {
     const topTech = techStack[0];
-    const techSlug = techSlugMap[topTech] || 'informatica-tecnologia';
+    const techSlug = getTechJobsSlug(topTech);
     for (const city of uniqueCities) {
       if (city === 'Remoto') {
         crossLinks.push({
@@ -826,7 +811,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
                 </h3>
                 <div className="flex flex-wrap gap-2">
                   {techStack.map((tech) => {
-                    const slug = techSlugMap[tech] || 'informatica-tecnologia';
+                    const slug = getTechJobsSlug(tech);
                     return (
                       <Link
                         key={tech}

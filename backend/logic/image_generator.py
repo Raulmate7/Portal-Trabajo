@@ -1,6 +1,28 @@
 import os
+import time
 from PIL import Image, ImageDraw, ImageFont
 from logic.runtime_paths import get_runtime_dir
+
+def cleanup_old_cards(cards_dir: str, max_age_hours: float = 24.0, keep_path: str | None = None) -> int:
+    """Purga tarjetas JPEG/PNG antiguas en el directorio runtime para evitar acumulación (M07-027)."""
+    if not cards_dir or not os.path.isdir(cards_dir):
+        return 0
+    cutoff = time.time() - max(1.0, float(max_age_hours)) * 3600.0
+    keep_abs = os.path.abspath(keep_path) if keep_path else None
+    removed = 0
+    for entry in os.listdir(cards_dir):
+        if not entry.lower().endswith((".jpg", ".jpeg", ".png")):
+            continue
+        full_path = os.path.abspath(os.path.join(cards_dir, entry))
+        if keep_abs and full_path == keep_abs:
+            continue
+        try:
+            if os.path.isfile(full_path) and os.path.getmtime(full_path) < cutoff:
+                os.remove(full_path)
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
 def draw_gradient(draw, width, height, color1, color2):
     """Dibuja un gradiente vertical de color1 a color2."""
@@ -96,13 +118,13 @@ def generate_job_card(title, company, location, salary=None, output_path=None):
         font_details = ImageFont.load_default()
         font_footer = ImageFont.load_default()
         
-    # 5. Dibujar cabecera (Portal Trabajo IT + línea acento)
+    # 5. Dibujar cabecera tipográfica sin emojis bitmap no soportados por NotoSans (M07-027)
     accent_color = (251, 191, 36) # Amber/Gold (#fbbf24)
-    text_header = "🚀  PORTAL TRABAJO IT  |  EMPLEO TECNOLÓGICO"
+    text_header = "PORTAL TRABAJO IT  |  EMPLEO TECNOLÓGICO"
     draw.text((80, 70), text_header, fill=accent_color, font=font_header)
     
     # Línea decorativa delgada
-    draw.line([(80, 120), (1120, 120)], fill=(99, 102, 241, 100), width=2)
+    draw.line([(80, 120), (1120, 120)], fill=(31, 45, 230, 140), width=2)
     
     # 6. Dibujar Título del Puesto (ajuste automático)
     max_text_width = 1040
@@ -118,27 +140,24 @@ def generate_job_card(title, company, location, salary=None, output_path=None):
         
     # 7. Dibujar Empresa (desplazado dinámicamente)
     y_cursor = max(y_cursor + 15, 330)
-    company_text = f"🏢  {company}"
+    company_text = f"Empresa: {company}"
     draw.text((80, y_cursor), company_text, fill=(243, 244, 246), font=font_company)
     
     # 8. Dibujar Detalles (Ubicación y Salario)
     y_cursor += 65
-    details_text = f"📍 {location}"
+    details_text = f"Ubicación: {location}"
     if salary and salary != "Consultar" and salary.strip() != "":
-        details_text += f"   •   💰 {salary}"
+        details_text += f"   •   Salario: {salary}"
         
     draw.text((80, y_cursor), details_text, fill=(156, 163, 175), font=font_details)
     
-    # 9. Dibujar botón / llamada a la acción en el pie de página
-    # Fondo del botón
+    # 9. Dibujar botón / llamada a la acción en el pie de página (Cobalt #1f2de6)
     btn_x1, btn_y1 = 80, 515
     btn_x2, btn_y2 = 480, 568
-    # Dibujar rectángulo redondeado
-    draw.rounded_rectangle([btn_x1, btn_y1, btn_x2, btn_y2], radius=8, fill=(79, 70, 229)) # Indigo-600
+    draw.rounded_rectangle([btn_x1, btn_y1, btn_x2, btn_y2], radius=8, fill=(31, 45, 230))
     
     # Texto del botón
     btn_text = "Postularse en portalempleoit.com"
-    # Centrar texto en el botón
     bbox_btn = font_footer.getbbox(btn_text)
     btn_w = bbox_btn[2] - bbox_btn[0]
     btn_h = bbox_btn[3] - bbox_btn[1]
@@ -147,8 +166,9 @@ def generate_job_card(title, company, location, salary=None, output_path=None):
     text_y = btn_y1 + (btn_y2 - btn_y1 - btn_h) // 2 - 2
     draw.text((text_x, text_y), btn_text, fill=(255, 255, 255), font=font_footer)
     
-    # 10. Guardar la imagen
+    # 10. Guardar la imagen y purgar tarjetas expiradas (>24h) en runtime
     img.save(output_path, "JPEG", quality=85, optimize=True)
+    cleanup_old_cards(os.path.dirname(output_path), max_age_hours=24.0, keep_path=output_path)
     print(f"📸 Tarjeta generada con éxito y guardada en {output_path}")
     return output_path
 

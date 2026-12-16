@@ -1,0 +1,5 @@
+# Dependencias de análisis estático y testing para CI/desarrollo local (M10-028, M10-031)
+pytest>=8.3.0
+pytest-cov>=5.0.0
+pip-audit>=2.7.0
+pyrefly>=0.16.0

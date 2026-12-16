@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import { getPostBySlug } from '@/lib/blog';
+import { buildOgFontsOption } from '@/lib/ogFont';
 
 export const alt = 'Blog de Empleo IT';
 export const size = {
@@ -18,9 +19,12 @@ export default async function Image({ params }: Props) {
   const { slug } = await params;
   const post = await getPostBySlug(slug);
 
-  const title = post ? post.title : 'Blog de Empleo Tech';
+  const rawTitle = post ? post.title : 'Blog de Empleo Tech';
+  const title = rawTitle.length > 90 ? `${rawTitle.slice(0, 87).trimEnd()}...` : rawTitle;
+  const titleFontSize = title.length > 65 ? '46px' : '54px';
   const author = post ? post.author : 'Equipo Portal Empleo';
   const date = post ? new Date(post.date).toLocaleDateString('es-ES') : '';
+  const fonts = buildOgFontsOption();
 
   return new ImageResponse(
     (
@@ -32,38 +36,12 @@ export default async function Image({ params }: Props) {
           flexDirection: 'column',
           alignItems: 'flex-start',
           justifyContent: 'space-between',
-          background: 'linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #2e1065 100%)',
-          padding: '80px',
-          fontFamily: 'sans-serif',
-          color: 'white',
+          background: 'linear-gradient(135deg, #0b0c0e 0%, #131824 65%, #17224a 100%)',
+          padding: '72px 80px',
+          fontFamily: fonts ? '"Noto Sans", sans-serif' : 'sans-serif',
+          color: '#eef0f3',
         }}
       >
-        {/* Decoraciones de fondo */}
-        <div
-          style={{
-            position: 'absolute',
-            top: '-150px',
-            right: '-150px',
-            width: '450px',
-            height: '450px',
-            borderRadius: '50%',
-            background: 'rgba(99, 102, 241, 0.15)',
-            filter: 'blur(50px)',
-          }}
-        />
-        <div
-          style={{
-            position: 'absolute',
-            bottom: '-100px',
-            left: '-100px',
-            width: '350px',
-            height: '350px',
-            borderRadius: '50%',
-            background: 'rgba(219, 39, 119, 0.1)',
-            filter: 'blur(40px)',
-          }}
-        />
-
         {/* Cabecera / Logo */}
         <div
           style={{
@@ -72,15 +50,16 @@ export default async function Image({ params }: Props) {
             gap: '12px',
           }}
         >
-          <span style={{ fontSize: '32px' }}>📝</span>
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+            <rect x="4" y="4" width="16" height="16" rx="3" stroke="#5ab9fc" strokeWidth="2" />
+            <path d="M8 9h8M8 13h8M8 17h5" stroke="#5ab9fc" strokeWidth="2" strokeLinecap="round" />
+          </svg>
           <span
             style={{
-              fontSize: '28px',
-              fontWeight: 800,
+              fontSize: '26px',
+              fontWeight: 700,
               letterSpacing: '1px',
-              background: 'linear-gradient(to right, #818cf8, #c084fc)',
-              backgroundClip: 'text',
-              color: 'transparent',
+              color: '#5ab9fc',
             }}
           >
             PORTAL TRABAJO IT · BLOG
@@ -93,16 +72,16 @@ export default async function Image({ params }: Props) {
             display: 'flex',
             flexDirection: 'column',
             gap: '16px',
-            maxWidth: '1000px',
-            margin: '40px 0',
+            maxWidth: '1020px',
+            margin: '32px 0',
           }}
         >
           <h1
             style={{
-              fontSize: '56px',
-              fontWeight: 900,
+              fontSize: titleFontSize,
+              fontWeight: 700,
               lineHeight: 1.2,
-              color: 'white',
+              color: '#ffffff',
               margin: 0,
               padding: 0,
             }}
@@ -116,7 +95,7 @@ export default async function Image({ params }: Props) {
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '24px',
+            gap: '20px',
             width: '100%',
           }}
         >
@@ -126,15 +105,14 @@ export default async function Image({ params }: Props) {
                 display: 'flex',
                 alignItems: 'center',
                 background: 'rgba(255, 255, 255, 0.08)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                borderRadius: '12px',
-                padding: '12px 24px',
+                border: '1px solid rgba(255, 255, 255, 0.14)',
+                borderRadius: '8px',
+                padding: '12px 22px',
                 fontSize: '20px',
-                fontWeight: 600,
+                fontWeight: 500,
                 color: '#e2e8f0',
               }}
             >
-              <span style={{ marginRight: '8px' }}>📅</span>
               {date}
             </div>
           )}
@@ -143,16 +121,15 @@ export default async function Image({ params }: Props) {
             style={{
               display: 'flex',
               alignItems: 'center',
-              background: 'rgba(99, 102, 241, 0.1)',
-              border: '1px solid rgba(99, 102, 241, 0.2)',
-              borderRadius: '12px',
-              padding: '12px 24px',
+              background: 'rgba(90, 185, 252, 0.12)',
+              border: '1px solid rgba(90, 185, 252, 0.3)',
+              borderRadius: '8px',
+              padding: '12px 22px',
               fontSize: '20px',
-              fontWeight: 600,
-              color: '#a5b4fc',
+              fontWeight: 500,
+              color: '#5ab9fc',
             }}
           >
-            <span style={{ marginRight: '8px' }}>✍️</span>
             {author}
           </div>
 
@@ -161,12 +138,12 @@ export default async function Image({ params }: Props) {
               marginLeft: 'auto',
               display: 'flex',
               alignItems: 'center',
-              background: 'linear-gradient(to right, #4f46e5, #7c3aed)',
-              borderRadius: '12px',
+              background: '#1f2de6',
+              borderRadius: '8px',
               padding: '12px 28px',
               fontSize: '20px',
-              fontWeight: 700,
-              boxShadow: '0 4px 12px rgba(79, 70, 229, 0.3)',
+              fontWeight: 600,
+              color: '#ffffff',
             }}
           >
             Leer Artículo →
@@ -176,6 +153,7 @@ export default async function Image({ params }: Props) {
     ),
     {
       ...size,
+      ...(fonts ? { fonts } : {}),
     }
   );
 }

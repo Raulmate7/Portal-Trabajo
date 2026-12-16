@@ -1,5 +1,6 @@
 import concurrent.futures
 import hashlib
+import html
 import os
 import re
 import threading
@@ -12,6 +13,7 @@ from pydantic import BaseModel, Field
 _GOOGLE_TRANSLATE_M_URL = "https://translate.google.com/m"
 _PROTTECH_LEFTOVER_RE = re.compile(r"PROTTECH\s*\d+\s*X\s*\d+\s*ZZ", re.IGNORECASE)
 _REDIS_CACHE_TTL_SECONDS = 30 * 24 * 3600
+_THREAD_LOCAL = threading.local()
 
 
 class _TranslationSchema(BaseModel):
@@ -26,6 +28,15 @@ class GoogleTranslator:
         self.target = (target or "es").strip()
         self.timeout = timeout
 
+    @staticmethod
+    def _get_session() -> requests.Session:
+        session = getattr(_THREAD_LOCAL, "google_translate_session", None)
+        if session is None:
+            session = requests.Session()
+            session.headers.update({"User-Agent": "Mozilla/5.0 (compatible; PortalTrabajoIT/1.0)"})
+            _THREAD_LOCAL.google_translate_session = session
+        return session
+
     def translate(self, text: str) -> str:
         if not isinstance(text, str):
             raise ValueError("El texto a traducir debe ser str")
@@ -35,7 +46,7 @@ class GoogleTranslator:
         if self.source == self.target:
             return cleaned
 
-        resp = requests.get(
+        resp = self._get_session().get(
             _GOOGLE_TRANSLATE_M_URL,
             params={"tl": self.target, "sl": self.source, "q": cleaned},
             headers={"User-Agent": "Mozilla/5.0 (compatible; PortalTrabajoIT/1.0)"},
@@ -175,7 +186,11 @@ def translate_text_strict(text: str, target_lang: str = "es") -> str | None:
     """
     global _CONSECUTIVE_FAILURES, _CIRCUIT_OPEN_UNTIL
 
-    if not text or not text.strip():
+    if not text or not str(text).strip():
+        return None
+
+    text = re.sub(r"\s+", " ", html.unescape(str(text))).strip()
+    if not text:
         return None
 
     if target_lang == "es" and _looks_spanish(text):

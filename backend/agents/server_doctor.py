@@ -36,8 +36,9 @@ from agents.error_sentinel import (
     check_system_resources,
     redact_log_text,
 )
-from agents.maint_inspector import check_services
+from agents.maint_inspector import check_llm_budgets, check_services
 from agents.watchdog import WatchdogAgent
+from logic.runtime_paths import get_runtime_dir
 
 
 MADRID_TZ = ZoneInfo("Europe/Madrid")
@@ -65,7 +66,78 @@ _RUNBOOK_HINTS: dict[str, str] = {
     "nginx_upstream_errors": "Comprobar timeouts/sockets entre Nginx y 127.0.0.1:3000",
     "http_5xx_rate_high": "Inspeccionar rutas 5xx recientes en Nginx access.log y error.log",
     "journal_errors": "Inspeccionar `journalctl -u <unidad> -p err -n 50`",
+    "llm_router_degraded": "Revisar claves/cuotas de FreeLLMRouter y estado disabled_providers en runtime",
+    "metrics_rollup_stale": "Ejecutar `python backend/build_seo_metrics.py` para refrescar seo_category_metrics",
 }
+
+
+def _collect_llm_and_metrics_health(conn: Any, now: datetime) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Evalúa salud de FreeLLMRouter (presupuestos + proveedores deshabilitados) y frescura de metrics_rollup (M08-038)."""
+    findings: list[dict[str, Any]] = []
+    meta: dict[str, Any] = {"disabled_providers": [], "budget_findings": 0, "seo_metrics_age_hours": None}
+
+    disabled_file = Path(get_runtime_dir("llm")) / "disabled_providers.json"
+    if not disabled_file.is_file():
+        disabled_file = Path(get_runtime_dir("forensics")) / "disabled_providers.json"
+    if disabled_file.is_file():
+        try:
+            raw = json.loads(disabled_file.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                active_disabled = [k for k, v in raw.items() if isinstance(v, dict) and float(v.get("until_ts") or 0) > now.timestamp()]
+                meta["disabled_providers"] = active_disabled
+                if active_disabled:
+                    findings.append({
+                        "event_type": "llm_router_degraded",
+                        "severity": "warn",
+                        "component": "llm_router",
+                        "title": f"Proveedores LLM deshabilitados temporalmente: {', '.join(active_disabled)}",
+                        "details": {"disabled_providers": active_disabled},
+                    })
+        except Exception:
+            pass
+
+    if conn is not None:
+        try:
+            b_findings, _b_meta = check_llm_budgets(conn)
+            meta["budget_findings"] = len(b_findings)
+            for bf in b_findings:
+                findings.append({
+                    "event_type": "llm_router_degraded",
+                    "severity": str(bf.get("severity") or "warn"),
+                    "component": str(bf.get("component") or "llm_budget"),
+                    "title": str(bf.get("title") or "Cuota LLM cerca del límite"),
+                    "details": dict(bf.get("details") or {}),
+                })
+        except Exception:
+            pass
+
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT TIMESTAMPDIFF(HOUR, MAX(updated_at), NOW()), COUNT(*) FROM seo_category_metrics")
+                row = cur.fetchone()
+            age_h = int(row[0]) if row and row[0] is not None else None
+            total_rows = int(row[1] or 0) if row and len(row) > 1 else 0
+            meta["seo_metrics_age_hours"] = age_h
+            meta["seo_metrics_rows"] = total_rows
+            is_stale = age_h is not None and age_h > 36
+            if total_rows == 0 and not is_stale:
+                with conn.cursor() as cur2:
+                    cur2.execute("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE")
+                    jobs_row = cur2.fetchone()
+                active_jobs = int(jobs_row[0] or 0) if jobs_row else 0
+                is_stale = active_jobs > 0
+            if is_stale:
+                findings.append({
+                    "event_type": "metrics_rollup_stale",
+                    "severity": "warn",
+                    "component": "seo_category_metrics",
+                    "title": f"Rollup de métricas pSEO desactualizado ({age_h}h, filas={total_rows})",
+                    "details": {"age_hours": age_h, "rows": total_rows},
+                })
+        except Exception:
+            pass
+
+    return findings, meta
 
 
 def parse_since_to_journal(since: str) -> str:
@@ -282,6 +354,7 @@ def run_diagnosis(*, since: str = "60m") -> dict[str, Any]:
                 }
             )
         agent_queue_meta = _collect_agent_queue_summary(conn)
+        llm_metrics_findings, llm_metrics_meta = _collect_llm_and_metrics_health(conn, now)
         areas["databases"] = {
             "label": "MySQL y Redis",
             "status": _area_status(db_findings),
@@ -289,6 +362,14 @@ def run_diagnosis(*, since: str = "60m") -> dict[str, Any]:
             "meta": {"mysql": mysql_meta, "redis_ok": redis_ok, "agents": agent_queue_meta},
         }
         all_findings.extend(db_findings)
+
+        areas["ai_and_metrics"] = {
+            "label": "FreeLLMRouter y Rollups pSEO",
+            "status": _area_status(llm_metrics_findings),
+            "findings": llm_metrics_findings,
+            "meta": llm_metrics_meta,
+        }
+        all_findings.extend(llm_metrics_findings)
 
         # 7. Disco y Backups
         storage_findings: list[dict[str, Any]] = []

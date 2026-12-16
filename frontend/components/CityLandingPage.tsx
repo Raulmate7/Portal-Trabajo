@@ -302,14 +302,14 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
     numberOfItems: jobs.length,
     itemListElement: jobs.map((job: any, idx: number) => ({
       '@type': 'ListItem',
-      position: idx + 1,
+      position: (validPage - 1) * 30 + idx + 1,
       url: `${BASE_URL}/job/${getJobSlug(job)}`,
       name: `${job.title_es || job.title}${job.company ? ` - ${job.company}` : ''}`,
     })),
   };
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans">
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans">
       {prevUrl && <link rel="prev" href={prevUrl} />}
       {nextUrl && <link rel="next" href={nextUrl} />}
       <link 
@@ -584,6 +584,6 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
 
         </div>
       </div>
-    </div>
+    </main>
   );
 }

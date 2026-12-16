@@ -62,8 +62,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Debes proporcionar un correo corporativo válido (máximo 150 caracteres).' }, { status: 400 });
     }
     const cleanSalary = typeof salary === 'string' ? salary.trim() : '';
-    if (cleanSalary.length < 3 || cleanSalary.length > 80) {
-      return NextResponse.json({ error: 'La banda salarial es obligatoria (3-80 caracteres, Directiva UE 2023/970).' }, { status: 400 });
+    const EVASIVE_SALARY_RE = /^(?:a\s+convenir|seg[uú]n\s+val[ií]a|competitivo|consultar|n\/?a|negociable|por\s+definir)$/i;
+    if (cleanSalary.length < 3 || cleanSalary.length > 80 || !/\d/.test(cleanSalary) || EVASIVE_SALARY_RE.test(cleanSalary)) {
+      return NextResponse.json(
+        { error: 'La banda salarial numérica es obligatoria (ej. 40.000€ - 55.000€, Directiva UE 2023/970).' },
+        { status: 400 }
+      );
     }
     const cleanDesc = typeof description_snippet === 'string' ? description_snippet.trim() : '';
     if (cleanDesc.length < 50 || cleanDesc.length > 15000) {

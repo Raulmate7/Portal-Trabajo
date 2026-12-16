@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { reactToJob } from '@/app/actions';
+import { getSharedAuthState } from '@/lib/clientAuthState';
 
 interface Props {
   jobId: string;
@@ -17,6 +18,7 @@ export default function ReactionButton({ jobId, initialLikes, initialDislikes }:
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
+    let active = true;
     const readSaved = () => {
       try {
         const saved = localStorage.getItem(`react:${jobId}`);
@@ -25,9 +27,37 @@ export default function ReactionButton({ jobId, initialLikes, initialDislikes }:
         setUserReaction(null);
       }
     };
+    const reconcileCloudReaction = async () => {
+      try {
+        const authState = await getSharedAuthState();
+        if (!active || !authState.authenticated) return;
+        const res = await fetch(`/api/auth/reactions?jobIds=${encodeURIComponent(jobId)}`, {
+          cache: 'no-store',
+        });
+        if (!active || !res.ok) return;
+        const data = await res.json().catch(() => null);
+        const cloudVal = data?.reactions?.[String(jobId)];
+        if (cloudVal === 'like' || cloudVal === 'dislike') {
+          setUserReaction(cloudVal);
+          try {
+            localStorage.setItem(`react:${jobId}`, cloudVal);
+          } catch {}
+        }
+      } catch {}
+    };
     readSaved();
+    reconcileCloudReaction();
+    const onAuthChanged = () => {
+      readSaved();
+      reconcileCloudReaction();
+    };
     window.addEventListener('storage', readSaved);
-    return () => window.removeEventListener('storage', readSaved);
+    window.addEventListener('auth_state_changed', onAuthChanged);
+    return () => {
+      active = false;
+      window.removeEventListener('storage', readSaved);
+      window.removeEventListener('auth_state_changed', onAuthChanged);
+    };
   }, [jobId]);
 
   const handleReact = async (type: 'like' | 'dislike') => {

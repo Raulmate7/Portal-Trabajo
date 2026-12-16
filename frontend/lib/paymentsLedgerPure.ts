@@ -13,6 +13,7 @@ export type LedgerStatus = 'succeeded' | 'refunded' | 'failed' | 'disputed';
 export function mapStripeMetadataToProductLine(rawType: string | null | undefined): LedgerProductLine {
   switch ((rawType || '').trim()) {
     case 'sponsored_job':
+    case 'job_pack':
       return 'sponsored_job';
     case 'newsletter_sponsor':
       return 'newsletter_sponsor';

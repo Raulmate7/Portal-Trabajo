@@ -1,13 +1,15 @@
 import Link from 'next/link';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { slugify } from '@/lib/slug';
 
 interface Props {
   author: string;
   date: string;
   updatedAt?: string;
-  slug: string;
+  slug?: string;
   readingTimeMinutes?: number;
   emitSchema?: boolean;
+  hideAiNotice?: boolean;
 }
 
 const AUTHOR_META: Record<string, { name: string; role: string; bio: string; initials: string }> = {
@@ -48,8 +50,10 @@ function formatDate(dateStr: string, locale = 'es-ES') {
   });
 }
 
-export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMinutes, emitSchema = true }: Props) {
+export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMinutes, emitSchema = true, hideAiNotice = false }: Props) {
   const meta = getAuthorMeta(author);
+  const authorAnchor = slugify(meta.name) || 'equipo-editorial';
+  const authorUrl = `/sobre-nosotros#${authorAnchor}`;
   const publishedFormatted = formatDate(date);
   const updatedFormatted = updatedAt ? formatDate(updatedAt) : null;
   const shouldEmitPersonSchema = emitSchema && !/sistema|equipo|redacci[oó]n/i.test(author);
@@ -59,7 +63,7 @@ export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMi
     '@type': 'Person',
     name: meta.name,
     jobTitle: meta.role,
-    url: `${BASE_URL}/sobre-nosotros`,
+    url: `${BASE_URL}${authorUrl}`,
   };
 
   return (
@@ -110,7 +114,7 @@ export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMi
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <Link
-                href="/sobre-nosotros"
+                href={authorUrl}
                 className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors text-[15px]"
                 rel="author"
               >
@@ -121,12 +125,14 @@ export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMi
               </span>
             </div>
             <p className="text-[13px] text-[var(--accent-primary)] font-medium mb-1.5">{meta.role}</p>
-            <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed mb-3">{meta.bio}</p>
+            <p className={`text-[14px] text-[var(--text-secondary)] leading-relaxed ${hideAiNotice ? 'mb-1' : 'mb-3'}`}>{meta.bio}</p>
 
             {/* Transparencia Editorial y AI Act (Reglamento UE 2024/1689 Art. 50.2) */}
-            <div className="pt-3 border-t border-[var(--border-subtle)] text-[13px] text-[var(--text-muted)] leading-normal">
-              <strong className="text-[var(--text-primary)] font-medium">Transparencia Editorial (AI Act UE 2024/1689):</strong> Contenido revisado y validado bajo supervisión y responsabilidad editorial humana. Las herramientas analíticas o de asistencia de IA se emplean únicamente como soporte de agregación estadística y redacción técnica preliminar.
-            </div>
+            {!hideAiNotice && (
+              <div className="pt-3 border-t border-[var(--border-subtle)] text-[13px] text-[var(--text-muted)] leading-normal" data-article-slug={slug}>
+                <strong className="text-[var(--text-primary)] font-medium">Transparencia Editorial (AI Act UE 2024/1689):</strong> Contenido revisado y validado bajo supervisión y responsabilidad editorial humana. Las herramientas analíticas o de asistencia de IA se emplean únicamente como soporte de agregación estadística y redacción técnica preliminar.
+              </div>
+            )}
           </div>
         </div>
       </div>

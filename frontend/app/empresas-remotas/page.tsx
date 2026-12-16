@@ -10,32 +10,35 @@ import { extractAnnualSalaryEur } from '@/lib/salary';
 
 export const revalidate = 3600; // ISR cada 1 hora
 
-export const metadata: Metadata = {
-  title: 'Empresas que Contratan en Remoto [2026] | Ranking Teletrabajo IT',
-  description: 'Descubre las empresas tecnológicas que ofrecen más vacantes 100% remoto y teletrabajo en España. Ranking con salarios medios, stacks técnicos y ofertas activas.',
-  alternates: {
-    canonical: `${BASE_URL}/empresas-remotas`,
-  },
-  openGraph: {
-    title: 'Empresas que Contratan en Remoto [2026] | Ranking Teletrabajo IT',
-    description: 'Ranking actualizado de empresas IT que contratan programadores en remoto con salarios medios y vacantes activas en España.',
-    url: `${BASE_URL}/empresas-remotas`,
-    images: [
-      {
-        url: `${BASE_URL}/og-image.png`,
-        width: 1200,
-        height: 630,
-        alt: 'Empresas que contratan en remoto — Portal Trabajo IT',
-      },
-    ],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Empresas que Contratan en Remoto | Ranking Teletrabajo IT',
-    description: 'Ranking de empresas que contratan programadores en remoto con mejores sueldos.',
-    images: [`${BASE_URL}/og-image.png`],
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const currentYear = new Date().getFullYear();
+  return {
+    title: `Empresas que Contratan en Remoto [${currentYear}] | Ranking Teletrabajo IT`,
+    description: 'Descubre las empresas tecnológicas que ofrecen más vacantes 100% remoto y teletrabajo en España. Ranking con salarios medios, stacks técnicos y ofertas activas.',
+    alternates: {
+      canonical: `${BASE_URL}/empresas-remotas`,
+    },
+    openGraph: {
+      title: `Empresas que Contratan en Remoto [${currentYear}] | Ranking Teletrabajo IT`,
+      description: 'Ranking actualizado de empresas IT que contratan programadores en remoto con salarios medios y vacantes activas en España.',
+      url: `${BASE_URL}/empresas-remotas`,
+      images: [
+        {
+          url: `${BASE_URL}/og-image.png`,
+          width: 1200,
+          height: 630,
+          alt: 'Empresas que contratan en remoto — Portal Trabajo IT',
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: 'Empresas que Contratan en Remoto | Ranking Teletrabajo IT',
+      description: 'Ranking de empresas que contratan programadores en remoto con mejores sueldos.',
+      images: [`${BASE_URL}/og-image.png`],
+    },
+  };
+}
 
 interface RemoteCompany {
   name: string;

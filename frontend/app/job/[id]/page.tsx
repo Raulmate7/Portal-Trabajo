@@ -31,6 +31,9 @@ import Image from 'next/image';
 import { RecentlyViewedTracker } from '@/components/RecentlyViewed';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import SafeHtml from '@/components/SafeHtml';
+import ReportBrokenLinkButton from '@/components/ReportBrokenLinkButton';
+import { getCachedStackSalaryBenchmarks } from '@/lib/jobs';
+import { extractJobTechs } from '@/lib/techExtract';
 import {
   buildJobPostingJsonLd,
   CompanySchemaRecord,
@@ -42,9 +45,9 @@ import { extractJobSource, getJobSourcePolicy, shouldEmitJobPostingSchema } from
 export const revalidate = 3600; // Cache de 1 hora — las ofertas individuales no cambian con frecuencia; las nuevas se indexan vía Google Indexing API
 
 const TECNOLOGIAS = [
-  'react', 'angular', 'vue', 'node', 'python', 'java', 'php', 'csharp', 'ruby', 'go', 
-  'javascript', 'typescript', 'aws', 'docker', 'kubernetes', 'backend', 'frontend', 
-  'data', 'cloud', 'mobile', 'nextjs', 'flutter', 'kotlin', 'swift', 'sql', 'salesforce', 
+  'react', 'angular', 'vue', 'node', 'python', 'java', 'php', 'csharp', 'cpp', 'ruby', 'go',
+  'javascript', 'typescript', 'aws', 'docker', 'kubernetes', 'terraform', 'backend', 'frontend',
+  'data', 'cloud', 'mobile', 'nextjs', 'flutter', 'kotlin', 'swift', 'sql', 'salesforce',
   'cybersecurity', 'graphql', 'redis', 'mongodb', 'django', 'fastapi', 'spring-boot',
   'laravel', 'spark', 'kafka', 'linux', 'azure', 'gcp', 'jenkins', 'ansible'
 ];
@@ -57,7 +60,9 @@ const DISPLAY_NAMES: Record<string, string> = {
   'python': 'Python',
   'java': 'Java',
   'php': 'PHP',
-  'csharp': 'C#',
+  'csharp': 'C# / .NET',
+  'cpp': 'C++',
+  'terraform': 'Terraform',
   'ruby': 'Ruby',
   'go': 'Go',
   'javascript': 'JavaScript',
@@ -145,24 +150,63 @@ function autoLinkDescription(desc: string | null | undefined, isEnglish: boolean
     escaped = escaped.replace(regexPlaceholder, `<a href="/trabajos/${kw.slug}${queryParam}" class="text-[var(--accent-primary)] font-medium border-b border-[var(--border-accent)] hover:border-[var(--accent-primary)] transition-colors">$1</a>`);
   }
 
-  return escaped;
+  // M01-042: Convertir líneas con viñetas (-, *, •) en listas HTML seguras sin romper párrafos
+  const lines = escaped.split(/\r?\n/);
+  const blocks: string[] = [];
+  let listItems: string[] = [];
+  const flushList = () => {
+    if (listItems.length > 0) {
+      blocks.push(`<ul class="list-disc pl-5 space-y-1.5 my-3">${listItems.join('')}</ul>`);
+      listItems = [];
+    }
+  };
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const bulletMatch = trimmed.match(/^(?:-|•|\*)\s+(.+)$/);
+    if (bulletMatch) {
+      listItems.push(`<li>${bulletMatch[1]}</li>`);
+    } else {
+      flushList();
+      if (trimmed) {
+        blocks.push(`<p class="mb-3 last:mb-0">${trimmed}</p>`);
+      }
+    }
+  }
+  flushList();
+
+  return blocks.join('\n');
 }
 
-function detectTechnology(title: string, desc: string): string | null {
-  const text = `${title} ${desc}`.toLowerCase();
+function matchSingleTechnology(text: string): string | null {
+  const lower = text.toLowerCase();
   for (const tec of TECNOLOGIAS) {
-    if (tec === 'csharp' && (text.includes('c#') || text.includes('c-sharp') || text.includes('csharp'))) {
+    if (tec === 'csharp' && (/(?:^|[^a-z0-9])c#|(?:\bc-sharp\b|\bcsharp\b|\bdotnet\b|(?<![\w.])\.net\b)/i.test(lower))) {
       return 'csharp';
     }
-    if (tec === 'nextjs' && (text.includes('next.js') || text.includes('nextjs') || text.includes('next-js'))) {
+    if (tec === 'cpp' && /(?:^|[^a-z0-9])c\+\+(?![a-z0-9])|\bcpp\b/i.test(lower)) {
+      return 'cpp';
+    }
+    if (tec === 'nextjs' && (lower.includes('next.js') || lower.includes('nextjs') || lower.includes('next-js'))) {
       return 'nextjs';
     }
+    if (tec === 'node' && /\bnode(?:\.js|js)?\b/i.test(lower)) {
+      return 'node';
+    }
     const regex = new RegExp(`\\b${tec}\\b`, 'i');
-    if (regex.test(text)) {
+    if (regex.test(lower)) {
       return tec;
     }
   }
   return null;
+}
+
+function detectTechnology(title: string, desc: string, titleEs?: string | null): string | null {
+  const titleCombined = `${title || ''} ${titleEs || ''}`.trim();
+  if (titleCombined) {
+    const fromTitle = matchSingleTechnology(titleCombined);
+    if (fromTitle) return fromTitle;
+  }
+  return desc ? matchSingleTechnology(desc) : null;
 }
 
 async function getRelatedBlogPost(title: string, desc: string, isRemote: boolean) {
@@ -540,8 +584,9 @@ export default async function JobPage({ params, searchParams }: Props) {
     permanentRedirect(`/job/${correctSlug}${queryStr}`);
   }
 
-  const detectedTec = detectTechnology(job.title, job.description_snippet || '');
+  const detectedTec = detectTechnology(job.title, job.description_snippet || '', job.title_es);
   const tecLabel = detectedTec ? (DISPLAY_NAMES[detectedTec] || detectedTec) : null;
+  const detectedTechChips = extractJobTechs(job);
 
   const fetchCompanyRating = async () => {
     if (!job.company || job.company === 'Desconocida') return null;
@@ -600,14 +645,15 @@ export default async function JobPage({ params, searchParams }: Props) {
     ? (isRemoteLocEarly ? `${detectedTec}-remoto` : (CITIES.includes(locationSlugEarly) ? `${detectedTec}-en-${locationSlugEarly}` : null))
     : null;
 
-  // FUNC-038 + M01-041: Paralelizar todas las consultas independientes en un solo Promise.all
-  const [similarJobs, reactions, companyRating, companyRecord, indexableLocSet, relatedBlogPost] = await Promise.all([
+  // FUNC-038 + M01-041 + M01-030: Paralelizar todas las consultas independientes en un solo Promise.all
+  const [similarJobs, reactions, companyRating, companyRecord, indexableLocSet, relatedBlogPost, liveBenchmarks] = await Promise.all([
     getSimilarJobs(numericId, job.category, job.title, detectedTec, 6),
     getJobReactions(job.id),
     fetchCompanyRating(),
     fetchCompanyRecord(),
     rawLocationSectorSlug ? getIndexableSectorSlugsSet([rawLocationSectorSlug]) : Promise.resolve(null),
     getRelatedBlogPost(job.title, job.description_snippet || '', isRemoteText),
+    detectedTec ? getCachedStackSalaryBenchmarks([detectedTec]) : Promise.resolve([]),
   ]);
 
   const hasTitleTranslation = Boolean(
@@ -827,9 +873,13 @@ export default async function JobPage({ params, searchParams }: Props) {
   const videoJsonLd: any = null;
 
   const { text: displaySalary, isKnown: hasKnownSalary } = formatSalaryEur(job, { isEnglish, includePeriod: true });
-  const benchmarkP50 = (detectedTec && TECH_DETAILS[detectedTec]?.baseAvg) || 42000;
-  const benchmarkP25 = Math.round(benchmarkP50 * 0.72);
-  const benchmarkP75 = Math.round(benchmarkP50 * 1.38);
+  const liveStackBench = liveBenchmarks?.[0];
+  const hasLiveBench = Boolean(liveStackBench && liveStackBench.source === 'db' && liveStackBench.sampleCount >= 5);
+  const benchmarkP50 = hasLiveBench
+    ? liveStackBench!.p50
+    : ((detectedTec && TECH_DETAILS[detectedTec]?.baseAvg) || 42000);
+  const benchmarkP25 = hasLiveBench ? liveStackBench!.p25 : Math.round(benchmarkP50 * 0.72);
+  const benchmarkP75 = hasLiveBench ? liveStackBench!.p75 : Math.round(benchmarkP50 * 1.38);
   const jobMidSalary = extractAnnualSalaryEur(job, { minEur: 8000, maxEur: 250000 });
   const currencyUpper = String(job.salary_currency || '').trim().toUpperCase();
   const isNonEurSalary = Boolean(currencyUpper && currencyUpper !== 'EUR' && currencyUpper !== '€');
@@ -1015,8 +1065,8 @@ export default async function JobPage({ params, searchParams }: Props) {
                   label={
                     tecLabel
                       ? isEnglish
-                        ? `Salary context · ${tecLabel} in Spain`
-                        : `Contexto salarial · ${tecLabel} en España`
+                        ? `Salary context · ${tecLabel} in Spain${hasLiveBench ? ` (n=${liveStackBench!.sampleCount})` : ''}`
+                        : `Contexto salarial · ${tecLabel} en España${hasLiveBench ? ` (n=${liveStackBench!.sampleCount})` : ''}`
                       : isEnglish
                         ? 'Salary context · IT Market in Spain'
                         : 'Contexto salarial · Mercado IT en España'
@@ -1079,7 +1129,7 @@ export default async function JobPage({ params, searchParams }: Props) {
 
               <div className="job-description measure text-[16px] leading-[1.65] text-[var(--text-secondary)]">
                 {displayDesc ? (
-                  <SafeHtml as="p" className="whitespace-pre-line m-0" html={autoLinkDescription(displayDesc, isEnglish)} />
+                  <SafeHtml as="div" className="m-0" html={autoLinkDescription(displayDesc, isEnglish)} />
                 ) : (
                   <p className="whitespace-pre-line m-0">
                     {isEnglish ? 'View details on original website.' : 'Ver detalles en la web original.'}
@@ -1100,6 +1150,25 @@ export default async function JobPage({ params, searchParams }: Props) {
                   </p>
                 )}
               </div>
+
+              {detectedTechChips.length > 0 && (
+                <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2.5">
+                  <span className="font-mono text-[13px] font-medium text-[var(--text-muted)] block">
+                    {isEnglish ? 'Tech stack' : 'Stack tecnológico'}
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {detectedTechChips.map((chip) => (
+                      <Link
+                        key={chip.query}
+                        href={`/trabajos/${chip.query}${queryParam}`}
+                        className="min-h-[38px] inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[13px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                      >
+                        {chip.label}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <AdBanner variant="inline" />
 
@@ -1225,13 +1294,19 @@ export default async function JobPage({ params, searchParams }: Props) {
                     </a>
                   </p>
                 )}
-                <div className="pt-2 border-t border-[var(--border-subtle)]">
-                  <a
-                    href={`mailto:contacto@portalempleoit.com?subject=${encodeURIComponent(`[Retirada de oferta verificada] ID: ${job.id} - ${job.company}`)}&body=${encodeURIComponent(`Hola equipo legal de Portal Trabajo IT,\n\nSolicito la desindexación / actualización de la siguiente oferta de empleo:\n\nTítulo: ${job.title}\nEmpresa: ${job.company}\nURL: ${BASE_URL}/job/${correctSlug}\n\nDATOS DE ACREDITACIÓN OBLIGATORIOS (Reglamento UE 2022/2065 - DSA):\n- Nombre y apellidos del solicitante:\n- Cargo o relación con la empresa / portal fuente:\n- Correo corporativo del dominio oficial de la empresa (obligatorio; no se tramitan solicitudes desde cuentas gratuitas como gmail/hotmail):\n- Motivo de la solicitud (ej. puesto cubierto, error en datos, exclusión de agregador):\n\nDeclaro bajo mi responsabilidad que ostento la representación legítima de la entidad indicada. Las solicitudes fraudulentas o realizadas de mala fe podrán ser puestas en conocimiento de las autoridades competentes.`)}`}
-                    className="text-[13px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] underline transition-colors"
-                  >
-                    {isEnglish ? 'Employer or source platform? Request verified removal or update' : '¿Eres el empleador o la fuente? Solicitar retirada o actualización verificada'}
-                  </a>
+                <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3 text-[13px]">
+                    <Link
+                      href={`/contacto?motivo=retirada-dsa&job_id=${job.id}${isEnglish ? '&lang=en' : ''}`}
+                      className="text-[var(--text-muted)] hover:text-[var(--accent-primary)] underline transition-colors"
+                    >
+                      {isEnglish ? 'Employer or source platform? Request verified removal or update' : '¿Eres el empleador o la fuente? Solicitar retirada o actualización verificada'}
+                    </Link>
+                    <span className="font-mono text-[12px] text-[var(--text-muted)] select-all">
+                      (contacto@portalempleoit.com)
+                    </span>
+                  </div>
+                  <ReportBrokenLinkButton jobId={job.id} lang={lang} />
                 </div>
               </div>
 

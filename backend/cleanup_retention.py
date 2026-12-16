@@ -119,13 +119,13 @@ def run_retention_cleanup(conn: Optional[Any] = None) -> dict[str, int]:
                 """
                 INSERT INTO email_tracking_daily (campaign, summary_date, opens_count, clicks_count)
                 SELECT
-                    campaign,
+                    TRIM(TRAILING ':click' FROM campaign) AS norm_campaign,
                     DATE(opened_at) AS summary_date,
                     SUM(CASE WHEN clicked_url IS NULL THEN 1 ELSE 0 END) AS opens_count,
                     SUM(CASE WHEN clicked_url IS NOT NULL THEN 1 ELSE 0 END) AS clicks_count
                 FROM email_tracking
                 WHERE opened_at < %s
-                GROUP BY campaign, DATE(opened_at)
+                GROUP BY TRIM(TRAILING ':click' FROM campaign), DATE(opened_at)
                 ON DUPLICATE KEY UPDATE
                     opens_count = opens_count + VALUES(opens_count),
                     clicks_count = clicks_count + VALUES(clicks_count)

@@ -1,4 +1,5 @@
 import Breadcrumbs from "@/components/Breadcrumbs";
+import { LEGAL_CONFIG } from "@/lib/legalConfig";
 import { Metadata } from "next";
 import Link from "next/link";
 
@@ -10,21 +11,67 @@ export const metadata: Metadata = {
   },
 };
 
-export default function ContactoPage() {
+type Props = {
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
+};
+
+export default async function ContactoPage({ searchParams }: Props) {
+  const resolvedSearch = searchParams ? await searchParams : {};
+  const motivo = typeof resolvedSearch.motivo === 'string' ? resolvedSearch.motivo : '';
+  const jobIdParam = typeof resolvedSearch.job_id === 'string' ? resolvedSearch.job_id.replace(/[^0-9]/g, '') : '';
+  const isEnglish = resolvedSearch.lang === 'en';
+  const isDsaWithdrawal = motivo === 'retirada-dsa';
+
   const breadcrumbItems = [
-    { label: 'Inicio', href: '/' },
-    { label: 'Contacto' }
+    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
+    { label: isEnglish ? 'Contact' : 'Contacto' }
   ];
 
+  const dsaSubject = jobIdParam
+    ? `[Retirada de oferta verificada] ID: ${jobIdParam}`
+    : '[Retirada de oferta verificada]';
+  const dsaMailtoHref = `mailto:${LEGAL_CONFIG.email}?subject=${encodeURIComponent(dsaSubject)}`;
+
   return (
-    <div className="container mx-auto px-4 py-8 max-w-3xl">
+    <div className="container mx-auto px-4 py-8 pt-[calc(var(--nav)+24px)] max-w-3xl">
       <Breadcrumbs items={breadcrumbItems} />
 
-      <h1 className="text-3xl md:text-4xl font-extrabold text-gray-900 mb-6 tracking-tight">
-        📬 Contacta con Nosotros
+      <h1 className="text-3xl md:text-4xl font-extrabold text-[var(--text-primary)] mb-6 tracking-tight">
+        {isEnglish ? 'Contact Us' : 'Contacta con Nosotros'}
       </h1>
 
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 md:p-8 space-y-6 text-gray-700">
+      {isDsaWithdrawal && (
+        <div className="mb-6 p-5 rounded-[var(--r-lg)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] space-y-2.5 text-[14px] text-[var(--text-primary)]">
+          <p className="font-medium m-0">
+            {isEnglish
+              ? `Verified listing removal / update request (DSA Art. 16)${jobIdParam ? ` · Job ID #${jobIdParam}` : ''}`
+              : `Solicitud de retirada o actualización verificada (Reglamento UE 2022/2065 - DSA)${jobIdParam ? ` · Oferta #${jobIdParam}` : ''}`}
+          </p>
+          <p className="text-[var(--text-secondary)] m-0 leading-relaxed">
+            {isEnglish
+              ? `To process de-indexing from your company domain, write to ${LEGAL_CONFIG.email} including the job ID, your corporate email, and the reason (filled position or aggregator opt-out).`
+              : 'Para tramitar la desindexación o actualización desde tu dominio corporativo oficial, escribe a '}
+            {!isEnglish && (
+              <>
+                <code className="font-mono text-[13px] px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] select-all">
+                  {LEGAL_CONFIG.email}
+                </code>
+                {' indicando el ID de la oferta'}
+                {jobIdParam ? ` (#${jobIdParam})` : ''}
+                {', tu correo corporativo y el motivo (puesto cubierto o exclusión).'}
+              </>
+            )}
+          </p>
+          <a
+            href={dsaMailtoHref}
+            className="inline-flex items-center text-[13px] font-medium text-[var(--accent-primary)] underline"
+          >
+            {isEnglish ? 'Open email client with prefilled subject →' : 'Abrir tu cliente de correo con asunto preconfigurado →'}
+          </a>
+        </div>
+      )}
+
+      <div className="ledger-card p-6 md:p-8 space-y-6 text-[var(--text-secondary)]">
         <p className="text-sm md:text-base leading-relaxed">
           ¿Tienes alguna duda, sugerencia o propuesta de colaboración? ¿Quieres anunciar las ofertas de tu empresa en el portal? Estaremos encantados de atenderte.
         </p>
@@ -34,10 +81,10 @@ export default function ContactoPage() {
           <div className="p-5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex flex-col justify-center">
             <span className="font-mono text-[13px] uppercase tracking-[0.04em] text-[var(--text-muted)] mb-1.5">Correo Electrónico</span>
             <a
-              href="mailto:contacto@portalempleoit.com"
+              href={`mailto:${LEGAL_CONFIG.email}`}
               className="text-[var(--accent-primary)] hover:underline font-medium text-[15px] break-all min-h-[44px] flex items-center"
             >
-              contacto@portalempleoit.com
+              {LEGAL_CONFIG.email}
             </a>
             <span className="text-[13px] text-[var(--text-muted)] mt-1">Respondemos en menos de 24 horas laborables</span>
           </div>
@@ -71,7 +118,7 @@ export default function ContactoPage() {
               Información Básica sobre Protección de Datos (RGPD / LOPDGDD)
             </h4>
             <p>
-              <strong>Responsable:</strong> Portal Trabajo IT.
+              <strong>Responsable:</strong> {LEGAL_CONFIG.owner} (NIF: {LEGAL_CONFIG.nif}, {LEGAL_CONFIG.address}).
             </p>
             <p>
               <strong>Finalidad:</strong> Atender y resolver tus consultas, propuestas de colaboración, solicitudes comerciales o incidencias remitidas por correo electrónico.

@@ -22,6 +22,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
 from agents.db import get_agents_db_connection, load_agent_environment
 from logic.runtime_paths import get_runtime_dir
 
@@ -670,9 +671,78 @@ def flush_redis_job_impressions(conn: Any) -> int:
         return 0
 
 
+def _record_rollup_run(
+    conn: Any,
+    started_at: datetime,
+    duration_ms: int,
+    status: str,
+    res: dict[str, Any],
+    error_trace: str | None = None,
+) -> None:
+    """Registra la ejecución de metrics_rollup en agent_runs para observabilidad homogénea (M08-015)."""
+    try:
+        rollup = res.get("rollup") or {}
+        processed = int(rollup.get("pages_rows", 0)) + int(rollup.get("sources_rows", 0)) + int(rollup.get("searches_rows", 0))
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO agent_runs (
+                    agent_key, trigger_type, started_at, finished_at, duration_ms,
+                    status, items_processed, items_succeeded, items_failed, error_trace, metrics_json
+                ) VALUES (
+                    'metrics_rollup', 'schedule', %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s
+                )
+                """,
+                (
+                    started_at.replace(tzinfo=None),
+                    datetime.now(MADRID_TZ).replace(tzinfo=None),
+                    max(0, int(duration_ms)),
+                    status,
+                    processed,
+                    processed if status == "success" else 0,
+                    0 if status == "success" else 1,
+                    error_trace[:500] if error_trace else None,
+                    json.dumps(res, ensure_ascii=False, default=str)[:4000],
+                ),
+            )
+        conn.commit()
+    except Exception:
+        pass
+
+
+class MetricsRollupAgent(BaseAgentRunner):
+    """Wrapper BaseAgentRunner para rollup determinista de métricas sin PII (M08-015)."""
+
+    agent_key = "metrics_rollup"
+    lock_ttl_seconds = 300
+    default_max_runs_per_day = 24
+
+    def execute(self, context: AgentContext) -> AgentRunResult:
+        flushed_impressions = flush_redis_job_impressions(context.conn)
+        rollup = rollup_daily_analytics(context.conn)
+        snapshot = export_ai_snapshot(context.conn)
+        processed = (
+            int(rollup.get("pages_rows", 0))
+            + int(rollup.get("sources_rows", 0))
+            + int(rollup.get("searches_rows", 0))
+        )
+        return AgentRunResult(
+            status="success",
+            items_processed=processed,
+            items_succeeded=processed,
+            metrics={
+                "flushed_redis_job_impressions": flushed_impressions,
+                "rollup": rollup,
+                "overview_30d": snapshot.get("overview_30d", {}),
+            },
+        )
+
+
 def run_once(backfill: bool = False, force_backfill: bool = False) -> dict[str, Any]:
     load_agent_environment()
     conn = get_agents_db_connection(autocommit=False)
+    started_at = datetime.now(MADRID_TZ)
     try:
         flushed_impressions = flush_redis_job_impressions(conn)
         backfill_res = (
@@ -682,12 +752,19 @@ def run_once(backfill: bool = False, force_backfill: bool = False) -> dict[str, 
         )
         rollup = rollup_daily_analytics(conn)
         snapshot = export_ai_snapshot(conn)
-        return {
+        res = {
             "flushed_redis_job_impressions": flushed_impressions,
             "backfill": backfill_res,
             "rollup": rollup,
             "overview_30d": snapshot["overview_30d"],
         }
+        dur_ms = int((datetime.now(MADRID_TZ) - started_at).total_seconds() * 1000)
+        _record_rollup_run(conn, started_at, dur_ms, "success", res)
+        return res
+    except Exception as exc:
+        dur_ms = int((datetime.now(MADRID_TZ) - started_at).total_seconds() * 1000)
+        _record_rollup_run(conn, started_at, dur_ms, "error", {}, error_trace=str(exc))
+        raise
     finally:
         conn.close()
 

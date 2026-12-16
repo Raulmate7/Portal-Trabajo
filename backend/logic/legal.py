@@ -23,8 +23,13 @@ def get_legal_footer_identity() -> str:
     nif = os.getenv("LEGAL_NIF") or os.getenv("NEXT_PUBLIC_LEGAL_NIF") or "Pendiente de configuración (LEGAL_NIF)"
     address = os.getenv("LEGAL_ADDRESS") or os.getenv("NEXT_PUBLIC_LEGAL_ADDRESS") or "Madrid, España"
     email = os.getenv("LEGAL_EMAIL") or os.getenv("NEXT_PUBLIC_LEGAL_EMAIL") or "contacto@portalempleoit.com"
-    if "Pendiente" in nif and os.getenv("LEGAL_STRICT_VALIDATION", "false").lower() == "true":
-        raise RuntimeError("LEGAL_NIF no configurado en entorno con LEGAL_STRICT_VALIDATION=true (LSSI-CE Art. 10).")
+    if "Pendiente" in nif:
+        import logging
+        logging.getLogger("portal.legal").warning(
+            "LEGAL_NIF incompleto/placeholder en entorno (LSSI-CE Art. 10)."
+        )
+        if os.getenv("LEGAL_STRICT_VALIDATION", "false").lower() == "true":
+            raise RuntimeError("LEGAL_NIF no configurado en entorno con LEGAL_STRICT_VALIDATION=true (LSSI-CE Art. 10).")
     return f"<strong>Portal Trabajo IT</strong> · Titular: {owner} · NIF: {nif} · {address} · {email}"
 
 

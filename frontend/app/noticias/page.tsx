@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
+import Breadcrumbs from '@/components/Breadcrumbs';
 import AdBanner from '@/components/AdBanner';
 import pool from '@/lib/db';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
@@ -132,6 +133,7 @@ export default async function NoticiasPage() {
       />
       
       <div className="wrap">
+        <Breadcrumbs items={[{ label: 'Inicio', href: '/' }, { label: 'Noticias Tech' }]} />
         <div className="mb-8 max-w-3xl">
           <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono text-[13px] font-medium mb-3 border border-[var(--border-subtle)] uppercase tracking-wider">
             Actualidad Tech y Análisis de Mercado IT

@@ -20,3 +20,4 @@
 | `tecnoempleo` | Tecnoempleo | Metadatos factuales con atribución | 240 chars |
 | `infoempleo` | Infoempleo | Metadatos factuales con atribución | 240 chars |
 | `stratos` | Stratos | Metadatos factuales con atribución | 240 chars |
+| `ats_boards` | Direct Company ATS APIs (Greenhouse / Lever / Ashby) | API pública directa de ATS corporativo con atribución nominal (`[Fuente: {Empresa} Careers]`) | 240 chars |

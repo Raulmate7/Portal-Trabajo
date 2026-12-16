@@ -94,7 +94,7 @@ export default async function SobreNosotrosPage() {
           <span className="font-mono text-[13px] text-[var(--accent-primary)] font-medium uppercase tracking-[0.04em]">Empresas Indexadas</span>
         </div>
         <div className="ledger-card p-6">
-          <span className="text-3xl font-medium text-[var(--text-primary)] tabular-nums block mb-1">Cada 6 Horas</span>
+          <span className="text-3xl font-medium text-[var(--text-primary)] tabular-nums block mb-1">Cada 4 Horas</span>
           <span className="font-mono text-[13px] text-[var(--accent-primary)] font-medium uppercase tracking-[0.04em]">Ciclo de Actualización</span>
         </div>
       </div>
@@ -114,10 +114,10 @@ export default async function SobreNosotrosPage() {
         </section>
 
         {/* Section 2: Creator E-E-A-T */}
-        <section className="space-y-4 border-t border-[var(--border-subtle)] pt-8">
+        <section id="raul-m" className="space-y-4 border-t border-[var(--border-subtle)] pt-8 scroll-mt-24">
           <h2 className="text-2xl font-medium text-[var(--text-primary)]">Creador y Fundador: Raúl M.</h2>
           <p className="text-[16px] leading-[1.7]">
-            Detrás de Portal Trabajo IT se encuentra **Raúl M.**, estudiante de Ingeniería Informática y desarrollador de software. Apasionado por la automatización de procesos, el desarrollo web y el análisis de datos, Raúl diseñó e implementó este portal como un proyecto independiente para aplicar sus conocimientos prácticos en un entorno real.
+            Detrás de Portal Trabajo IT se encuentra <strong>Raúl M.</strong>, estudiante de Ingeniería Informática y desarrollador de software. Apasionado por la automatización de procesos, el desarrollo web y el análisis de datos, Raúl diseñó e implementó este portal como un proyecto independiente para aplicar sus conocimientos prácticos en un entorno real.
           </p>
           <p className="text-[16px] leading-[1.7]">
             Frustrado al buscar sus primeras ofertas y prácticas por la fragmentación del mercado y la falta de transparencia en los salarios de las vacantes en España, decidió crear una herramienta que limpiara el spam, unificara las fuentes y aportara estadísticas salariales fiables para toda la comunidad tecnológica.
@@ -136,7 +136,7 @@ export default async function SobreNosotrosPage() {
         <section className="space-y-6 border-t border-[var(--border-subtle)] pt-8">
           <h2 className="text-2xl font-medium text-[var(--text-primary)]">¿Cómo funciona nuestro flujo de datos?</h2>
           <p className="text-[16px] leading-[1.7]">
-            Para garantizar que el portal muestre información fresca y libre de redundancias, ejecutamos una secuencia técnica automatizada cada 6 horas:
+            Para garantizar que el portal muestre información fresca y libre de redundancias, ejecutamos una secuencia técnica automatizada cada 4 horas:
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">

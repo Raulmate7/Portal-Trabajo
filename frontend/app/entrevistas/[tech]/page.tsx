@@ -9,6 +9,7 @@ import InterviewPracticeControls from '../InterviewPracticeControls';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { generateHowToSteps } from '@/lib/howto';
 import { sanitizeMarkdownLinkUrl } from '@/lib/urlSafety';
+import { getQuiz } from '@/lib/test-nivel';
 import SafeHtml from '@/components/SafeHtml';
 
 export const revalidate = 86400; // 24h
@@ -116,6 +117,7 @@ export default async function InterviewTechPage({ params }: Props) {
   };
 
   const otherTechs = ALL_INTERVIEW_TECHS.filter((t: InterviewTech) => t.slug !== tech).slice(0, 4);
+  const matchingQuiz = getQuiz(tech) || getQuiz(item.jobsSlug);
 
   // Generate HowTo schema for interview steps
   const howtoSchema = generateHowToSteps(item);
@@ -253,6 +255,14 @@ export default async function InterviewTechPage({ params }: Props) {
             {item.salariesSlug && (
               <Link href={`/salarios/${item.salariesSlug}`} className="btn-secondary min-h-[44px] flex items-center justify-center w-full text-[13px]">
                 Ver salarios de {item.name}
+              </Link>
+            )}
+            {matchingQuiz && (
+              <Link
+                href={`/test-nivel/${matchingQuiz.slug}`}
+                className="block rounded-[var(--r-md)] border border-[var(--border-featured)] bg-[var(--status-emerald-tint)] px-3.5 py-2.5 text-center text-[13px] font-medium text-[var(--status-emerald)] hover:opacity-90 transition-opacity"
+              >
+                Pon a prueba tu nivel de {item.name} en 5 min →
               </Link>
             )}
           </div>

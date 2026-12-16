@@ -81,7 +81,8 @@ async function getInternationalJobs(): Promise<{ jobs: Job[]; fallbackJobs: Job[
 
 export async function generateMetadata(): Promise<Metadata> {
   const { jobs } = await getInternationalJobs();
-  const title = "Trabajar para Empresas Internacionales desde España (Remoto) [2026]";
+  const currentYear = new Date().getFullYear();
+  const title = `Trabajar para Empresas Internacionales desde España (Remoto) [${currentYear}]`;
   const description = "Guía completa para trabajar en remoto para empresas de EEUU y Europa desde España. Modelos Contractor vs EOR, fiscalidad, autónomos y ofertas activas.";
   const canonicalUrl = `${BASE_URL}/trabajos/empresas-internacionales`;
 

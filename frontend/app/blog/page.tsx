@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { getBlogPosts } from '@/lib/blog';
+import { BLOG_CLUSTERS, classifyPostCluster } from '@/lib/blog-clusters';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import AdBanner from '@/components/AdBanner';
@@ -9,13 +10,24 @@ export const metadata: Metadata = {
   title: 'Blog de Empleo Tech',
   description: 'Consejos, guías salariales y recursos para encontrar trabajo como programador en España.',
   alternates: {
-    canonical: '/blog',
+    canonical: `${BASE_URL}/blog`,
   },
 };
 
-export default async function BlogPage() {
+export default async function BlogPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const resolvedSearchParams = (searchParams ? await searchParams : {}) as Record<string, string | string[] | undefined>;
+  const topicParam = typeof resolvedSearchParams.topic === 'string' ? resolvedSearchParams.topic.trim().toLowerCase() : '';
+  const activeCluster = BLOG_CLUSTERS.find((c) => c.id === topicParam) || null;
   const allPosts = await getBlogPosts();
-  const posts = allPosts.filter((p) => !p.slug.startsWith('tendencias-') && p.postType !== 'news');
+  const blogOnlyPosts = allPosts.filter((p) => !p.slug.startsWith('tendencias-') && p.postType !== 'news');
+  const posts = activeCluster
+    ? blogOnlyPosts.filter((p) => classifyPostCluster(p.slug, p.title).id === activeCluster.id)
+    : blogOnlyPosts;
+  const currentYear = new Date().getFullYear();
   
   const blogJsonLd = {
     '@context': 'https://schema.org',
@@ -77,7 +89,7 @@ export default async function BlogPage() {
       <div className="mb-10 p-6 ledger-card bg-[var(--bg-surface)] flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div className="space-y-2 text-left">
           <span className="inline-block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--status-amber)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] px-2.5 py-0.5 rounded-[var(--r-sm)]">
-            Tendencias &amp; Salarios 2026
+            Tendencias &amp; Salarios {currentYear}
           </span>
           <h2 className="text-xl font-medium text-[var(--text-primary)]">¿Estás cobrando acorde a tu mercado?</h2>
           <p className="text-[14px] text-[var(--text-secondary)] max-w-xl">
@@ -93,6 +105,54 @@ export default async function BlogPage() {
           </Link>
         </div>
       </div>
+
+      <section className="mb-8 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-medium text-[var(--text-primary)] m-0">Guías por temática (Clusters)</h2>
+          {activeCluster && (
+            <Link href="/blog" className="text-[13px] text-[var(--accent-primary)] hover:underline font-medium">
+              Ver todos los artículos ({blogOnlyPosts.length}) →
+            </Link>
+          )}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {BLOG_CLUSTERS.map((cluster) => {
+            const isSelected = activeCluster?.id === cluster.id;
+            const count = blogOnlyPosts.filter((p) => classifyPostCluster(p.slug, p.title).id === cluster.id).length;
+            return (
+              <div
+                key={cluster.id}
+                className={`ledger-card p-5 space-y-2.5 transition-colors ${
+                  isSelected ? 'border-[var(--accent-primary)] bg-[var(--accent-tint)]/30' : 'bg-[var(--bg-surface)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[12px] text-[var(--accent-primary)] font-medium">
+                    {cluster.topic}
+                  </span>
+                  <span className="font-mono tabular-nums text-[12px] text-[var(--text-muted)]">
+                    {count} guías
+                  </span>
+                </div>
+                <h3 className="text-[16px] font-medium text-[var(--text-primary)] m-0">
+                  <Link href={`/blog?topic=${cluster.id}`} className="hover:text-[var(--accent-primary)] hover:underline">
+                    {cluster.pillarTitle}
+                  </Link>
+                </h3>
+                <p className="text-[13px] text-[var(--text-secondary)] m-0 line-clamp-2">{cluster.description}</p>
+                <div className="pt-1 flex items-center justify-between gap-2 text-[12px] font-medium">
+                  <Link href={`/blog/${cluster.pillarSlug}`} className="text-[var(--accent-primary)] hover:underline">
+                    Leer guía pilar →
+                  </Link>
+                  <Link href={cluster.hubHref} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+                    {cluster.hubLabel}
+                  </Link>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {posts.flatMap((post, index) => {

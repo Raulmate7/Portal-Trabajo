@@ -114,6 +114,10 @@ export async function GET() {
     <lastmod>${latestEditorialDate}</lastmod>
   </sitemap>
   <sitemap>
+    <loc>${BASE_URL}/sitemaps/international.xml</loc>
+    <lastmod>${latestMetricsDate}</lastmod>
+  </sitemap>
+  <sitemap>
     <loc>${BASE_URL}/sitemap-images.xml</loc>
     <lastmod>${latestJobDate}</lastmod>
   </sitemap>${recentNewsCount > 0 ? `

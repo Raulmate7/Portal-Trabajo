@@ -8,6 +8,8 @@ import AdminLogoutButton from './AdminLogoutButton';
 import PendingJobsModeration, { PendingJobItem } from './PendingJobsModeration';
 import AdminTrustedDevicesCard from './AdminTrustedDevicesCard';
 
+export const dynamic = 'force-dynamic';
+
 export const metadata = {
   title: 'Panel de Administración',
   robots: { index: false, follow: false },
@@ -34,77 +36,102 @@ export default async function AdminPage() {
   let opensByCampaign: any[] = [];
   let pendingJobs: PendingJobItem[] = [];
   let totalPendingCount = 0;
+  let dbWarning = false;
 
   const client = await pool.connect();
   try {
-    // 1. Total Subscribers
-    const subRes = await client.query("SELECT COUNT(*) as count FROM subscribers");
-    totalSubscribers = parseInt(subRes.rows[0]?.count || '0', 10);
+    const [
+      subResSettled,
+      freqResSettled,
+      activeResSettled,
+      spCountResSettled,
+      spResSettled,
+      nlResSettled,
+      openResSettled,
+      pendingCountResSettled,
+      pendingResSettled,
+      campResSettled,
+    ] = await Promise.allSettled([
+      client.query('SELECT COUNT(*) as count FROM subscribers'),
+      client.query('SELECT frequency, COUNT(*) as count FROM subscribers GROUP BY frequency'),
+      client.query('SELECT COUNT(*) as count FROM jobs WHERE is_active = TRUE'),
+      client.query('SELECT COUNT(*) as count FROM sponsored_jobs'),
+      client.query('SELECT company_name, job_title, plan, status, created_at FROM sponsored_jobs ORDER BY created_at DESC LIMIT 6'),
+      client.query('SELECT id, company_name, plan, status, sent_at, created_at FROM newsletter_sponsors ORDER BY created_at DESC LIMIT 6'),
+      client.query('SELECT COUNT(*) as count FROM email_tracking'),
+      client.query("SELECT COUNT(*) AS count FROM jobs WHERE moderation_status IN ('pending_ai', 'flagged_ai')"),
+      client.query(
+        `SELECT id, title, company, location, salary, category, moderation_status, moderation_notes, url_source, description_snippet, created_at
+         FROM jobs
+         WHERE moderation_status IN ('pending_ai', 'flagged_ai')
+         ORDER BY created_at DESC
+         LIMIT 50`
+      ),
+      client.query('SELECT campaign, COUNT(*) as count FROM email_tracking GROUP BY campaign ORDER BY count DESC LIMIT 6'),
+    ]);
 
-    // 2. Frequency breakdown
-    const freqRes = await client.query("SELECT frequency, COUNT(*) as count FROM subscribers GROUP BY frequency");
-    for (const r of freqRes.rows) {
-      if (r.frequency === 'daily') dailySubscribers = parseInt(r.count, 10);
-      if (r.frequency === 'weekly') weeklySubscribers = parseInt(r.count, 10);
+    const settledList = [
+      subResSettled,
+      freqResSettled,
+      activeResSettled,
+      spCountResSettled,
+      spResSettled,
+      openResSettled,
+      pendingCountResSettled,
+      pendingResSettled,
+      campResSettled,
+    ];
+    if (settledList.some((r) => r.status === 'rejected')) {
+      dbWarning = true;
     }
 
-    // 3. Ofertas activas en la web
-    const activeRes = await client.query("SELECT COUNT(*) as count FROM jobs WHERE is_active = TRUE");
-    activeJobsCount = parseInt(activeRes.rows[0]?.count || '0', 10);
-
-    // 4. Sponsored Jobs
-    const spCountRes = await client.query("SELECT COUNT(*) as count FROM sponsored_jobs");
-    totalSponsoredJobs = parseInt(spCountRes.rows[0]?.count || '0', 10);
-
-    const spRes = await client.query(
-      "SELECT company_name, job_title, plan, status, created_at FROM sponsored_jobs ORDER BY created_at DESC LIMIT 6"
-    );
-    sponsoredJobs = spRes.rows || [];
-
-    try {
-      const nlRes = await client.query(
-        "SELECT id, company_name, plan, status, sent_at, created_at FROM newsletter_sponsors ORDER BY created_at DESC LIMIT 6"
-      );
-      newsletterSponsors = nlRes.rows || [];
-    } catch {}
-
-    // 5. Email Opens
-    const openRes = await client.query("SELECT COUNT(*) as count FROM email_tracking");
-    totalEmailOpens = parseInt(openRes.rows[0]?.count || '0', 10);
-
-    // 6. Pending Jobs for Moderation
-    const pendingCountRes = await client.query(
-      `SELECT COUNT(*) AS count FROM jobs WHERE moderation_status IN ('pending_ai', 'flagged_ai')`
-    );
-    totalPendingCount = parseInt(pendingCountRes.rows[0]?.count || '0', 10);
-
-    const pendingRes = await client.query(
-      `SELECT id, title, company, location, salary, category, moderation_status, moderation_notes, url_source, description_snippet, created_at
-       FROM jobs
-       WHERE moderation_status IN ('pending_ai', 'flagged_ai')
-       ORDER BY created_at DESC
-       LIMIT 50`
-    );
-    pendingJobs = (pendingRes.rows || []).map((row: any) => ({
-      id: String(row.id),
-      title: String(row.title || ''),
-      company: String(row.company || ''),
-      location: row.location ? String(row.location) : null,
-      salary: row.salary ? String(row.salary) : null,
-      category: row.category ? String(row.category) : null,
-      moderation_status: row.moderation_status ? String(row.moderation_status) : null,
-      moderation_notes: row.moderation_notes ? String(row.moderation_notes) : null,
-      url_source: row.url_source ? String(row.url_source) : null,
-      description_snippet: row.description_snippet ? String(row.description_snippet) : null,
-      created_at: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
-    }));
-
-    const campRes = await client.query(
-      "SELECT campaign, COUNT(*) as count FROM email_tracking GROUP BY campaign ORDER BY count DESC LIMIT 6"
-    );
-    opensByCampaign = campRes.rows || [];
-
+    if (subResSettled.status === 'fulfilled') {
+      totalSubscribers = parseInt(subResSettled.value.rows[0]?.count || '0', 10);
+    }
+    if (freqResSettled.status === 'fulfilled') {
+      for (const r of freqResSettled.value.rows || []) {
+        if (r.frequency === 'daily') dailySubscribers = parseInt(r.count, 10);
+        if (r.frequency === 'weekly') weeklySubscribers = parseInt(r.count, 10);
+      }
+    }
+    if (activeResSettled.status === 'fulfilled') {
+      activeJobsCount = parseInt(activeResSettled.value.rows[0]?.count || '0', 10);
+    }
+    if (spCountResSettled.status === 'fulfilled') {
+      totalSponsoredJobs = parseInt(spCountResSettled.value.rows[0]?.count || '0', 10);
+    }
+    if (spResSettled.status === 'fulfilled') {
+      sponsoredJobs = spResSettled.value.rows || [];
+    }
+    if (nlResSettled.status === 'fulfilled') {
+      newsletterSponsors = nlResSettled.value.rows || [];
+    }
+    if (openResSettled.status === 'fulfilled') {
+      totalEmailOpens = parseInt(openResSettled.value.rows[0]?.count || '0', 10);
+    }
+    if (pendingCountResSettled.status === 'fulfilled') {
+      totalPendingCount = parseInt(pendingCountResSettled.value.rows[0]?.count || '0', 10);
+    }
+    if (pendingResSettled.status === 'fulfilled') {
+      pendingJobs = (pendingResSettled.value.rows || []).map((row: any) => ({
+        id: String(row.id),
+        title: String(row.title || ''),
+        company: String(row.company || ''),
+        location: row.location ? String(row.location) : null,
+        salary: row.salary ? String(row.salary) : null,
+        category: row.category ? String(row.category) : null,
+        moderation_status: row.moderation_status ? String(row.moderation_status) : null,
+        moderation_notes: row.moderation_notes ? String(row.moderation_notes) : null,
+        url_source: row.url_source ? String(row.url_source) : null,
+        description_snippet: row.description_snippet ? String(row.description_snippet) : null,
+        created_at: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
+      }));
+    }
+    if (campResSettled.status === 'fulfilled') {
+      opensByCampaign = campResSettled.value.rows || [];
+    }
   } catch (err) {
+    dbWarning = true;
     console.error("Error cargando estadísticas de administración:", err);
   } finally {
     client.release();
@@ -113,6 +140,14 @@ export default async function AdminPage() {
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] p-6 md:p-10">
       <div className="wrap space-y-8">
+        {dbWarning && (
+          <div
+            role="alert"
+            className="ledger-card border-[var(--status-danger)]/40 bg-[var(--status-danger-tint)] p-4 text-[14px] font-medium text-[var(--status-danger)]"
+          >
+            Advertencia: Algunas consultas de métricas a MySQL fallaron en este render; los valores mostrados pueden estar incompletos.
+          </div>
+        )}
         
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 ledger-card bg-[var(--bg-surface)] p-6">
@@ -273,7 +308,31 @@ export default async function AdminPage() {
                 Aperturas por Campaña
               </h2>
             </div>
-            <div className="overflow-x-auto">
+            <div className="sm:hidden divide-y divide-[var(--border-subtle)]">
+              {newsletterSponsors.length > 0 ? (
+                newsletterSponsors.map((s: any) => (
+                  <div key={`m-${String(s.id)}`} className="p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-[var(--text-primary)]">{s.company_name}</span>
+                      <span className={`inline-block px-2.5 py-0.5 rounded-[var(--r-sm)] font-mono text-[12px] font-medium ${
+                        s.status === 'aprobado'
+                          ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border border-[var(--border-featured)]'
+                          : 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-subtle)]'
+                      }`}>
+                        {s.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[13px] font-mono text-[var(--text-secondary)]">
+                      <span className="text-[var(--accent-primary)]">{s.plan || 'newsletter_sponsor'}</span>
+                      <span>{s.sent_at ? `Enviado (${new Date(s.sent_at).toLocaleDateString('es-ES')})` : 'Pendiente de próximo envío'}</span>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <p className="p-6 text-center text-[var(--text-muted)] italic">No hay patrocinios de newsletter registrados aún.</p>
+              )}
+            </div>
+            <div className="hidden sm:block overflow-x-auto">
               <table className="w-full text-left text-[14px] border-collapse">
                 <thead>
                   <tr className="bg-[var(--bg-canvas)] text-[var(--text-muted)] font-medium border-b border-[var(--border-subtle)]">
@@ -307,7 +366,31 @@ export default async function AdminPage() {
               </h2>
               <span className="font-mono text-[13px] text-[var(--text-muted)]">newsletter_sponsors</span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="sm:hidden divide-y divide-[var(--border-subtle)]">
+              {newsletterSponsors.length > 0 ? (
+                newsletterSponsors.map((s: any) => (
+                  <div key={`m-${String(s.id)}`} className="p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-[var(--text-primary)]">{s.company_name}</span>
+                      <span className={`inline-block px-2.5 py-0.5 rounded-[var(--r-sm)] font-mono text-[12px] font-medium ${
+                        s.status === 'aprobado'
+                          ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border border-[var(--border-featured)]'
+                          : 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-subtle)]'
+                      }`}>
+                        {s.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[13px] font-mono text-[var(--text-secondary)]">
+                      <span className="text-[var(--accent-primary)]">{s.plan || 'newsletter_sponsor'}</span>
+                      <span>{s.sent_at ? `Enviado (${new Date(s.sent_at).toLocaleDateString('es-ES')})` : 'Pendiente de próximo envío'}</span>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <p className="p-6 text-center text-[var(--text-muted)] italic">No hay patrocinios de newsletter registrados aún.</p>
+              )}
+            </div>
+            <div className="hidden sm:block overflow-x-auto">
               <table className="w-full text-left text-[14px] border-collapse">
                 <thead>
                   <tr className="bg-[var(--bg-canvas)] text-[var(--text-muted)] font-medium border-b border-[var(--border-subtle)]">

@@ -22,23 +22,33 @@ def get_pythonorg_jobs():
             return []
         response.raise_for_status()
 
-        root = ET.fromstring(response.content)
+        try:
+            root = ET.fromstring(response.content)
+        except ET.ParseError as xml_err:
+            print(f"❌ XML inválido en Python.org RSS: {xml_err}")
+            return []
         items = root.findall('.//item')
 
+        corp_suffixes = {
+            'inc.', 'inc', 'llc', 'ltd.', 'ltd', 'corp.', 'corp', 'co.',
+            's.l.', 'sl', 's.l.u.', 'slu', 's.a.', 'sa', 'gmbh', 'b.v.', 'bv', 'plc', 'ag',
+        }
         jobs = []
         for item in items:
             try:
-                title_raw = item.find('title').text or ''
+                title_raw = (item.findtext('title') or '').strip()
                 if not title_raw:
                     continue
 
-                # Parsear Título y Empresa
-                parts = [p.strip() for p in title_raw.split(',')]
+                # Parsear Título y Empresa incluso con múltiples comas (M07-007)
+                parts = [p.strip() for p in title_raw.split(',') if p.strip()]
                 if len(parts) > 1:
-                    # Agrupar Inc., LLC, etc. con el penúltimo elemento
-                    if parts[-1].lower() in ['inc.', 'inc', 'llc', 'ltd.', 'ltd', 'corp.', 'corp', 'co.']:
+                    if parts[-1].lower() in corp_suffixes and len(parts) >= 3:
                         company = ", ".join(parts[-2:])
                         job_title = ", ".join(parts[:-2])
+                    elif parts[-1].lower() in corp_suffixes:
+                        company = ", ".join(parts)
+                        job_title = title_raw
                     else:
                         company = parts[-1]
                         job_title = ", ".join(parts[:-1])
@@ -46,13 +56,13 @@ def get_pythonorg_jobs():
                     company = "Python.org Partner"
                     job_title = title_raw
 
-                url_source = item.find('link').text or ''
-                pub_el = item.find('pubDate')
-                if pub_el is not None and not is_recent_pubdate(pub_el.text, max_days=30):
+                url_source = (item.findtext('link') or '').strip()
+                pub_raw = (item.findtext('pubDate') or '').strip()
+                if pub_raw and not is_recent_pubdate(pub_raw, max_days=30):
                     continue
 
                 # Parsear Ubicación e HTML de Descripción
-                desc_raw = item.find('description').text or ''
+                desc_raw = item.findtext('description') or ''
                 lines = desc_raw.split('\n')
                 location = "Remoto"
                 description_html = desc_raw

@@ -128,6 +128,7 @@ class ScoutAgent(BaseAgentRunner):
             os.environ["DATABASE_URL"] = db_url
         os.environ.setdefault("SKIP_SYNC_TRANSLATION", "true")
 
+        from scrapers.ats_boards import get_ats_board_jobs
         from scrapers.himalayas import get_himalayas_jobs
         from scrapers.jobfluent import get_jobfluent_jobs
         from scrapers.pythonorg import get_pythonorg_jobs
@@ -151,6 +152,7 @@ class ScoutAgent(BaseAgentRunner):
             "Remotive": get_remotive_jobs,
             "Himalayas": get_himalayas_jobs,
             "Python.org": get_pythonorg_jobs,
+            "ATS Boards": get_ats_board_jobs,
         }
 
         sources_ok: list[str] = []

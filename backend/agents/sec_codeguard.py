@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.metadata
 import json
+import os
 import re
 import subprocess
 import sys
@@ -25,6 +27,7 @@ from agents.seclegal.state import load_state, save_state
 
 MADRID_TZ = ZoneInfo("Europe/Madrid")
 OSV_CACHE_TTL_SEC = 7 * 86400
+BANDIT_CACHE_TTL_SEC = 7 * 86400
 MAX_PRS_PER_DAY = 2
 PR_COOLDOWN_SEC = 7 * 86400
 
@@ -237,6 +240,17 @@ class SecCodeguardAgent(SecLegalAgent):
     def _collect_pypi_deps(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         seen: set[tuple[str, str]] = set()
+        req_path = REPO_DIR / "backend" / "requirements.txt"
+        if req_path.is_file():
+            for raw_line in req_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw_line.split("#", 1)[0].strip()
+                m = re.match(r"^([A-Za-z0-9_.-]+)\s*==\s*([A-Za-z0-9_.*+-]+)", line)
+                if m:
+                    name, ver = m.group(1).strip(), m.group(2).strip()
+                    if (name.lower(), ver) not in seen:
+                        seen.add((name.lower(), ver))
+                        items.append({"ecosystem": "PyPI", "name": name, "version": ver, "dev": False})
+
         for dist in importlib.metadata.distributions():
             name = str(dist.metadata.get("Name") or "").strip()
             ver = str(dist.version or "").strip()
@@ -447,7 +461,43 @@ class SecCodeguardAgent(SecLegalAgent):
                     telegram_delivery="queued_window",
                 )
 
-    def _check_bandit(self, _context: AgentContext) -> tuple[list[Finding], set[str]]:
+    @staticmethod
+    def _compute_backend_tree_hash() -> str:
+        """Hash determinista de los módulos Python auditados por Bandit (M08-042)."""
+        backend_dir = REPO_DIR / "backend"
+        if not backend_dir.is_dir():
+            return ""
+        h = hashlib.sha256()
+        skip = {"venv", ".venv", "tests", "node_modules", "__pycache__", ".pytest_cache"}
+        py_files: list[Path] = []
+        for root, dirs, filenames in os.walk(backend_dir):
+            dirs[:] = sorted(d for d in dirs if d not in skip)
+            for fn in sorted(filenames):
+                if fn.endswith(".py"):
+                    py_files.append(Path(root) / fn)
+        for pf in py_files:
+            try:
+                rel = str(pf.relative_to(REPO_DIR)).replace("\\", "/")
+                h.update(rel.encode("utf-8"))
+                h.update(pf.read_bytes())
+            except OSError:
+                continue
+        return h.hexdigest()
+
+    def _check_bandit(self, context: AgentContext) -> tuple[list[Finding], set[str]]:
+        tree_hash = self._compute_backend_tree_hash()
+        now_ts = time.time()
+        cache = load_state("bandit_tree_cache", default={})
+        if (
+            not context.config.get("force_bandit", False)
+            and tree_hash
+            and cache.get("tree_hash") == tree_hash
+            and (now_ts - float(cache.get("ts") or 0)) < BANDIT_CACHE_TTL_SEC
+            and isinstance(cache.get("findings"), list)
+        ):
+            cached_findings = [Finding(**f) for f in cache["findings"] if isinstance(f, dict) and f.get("check_id")]
+            return cached_findings, {"bandit_sast"}
+
         cmd = [
             sys.executable,
             "-m",
@@ -530,6 +580,15 @@ class SecCodeguardAgent(SecLegalAgent):
                     },
                     remediation=f"Revisar hallazgo Bandit {test_id} en {rel_file}:{line_no}.",
                 )
+            )
+        if tree_hash:
+            save_state(
+                "bandit_tree_cache",
+                {
+                    "tree_hash": tree_hash,
+                    "ts": now_ts,
+                    "findings": [f.to_dict() if hasattr(f, "to_dict") else vars(f) for f in findings],
+                },
             )
         return findings, {"bandit_sast"}
 

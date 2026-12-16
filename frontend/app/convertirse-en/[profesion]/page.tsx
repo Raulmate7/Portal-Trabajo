@@ -1,14 +1,19 @@
 import { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import { PROFESSIONS, ProfessionDetail } from '@/lib/convertirse';
 import AdBanner from '@/components/AdBanner';
 import SubscribeForm from '@/components/SubscribeForm';
 import Breadcrumbs from '@/components/Breadcrumbs';
+import RoadmapChecklist from '@/components/RoadmapChecklist';
 import pool from '@/lib/db';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { getJobSlug } from '@/lib/slug';
 import { extractAnnualSalaryEur } from '@/lib/salary';
+import { KNOWN_SECTOR_SLUGS } from '@/lib/sectorParser';
+import { getQuiz } from '@/lib/test-nivel';
+import { getExpandedInterviewTech } from '@/lib/entrevistas';
+import { TECH_DETAILS } from '@/lib/salarios';
 
 export const revalidate = 86400; // Cache de 24 horas (ISR)
 
@@ -68,7 +73,7 @@ async function getProfessionStats(techKey: string) {
       : null;
 
     // 3. Related jobs (3 results)
-    const jobsSql = `SELECT id, title, title_es, company, location, salary FROM jobs WHERE is_active = TRUE AND (${whereClause}) ORDER BY created_at DESC LIMIT 3`;
+    const jobsSql = `SELECT id, title, title_es, company, location, salary FROM jobs WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected')) AND (${whereClause}) ORDER BY created_at DESC LIMIT 3`;
     const jobsRes = await client.query(jobsSql, params);
 
     return {
@@ -78,7 +83,7 @@ async function getProfessionStats(techKey: string) {
     };
   } catch (error) {
     console.error("Error cargando estadísticas de profesión:", error);
-    return { totalCount: 150, averageSalary: 38500, relatedJobs: [] };
+    return { totalCount: 0, averageSalary: null, relatedJobs: [] };
   } finally {
     client.release();
   }
@@ -86,7 +91,14 @@ async function getProfessionStats(techKey: string) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { profesion } = await params;
-  const data = PROFESSIONS[profesion.toLowerCase()];
+  const slug = profesion.toLowerCase();
+  if (slug === 'fullstack') {
+    return {
+      title: `Guía 2026: ${PROFESSIONS['fullstack-developer']?.title || 'Fullstack Developer'}`,
+      alternates: { canonical: `${BASE_URL}/convertirse-en/fullstack-developer` },
+    };
+  }
+  const data = PROFESSIONS[slug];
 
   if (!data) {
     return { title: 'Página no encontrada' };
@@ -114,6 +126,9 @@ export async function generateStaticParams() {
 
 export default async function ConvertirseEnPage({ params }: Props) {
   const { profesion } = await params;
+  if (profesion.toLowerCase() === 'fullstack') {
+    permanentRedirect('/convertirse-en/fullstack-developer');
+  }
   const data = PROFESSIONS[profesion.toLowerCase()];
 
   if (!data) {
@@ -166,7 +181,7 @@ export default async function ConvertirseEnPage({ params }: Props) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} />
 
       {/* Header */}
-      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
         <div className="wrap">
           <span className="inline-flex items-center bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium px-3 py-1 rounded-[var(--r-sm)] mb-4 uppercase tracking-wider">
             Guía de Carrera IT 2026
@@ -198,7 +213,7 @@ export default async function ConvertirseEnPage({ params }: Props) {
             <div className="p-5 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)] text-center">
               <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] uppercase tracking-wider mb-1">Sueldo Promedio España</h3>
               <p className="text-3xl font-medium font-mono tabular-nums text-[var(--accent-primary)] m-0">
-                {averageSalary ? `${averageSalary.toLocaleString('es-ES')}€` : '37.500€'}
+                {averageSalary ? `${averageSalary.toLocaleString('es-ES')}€` : 'N/D'}
               </p>
               <span className="text-[13px] text-[var(--text-secondary)] mt-1 block">Bruto anual promedio estimado</span>
             </div>
@@ -210,37 +225,17 @@ export default async function ConvertirseEnPage({ params }: Props) {
             </div>
           </div>
 
-          {/* Roadmap paso a paso */}
-          <div className="space-y-6">
-            <h2 className="text-2xl font-medium text-[var(--text-primary)]">
-              Ruta de Aprendizaje Detallada
-            </h2>
-            <div className="relative border-l border-[var(--border-subtle)] ml-3 pl-6 space-y-6">
-              {data.steps.map((step, idx) => (
-                <div key={idx} id={`step-${idx + 1}`} className="relative">
-                  {/* Point */}
-                  <span className="absolute -left-[37px] top-1 w-6 h-6 rounded-[var(--r-sm)] bg-[var(--accent-primary)] text-white font-mono font-medium flex items-center justify-center text-[13px] tabular-nums">
-                    {idx + 1}
-                  </span>
-
-                  {/* Content */}
-                  <div className="ledger-card p-5 bg-[var(--bg-surface)]">
-                    <h3 className="text-lg font-medium text-[var(--text-primary)] mb-2">{step.title}</h3>
-                    <p className="measure text-[var(--text-secondary)] text-[15px] leading-[1.65] mb-4">{step.description}</p>
-
-                    {/* Skills badges */}
-                    <div className="flex flex-wrap gap-2">
-                      {step.skills.map((skill) => (
-                        <span key={skill} className="font-mono text-[13px] font-medium bg-[var(--bg-canvas)] text-[var(--text-primary)] border border-[var(--border-subtle)] px-2.5 py-0.5 rounded-[var(--r-sm)]">
-                          {skill}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          {/* Roadmap paso a paso interactivo */}
+          <RoadmapChecklist
+            professionSlug={profesion.toLowerCase()}
+            steps={data.steps}
+            validationLinks={{
+              quizSlug: getQuiz(data.techKey)?.slug || (data.techKey === 'frontend' ? 'react' : data.techKey === 'backend' ? 'python' : data.techKey === 'cloud' ? 'aws' : data.techKey === 'data' ? 'sql' : undefined),
+              interviewSlug: getExpandedInterviewTech(data.techKey)?.slug || (data.techKey === 'frontend' ? 'react' : data.techKey === 'backend' ? 'node' : data.techKey === 'cloud' ? 'docker' : undefined),
+              salariesSlug: TECH_DETAILS[data.techKey] ? data.techKey : (data.techKey === 'frontend' ? 'react' : data.techKey === 'backend' ? 'node' : data.techKey === 'cloud' ? 'aws' : data.techKey === 'data' ? 'sql' : undefined),
+              label: data.title.replace(/^Cómo convertirse en\s+/i, ''),
+            }}
+          />
 
           {/* AdSense In-feed en medio */}
           <div className="my-6">
@@ -307,7 +302,11 @@ export default async function ConvertirseEnPage({ params }: Props) {
                 ))}
               </div>
               <Link
-                href={`/trabajos/${data.techKey}`}
+                href={
+                  KNOWN_SECTOR_SLUGS.has(data.techKey.toLowerCase())
+                    ? `/trabajos/${data.techKey.toLowerCase()}`
+                    : `/?q=${encodeURIComponent(data.techKey)}`
+                }
                 className="link-arrow text-[13px] font-medium block text-center mt-2"
               >
                 Ver todas las ofertas &rarr;

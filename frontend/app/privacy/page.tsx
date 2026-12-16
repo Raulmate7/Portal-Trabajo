@@ -1,6 +1,5 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { BASE_URL } from "@/lib/constants";
 import { LEGAL_CONFIG } from "@/lib/legalConfig";
 import CookiePreferencesButton from "@/components/CookiePreferencesButton";
 

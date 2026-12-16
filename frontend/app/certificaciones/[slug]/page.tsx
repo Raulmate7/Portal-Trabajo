@@ -5,10 +5,12 @@ import { CERTIFICATIONS, getCertificationGuide } from '@/lib/certificaciones';
 import AdBanner from '@/components/AdBanner';
 import SubscribeForm from '@/components/SubscribeForm';
 import Breadcrumbs from '@/components/Breadcrumbs';
+import CertRoiCalculator from '@/components/CertRoiCalculator';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import pool from '@/lib/db';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { getJobSlug } from '@/lib/slug';
+import { computeSalaryStatsSummary } from '@/lib/salary';
 
 export const revalidate = 86400; // 24h
 
@@ -16,23 +18,55 @@ type Props = {
   params: Promise<{ slug: string }>;
 };
 
-async function getRelatedJobs(techKey: string) {
+async function getRelatedCertData(keywords: string[]) {
+  const cleanKeywords = keywords.map((k) => k.trim().toLowerCase()).filter(Boolean);
+  if (cleanKeywords.length === 0) {
+    return { activeCount: 0, medianSalary: null as number | null, jobs: [] as any[] };
+  }
   const client = await pool.connect();
   try {
-    const sql = `
-      SELECT id, title, title_es, company, location, salary
-      FROM jobs
-      WHERE is_active = TRUE
-        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
-        AND (title ILIKE $1 OR description_snippet ILIKE $1)
-      ORDER BY created_at DESC
-      LIMIT 3
-    `;
-    const res = await client.query(sql, [`%${techKey}%`]);
-    return res.rows;
+    const modFilter = `(moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))`;
+    const kwClauses = cleanKeywords
+      .map((_, i) => `(title ILIKE $${i + 1} OR description_snippet ILIKE $${i + 1})`)
+      .join(' OR ');
+    const kwParams = cleanKeywords.map((k) => `%${k}%`);
+
+    const [countRes, jobsRes, salRes] = await Promise.all([
+      client.query(
+        `SELECT COUNT(*) AS total FROM jobs WHERE is_active = TRUE AND ${modFilter} AND (${kwClauses})`,
+        kwParams
+      ),
+      client.query(
+        `SELECT id, title, title_es, company, location, salary
+         FROM jobs
+         WHERE is_active = TRUE
+           AND ${modFilter}
+           AND (${kwClauses})
+         ORDER BY created_at DESC
+         LIMIT 5`,
+        kwParams
+      ),
+      client.query(
+        `SELECT salary, salary_min, salary_max, salary_currency
+         FROM jobs
+         WHERE is_active = TRUE
+           AND ${modFilter}
+           AND (${kwClauses})
+           AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
+         LIMIT 200`,
+        kwParams
+      ),
+    ]);
+
+    const summary = computeSalaryStatsSummary(salRes.rows, { minEur: 15000, maxEur: 180000 });
+    return {
+      activeCount: Number(countRes.rows?.[0]?.total || 0),
+      medianSalary: summary.count >= 3 ? summary.median : null,
+      jobs: jobsRes.rows,
+    };
   } catch (error) {
     console.error("Error fetching jobs for certification:", error);
-    return [];
+    return { activeCount: 0, medianSalary: null as number | null, jobs: [] as any[] };
   } finally {
     client.release();
   }
@@ -74,7 +108,9 @@ export default async function CertificationDetailPage({ params }: Props) {
     notFound();
   }
 
-  const relatedJobs = await getRelatedJobs(cert.techKey);
+  const matchKeywords = cert.jobMatchKeywords?.length ? cert.jobMatchKeywords : [cert.techKey];
+  const certData = await getRelatedCertData(matchKeywords);
+  const relatedJobs = certData.jobs;
 
   const courseJsonLd = {
     '@context': 'https://schema.org',
@@ -158,10 +194,21 @@ export default async function CertificationDetailPage({ params }: Props) {
               </div>
               <div className="p-3.5 bg-[var(--status-emerald-tint)] rounded-[var(--r-md)] border border-[var(--border-featured)] col-span-1 sm:col-span-2">
                 <span className="font-mono text-[var(--status-emerald)] font-medium block mb-0.5">Sueldo Estimado con Certificación</span>
-                <strong className="text-[15px] font-mono tabular-nums font-medium text-[var(--status-emerald)]">{cert.salaryImpact.averageSalaryWithCert} ({cert.salaryImpact.salaryBoostPercentage})</strong>
+                <strong className="text-[15px] font-mono tabular-nums font-medium text-[var(--status-emerald)]">
+                  {cert.salaryImpact.averageSalaryWithCert} ({cert.salaryImpact.salaryBoostPercentage})
+                </strong>
+                <span className="block text-[12px] text-[var(--text-secondary)] mt-1">
+                  Demanda activa en portal: <strong className="font-mono tabular-nums">{certData.activeCount}</strong> vacantes
+                  {certData.medianSalary ? ` · Mediana real observada: ${certData.medianSalary.toLocaleString('es-ES')}€` : ''}
+                </span>
               </div>
             </div>
           </div>
+
+          <CertRoiCalculator
+            certTitle={cert.title}
+            defaultExamCostEur={cert.examCostEur ?? 180}
+          />
 
           {/* Temario del Examen */}
           <div className="ledger-card p-6 md:p-8 space-y-5 bg-[var(--bg-surface)]">
@@ -228,7 +275,9 @@ export default async function CertificationDetailPage({ params }: Props) {
           {/* Jobs related */}
           {relatedJobs.length > 0 && (
             <div className="ledger-card p-5 space-y-3">
-              <h3 className="text-[14px] font-medium text-[var(--text-primary)]">Ofertas que Valoran esta Tecnología</h3>
+              <h3 className="text-[14px] font-medium text-[var(--text-primary)]">
+                Ofertas que Valoran esta Certificación ({certData.activeCount})
+              </h3>
               <div className="space-y-2.5">
                 {relatedJobs.map((j: any) => (
                   <div key={j.id} className="text-[13px] p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">

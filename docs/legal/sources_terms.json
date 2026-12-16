@@ -118,5 +118,17 @@
       "require_rel_nofollow": true,
       "max_snippet_chars": 240
     }
+  },
+  "ats_boards": {
+    "name": "Direct Company ATS APIs (Greenhouse / Lever / Ashby)",
+    "scrape_url": null,
+    "terms_url": null,
+    "policy": {
+      "allow_jobposting_schema": true,
+      "allow_third_party_feeds": true,
+      "allow_indexing_api": true,
+      "require_rel_nofollow": true,
+      "max_snippet_chars": 240
+    }
   }
 }

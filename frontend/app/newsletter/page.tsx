@@ -2,7 +2,12 @@ import { Metadata } from 'next';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import SubscribeForm from '@/components/SubscribeForm';
 import AdBanner from '@/components/AdBanner';
+import Breadcrumbs from '@/components/Breadcrumbs';
 import Link from 'next/link';
+import pool from '@/lib/db';
+import { getNewsletterEditions, NEWSLETTER_EDITIONS } from '@/lib/newsletter-archive';
+
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: 'Newsletter de Empleo IT — Alertas de Ofertas Tech en España',
@@ -74,14 +79,31 @@ const jsonLd = {
   }
 };
 
-export default function NewsletterPage() {
+async function getVerifiedSubscribersCount(): Promise<number | null> {
+  try {
+    const res = await pool.query(`SELECT COUNT(*) AS cnt FROM subscribers WHERE is_verified = TRUE`);
+    const cnt = Number(res.rows?.[0]?.cnt || 0);
+    return cnt >= 10 ? Math.floor(cnt / 10) * 10 : null;
+  } catch {
+    return null;
+  }
+}
+
+export default async function NewsletterPage() {
+  const [verifiedCount, recentEditions] = await Promise.all([
+    getVerifiedSubscribersCount(),
+    getNewsletterEditions().catch(() => NEWSLETTER_EDITIONS),
+  ]);
+  const topEditions = recentEditions.slice(0, 3);
+
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)]">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(jsonLd) }} />
 
       {/* Header */}
-      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-12 pb-12">
-        <div className="wrap">
+      <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-12">
+        <div className="wrap space-y-5">
+          <Breadcrumbs items={[{ label: 'Inicio', href: '/' }, { label: 'Newsletter IT' }]} />
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-7 space-y-4">
               <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider">
@@ -93,15 +115,20 @@ export default function NewsletterPage() {
               </h1>
 
               <p className="text-[var(--text-secondary)] text-[16px] max-w-2xl leading-relaxed">
-                Únete a <strong className="text-[var(--text-primary)] font-medium">miles de desarrolladores</strong> que cada semana reciben una selección curada de ofertas de empleo tech en España con salario transparente, modalidad de trabajo y stack tecnológico.
+                Únete a desarrolladores en España que cada semana reciben una selección curada de ofertas de empleo tech con salario transparente, modalidad de trabajo y stack tecnológico.
               </p>
 
               <div className="flex flex-wrap items-center gap-4 pt-2 font-mono text-[13px] text-[var(--text-muted)]">
-                <span><strong className="text-[var(--text-primary)] font-medium">+8.500</strong> suscriptores</span>
+                <span>
+                  <strong className="text-[var(--text-primary)] font-medium">
+                    {verifiedCount ? `+${verifiedCount.toLocaleString('es-ES')}` : 'Envío semanal'}
+                  </strong>{' '}
+                  {verifiedCount ? 'suscriptores verificados' : 'curado'}
+                </span>
                 <span>·</span>
-                <span><strong className="text-[var(--text-primary)] font-medium">42%</strong> apertura</span>
+                <span><strong className="text-[var(--text-primary)] font-medium">Datos reales</strong> MySQL</span>
                 <span>·</span>
-                <span><strong className="text-[var(--text-primary)] font-medium">4.8/5</strong> valoración</span>
+                <span><strong className="text-[var(--text-primary)] font-medium">0%</strong> spam</span>
               </div>
             </div>
 
@@ -181,6 +208,38 @@ export default function NewsletterPage() {
             </div>
           </div>
         </div>
+
+        {/* Últimas ediciones publicadas */}
+        {topEditions.length > 0 && (
+          <div className="ledger-card p-6 md:p-8 mb-12 bg-[var(--bg-surface)] space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xl md:text-2xl font-medium text-[var(--text-primary)] m-0">Últimas ediciones publicadas</h2>
+                <p className="text-[var(--text-secondary)] text-[14px] mt-1 mb-0">
+                  Inspecciona el archivo histórico semanal antes de suscribirte.
+                </p>
+              </div>
+              <Link href="/newsletter/archivo" className="btn-secondary text-[13px]">
+                Ver archivo completo →
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {topEditions.map((ed) => (
+                <Link
+                  key={ed.slug}
+                  href={`/newsletter/archivo/${ed.slug}`}
+                  className="p-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)] transition-colors space-y-2 block"
+                >
+                  <span className="font-mono text-[12px] text-[var(--text-muted)] block">{ed.date}</span>
+                  <h3 className="text-[15px] font-medium text-[var(--text-primary)] m-0 leading-snug line-clamp-2">
+                    {ed.title}
+                  </h3>
+                  <p className="text-[13px] text-[var(--text-secondary)] m-0 line-clamp-2">{ed.summary}</p>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* CTA final */}
         <div className="bg-[var(--bg-inverse)] rounded-[var(--r-lg)] p-8 md:p-10 text-center text-[var(--text-inverse)]">

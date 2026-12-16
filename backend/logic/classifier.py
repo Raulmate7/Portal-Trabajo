@@ -14,6 +14,17 @@ _NON_IT_TITLE_BLACKLIST_RE = re.compile(
     re.IGNORECASE,
 )
 
+_ACADEMY_OR_BOOTCAMP_SPAM_RE = re.compile(
+    r"\b("
+    r"bootcamp|curso\s+(?:intensivo|gratuito|bonificado|online|de\s+programaci[oó]n)|"
+    r"academia\s+(?:it|tech|de\s+programaci[oó]n|de\s+c[oó]digo)|"
+    r"f[oó]rmate\s+como|m[aá]ster\s+(?:universitario|oficial|profesional|en\s+)|"
+    r"aprende\s+(?:a\s+programar|desde\s+cero)|plazas\s+limitadas|"
+    r"programa\s+formativo\s+de\s+pago|escuela\s+tech\s+busca\s+alumnos"
+    r")\b",
+    re.IGNORECASE,
+)
+
 _STRONG_IT_TITLE_RE = re.compile(
     r"\b("
     r"developer|desarrollador|programador|software|frontend|front-end|backend|back-end|"
@@ -243,9 +254,13 @@ def _score_categories(title: str, description: str) -> dict[str, int]:
 
 
 def is_it_job(title: str, description: str = "") -> bool:
-    """Puerta de admisión IT: descarta vacantes no tecnológicas con señales insuficientes (BACK-002)."""
+    """Puerta de admisión IT: descarta vacantes no tecnológicas y spam de academias/bootcamps (BACK-002 / M07-019)."""
     title_str = (title or "").strip()
     if not title_str:
+        return False
+
+    desc_str = description or ""
+    if _ACADEMY_OR_BOOTCAMP_SPAM_RE.search(f"{title_str}\n{desc_str[:400]}"):
         return False
 
     has_strong_title = bool(_STRONG_IT_TITLE_RE.search(title_str))
@@ -425,6 +440,32 @@ def infer_seniority(title: str, description: str = "") -> str:
     if _SENIORITY_JUNIOR_RE.search(text):
         return "junior"
     return "mid"
+
+
+_CONTRACT_INTERNSHIP_RE = re.compile(
+    r"\b(?:becario|beca\b(?!\s+comedor)|pr[aá]cticas\s+(?:universitarias|curriculares|extracurriculares|empresa|it)?|en\s+pr[aá]cticas|internship|intern\b|trainee)\b",
+    re.IGNORECASE,
+)
+_CONTRACT_FREELANCE_RE = re.compile(
+    r"\b(?:freelance|aut[oó]nomo|contractor|contrato\s+b2b|b2b\s+contract|por\s+proyecto|tarifa\s+diaria|day\s+rate)\b",
+    re.IGNORECASE,
+)
+_CONTRACT_PART_TIME_RE = re.compile(
+    r"\b(?:part[\s-]?time|media\s+jornada|jornada\s+parcial|tiempo\s+parcial)\b",
+    re.IGNORECASE,
+)
+
+
+def infer_contract_type(title: str, description: str = "") -> str:
+    """Detecta tipo de contrato ('full_time' | 'freelance' | 'internship' | 'part_time') (M07-019)."""
+    text = f"{title or ''} {(description or '')[:450]}"
+    if _CONTRACT_INTERNSHIP_RE.search(text):
+        return "internship"
+    if _CONTRACT_FREELANCE_RE.search(text):
+        return "freelance"
+    if _CONTRACT_PART_TIME_RE.search(text):
+        return "part_time"
+    return "full_time"
 
 
 def _keyword_to_regex_fragment(keyword: str) -> str:

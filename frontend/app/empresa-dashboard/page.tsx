@@ -12,6 +12,7 @@ import {
 import TurnstileWidget from '@/components/TurnstileWidget';
 import { getJobSlug } from '@/lib/slug';
 import { isSafeStripeRedirectUrl } from '@/lib/urlSafety';
+import { escapeCsvCell } from '@/lib/paymentsLedgerPure';
 
 interface JobMetric {
   id: string;
@@ -25,6 +26,7 @@ interface JobMetric {
   created_at: string;
   is_active: boolean | number;
   archived_reason?: string | null;
+  moderation_status?: string | null;
   impressions_count: number | null;
   clicks_count: number | null;
 }
@@ -68,6 +70,8 @@ function EmpresaDashboardContent() {
   const [rangeFilter, setRangeFilter] = useState<'7d' | '30d' | 'all'>('30d');
   const [dailySeries, setDailySeries] = useState<DailyMetricPoint[]>([]);
   const [benchmarkCtr, setBenchmarkCtr] = useState<number>(3.2);
+  const [creditsRemaining, setCreditsRemaining] = useState<number>(0);
+  const [creditPacks, setCreditPacks] = useState<Array<{ id: number; plan: string; targetJobPlan: string; creditsRemaining: number; expiresAt: string | null }>>([]);
 
   // Dashboard stats
   const [authenticated, setAuthenticated] = useState(false);
@@ -118,8 +122,8 @@ function EmpresaDashboardContent() {
     };
   }, [renewedParam, renewSessionId]);
 
-  async function handleOneClickRenew(jobId: string) {
-    const chosenPlan = renewPlans[jobId] || 'destacado_pro';
+  async function handleOneClickRenew(jobId: string, overridePlan?: string) {
+    const chosenPlan = overridePlan || renewPlans[jobId] || 'destacado_pro';
     setRenewingJobId(jobId);
     setErrorMsg('');
     try {
@@ -153,6 +157,15 @@ function EmpresaDashboardContent() {
         setDailySeries(res.dailySeries || []);
         setBenchmarkCtr(typeof res.benchmarkCtr === 'number' ? res.benchmarkCtr : 3.2);
         setAuthenticated(true);
+        fetch('/api/recruiter/credits', { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((cred) => {
+            if (cred && typeof cred.creditsRemaining === 'number') {
+              setCreditsRemaining(cred.creditsRemaining);
+              setCreditPacks(Array.isArray(cred.packs) ? cred.packs : []);
+            }
+          })
+          .catch(() => {});
         if (email && token && typeof window !== 'undefined') {
           const url = new URL(window.location.href);
           url.searchParams.delete('token');
@@ -161,7 +174,10 @@ function EmpresaDashboardContent() {
         }
       } else {
         if (email && token) {
-          setErrorMsg(res.error || 'Acceso denegado.');
+          setEmailInput(email);
+          setErrorMsg(
+            `${res.error || 'Acceso denegado.'} El enlace mágico caduca tras 1 uso o 15 minutos. Pulsa "Obtener Enlace de Acceso" debajo para recibir uno nuevo en ${email}.`
+          );
           if (typeof window !== 'undefined') {
             const url = new URL(window.location.href);
             url.searchParams.delete('token');
@@ -278,12 +294,17 @@ function EmpresaDashboardContent() {
             </p>
           </div>
           {authenticated && (
-            <button
-              onClick={handleLogout}
-              className="ui-card ui-card-interactive ui-btn-press px-3.5 py-2 rounded-lg text-xs font-medium text-[var(--text-primary)] cursor-pointer"
-            >
-              Cerrar sesión ({activeEmail || emailParam})
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[12px] px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border border-[var(--status-emerald)]/25">
+                Sesión válida · 12h
+              </span>
+              <button
+                onClick={handleLogout}
+                className="ui-card ui-card-interactive ui-btn-press px-3.5 py-2 rounded-lg text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+              >
+                Cerrar sesión ({activeEmail || emailParam})
+              </button>
+            </div>
           )}
         </div>
 
@@ -342,6 +363,37 @@ function EmpresaDashboardContent() {
 
           // 2. Dashboard View (autenticado)
           <div className="space-y-6">
+
+            {/* M03-019: Bolsa de créditos B2B */}
+            <div className="ui-card rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-[var(--border-accent)] bg-[var(--accent-tint)]/25">
+              <div className="space-y-1">
+                <span className="font-mono text-[12px] uppercase tracking-wider text-[var(--accent-primary)] font-medium block">
+                  Bolsa de Créditos B2B
+                </span>
+                <p className="text-[16px] font-medium text-[var(--text-primary)] m-0">
+                  {creditsRemaining > 0
+                    ? `Tienes ${creditsRemaining} ${creditsRemaining === 1 ? 'crédito disponible' : 'créditos disponibles'} para vacantes destacadas`
+                    : 'Ahorra hasta un 21% comprando un Pack Multi-Vacante (3×, 5× o 10×)'}
+                </p>
+                {creditPacks.length > 0 && creditPacks[0]?.expiresAt && (
+                  <p className="font-mono text-[12px] text-[var(--text-muted)] m-0">
+                    Próximo vencimiento: {new Date(creditPacks[0].expiresAt).toLocaleDateString('es-ES')} · Plan:{' '}
+                    {creditPacks[0].targetJobPlan === 'destacado_enterprise' ? 'Enterprise' : 'Destacado Pro'}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2.5 shrink-0">
+                {creditsRemaining > 0 ? (
+                  <Link href="/publicar-oferta" className="btn-primary min-h-[44px] inline-flex items-center px-4 text-[13px] font-medium">
+                    Publicar usando 1 crédito →
+                  </Link>
+                ) : (
+                  <Link href="/precios#packs-b2b" className="btn-secondary min-h-[44px] inline-flex items-center px-4 text-[13px] font-medium">
+                    Ver Packs Multi-Vacante →
+                  </Link>
+                )}
+              </div>
+            </div>
 
             {/* Global Stats Cards + Selector rango M03-018 */}
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -436,12 +488,85 @@ function EmpresaDashboardContent() {
 
             {/* Ofertas Activas y Métricas */}
             <div className="ui-card rounded-xl p-6 md:p-7">
-              <h2 className="text-base sm:text-lg font-semibold text-[var(--text-primary)] mb-1">
-                Tus ofertas de empleo publicadas <span className="font-mono text-sm text-[var(--text-muted)]">({jobs.length})</span>
-              </h2>
-              <p className="text-xs text-[var(--text-secondary)] mb-5">
-                Métricas de visualización y clics recopiladas en tiempo real en nuestro portal.
-              </p>
+              <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
+                <div>
+                  <h2 className="text-base sm:text-lg font-semibold text-[var(--text-primary)] mb-1">
+                    Tus ofertas de empleo publicadas <span className="font-mono text-sm text-[var(--text-muted)]">({jobs.length})</span>
+                  </h2>
+                  <p className="text-xs text-[var(--text-secondary)] m-0">
+                    Métricas de visualización y clics recopiladas en tiempo real en nuestro portal.
+                  </p>
+                </div>
+                {jobs.length > 0 && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const headers = [
+                          'Título', 'Empresa', 'Fecha Publicación', 'Estado', 'Plan', 'Expira Destaque', 'Impresiones', 'Clics', 'CTR (%)',
+                        ];
+                        const rows = jobs.map((j) => {
+                          const imp = Number(j.impressions_count || 0);
+                          const cli = Number(j.clicks_count || 0);
+                          const ctr = imp > 0 ? ((cli / imp) * 100).toFixed(2) : '0.00';
+                          const statusStr = j.is_active ? 'Activo' : j.archived_reason === 'filled_by_recruiter' ? 'Cubierta' : 'Expirado';
+                          return [
+                            escapeCsvCell(j.title_es || j.title),
+                            escapeCsvCell(j.company),
+                            escapeCsvCell(String(j.created_at).slice(0, 10)),
+                            escapeCsvCell(statusStr),
+                            escapeCsvCell(j.plan || (j.is_featured ? 'destacado' : 'basico')),
+                            escapeCsvCell(j.featured_expires_at ? String(j.featured_expires_at).slice(0, 10) : ''),
+                            escapeCsvCell(imp),
+                            escapeCsvCell(cli),
+                            escapeCsvCell(ctr),
+                          ].join(',');
+                        });
+                        const csv = `\uFEFF${headers.map(escapeCsvCell).join(',')}\n${rows.join('\n')}`;
+                        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `campana-ofertas-${new Date().toISOString().slice(0, 10)}.csv`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="btn-secondary min-h-[36px] px-3 text-xs font-mono cursor-pointer"
+                    >
+                      Exportar CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const payload = jobs.map((j) => {
+                          const imp = Number(j.impressions_count || 0);
+                          const cli = Number(j.clicks_count || 0);
+                          return {
+                            id: j.id,
+                            title: j.title_es || j.title,
+                            company: j.company,
+                            plan: j.plan || (j.is_featured ? 'destacado' : 'basico'),
+                            isActive: Boolean(j.is_active),
+                            impressions: imp,
+                            clicks: cli,
+                            ctrPct: imp > 0 ? Number(((cli / imp) * 100).toFixed(2)) : 0,
+                          };
+                        });
+                        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `campana-ofertas-${new Date().toISOString().slice(0, 10)}.json`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="btn-secondary min-h-[36px] px-3 text-xs font-mono cursor-pointer"
+                    >
+                      Exportar JSON
+                    </button>
+                  </div>
+                )}
+              </div>
 
               {renewBanner === 'checking' && (
                 <div role="status" className="mb-4 p-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
@@ -504,6 +629,16 @@ function EmpresaDashboardContent() {
                                 {job.title_es || job.title}
                               </Link>
                               <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                {!Boolean(job.is_featured) && Boolean(job.is_active) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOneClickRenew(job.id, 'destacado_basico')}
+                                    disabled={renewingJobId === job.id}
+                                    className="min-h-[32px] px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] font-mono text-[11px] font-medium text-[var(--status-amber)] hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+                                  >
+                                    {renewingJobId === job.id ? 'Abriendo Stripe...' : 'Impulsar esta oferta ahora (9€ / 15 días) →'}
+                                  </button>
+                                )}
                                 <select
                                   aria-label={`Plan de renovación para ${job.title_es || job.title}`}
                                   value={renewPlans[job.id] || 'destacado_pro'}
@@ -548,16 +683,27 @@ function EmpresaDashboardContent() {
                             <td className="py-3.5 px-4 text-center">
                               <div className="flex flex-col items-center gap-1">
                                 <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[13px] font-medium border ${
-                                  job.is_active
+                                  job.moderation_status === 'pending_ai' || job.moderation_status === 'flagged_ai'
+                                    ? 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border-[var(--border-featured)]'
+                                    : job.is_active
                                     ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25'
                                     : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)]'
                                 }`}>
-                                  {job.is_active
-                                    ? 'Activo'
+                                  {job.moderation_status === 'pending_ai'
+                                    ? 'En revisión IA'
+                                    : job.moderation_status === 'flagged_ai'
+                                    ? 'Requiere revisión'
+                                    : job.is_active
+                                    ? 'Activa'
                                     : job.archived_reason === 'filled_by_recruiter'
                                     ? 'Cubierta'
                                     : 'Expirado'}
                                 </span>
+                                {(!job.is_featured || job.plan === 'basico') && (
+                                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                                    Plan Básico (gratuito)
+                                  </span>
+                                )}
                                 {Boolean(job.is_featured) && expiresLabel && (
                                   <span className="font-mono text-[11px] text-[var(--status-amber)]">
                                     Destacada hasta {expiresLabel}

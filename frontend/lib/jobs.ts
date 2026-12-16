@@ -2,8 +2,15 @@ import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
 import pool from './db';
 import { buildJobFiltersWhere, type FilterOptions } from './jobFiltersSql';
+import { TECH_DETAILS } from './salarios';
+import { extractAnnualSalaryEur } from './salary';
+import { extractJobTechs, parseSkillsJsonList } from './techExtract';
+import type { JobSummary } from '@/types/job';
 
 export { buildJobFiltersWhere, type FilterOptions };
+
+const RECOVERABLE_SCHEMA_ERRNOS = new Set([1054, 1191]);
+const RECOVERABLE_SCHEMA_CODES = new Set(['ER_BAD_FIELD_ERROR', 'ER_FT_MATCHING_KEY_NOT_FOUND']);
 
 async function queryJobsWithFilterFallback(
   baseSelect: string,
@@ -22,7 +29,15 @@ async function queryJobsWithFilterFallback(
 
     try {
       return await attempt(true);
-    } catch {
+    } catch (err: any) {
+      const errno = Number(err?.errno);
+      const code = typeof err?.code === 'string' ? err.code : '';
+      const isRecoverableSchemaMismatch =
+        RECOVERABLE_SCHEMA_ERRNOS.has(errno) || RECOVERABLE_SCHEMA_CODES.has(code);
+      if (!isRecoverableSchemaMismatch) {
+        console.error('Error SQL no recuperable en jobs query:', code || errno || 'unknown');
+        return [];
+      }
       // Fallback seguro si el entorno aún no tiene FULLTEXT INDEX o columnas work_mode / seniority_level / salary_min_eur migradas
       const { whereSql, params, nextIndex } = buildJobFiltersWhere(
         { ...filters, modality: undefined },
@@ -50,7 +65,7 @@ async function queryJobsWithFilterFallback(
   }
 }
 
-const getJobsCached = cache(async (serializedFilters: string, safePage: number, safeLimit: number) => {
+const getJobsCached = cache(async (serializedFilters: string, safePage: number, safeLimit: number): Promise<JobSummary[]> => {
   const filters: FilterOptions = JSON.parse(serializedFilters);
   const offset = (safePage - 1) * safeLimit;
   const baseSelect = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured FROM jobs WHERE (is_featured = FALSE OR is_featured IS NULL) AND is_active = TRUE";
@@ -83,7 +98,7 @@ const getJobsCached = cache(async (serializedFilters: string, safePage: number, 
   return rows || [];
 });
 
-export async function getJobs(filters: FilterOptions, page: number = 1, limit: number = 20) {
+export async function getJobs(filters: FilterOptions, page: number = 1, limit: number = 20): Promise<JobSummary[]> {
   // SEC-029 & FUNC-040: Limitar OFFSET máximo a 50 páginas (1000 filas) y soportar paginación keyset por cursor
   const safePage = Math.max(1, Math.min(50, isNaN(page) ? 1 : page));
   const safeLimit = Math.max(1, Math.min(100, isNaN(limit) ? 20 : limit));
@@ -106,7 +121,7 @@ export async function getFilteredJobsCount(filters: FilterOptions): Promise<numb
   return getFilteredJobsCountCached(JSON.stringify(filters || {}));
 }
 
-const getFeaturedJobsCached = cache(async (serializedFilters: string, safeLimit: number) => {
+const getFeaturedJobsCached = cache(async (serializedFilters: string, safeLimit: number): Promise<JobSummary[]> => {
   const filters: FilterOptions = JSON.parse(serializedFilters);
   const baseSelect = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured FROM jobs WHERE is_featured = TRUE AND is_active = TRUE";
 
@@ -118,7 +133,7 @@ const getFeaturedJobsCached = cache(async (serializedFilters: string, safeLimit:
   return rows || [];
 });
 
-export async function getFeaturedJobs(filters: FilterOptions, limit: number = 3) {
+export async function getFeaturedJobs(filters: FilterOptions, limit: number = 3): Promise<JobSummary[]> {
   const safeLimit = Math.max(1, Math.min(20, isNaN(limit) ? 3 : limit));
   return getFeaturedJobsCached(JSON.stringify(filters || {}), safeLimit);
 }
@@ -287,4 +302,117 @@ export async function getJobsByIds(ids: string[]): Promise<any[]> {
   } finally {
     client.release();
   }
+}
+
+export interface StackSalaryBenchmark {
+  slug: string;
+  label: string;
+  p25: number;
+  p50: number;
+  p75: number;
+  sampleCount: number;
+  source: 'db' | 'editorial';
+}
+
+function computePercentile(sortedValues: number[], percentile: number): number {
+  if (sortedValues.length === 0) return 0;
+  const idx = (sortedValues.length - 1) * percentile;
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  if (lo === hi) return Math.round(sortedValues[lo]);
+  const frac = idx - lo;
+  return Math.round(sortedValues[lo] + (sortedValues[hi] - sortedValues[lo]) * frac);
+}
+
+const getCachedRawStackBenchmarks = unstable_cache(
+  async (): Promise<Record<string, { p25: number; p50: number; p75: number; sampleCount: number }>> => {
+    const client = await pool.connect();
+    try {
+      const res = await client.query(`
+        SELECT title, title_es, skills_json, category, salary_min, salary_max, salary_currency, salary
+        FROM jobs
+        WHERE is_active = TRUE
+          AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')
+          AND created_at >= NOW() - INTERVAL 90 DAY
+          AND (salary_min IS NOT NULL OR salary_max IS NOT NULL OR salary IS NOT NULL)
+        ORDER BY created_at DESC
+        LIMIT 2500
+      `);
+
+      const buckets = new Map<string, number[]>();
+      for (const row of res.rows || []) {
+        const eur = extractAnnualSalaryEur(row, { minEur: 12000, maxEur: 250000 });
+        if (!eur) continue;
+
+        const slugsForRow = new Set<string>();
+        for (const t of extractJobTechs(row)) {
+          slugsForRow.add(t.query);
+        }
+        for (const rawSkill of parseSkillsJsonList(row.skills_json)) {
+          const normalized = rawSkill === 'nodejs' ? 'node' : rawSkill === 'golang' ? 'go' : rawSkill;
+          if (TECH_DETAILS[normalized]) {
+            slugsForRow.add(normalized);
+          }
+        }
+        const cat = String(row.category || '').trim().toLowerCase();
+        if (cat && TECH_DETAILS[cat]) {
+          slugsForRow.add(cat);
+        }
+
+        for (const slug of slugsForRow) {
+          const list = buckets.get(slug);
+          if (list) {
+            list.push(eur);
+          } else {
+            buckets.set(slug, [eur]);
+          }
+        }
+      }
+
+      const summary: Record<string, { p25: number; p50: number; p75: number; sampleCount: number }> = {};
+      for (const [slug, vals] of buckets.entries()) {
+        if (vals.length < 5) continue;
+        vals.sort((a, b) => a - b);
+        summary[slug] = {
+          p25: computePercentile(vals, 0.25),
+          p50: computePercentile(vals, 0.5),
+          p75: computePercentile(vals, 0.75),
+          sampleCount: vals.length,
+        };
+      }
+      return summary;
+    } catch (error) {
+      console.error('Error computing stack salary benchmarks:', error);
+      return {};
+    } finally {
+      client.release();
+    }
+  },
+  ['stack-salary-benchmarks-90d'],
+  { revalidate: 21600, tags: ['salary-benchmarks'] }
+);
+
+export async function getCachedStackSalaryBenchmarks(
+  slugs: string[] = ['react', 'node', 'python', 'aws', 'go']
+): Promise<StackSalaryBenchmark[]> {
+  const dbMap = await getCachedRawStackBenchmarks();
+  return slugs
+    .map((rawSlug) => {
+      const slug = String(rawSlug || '').trim().toLowerCase();
+      const editorial = TECH_DETAILS[slug];
+      const live = dbMap[slug];
+      if (!editorial && !live) return null;
+      const fallbackMid = editorial?.baseAvg || 42000;
+      const useLive = Boolean(live && live.sampleCount >= 5);
+      return {
+        slug,
+        label: editorial?.label || slug.charAt(0).toUpperCase() + slug.slice(1),
+        p25: useLive ? live.p25 : Math.round(fallbackMid * 0.72),
+        p50: useLive ? live.p50 : fallbackMid,
+        p75: useLive ? live.p75 : Math.round(fallbackMid * 1.38),
+        sampleCount: live?.sampleCount || 0,
+        source: useLive ? 'db' : 'editorial',
+      } satisfies StackSalaryBenchmark;
+    })
+    .filter((item): item is StackSalaryBenchmark => item !== null);
 }

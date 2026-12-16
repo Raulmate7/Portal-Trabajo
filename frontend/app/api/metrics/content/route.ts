@@ -8,45 +8,19 @@ import {
   classifyDeviceType,
   computeDailyVisitorHashAsync,
   getMadridDateKey,
+  isDuplicateEphemeralKey,
   isLikelyBotUserAgent,
   isPrefetchRequest,
   isSameSiteBrowserOrigin,
   normalizeMetricsPath,
 } from '@/lib/metricsCollect';
-import { execLocalRedisCommands, getClientIp, metricsCollectLimiter } from '@/lib/rate-limit';
+import { getClientIp, metricsCollectLimiter } from '@/lib/rate-limit';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 
 export const dynamic = 'force-dynamic';
 
 const SLUG_RE = /^[a-z0-9-]{2,200}$/;
 const recentContentMetrics = new Map<string, number>();
-
-async function isDuplicateContentMetric(dedupKey: string, ttlSeconds: number): Promise<boolean> {
-  const redisUrl = process.env.REDIS_URL;
-  if (redisUrl) {
-    try {
-      const res = await execLocalRedisCommands(redisUrl, [
-        ['SET', `content_metrics:dedup:${dedupKey}`, '1', 'EX', String(ttlSeconds), 'NX'],
-      ]);
-      if (res && res[0] === null) return true;
-      if (res && res[0] === 'OK') return false;
-    } catch {
-      // Fallback en memoria si Redis no responde
-    }
-  }
-  const now = Date.now();
-  const prevExp = recentContentMetrics.get(dedupKey);
-  if (prevExp && prevExp > now) {
-    return true;
-  }
-  if (recentContentMetrics.size > 4000) {
-    for (const [k, exp] of recentContentMetrics.entries()) {
-      if (exp <= now) recentContentMetrics.delete(k);
-    }
-  }
-  recentContentMetrics.set(dedupKey, now + ttlSeconds * 1000);
-  return false;
-}
 
 export async function POST(request: NextRequest) {
   const ua = request.headers.get('user-agent') || '';
@@ -74,7 +48,11 @@ export async function POST(request: NextRequest) {
 
   let body: { slug?: unknown; event?: unknown } = {};
   try {
-    body = await request.json();
+    const rawText = await request.text();
+    if (!rawText || Buffer.byteLength(rawText, 'utf8') > 1024) {
+      return NextResponse.json({ error: 'Payload too large or empty' }, { status: 400 });
+    }
+    body = JSON.parse(rawText);
   } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
@@ -89,7 +67,12 @@ export async function POST(request: NextRequest) {
   const madridDateKey = getMadridDateKey();
   const visitorHash = await computeDailyVisitorHashAsync(clientIp, ua, madridDateKey);
   const dedupKey = `${visitorHash}:${eventType}:${slug}`;
-  const isDup = await isDuplicateContentMetric(dedupKey, eventType === 'view' ? 1800 : 60);
+  const isDup = await isDuplicateEphemeralKey(
+    'content_metrics:dedup',
+    dedupKey,
+    eventType === 'view' ? 1800 : 60,
+    recentContentMetrics
+  );
   if (isDup) {
     return NextResponse.json({ ok: true, ignored: 'duplicate_window' });
   }

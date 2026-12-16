@@ -76,11 +76,16 @@ export default function OficinaPixelScene({
     if (!ctx) return;
 
     let rafId = 0;
+    let lastDrawMs = -Infinity;
     const startMs = performance.now();
+    const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let reducedMotion = motionMq.matches;
+    let isPaused = document.hidden;
 
-    const renderFrame = (nowMs: number) => {
+    const paintCanvas = (nowMs: number) => {
+      lastDrawMs = nowMs;
       const t = (nowMs - startMs) / 1000;
-      const tick = Math.floor(t * 4);
+      const tick = reducedMotion ? 0 : Math.floor(t * 4);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       if (canvas.width !== LOGICAL_W * dpr || canvas.height !== LOGICAL_H * dpr) {
@@ -217,12 +222,56 @@ export default function OficinaPixelScene({
       }
 
       ctx.restore();
+    };
+
+    const scheduleLoop = () => {
+      if (reducedMotion || isPaused) return;
       rafId = requestAnimationFrame(renderFrame);
     };
 
-    rafId = requestAnimationFrame(renderFrame);
-    return () => cancelAnimationFrame(rafId);
-  }, []);
+    const renderFrame = (nowMs: number) => {
+      if (isPaused) {
+        rafId = 0;
+        return;
+      }
+      if (nowMs - lastDrawMs >= 250) {
+        paintCanvas(nowMs);
+      }
+      scheduleLoop();
+    };
+
+    const handleVisibilityChange = () => {
+      isPaused = document.hidden;
+      if (!isPaused) {
+        paintCanvas(performance.now());
+        scheduleLoop();
+      } else if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const handleMotionChange = (ev: MediaQueryListEvent) => {
+      reducedMotion = ev.matches;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      paintCanvas(performance.now());
+      scheduleLoop();
+    };
+
+    paintCanvas(performance.now());
+    scheduleLoop();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    motionMq.addEventListener('change', handleMotionChange);
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      motionMq.removeEventListener('change', handleMotionChange);
+    };
+  }, [agents, selectedAgentKey]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -256,7 +305,7 @@ export default function OficinaPixelScene({
         <div className="flex flex-wrap items-center gap-3 text-[13px]">
           <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-emerald-400 inline-block" aria-hidden="true" /> Trabajando</span>
           <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-blue-500 inline-block" aria-hidden="true" /> En espera</span>
-          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-indigo-400 inline-block" aria-hidden="true" /> Modo silencioso</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-[#5ab9fc] inline-block" aria-hidden="true" /> Modo silencioso</span>
           <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 bg-amber-400 inline-block" aria-hidden="true" /> Pausado/Alerta</span>
         </div>
       </div>

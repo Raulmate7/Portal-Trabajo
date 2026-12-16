@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import { sanitizeNextUrl } from '@/lib/urlSafety';
 
 type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
@@ -7,11 +8,12 @@ type Props = {
 export default async function VerificarEmailRedirectPage({ searchParams }: Props) {
   const sp = await searchParams;
   const token = typeof sp.token === 'string' ? sp.token.trim() : '';
+  const safeNext = typeof sp.next === 'string' ? sanitizeNextUrl(sp.next, '') : '';
   if (token) {
     const qs = new URLSearchParams();
     qs.set('token', token);
-    if (typeof sp.next === 'string' && sp.next.startsWith('/') && !sp.next.startsWith('//')) {
-      qs.set('next', sp.next);
+    if (safeNext) {
+      qs.set('next', safeNext);
     }
     redirect(`/api/auth/verify-email?${qs.toString()}`);
   }

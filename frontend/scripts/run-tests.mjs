@@ -23,7 +23,11 @@ function discoverTests(dir) {
   return results.sort();
 }
 
-const filters = process.argv.slice(2).map((arg) => arg.trim()).filter(Boolean);
+const withCoverage = process.env.COVERAGE === '1' || process.argv.includes('--coverage');
+const filters = process.argv
+  .slice(2)
+  .map((arg) => arg.trim())
+  .filter((arg) => Boolean(arg) && !arg.startsWith('--'));
 const allTests = discoverTests(TESTS_DIR);
 const selectedTests =
   filters.length === 0
@@ -74,7 +78,10 @@ try {
   });
 
   const existingNodePath = process.env.NODE_PATH ? `${path.join(FRONTEND_DIR, 'node_modules')}${path.delimiter}${process.env.NODE_PATH}` : path.join(FRONTEND_DIR, 'node_modules');
-  const testRes = spawnSync(process.execPath, ['--test', ...compiledTests], {
+  const testArgs = withCoverage
+    ? ['--test', '--experimental-test-coverage', ...compiledTests]
+    : ['--test', ...compiledTests];
+  const testRes = spawnSync(process.execPath, testArgs, {
     cwd: FRONTEND_DIR,
     stdio: 'inherit',
     env: {

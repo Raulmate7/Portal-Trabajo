@@ -9,6 +9,7 @@ export const COMPARED_JOBS_KEY = 'compared_jobs';
 export const PENDING_AUTH_ACTION_KEY = 'portal_pending_auth_action';
 export const STREAK_DATA_KEY = 'portal_streak_data';
 export const RECENTLY_VIEWED_KEY = 'recently-viewed-jobs';
+export const APPLIED_JOBS_KEY = 'applied_job_ids';
 export const SUBSCRIBER_TECH_KEY = 'subscriber_tech_keywords';
 
 export type ApplicationStatus = 'saved' | 'applied' | 'interview' | 'offer' | 'rejected';
@@ -192,9 +193,9 @@ export function writeComparedJobIds(ids: string[]): void {
 
 /**
  * Sincroniza ofertas guardadas localmente y pendingAction con la nube tras iniciar sesión.
- * Si el servidor ya tiene esa oferta guardada, la operación es idempotente.
+ * Si knownCloudIds ya contiene todos los IDs locales, evita disparar POST /api/auth/saved-jobs redundantes (M02-047).
  */
-export async function syncLocalCandidateActionsToCloud(): Promise<string[]> {
+export async function syncLocalCandidateActionsToCloud(knownCloudIds?: Set<string>): Promise<string[]> {
   if (typeof window === 'undefined') return [];
   const localSaved = readLocalSavedJobs();
   const pending = consumePendingAuthAction();
@@ -204,12 +205,16 @@ export async function syncLocalCandidateActionsToCloud(): Promise<string[]> {
     idsToSync.add(String(pending.jobId));
   }
 
-  if (idsToSync.size > 0) {
+  const missingCloudIds = knownCloudIds
+    ? Array.from(idsToSync).filter((id) => !knownCloudIds.has(id))
+    : Array.from(idsToSync);
+
+  if (missingCloudIds.length > 0) {
     try {
       await fetch('/api/auth/saved-jobs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobIds: Array.from(idsToSync).slice(0, 200) }),
+        body: JSON.stringify({ jobIds: missingCloudIds.slice(0, 200) }),
       });
     } catch {
       // Mantiene copia local intacta si falla la red
@@ -255,6 +260,7 @@ export function purgeCandidateBrowserStorage(): void {
       STREAK_DATA_KEY,
       'user_streak',
       RECENTLY_VIEWED_KEY,
+      APPLIED_JOBS_KEY,
       SUBSCRIBER_TECH_KEY,
     ];
     for (const k of keysToRemove) {
@@ -274,5 +280,88 @@ export function purgeCandidateBrowserStorage(): void {
     window.dispatchEvent(new Event('saved_jobs_changed'));
     window.dispatchEvent(new Event('compared_jobs_updated'));
     window.dispatchEvent(new Event('recently_viewed_updated'));
+    window.dispatchEvent(new Event('applied_jobs_changed'));
   } catch {}
+}
+
+/**
+ * Devuelve los IDs de ofertas vistas recientemente desde localStorage.
+ */
+export function readLocalRecentlyViewedIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const parsed = safeParseJson<unknown>(localStorage.getItem(RECENTLY_VIEWED_KEY));
+    if (!Array.isArray(parsed)) return [];
+    const ids: string[] = [];
+    for (const item of parsed) {
+      if (item && typeof item === 'object' && 'id' in item) {
+        const idStr = String((item as { id: unknown }).id || '').trim();
+        if (idStr && !ids.includes(idStr)) ids.push(idStr);
+      }
+    }
+    return ids;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Devuelve los IDs de ofertas donde el usuario ha iniciado solicitud/redirección.
+ */
+export function readLocalAppliedJobIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const parsed = safeParseJson<unknown>(localStorage.getItem(APPLIED_JOBS_KEY));
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(
+      new Set(
+        parsed
+          .map((item) => String(item || '').trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 200);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Marca una oferta como solicitada en localStorage (máx 200) y notifica a la UI.
+ */
+export function markLocalJobApplied(jobId: string | number | undefined | null): void {
+  if (typeof window === 'undefined' || jobId === undefined || jobId === null) return;
+  const normalized = String(jobId).trim();
+  if (!normalized) return;
+  try {
+    const current = readLocalAppliedJobIds().filter((id) => id !== normalized);
+    current.unshift(normalized);
+    localStorage.setItem(APPLIED_JOBS_KEY, JSON.stringify(current.slice(0, 200)));
+    window.dispatchEvent(new Event('applied_jobs_changed'));
+  } catch {}
+}
+
+const SIMILAR_STOPWORDS = new Set([
+  'de', 'la', 'el', 'en', 'con', 'para', 'por', 'y', 'o', 'a', 'the', 'and', 'or', 'for', 'with',
+  'remote', 'remoto', 'hibrido', 'hybrid', 'presencial', 'senior', 'sr', 'jr', 'junior', 'mid', 'lead',
+  'full', 'time', 'part', 'spain', 'espana', 'madrid', 'barcelona', 'valencia', 'teletrabajo',
+]);
+
+/**
+ * M02-034: Extrae 2-3 palabras clave limpias del título para enlaces "Buscar similares".
+ */
+export function cleanSimilarRoleKeywords(title: string | null | undefined): string {
+  if (!title) return 'desarrollador';
+  const cleaned = String(title)
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[^\p{L}\p{N}+#.\s-]/gu, ' ')
+    .trim();
+  const tokens = cleaned
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && !SIMILAR_STOPWORDS.has(t.toLowerCase()));
+  if (tokens.length === 0) {
+    return cleaned.split(/\s+/).filter(Boolean).slice(0, 3).join(' ') || 'desarrollador';
+  }
+  return tokens.slice(0, 3).join(' ');
 }

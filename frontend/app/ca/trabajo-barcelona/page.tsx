@@ -14,7 +14,8 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const page = typeof resolvedSearchParams.page === 'string' ? parseInt(resolvedSearchParams.page, 10) : 1;
   const isPaged = !isNaN(page) && page > 1;
 
-  const title = `Feina d'Informàtica i Programació a Barcelona${isPaged ? ` - Pàgina ${page}` : ''} [2026]`;
+  const currentYear = new Date().getFullYear();
+  const title = `Feina d'Informàtica i Programació a Barcelona${isPaged ? ` - Pàgina ${page}` : ''} [${currentYear}]`;
 
   const description = `Trobada de les millors ofertes de feina d'informàtica i desenvolupament de programari a Barcelona. Oportunitats en React, Java, Python, DevOps i més.${isPaged ? ` (Pàgina ${page})` : ''}`;
 

@@ -11,13 +11,14 @@ from urllib.parse import urlparse
 from logic.classifier import (
     classify_job,
     extract_skills,
+    infer_contract_type,
     infer_seniority,
     is_eligible_eu_location,
     is_it_job,
     normalize_city,
 )
 from logic.dedup import compute_dedup_hash, normalize_company, token_jaccard_similarity
-from logic.job_identity import extract_language_and_visa, infer_work_mode, new_job_id
+from logic.job_identity import canonicalize_job_url, extract_language_and_visa, infer_work_mode, new_job_id
 from logic.salary_parser import extract_salary_from_text, parse_salary
 from logic.sources_registry import is_international_source, resolve_source_key
 from logic.ssrf import is_safe_public_url
@@ -59,6 +60,8 @@ def translate_title_and_snippet(
         combined = f"{clean_title}{_TRANSLATE_SPLIT_MARKER}{clean_desc}"
         try:
             merged_es = translate_fn(combined)
+            if merged_es is None:
+                return None, None
             if isinstance(merged_es, str) and "[[[SEP_TR]]]" in merged_es:
                 parts = merged_es.split("[[[SEP_TR]]]", 1)
                 if len(parts) == 2:
@@ -108,6 +111,23 @@ def translate_records_batch(
                 pass
 
 
+def touch_existing_job_last_seen(cursor, conn, url_source: str) -> None:
+    """Actualiza last_seen_at cuando una url_source activa vuelve a detectarse en origen (M07-026)."""
+    clean_url = canonicalize_job_url(url_source)
+    if not clean_url:
+        return
+    try:
+        cursor.execute(
+            "UPDATE jobs SET last_seen_at = NOW() WHERE url_source = %s",
+            (clean_url,),
+        )
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+
+
 def is_duplicate_or_fuzzy_in_db(
     cursor,
     conn,
@@ -118,9 +138,13 @@ def is_duplicate_or_fuzzy_in_db(
     company: str,
     normalized_comp: str,
     work_mode: str | None,
+    touch_last_seen: bool = False,
 ) -> bool:
-    cursor.execute("SELECT id FROM jobs WHERE url_source = %s LIMIT 1", (url_source,))
+    clean_url = canonicalize_job_url(url_source)
+    cursor.execute("SELECT id FROM jobs WHERE url_source = %s LIMIT 1", (clean_url,))
     if cursor.fetchone():
+        if touch_last_seen:
+            touch_existing_job_last_seen(cursor, conn, clean_url)
         return True
 
     if company != "Desconocida":
@@ -174,7 +198,7 @@ def build_prepared_job_record(
     safe_host_cache: dict[str, bool] | None = None,
     url_check_fn: Callable[[str], bool] | None = None,
 ) -> dict[str, Any] | None:
-    url_source = str(job.get("url_source") or "").strip()
+    url_source = canonicalize_job_url(str(job.get("url_source") or "").strip())
     if not validate_public_job_url(url_source, safe_host_cache=safe_host_cache, check_fn=url_check_fn):
         return None
 
@@ -199,6 +223,7 @@ def build_prepared_job_record(
     category = classify_job(title, desc_snippet)
     skills_json = json.dumps(extract_skills(title, desc_snippet, category=category), ensure_ascii=False)
     seniority_level = infer_seniority(title, desc_snippet)
+    contract_type = infer_contract_type(title, desc_snippet)
     normalized_city = normalize_city(location)
 
     eng_level = job.get("english_level")
@@ -236,6 +261,7 @@ def build_prepared_job_record(
         "work_mode": work_mode,
         "skills_json": skills_json,
         "seniority_level": seniority_level,
+        "contract_type": contract_type,
         "normalized_city": normalized_city,
         "english_level": eng_level,
         "visa_sponsorship": visa_flag,
@@ -247,6 +273,7 @@ def build_prepared_job_record(
 
 
 def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None:
+    contract_type = record.get("contract_type")
     if record.get("created_at") and record.get("sector_slug"):
         cursor.execute(
             """
@@ -254,12 +281,12 @@ def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None
                 id, title, company, normalized_company, location, salary, description_snippet,
                 url_source, created_at, sector_id, category,
                 salary_min, salary_max, salary_currency, dedup_hash, work_mode,
-                skills_json, seniority_level, normalized_city, english_level, visa_sponsorship, source_key, is_active
+                skills_json, seniority_level, contract_type, normalized_city, english_level, visa_sponsorship, source_key, last_seen_at, is_active
             )
             VALUES (
                 %s, %s, %s, %s, %s, %s, %s, %s, %s,
                 (SELECT id FROM sectors WHERE slug = %s LIMIT 1),
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), TRUE
             )
             """,
             (
@@ -281,6 +308,7 @@ def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None
                 record["work_mode"],
                 record["skills_json"],
                 record["seniority_level"],
+                contract_type,
                 record["normalized_city"],
                 record["english_level"],
                 record["visa_sponsorship"],
@@ -295,9 +323,9 @@ def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None
             id, title, company, normalized_company, location, salary, description_snippet,
             url_source, sector_id, category, title_es, description_snippet_es,
             salary_min, salary_max, salary_currency, dedup_hash, work_mode,
-            skills_json, seniority_level, normalized_city, english_level, visa_sponsorship, source_key, is_active
+            skills_json, seniority_level, contract_type, normalized_city, english_level, visa_sponsorship, source_key, last_seen_at, is_active
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), TRUE)
         """,
         (
             record["id"],
@@ -319,6 +347,7 @@ def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None
             record["work_mode"],
             record["skills_json"],
             record["seniority_level"],
+            contract_type,
             record["normalized_city"],
             record["english_level"],
             record["visa_sponsorship"],

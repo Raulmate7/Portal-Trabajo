@@ -13,8 +13,13 @@ from logic.classifier import (
     normalize_city,
 )
 from logic.dedup import compute_dedup_hash, normalize_company, token_jaccard_similarity
-from logic.job_identity import infer_work_mode, new_job_id
-from logic.job_ingestor import build_prepared_job_record, insert_job_record, is_duplicate_or_fuzzy_in_db
+from logic.job_identity import canonicalize_job_url, infer_work_mode, new_job_id
+from logic.job_ingestor import (
+    build_prepared_job_record,
+    insert_job_record,
+    is_duplicate_or_fuzzy_in_db,
+    validate_public_job_url,
+)
 from logic.salary_parser import extract_salary_from_text, parse_salary
 from logic.ssrf import is_safe_public_url
 
@@ -38,6 +43,7 @@ class PostgresPipeline:
     def open_spider(self, spider=None):
         load_dotenv()
         log = self._get_logger(spider)
+        self._safe_host_cache: dict[str, bool] = {}
         try:
             self.connection = get_db_connection()
             self.connection.autocommit(False)
@@ -57,8 +63,13 @@ class PostgresPipeline:
     def process_item(self, item, spider=None):
         log = self._get_logger(spider)
         try:
-            url_source = str(item.get("url_source") or "").strip()
-            if not url_source or not is_safe_public_url(url_source, resolve_dns=True):
+            host_cache = getattr(self, "_safe_host_cache", None)
+            if host_cache is None:
+                host_cache = {}
+                self._safe_host_cache = host_cache
+
+            url_source = canonicalize_job_url(str(item.get("url_source") or "").strip())
+            if not validate_public_job_url(url_source, safe_host_cache=host_cache):
                 raise DropItem(f"URL descartada por política SSRF: {url_source[:120]}")
 
             company = str(item.get("company") or "Desconocida").strip()[:250]
@@ -67,9 +78,10 @@ class PostgresPipeline:
             desc_snippet = str(item.get("description_snippet") or "").strip()
 
             rec = build_prepared_job_record(
-                dict(item),
+                {**dict(item), "url_source": url_source},
                 "tecnoempleo",
                 default_location="España",
+                safe_host_cache=host_cache,
                 url_check_fn=lambda u: is_safe_public_url(u, resolve_dns=True),
             )
             if rec is None:
@@ -91,7 +103,8 @@ class PostgresPipeline:
                         description_snippet = COALESCE(NULLIF(%s, 'Oferta de TecnoEmpleo'), description_snippet),
                         category = COALESCE(NULLIF(%s, 'Otros'), category),
                         work_mode = COALESCE(work_mode, %s),
-                        source_key = COALESCE(source_key, %s)
+                        source_key = COALESCE(source_key, %s),
+                        last_seen_at = NOW()
                     WHERE id = %s
                     """,
                     (
@@ -118,6 +131,7 @@ class PostgresPipeline:
                 company=rec["company"],
                 normalized_comp=rec["normalized_company"] or "",
                 work_mode=rec["work_mode"],
+                touch_last_seen=True,
             ):
                 log.info(f"🚫 Oferta duplicada/difusa omitida: {title} - {company}")
                 return item

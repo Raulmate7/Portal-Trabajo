@@ -7,6 +7,7 @@ import dynamic from 'next/dynamic';
 import { getSharedAuthState, resetSharedAuthState } from '@/lib/clientAuthState';
 import { readLocalSavedJobs } from '@/lib/savedJobsStorage';
 import { buildAuthHref, isAuthFlowPath } from '@/lib/urlSafety';
+import { toUiLocale, type SupportedDocumentLocale, type UiLocale } from '@/lib/constants';
 import ThemeSwitcher from './ThemeSwitcher';
 
 function AdminNavIcon({ kind }: { kind: 'shield' | 'office' | 'chart' }) {
@@ -42,18 +43,29 @@ const UserStreak = dynamic(() => import('./UserStreak'), {
   ),
 });
 
-export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'en' }) {
+export default function Header({ defaultLang = 'es' }: { defaultLang?: SupportedDocumentLocale }) {
   const pathname = usePathname() || '/';
   const searchParams = useSearchParams();
   const router = useRouter();
   const paramLang = searchParams?.get('lang');
-  const lang: 'es' | 'en' =
-    paramLang === 'en' || pathname.startsWith('/en')
+  const documentLocale: SupportedDocumentLocale =
+    paramLang === 'en' || pathname === '/en' || pathname.startsWith('/en/')
       ? 'en'
       : paramLang === 'es'
       ? 'es'
+      : pathname === '/ca' || pathname.startsWith('/ca/')
+      ? 'ca'
+      : pathname === '/eu' || pathname.startsWith('/eu/')
+      ? 'eu'
       : defaultLang;
+  const lang: UiLocale = toUiLocale(documentLocale);
   const isEnglish = lang === 'en';
+
+  useEffect(() => {
+    if (typeof document !== 'undefined' && document.documentElement.lang !== documentLocale) {
+      document.documentElement.lang = documentLocale;
+    }
+  }, [documentLocale]);
 
   const [isOpen, setIsOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -66,6 +78,24 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
   } | null>(null);
   const [showAdminShortcut, setShowAdminShortcut] = useState(false);
   const [savedCount, setSavedCount] = useState(0);
+  const [viewportSlot, setViewportSlot] = useState<'mobile' | 'tablet' | 'desktop' | null>(null);
+
+  useEffect(() => {
+    const mqLg = window.matchMedia('(min-width: 1024px)');
+    const mqSm = window.matchMedia('(min-width: 640px)');
+    const syncSlot = () => {
+      if (mqLg.matches) setViewportSlot('desktop');
+      else if (mqSm.matches) setViewportSlot('tablet');
+      else setViewportSlot('mobile');
+    };
+    syncSlot();
+    mqLg.addEventListener('change', syncSlot);
+    mqSm.addEventListener('change', syncSlot);
+    return () => {
+      mqLg.removeEventListener('change', syncSlot);
+      mqSm.removeEventListener('change', syncSlot);
+    };
+  }, []);
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -220,6 +250,29 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
         setIsOpen(false);
         setMegaOpen(false);
         setUserMenuOpen(false);
+        return;
+      }
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        const active = document.activeElement as HTMLElement | null;
+        const tag = active?.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          active?.isContentEditable
+        ) {
+          return;
+        }
+        e.preventDefault();
+        const input = document.querySelector<HTMLInputElement>(
+          'input[name="q"], input[type="search"], #search-q, #search-tech-input'
+        );
+        if (input) {
+          input.focus();
+          input.scrollIntoView({ block: 'center', behavior: 'instant' });
+        } else {
+          router.push(isEnglish ? '/en#search-q' : '/#search-q');
+        }
       }
     };
     const handlePointerOutside = (e: PointerEvent) => {
@@ -237,7 +290,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
       document.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('pointerdown', handlePointerOutside);
     };
-  }, []);
+  }, [isEnglish, router]);
 
   const handleLogout = async () => {
     try {
@@ -516,7 +569,11 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
             )}
           </Link>
 
-          <UserStreak lang={lang} />
+          {viewportSlot === 'desktop' ? (
+            <UserStreak lang={lang} />
+          ) : (
+            <div className="w-20 h-11 rounded-[var(--r-md)] bg-[var(--bg-subtle)]" aria-hidden="true" />
+          )}
 
           {showAdminShortcut && (
             <a
@@ -723,7 +780,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
           </Link>
 
           <div className="hidden sm:block">
-            <UserStreak lang={lang} />
+            {viewportSlot === 'tablet' && <UserStreak lang={lang} />}
           </div>
 
           <Link
@@ -748,7 +805,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
                 ? 'Open navigation menu'
                 : 'Abrir menú de navegación'
             }
-            className="btn-secondary !px-0 w-11 h-11 min-w-[44px] min-h-[44px]"
+            className="btn-icon"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" aria-hidden="true">
               {isOpen ? (
@@ -841,6 +898,21 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
         >
           <div className="wrap py-4 flex flex-col min-h-full justify-between pb-[calc(24px+var(--safe-bottom))]">
             <div>
+              {!isHome && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsOpen(false);
+                    handleQuickSearch();
+                  }}
+                  className="btn-secondary w-full mb-3 flex items-center justify-between text-[15px]"
+                >
+                  <span>{isEnglish ? 'Search IT jobs' : 'Buscar ofertas'}</span>
+                  <kbd className="font-mono text-[13px] px-1.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)]">
+                    /
+                  </kbd>
+                </button>
+              )}
               <nav aria-label={isEnglish ? 'Mobile navigation' : 'Navegación móvil'}>
                 <ul className="divide-y divide-[var(--border-subtle)]">
                   {navLinks.map((link) => (
@@ -934,7 +1006,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: 'es' | 'e
 
               <div className="flex items-center justify-between gap-2">
                 <div className="sm:hidden">
-                  <UserStreak lang={lang} />
+                  {viewportSlot === 'mobile' && <UserStreak lang={lang} />}
                 </div>
                 <ThemeSwitcher />
               </div>

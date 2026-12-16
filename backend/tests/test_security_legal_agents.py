@@ -621,10 +621,13 @@ class TestSecurityLegalAgents(unittest.TestCase):
             config={"public_site_url": "https://portalempleoit.com"},
         )
 
-        # 502 transitorio en /admin seguido de 200 OK debe reintentar y no abrir falsos hallazgos
+        # 502 transitorio en /admin seguido de 200 OK debe reintentar y no abrir falsos hallazgos en rutas críticas
         responses = [
             httpx.Response(200, headers=clean_headers),
             httpx.Response(502, headers={}),
+            httpx.Response(200, headers=clean_headers),
+            httpx.Response(200, headers=clean_headers),
+            httpx.Response(200, headers=clean_headers),
             httpx.Response(200, headers=clean_headers),
             httpx.Response(200, headers=clean_headers),
         ]

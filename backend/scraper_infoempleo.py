@@ -7,8 +7,8 @@ from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 from logic.classifier import classify_job, extract_skills, infer_seniority, is_it_job, normalize_city
 from logic.dedup import compute_dedup_hash, normalize_company, token_jaccard_similarity
-from logic.job_identity import new_job_id, infer_work_mode
-from logic.job_ingestor import build_prepared_job_record, insert_job_record
+from logic.job_identity import canonicalize_job_url, infer_work_mode, new_job_id
+from logic.job_ingestor import build_prepared_job_record, insert_job_record, touch_existing_job_last_seen
 from logic.salary_parser import parse_salary, extract_salary_from_text
 from logic.scraper_http import ScraperHttpClient
 from logic.ssrf import is_safe_public_url
@@ -55,7 +55,7 @@ def scrape_stratos():
                 a_link = tds[1].find('a', href=True)
                 if a_link and '/trabajo?job=' in a_link['href']:
                     title = a_link.get_text(strip=True)
-                    link = urljoin(STRATOS_JOBS_URL, str(a_link['href']))
+                    link = canonicalize_job_url(urljoin(STRATOS_JOBS_URL, str(a_link['href'])))
                     if not is_safe_public_url(link, resolve_dns=True):
                         continue
                     location = tds[2].get_text(strip=True)
@@ -93,7 +93,7 @@ def guardar_en_bd(ofertas) -> int:
         c = 0
 
         # BUG-007: una única consulta para conocer las URLs ya guardadas (evita N+1)
-        urls = list({o['url_source'] for o in ofertas})
+        urls = list({canonicalize_job_url(o['url_source']) for o in ofertas})
         existing = set()
         for k in range(0, len(urls), 200):
             chunk = urls[k:k + 200]
@@ -118,7 +118,9 @@ def guardar_en_bd(ofertas) -> int:
             pass
 
         for o in ofertas:
-            if o['url_source'] in existing:
+            canon_url = canonicalize_job_url(o['url_source'])
+            if canon_url in existing:
+                touch_existing_job_last_seen(cur, conn, canon_url)
                 continue
 
             desc = format_source_snippet('stratos', o.get('description_snippet') or o['title'])

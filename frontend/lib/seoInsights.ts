@@ -1,4 +1,78 @@
 import pool from '@/lib/db';
+import { cacheGetJson, cacheSetJson } from '@/lib/redis';
+
+export interface CityHubInsight {
+  citySlug: string;
+  activeCount: number;
+  remotePct: number;
+  salaryAvg: number | null;
+  salaryMedian: number | null;
+}
+
+export async function getCityHubInsights(citySlug: string): Promise<CityHubInsight | null> {
+  const cleanCity = citySlug.toLowerCase().trim();
+  if (!cleanCity) return null;
+  const cacheKey = `seo:city_hub:v1:${cleanCity}`;
+  const cached = await cacheGetJson<CityHubInsight>(cacheKey).catch(() => null);
+  if (cached) return cached;
+
+  const client = await pool.connect();
+  try {
+    const res = await client.query(
+      `SELECT city_slug, active_count, remote_pct, salary_avg, salary_median
+       FROM seo_category_metrics
+       WHERE route_type = 'city_hub'
+         AND (LOWER(city_slug) = $1 OR LOWER(slug) = $1)
+       ORDER BY active_count DESC
+       LIMIT 1`,
+      [cleanCity]
+    );
+    const row = res.rows?.[0];
+    if (!row) return null;
+    const out: CityHubInsight = {
+      citySlug: String(row.city_slug || cleanCity).toLowerCase(),
+      activeCount: Number(row.active_count || 0),
+      remotePct: Number(row.remote_pct || 0),
+      salaryAvg: row.salary_avg !== null ? Number(row.salary_avg) : null,
+      salaryMedian: row.salary_median !== null ? Number(row.salary_median) : null,
+    };
+    await cacheSetJson(cacheKey, out, 600).catch(() => {});
+    return out;
+  } catch {
+    return null;
+  } finally {
+    client.release();
+  }
+}
+
+export async function getAllCityHubsInsights(): Promise<CityHubInsight[]> {
+  const cacheKey = 'seo:city_hubs:all:v1';
+  const cached = await cacheGetJson<CityHubInsight[]>(cacheKey).catch(() => null);
+  if (cached) return cached;
+
+  const client = await pool.connect();
+  try {
+    const res = await client.query(
+      `SELECT city_slug, active_count, remote_pct, salary_avg, salary_median
+       FROM seo_category_metrics
+       WHERE route_type = 'city_hub' AND active_count >= 1
+       ORDER BY active_count DESC`
+    );
+    const list: CityHubInsight[] = (res.rows || []).map((r: any) => ({
+      citySlug: String(r.city_slug || '').toLowerCase(),
+      activeCount: Number(r.active_count || 0),
+      remotePct: Number(r.remote_pct || 0),
+      salaryAvg: r.salary_avg !== null ? Number(r.salary_avg) : null,
+      salaryMedian: r.salary_median !== null ? Number(r.salary_median) : null,
+    }));
+    await cacheSetJson(cacheKey, list, 600).catch(() => {});
+    return list;
+  } catch {
+    return [];
+  } finally {
+    client.release();
+  }
+}
 
 export interface ProgrammaticMarketInsights {
   activeCount: number;

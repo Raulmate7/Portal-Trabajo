@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { reportCompanyReview } from '@/app/actions';
 import TurnstileWidget from '@/components/TurnstileWidget';
 import AccessibleModal from '@/components/AccessibleModal';
@@ -20,13 +20,27 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
   const [message, setMessage] = useState<{ text: string; success: boolean } | null>(null);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const autoCloseTimerRef = useRef<number | null>(null);
+
+  const clearAutoCloseTimer = () => {
+    if (autoCloseTimerRef.current !== null) {
+      window.clearTimeout(autoCloseTimerRef.current);
+      autoCloseTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearAutoCloseTimer();
+  }, []);
 
   const handleOpen = () => {
+    clearAutoCloseTimer();
     setIsOpen(true);
     setMessage(null);
   };
 
   const handleClose = () => {
+    clearAutoCloseTimer();
     setIsOpen(false);
     setMessage(null);
   };
@@ -39,6 +53,10 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
     }
     if (explanation.trim().length < 15) {
       setMessage({ text: 'Por favor, aporta una explicación motivada de al menos 15 caracteres.', success: false });
+      return;
+    }
+    if (!turnstileToken) {
+      setMessage({ text: 'Completa la verificación de seguridad antes de enviar la notificación.', success: false });
       return;
     }
 
@@ -61,12 +79,16 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
         setExplanation('');
         setReporterEmail('');
         setGoodFaith(false);
+        setTurnstileToken('');
         setTurnstileResetKey((k) => k + 1);
-        setTimeout(() => {
+        clearAutoCloseTimer();
+        autoCloseTimerRef.current = window.setTimeout(() => {
           setIsOpen(false);
           setMessage(null);
+          autoCloseTimerRef.current = null;
         }, 3500);
       } else {
+        setTurnstileToken('');
         setTurnstileResetKey((k) => k + 1);
       }
     } catch {
@@ -153,9 +175,18 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
                   required
                   value={explanation}
                   onChange={(e) => setExplanation(e.target.value)}
+                  aria-describedby={`report-explanation-counter-${reviewId}`}
                   placeholder="Explica detalladamente por qué consideras que esta opinión infringe la legalidad..."
                   className="w-full text-[14px] px-3 py-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none resize-none"
                 />
+                <span
+                  id={`report-explanation-counter-${reviewId}`}
+                  className={`text-[12px] font-mono tabular-nums mt-1 block ${
+                    explanation.trim().length >= 15 ? 'text-[var(--status-emerald)]' : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  {explanation.trim().length}/15 mín.
+                </span>
               </div>
 
               <div>

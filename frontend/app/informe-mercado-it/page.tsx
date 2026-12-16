@@ -11,43 +11,23 @@ function InformeMercadoContent() {
   const searchParams = useSearchParams();
   const sessionId = searchParams.get('session_id') || '';
   const tokenParam = searchParams.get('token') || '';
+  const checkoutCanceled = searchParams.get('checkout_canceled') === 'true';
+  const initialPlanParam = (searchParams.get('plan') || searchParams.get('type') || '').toLowerCase();
 
   const [checkoutVerified, setCheckoutVerified] = useState(false);
   const [checkoutEmail, setCheckoutEmail] = useState('');
   const [checkoutPlan, setCheckoutPlan] = useState('full');
   const [downloadUrl, setDownloadUrl] = useState('');
+  const [downloadsUsed, setDownloadsUsed] = useState<number>(0);
+  const [maxDownloads, setMaxDownloads] = useState<number>(5);
+  const [expiresAtIso, setExpiresAtIso] = useState<string | null>(null);
+  const [showSamplePreview, setShowSamplePreview] = useState(false);
   const [verifyingPayment, setVerifyingPayment] = useState(false);
   const [verifyError, setVerifyError] = useState('');
 
-  // Verificación segura en servidor del pago (Stripe o PayPal)
+  // Verificación segura en servidor del pago con Stripe o token HMAC (M03-010: PayPal PDT retirado)
   useEffect(() => {
-    const paypalSuccess = searchParams.get('paypal_success') === 'true';
-    const typeParam = searchParams.get('type') || 'full';
-    const emailParam = searchParams.get('email') || '';
-    const txParam = searchParams.get('tx') || searchParams.get('PayerID') || '';
-
-    if (paypalSuccess && emailParam) {
-      setVerifyingPayment(true);
-      setVerifyError('');
-      fetch(`/api/checkout/report/verify?paypal_order=true&email=${encodeURIComponent(emailParam)}&plan=${encodeURIComponent(typeParam)}&tx=${encodeURIComponent(txParam)}`)
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.valid) {
-            setCheckoutVerified(true);
-            setCheckoutEmail(emailParam);
-            setCheckoutPlan(typeParam);
-            setDownloadUrl(data.downloadUrl || '');
-          } else {
-            setVerifyError(data.error || 'No se pudo verificar el pedido de PayPal.');
-          }
-        })
-        .catch(() => {
-          setVerifyError('Error al validar la confirmación del pago.');
-        })
-        .finally(() => {
-          setVerifyingPayment(false);
-        });
-    } else if (sessionId && sessionId.startsWith('cs_')) {
+    if (sessionId && sessionId.startsWith('cs_')) {
       setVerifyingPayment(true);
       setVerifyError('');
       fetch(`/api/checkout/report/verify?session_id=${encodeURIComponent(sessionId)}`)
@@ -58,6 +38,9 @@ function InformeMercadoContent() {
             setCheckoutEmail(data.email || '');
             setCheckoutPlan(data.plan || 'full');
             setDownloadUrl(data.downloadUrl || '');
+            setDownloadsUsed(Number(data.downloadsUsed || 0));
+            setMaxDownloads(Number(data.maxDownloads || 5));
+            setExpiresAtIso(typeof data.expiresAtIso === 'string' ? data.expiresAtIso : null);
           } else {
             setVerifyError(data.error || 'No se pudo verificar el pago en la pasarela.');
           }
@@ -79,6 +62,9 @@ function InformeMercadoContent() {
             setCheckoutEmail(data.email || '');
             setCheckoutPlan(data.plan || 'full');
             setDownloadUrl(data.downloadUrl || `/api/checkout/report/download?token=${encodeURIComponent(tokenParam)}`);
+            setDownloadsUsed(Number(data.downloadsUsed || 0));
+            setMaxDownloads(Number(data.maxDownloads || 5));
+            setExpiresAtIso(typeof data.expiresAtIso === 'string' ? data.expiresAtIso : null);
           } else {
             setVerifyError(data.error || 'El enlace de descarga es inválido o ha expirado.');
           }
@@ -90,12 +76,13 @@ function InformeMercadoContent() {
           setVerifyingPayment(false);
         });
     }
-  }, [sessionId, tokenParam, searchParams]);
+  }, [sessionId, tokenParam]);
 
   // Free report (lead magnet) states
   const [freeEmail, setFreeEmail] = useState('');
   const [freePrivacyAccepted, setFreePrivacyAccepted] = useState(false);
   const [freeTurnstileToken, setFreeTurnstileToken] = useState('');
+  const [freeTurnstileResetKey, setFreeTurnstileResetKey] = useState(0);
   const [freeDownloadUrl, setFreeDownloadUrl] = useState('');
   const [freeLoading, setFreeLoading] = useState(false);
   const [freeSuccess, setFreeSuccess] = useState(false);
@@ -103,11 +90,20 @@ function InformeMercadoContent() {
 
   // Paid report states
   const [paidEmail, setPaidEmail] = useState('');
-  const [reportType, setReportType] = useState<'full' | 'enterprise'>('full');
+  const [reportType, setReportType] = useState<'full' | 'enterprise'>(
+    initialPlanParam === 'enterprise' ? 'enterprise' : 'full'
+  );
   const [waiverAccepted, setWaiverAccepted] = useState(false);
   const [paidTurnstileToken, setPaidTurnstileToken] = useState('');
+  const [paidTurnstileResetKey, setPaidTurnstileResetKey] = useState(0);
   const [paidLoading, setPaidLoading] = useState(false);
   const [paidError, setPaidError] = useState('');
+
+  useEffect(() => {
+    if (initialPlanParam === 'enterprise') {
+      setReportType('enterprise');
+    }
+  }, [initialPlanParam]);
 
   async function handleFreeSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -115,6 +111,11 @@ function InformeMercadoContent() {
 
     if (!freePrivacyAccepted) {
       setFreeError('Debes aceptar la Política de Privacidad para descargar el informe.');
+      return;
+    }
+
+    if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !freeTurnstileToken) {
+      setFreeError('Completando verificación de seguridad anti-bot, espera un segundo...');
       return;
     }
 
@@ -139,9 +140,11 @@ function InformeMercadoContent() {
         }
       } else {
         setFreeError(res.message);
+        setFreeTurnstileResetKey((k) => k + 1);
       }
-    } catch (err) {
+    } catch {
       setFreeError('Error al procesar la suscripción.');
+      setFreeTurnstileResetKey((k) => k + 1);
     } finally {
       setFreeLoading(false);
     }
@@ -153,6 +156,11 @@ function InformeMercadoContent() {
 
     if (!waiverAccepted) {
       setPaidError('Debes aceptar expresamente la renuncia al derecho de desistimiento de 14 días para la descarga de contenido digital (Art. 103.m TRLGDCU).');
+      return;
+    }
+
+    if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !paidTurnstileToken) {
+      setPaidError('Completando verificación de seguridad anti-bot, espera un segundo...');
       return;
     }
 
@@ -176,9 +184,11 @@ function InformeMercadoContent() {
         return;
       }
       setPaidError(data?.error || 'No se pudo iniciar la pasarela de pago en Stripe.');
+      setPaidTurnstileResetKey((k) => k + 1);
       setPaidLoading(false);
-    } catch (err) {
+    } catch {
       setPaidError('Error al redirigir a la pasarela de Stripe.');
+      setPaidTurnstileResetKey((k) => k + 1);
       setPaidLoading(false);
     }
   }
@@ -376,6 +386,7 @@ function InformeMercadoContent() {
                 <div className="pt-2 flex flex-col sm:flex-row flex-wrap justify-center gap-2.5">
                   <a
                     href={downloadUrl}
+                    onClick={() => setDownloadsUsed((u) => Math.min(maxDownloads, u + 1))}
                     className="btn-primary inline-flex items-center justify-center min-h-[44px] px-5 text-[14px]"
                   >
                     📥 Descargar Informe PDF →
@@ -383,6 +394,7 @@ function InformeMercadoContent() {
                   {checkoutPlan === 'enterprise' && (
                     <a
                       href={`${downloadUrl}&format=csv`}
+                      onClick={() => setDownloadsUsed((u) => Math.min(maxDownloads, u + 1))}
                       className="btn-secondary inline-flex items-center justify-center min-h-[44px] px-5 text-[14px]"
                     >
                       📊 Descargar Dataset CSV (12 meses) →
@@ -390,17 +402,69 @@ function InformeMercadoContent() {
                   )}
                   <a
                     href={`${downloadUrl}&format=json`}
+                    onClick={() => setDownloadsUsed((u) => Math.min(maxDownloads, u + 1))}
                     className="btn-secondary inline-flex items-center justify-center min-h-[44px] px-4 text-[13px] font-mono"
                   >
                     &#123; &#125; JSON estructurado
                   </a>
                 </div>
-                <p className="text-[12px] text-[var(--text-muted)] pt-1">
-                  Licencia válida hasta 5 descargas totales entre formatos PDF, CSV y JSON.
+                <p className="font-mono text-[12px] text-[var(--text-secondary)] pt-1 m-0">
+                  Cuota restante: {Math.max(0, maxDownloads - downloadsUsed)}/{maxDownloads} descargas disponibles
+                  {expiresAtIso ? ` · Enlace válido hasta ${new Date(expiresAtIso).toLocaleString('es-ES')}` : ' · Validez 48h desde la compra'}
                 </p>
               </div>
             ) : (
               <form onSubmit={handlePaidCheckout} className="space-y-3.5">
+                {checkoutCanceled && (
+                  <div role="status" className="p-3 bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-[var(--status-amber)] rounded-[var(--r-md)] text-[13px]">
+                    Has cancelado el pago en Stripe. Puedes reintentar la compra cuando quieras o descargar gratis el resumen ejecutivo en la tarjeta de la izquierda.
+                  </div>
+                )}
+                <div className="border border-[var(--border-subtle)] rounded-[var(--r-md)] bg-[var(--bg-canvas)] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setShowSamplePreview((v) => !v)}
+                    aria-expanded={showSamplePreview}
+                    className="w-full px-3.5 py-2.5 text-left font-mono text-[12px] font-medium text-[var(--accent-primary)] flex items-center justify-between cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
+                  >
+                    <span>Ver muestra previa del dossier (3 filas reales)</span>
+                    <span>{showSamplePreview ? '−' : '+'}</span>
+                  </button>
+                  {showSamplePreview && (
+                    <div className="px-3.5 pb-3 pt-1 border-t border-[var(--border-subtle)] overflow-x-auto">
+                      <table className="w-full text-left font-mono text-[12px] tabular-nums">
+                        <thead>
+                          <tr className="text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
+                            <th className="py-1.5 pr-2">Stack</th>
+                            <th className="py-1.5 px-2">P25</th>
+                            <th className="py-1.5 px-2">P50</th>
+                            <th className="py-1.5 pl-2 text-right">P75</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--text-secondary)]">
+                          <tr>
+                            <td className="py-1.5 pr-2 text-[var(--text-primary)]">Rust / Systems</td>
+                            <td className="py-1.5 px-2">42.000€</td>
+                            <td className="py-1.5 px-2 text-[var(--status-emerald)]">58.000€</td>
+                            <td className="py-1.5 pl-2 text-right">79.500€</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 pr-2 text-[var(--text-primary)]">Kubernetes / SRE</td>
+                            <td className="py-1.5 px-2">40.500€</td>
+                            <td className="py-1.5 px-2 text-[var(--status-emerald)]">54.000€</td>
+                            <td className="py-1.5 pl-2 text-right">74.000€</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 pr-2 text-[var(--text-primary)]">Python / Data AI</td>
+                            <td className="py-1.5 px-2">36.000€</td>
+                            <td className="py-1.5 px-2 text-[var(--status-emerald)]">48.500€</td>
+                            <td className="py-1.5 pl-2 text-right">68.000€</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
                 {verifyError && (
                   <div role="alert" className="p-3 bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[var(--status-danger)] rounded-[var(--r-md)] text-[13px] text-center mb-2">
                     {verifyError}
@@ -430,7 +494,7 @@ function InformeMercadoContent() {
                   </label>
                 </div>
 
-                <TurnstileWidget onTokenChange={setPaidTurnstileToken} className="flex justify-center" />
+                <TurnstileWidget onTokenChange={setPaidTurnstileToken} resetKey={paidTurnstileResetKey} className="flex justify-center" />
 
                 <button
                   type="submit"

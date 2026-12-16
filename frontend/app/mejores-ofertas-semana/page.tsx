@@ -5,11 +5,21 @@ import PushSubscribe from "@/components/PushSubscribe";
 import AdBanner from "@/components/AdBanner";
 import Link from "next/link";
 import { Metadata } from "next";
-import { BASE_URL } from "@/lib/constants";
+import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { ACTIVE_MODERATED_JOB_SQL, RELEVANT_IT_SCOPE_SQL } from "@/lib/jobFiltersSql";
 import Breadcrumbs from "@/components/Breadcrumbs";
+import { getJobSlug } from "@/lib/slug";
+import { matchesKeywordToken } from "@/lib/techExtract";
 
 export const revalidate = 1800; // Cache 30 minutos
+
+const PAGE_SIZE = 24;
+const QUICK_TECH_CHIPS = [
+  { label: 'React', slug: 'react' },
+  { label: 'Python', slug: 'python' },
+  { label: 'Java', slug: 'java' },
+  { label: 'DevOps', slug: 'devops' },
+];
 
 type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
@@ -20,7 +30,7 @@ async function getBestJobsOfTheWeek(): Promise<{ jobs: any[]; windowDays: 7 | 14
   try {
     const queryWindow = async (days: number) => {
       const sql = `
-        SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, category, is_featured
+        SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured
         FROM jobs
         WHERE ${ACTIVE_MODERATED_JOB_SQL}
           AND ${RELEVANT_IT_SCOPE_SQL}
@@ -36,7 +46,7 @@ async function getBestJobsOfTheWeek(): Promise<{ jobs: any[]; windowDays: 7 | 14
         ORDER BY is_featured DESC,
           COALESCE(salary_min_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_min * 0.92 WHEN 'GBP' THEN salary_min * 1.17 ELSE salary_min END) DESC,
           created_at DESC
-        LIMIT 40
+        LIMIT 96
       `;
       const res = await client.query(sql);
       return res.rows;
@@ -56,14 +66,31 @@ async function getBestJobsOfTheWeek(): Promise<{ jobs: any[]; windowDays: 7 | 14
   }
 }
 
-export async function generateMetadata(): Promise<Metadata> {
-  const title = "Las Mejores Ofertas de Empleo IT de la Semana";
-  const description = "Recopilación exclusiva de las mejores ofertas de trabajo para desarrolladores, DevOps, Data y Cloud en España. Puestos destacados y salarios premium.";
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const resolved = await searchParams;
+  const lang = resolved.lang === 'en' ? 'en' : 'es';
+  const isEnglish = lang === 'en';
+  const rawPage = typeof resolved.page === 'string' ? parseInt(resolved.page, 10) : 1;
+  const page = !Number.isNaN(rawPage) && rawPage > 1 ? rawPage : 1;
+  const hasFilters = Boolean(resolved.modality || resolved.tech);
+
+  const title = isEnglish
+    ? "Best Tech Jobs of the Week | Top Salaries & Featured Roles"
+    : "Las Mejores Ofertas de Empleo IT de la Semana";
+  const description = isEnglish
+    ? "Curated selection of featured and top-paying software engineering, DevOps, Data, and Cloud vacancies."
+    : "Recopilación exclusiva de las mejores ofertas de trabajo para desarrolladores, DevOps, Data y Cloud en España. Puestos destacados y salarios premium.";
+
   return {
     title,
     description,
+    robots: page > 1 || hasFilters ? { index: false, follow: true } : undefined,
     alternates: {
-      canonical: `${BASE_URL}/mejores-ofertas-semana`,
+      canonical: isEnglish ? `${BASE_URL}/mejores-ofertas-semana?lang=en` : `${BASE_URL}/mejores-ofertas-semana`,
+      languages: {
+        'es-ES': `${BASE_URL}/mejores-ofertas-semana`,
+        'en': `${BASE_URL}/mejores-ofertas-semana?lang=en`,
+      },
     },
     openGraph: {
       title,
@@ -73,12 +100,65 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
+function buildBestHref(params: { lang: string; modality?: string; tech?: string; page?: number }): string {
+  const qs = new URLSearchParams();
+  if (params.lang === 'en') qs.set('lang', 'en');
+  if (params.modality) qs.set('modality', params.modality);
+  if (params.tech) qs.set('tech', params.tech);
+  if (params.page && params.page > 1) qs.set('page', String(params.page));
+  const encoded = qs.toString();
+  return encoded ? `/mejores-ofertas-semana?${encoded}` : '/mejores-ofertas-semana';
+}
+
 export default async function BestJobsWeekPage({ searchParams }: Props) {
   const resolvedSearchParams = await searchParams;
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
+  const modalityFilter = typeof resolvedSearchParams.modality === 'string' ? resolvedSearchParams.modality.toLowerCase() : '';
+  const techFilter = typeof resolvedSearchParams.tech === 'string' ? resolvedSearchParams.tech.toLowerCase() : '';
+  const rawPage = typeof resolvedSearchParams.page === 'string' ? parseInt(resolvedSearchParams.page, 10) : 1;
+  const currentPage = !Number.isNaN(rawPage) && rawPage >= 1 ? rawPage : 1;
 
-  const { jobs, windowDays } = await getBestJobsOfTheWeek();
+  const { jobs: allJobs, windowDays } = await getBestJobsOfTheWeek();
+  const filteredJobs = allJobs.filter((job: any) => {
+    if (modalityFilter === 'remote') {
+      const mode = String(job.work_mode || '').toLowerCase();
+      const loc = String(job.location || '').toLowerCase();
+      if (!(mode === 'remote' || mode === 'remoto' || loc.includes('remoto') || loc.includes('remote') || loc.includes('teletrabajo'))) {
+        return false;
+      }
+    }
+    if (techFilter) {
+      const text = `${job.title || ''} ${job.title_es || ''} ${job.description_snippet || ''}`;
+      if (!matchesKeywordToken(text, techFilter, job.skills_json)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const totalCount = filteredJobs.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIdx = (safePage - 1) * PAGE_SIZE;
+  const jobs = filteredJobs.slice(startIdx, startIdx + PAGE_SIZE);
+
+  const collectionJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: isEnglish ? 'Best tech jobs of the week' : 'Mejores ofertas de empleo IT de la semana',
+    url: `${BASE_URL}/mejores-ofertas-semana`,
+    mainEntity: {
+      '@type': 'ItemList',
+      numberOfItems: totalCount,
+      itemListElement: jobs.slice(0, 12).map((job: any, idx: number) => ({
+        '@type': 'ListItem',
+        position: startIdx + idx + 1,
+        url: `${BASE_URL}/job/${getJobSlug(job)}`,
+        name: isEnglish ? job.title : (job.title_es || job.title),
+      })),
+    },
+  };
 
   const breadcrumbItems = [
     { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
@@ -87,12 +167,13 @@ export default async function BestJobsWeekPage({ searchParams }: Props) {
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(collectionJsonLd) }} />
       <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
         <div className="wrap space-y-4">
           <Breadcrumbs items={breadcrumbItems} />
           <div className="max-w-3xl space-y-2">
             <span className="font-mono text-[13px] font-medium text-[var(--status-amber)] block">
-              {isEnglish ? `FEATURED SELECTION · LAST ${windowDays} DAYS` : `SELECCIÓN DESTACADA · ÚLTIMOS ${windowDays} DÍAS`}
+              {isEnglish ? `FEATURED SELECTION · LAST ${windowDays} DAYS · ${totalCount} OFFERS` : `SELECCIÓN DESTACADA · ÚLTIMOS ${windowDays} DÍAS · ${totalCount} OFERTAS`}
             </span>
             <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
               {isEnglish ? 'Best tech jobs of the week' : 'Mejores ofertas de empleo IT de la semana'}
@@ -103,6 +184,45 @@ export default async function BestJobsWeekPage({ searchParams }: Props) {
                 : `Selección de vacantes destacadas o con bandas salariales superiores a 45.000€ publicadas en los últimos ${windowDays} días.`}
             </p>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-2">
+            <Link
+              href={buildBestHref({ lang })}
+              className={`min-h-[40px] inline-flex items-center px-3 py-1.5 rounded-[var(--r-sm)] font-mono text-[13px] font-medium border transition-colors ${
+                !modalityFilter && !techFilter
+                  ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-[var(--p-action-ink)]'
+                  : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {isEnglish ? 'All' : 'Todas'}
+            </Link>
+            <Link
+              href={buildBestHref({ lang, modality: modalityFilter === 'remote' ? undefined : 'remote', tech: techFilter || undefined })}
+              className={`min-h-[40px] inline-flex items-center px-3 py-1.5 rounded-[var(--r-sm)] font-mono text-[13px] font-medium border transition-colors ${
+                modalityFilter === 'remote'
+                  ? 'bg-[var(--status-emerald-tint)] border-[var(--status-emerald)] text-[var(--status-emerald)]'
+                  : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {isEnglish ? 'Remote' : 'Remoto'}
+            </Link>
+            {QUICK_TECH_CHIPS.map((chip) => {
+              const active = techFilter === chip.slug;
+              return (
+                <Link
+                  key={chip.slug}
+                  href={buildBestHref({ lang, modality: modalityFilter || undefined, tech: active ? undefined : chip.slug })}
+                  className={`min-h-[40px] inline-flex items-center px-3 py-1.5 rounded-[var(--r-sm)] font-mono text-[13px] font-medium border transition-colors ${
+                    active
+                      ? 'bg-[var(--accent-tint)] border-[var(--border-accent)] text-[var(--accent-primary)]'
+                      : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {chip.label}
+                </Link>
+              );
+            })}
+          </div>
         </div>
       </header>
 
@@ -112,32 +232,60 @@ export default async function BestJobsWeekPage({ searchParams }: Props) {
             {jobs.length === 0 ? (
               <div className="ledger-card text-center py-16 px-6 space-y-2">
                 <h3 className="text-[18px] font-medium text-[var(--text-primary)] m-0">
-                  {isEnglish ? 'No premium offers right now' : 'Sin ofertas destacadas esta semana'}
+                  {isEnglish ? 'No matching premium offers right now' : 'Sin ofertas destacadas para este filtro'}
                 </h3>
                 <p className="text-[14px] text-[var(--text-secondary)] m-0">
                   {isEnglish
-                    ? 'Check back later or browse all active listings.'
-                    : 'Las ofertas destacadas se actualizan a lo largo del día. Revisa el buscador general.'}
+                    ? 'Clear filters or explore all active listings.'
+                    : 'Prueba a quitar el filtro activo o revisa el buscador general.'}
                 </p>
                 <Link href={isEnglish ? '/?lang=en' : '/'} className="link-arrow inline-flex mt-4 text-[14px] text-[var(--accent-primary)]">
                   {isEnglish ? 'Go to job search →' : 'Ir al buscador general →'}
                 </Link>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {jobs.flatMap((job: any, index: number) => {
-                  const card = <JobCard key={job.id} job={job} lang={lang} />;
-                  if (index === 6) {
-                    return [
-                      <div key={`ad-inline-${job.id}`} className="col-span-full my-2">
-                        <AdBanner variant="inline" />
-                      </div>,
-                      card
-                    ];
-                  }
-                  return [card];
-                })}
-              </div>
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {jobs.flatMap((job: any, index: number) => {
+                    const card = <JobCard key={job.id} job={job} lang={lang} />;
+                    if (index === 6) {
+                      return [
+                        <div key={`ad-inline-${job.id}`} className="col-span-full my-2">
+                          <AdBanner variant="inline" />
+                        </div>,
+                        card
+                      ];
+                    }
+                    return [card];
+                  })}
+                </div>
+
+                {totalPages > 1 && (
+                  <nav className="flex items-center justify-between pt-4 border-t border-[var(--border-subtle)]" aria-label={isEnglish ? 'Pagination' : 'Paginación'}>
+                    <span className="font-mono text-[13px] text-[var(--text-muted)]">
+                      {isEnglish ? `Page ${safePage} of ${totalPages}` : `Página ${safePage} de ${totalPages}`}
+                    </span>
+                    <div className="flex gap-2">
+                      {safePage > 1 && (
+                        <Link
+                          href={buildBestHref({ lang, modality: modalityFilter || undefined, tech: techFilter || undefined, page: safePage - 1 })}
+                          className="btn-secondary min-h-[44px] px-4 inline-flex items-center text-[14px]"
+                        >
+                          {isEnglish ? '← Previous' : '← Anterior'}
+                        </Link>
+                      )}
+                      {safePage < totalPages && (
+                        <Link
+                          href={buildBestHref({ lang, modality: modalityFilter || undefined, tech: techFilter || undefined, page: safePage + 1 })}
+                          className="btn-secondary min-h-[44px] px-4 inline-flex items-center text-[14px]"
+                        >
+                          {isEnglish ? 'Next →' : 'Siguiente →'}
+                        </Link>
+                      )}
+                    </div>
+                  </nav>
+                )}
+              </>
             )}
             
             <div className="mt-8">

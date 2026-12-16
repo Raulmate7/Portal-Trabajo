@@ -20,14 +20,25 @@ load_dotenv()
 
 BASE_URL = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
 
-# Categorías tech para segmentación
+# Categorías tech para segmentación con tag real `tech_pref` en OneSignal (M07-041)
 TECH_SEGMENTS = [
-    {"keywords": ["react", "vue", "angular", "frontend"], "label": "Frontend",  "emoji": "🎨", "path": "/trabajos/frontend"},
-    {"keywords": ["python", "django", "flask", "fastapi"],  "label": "Python",   "emoji": "🐍", "path": "/trabajos/python"},
-    {"keywords": ["java", "spring", "kotlin"],              "label": "Java",     "emoji": "☕", "path": "/trabajos/java"},
-    {"keywords": ["aws", "cloud", "devops", "docker"],      "label": "DevOps",   "emoji": "☁️", "path": "/trabajos/cloud"},
-    {"keywords": ["data", "ml", "machine learning", "ai"],  "label": "Data & AI","emoji": "📊", "path": "/trabajos/data"},
+    {"slug": "frontend", "keywords": ["react", "vue", "angular", "frontend"], "label": "Frontend",  "emoji": "🎨", "path": "/trabajos/frontend"},
+    {"slug": "python",   "keywords": ["python", "django", "flask", "fastapi"],  "label": "Python",   "emoji": "🐍", "path": "/trabajos/python"},
+    {"slug": "java",     "keywords": ["java", "spring", "kotlin"],              "label": "Java",     "emoji": "☕", "path": "/trabajos/java"},
+    {"slug": "cloud",    "keywords": ["aws", "cloud", "devops", "docker"],      "label": "DevOps",   "emoji": "☁️", "path": "/trabajos/cloud"},
+    {"slug": "data",     "keywords": ["data", "ml", "machine learning", "ai"],  "label": "Data & AI","emoji": "📊", "path": "/trabajos/data"},
 ]
+
+
+def build_onesignal_targeting(segment_slug: str | None) -> dict:
+    """Genera target OneSignal por tag `tech_pref` para verticales o segmento general."""
+    if segment_slug and os.getenv("ONESIGNAL_USE_TAG_FILTERS", "true").strip().lower() != "false":
+        return {
+            "filters": [
+                {"field": "tag", "key": "tech_pref", "relation": "=", "value": segment_slug}
+            ]
+        }
+    return {"included_segments": ["Subscribed Users"]}
 
 
 def send_push_notification():
@@ -130,7 +141,8 @@ def send_push_notification():
                 "heading": f"{segment['emoji']} Nuevas ofertas de {segment['label']}",
                 "contents": f"Se publicaron {count} nuevas vacantes de {segment['label']} en las últimas horas. ¡Entra y postúlate!",
                 "url": f"{BASE_URL}{segment['path']}",
-                "segment": segment["label"]
+                "segment": segment["label"],
+                "slug": segment["slug"],
             })
 
     # 2. Notificación general siempre al final
@@ -138,7 +150,8 @@ def send_push_notification():
         "heading": "💼 Nuevas ofertas de Empleo IT 🔥",
         "contents": f"Se han publicado {total_jobs} nuevas vacantes de programación y tecnología. ¡Entra y postúlate ahora!",
         "url": BASE_URL,
-        "segment": "General"
+        "segment": "General",
+        "slug": None,
     })
 
     # Enviar todas
@@ -149,9 +162,10 @@ def send_push_notification():
     }
 
     for notif in notifications_to_send:
+        targeting = build_onesignal_targeting(notif.get("slug"))
         payload = {
             "app_id": app_id if app_id else "mock-app-id",
-            "included_segments": ["Subscribed Users"],
+            **targeting,
             "headings": {"es": notif["heading"], "en": notif["heading"]},
             "contents": {"es": notif["contents"], "en": notif["contents"]},
             "url": notif["url"],

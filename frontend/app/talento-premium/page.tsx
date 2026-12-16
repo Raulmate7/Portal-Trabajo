@@ -14,34 +14,6 @@ export const metadata: Metadata = {
   },
 };
 
-const BENEFITS = [
-  {
-    emoji: '💰',
-    title: 'Salarios +45K',
-    desc: 'Solo ofertas con bandas salariales competitivas para perfiles Mid y Senior.',
-  },
-  {
-    emoji: '🤝',
-    title: 'Contacto directo',
-    desc: 'Te conectamos directamente con CTOs y hiring managers, sin intermediarios genéricos.',
-  },
-  {
-    emoji: '🔒',
-    title: '100% Confidencial',
-    desc: 'Tu empresa actual no sabrá que estás buscando. Tus datos solo se comparten con tu permiso.',
-  },
-  {
-    emoji: '⚡',
-    title: 'Procesos ágiles',
-    desc: 'Nuestros partners de reclutamiento se comprometen a darte feedback en menos de 72h.',
-  },
-];
-
-const STACK_TAGS = [
-  'Java', 'Python', 'React', 'Node.js', 'Go', 'Kubernetes',
-  'AWS', 'TypeScript', 'Scala', 'Rust', 'Flutter', 'DevOps',
-];
-
 type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };

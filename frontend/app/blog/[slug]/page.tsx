@@ -10,7 +10,7 @@ import {
   getRelatedJobsByPost,
 } from '@/lib/blog';
 import ContentMetricsTracker from '@/components/ContentMetricsTracker';
-import { getClusterBySlug } from '@/lib/blog-clusters';
+import { getClusterBySlug, getRelatedPostsForCluster } from '@/lib/blog-clusters';
 import AdBanner from '@/components/AdBanner';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import SubscribeForm from '@/components/SubscribeForm';
@@ -39,8 +39,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     return { title: 'Artículo no encontrado' };
   }
 
+  const cleanTitle = post.title.trim();
   return {
-    title: `${post.title} — Blog`,
+    title: cleanTitle.length > 48 ? cleanTitle : `${cleanTitle} — Blog`,
     description: post.excerpt,
     alternates: {
       canonical: `${BASE_URL}/blog/${resolvedParams.slug}`,
@@ -102,16 +103,12 @@ export default async function BlogPostPage({ params }: Props) {
     notFound();
   }
 
-  const relatedJobs = await getRelatedJobsByPost(resolvedParams.slug, post.title, post.content);
-  const cluster = getClusterBySlug(resolvedParams.slug);
-  const clusterPosts = cluster
-    ? await Promise.all(
-      cluster.slugs
-        .filter(s => s !== resolvedParams.slug)
-        .slice(0, 3)
-        .map(s => getPostBySlug(s))
-    ).then(results => results.filter(Boolean))
-    : [];
+  const [relatedJobs, allPosts] = await Promise.all([
+    getRelatedJobsByPost(resolvedParams.slug, post.title, post.content),
+    getBlogPosts().catch(() => []),
+  ]);
+  const cluster = getClusterBySlug(resolvedParams.slug, post.title);
+  const clusterPosts = getRelatedPostsForCluster(resolvedParams.slug, allPosts, 3);
 
   // Dividir el contenido del post en el primer encabezado H2 para insertar publicidad contextual en medio del artículo
   let intro = post.content;
@@ -422,9 +419,16 @@ export default async function BlogPostPage({ params }: Props) {
               {/* Bloque de artículos del mismo cluster (Pillar + Cluster linking) */}
               {clusterPosts.length > 0 && (
                 <div className="mt-8 pt-6 border-t border-[var(--border-subtle)]">
-                  <div className="mb-4">
-                    <p className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--accent-primary)]">Serie: {cluster?.topic}</p>
-                    <h3 className="text-base font-medium text-[var(--text-primary)]">Artículos relacionados de esta serie</h3>
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--accent-primary)]">Serie: {cluster?.topic}</p>
+                      <h3 className="text-base font-medium text-[var(--text-primary)] m-0">Artículos relacionados de esta serie</h3>
+                    </div>
+                    {cluster && (
+                      <Link href={cluster.hubHref} className="text-[13px] font-medium text-[var(--accent-primary)] hover:underline">
+                        {cluster.hubLabel} →
+                      </Link>
+                    )}
                   </div>
                   <div className="space-y-3">
                     {clusterPosts.map((related: any) => (

@@ -4,6 +4,8 @@ import { getJobSlug } from '@/lib/slug';
 import { getClientIp, jobsApiLimiter, rateLimitResponse } from '@/lib/rate-limit';
 import { escapeLikePattern } from '@/lib/sqlUtils';
 import { getJobSourcePolicy } from '@/lib/sourcePolicy';
+import { getBlogPosts } from '@/lib/blog';
+import { cacheGetJson, cacheSetJson } from '@/lib/redis';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,20 +34,79 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
+  const feedType = (searchParams.get('type') || 'jobs').toLowerCase().trim() === 'editorial' ? 'editorial' : 'jobs';
   const q = (searchParams.get('q') || '').trim().slice(0, 100);           // tecnología: react, python, etc.
   const category = (searchParams.get('category') || '').trim().slice(0, 100); // Backend, Frontend, Data & AI, etc.
   const location = (searchParams.get('location') || '').trim().slice(0, 100); // remoto, madrid, etc.
 
+  const cacheKey = `rss:${feedType}:${q.toLowerCase()}:${category.toLowerCase()}:${location.toLowerCase()}`;
+  const cachedRss = await cacheGetJson<{ xml: string }>(cacheKey).catch(() => null);
+  if (cachedRss?.xml) {
+    return new Response(cachedRss.xml, {
+      headers: {
+        'Content-Type': 'application/xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=900, s-maxage=900, stale-while-revalidate=3600',
+        'X-Cache': 'HIT',
+      },
+    });
+  }
+
+  if (feedType === 'editorial') {
+    const posts = (await getBlogPosts().catch(() => [])).slice(0, 30);
+    const selfUrl = `${BASE_URL}/feed.xml?type=editorial`;
+    const editorialItems = posts
+      .map((post) => {
+        const isNews = post.slug.startsWith('tendencias-');
+        const postUrl = `${BASE_URL}/${isNews ? 'noticias' : 'blog'}/${post.slug}`;
+        const parsedDate = new Date(post.date);
+        const pubDate = !isNaN(parsedDate.getTime()) ? parsedDate.toUTCString() : new Date().toUTCString();
+        return `
+    <item>
+      <title><![CDATA[${cleanCdata(post.title)}]]></title>
+      <link>${escapeXml(postUrl)}</link>
+      <guid isPermaLink="true">${escapeXml(postUrl)}</guid>
+      <description><![CDATA[${cleanCdata(post.excerpt || post.title)}]]></description>
+      <pubDate>${pubDate}</pubDate>
+      <category><![CDATA[${cleanCdata(isNews ? 'Tendencias IT' : 'Blog IT')}]]></category>
+      <source url="${escapeXml(BASE_URL)}">Portal Trabajo IT</source>
+    </item>`;
+      })
+      .join('');
+
+    const editorialRss = `<?xml version="1.0" encoding="UTF-8" ?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>${escapeXml('Portal Trabajo IT | Blog, Tendencias y Guías IT')}</title>
+    <link>${escapeXml(`${BASE_URL}/blog`)}</link>
+    <description>${escapeXml('Artículos técnicos, informes salariales y análisis de empleo tecnológico en España.')}</description>
+    <language>es-ES</language>
+    <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
+    <atom:link href="${escapeXml(selfUrl)}" rel="self" type="application/rss+xml" />
+    ${editorialItems}
+  </channel>
+</rss>`;
+
+    await cacheSetJson(cacheKey, { xml: editorialRss }, 900).catch(() => {});
+    return new Response(editorialRss, {
+      headers: {
+        'Content-Type': 'application/xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=900, s-maxage=900, stale-while-revalidate=3600',
+        'X-Cache': 'MISS',
+      },
+    });
+  }
+
   const client = await pool.connect();
   try {
-    let sql = "SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, url_source, created_at, salary, salary_min, salary_max, salary_currency FROM jobs WHERE is_active = TRUE AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Himalayas]%' AND COALESCE(url_source, '') NOT LIKE '%himalayas.app%'";
+    let sql = "SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, url_source, created_at, salary, salary_min, salary_max, salary_currency FROM jobs WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected')) AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Himalayas]%' AND COALESCE(url_source, '') NOT LIKE '%himalayas.app%'";
     const params: any[] = [];
     let paramIndex = 1;
 
     if (q) {
-      sql += ` AND title ILIKE $${paramIndex} ESCAPE '\\\\'`;
-      params.push(`%${escapeLikePattern(q)}%`);
-      paramIndex++;
+      const qPat = `%${escapeLikePattern(q)}%`;
+      sql += ` AND (title ILIKE $${paramIndex} ESCAPE '\\\\' OR COALESCE(title_es, '') ILIKE $${paramIndex + 1} ESCAPE '\\\\' OR COALESCE(description_snippet, '') ILIKE $${paramIndex + 2} ESCAPE '\\\\')`;
+      params.push(qPat, qPat, qPat);
+      paramIndex += 3;
     }
 
     if (category) {
@@ -132,10 +193,12 @@ export async function GET(request: Request) {
   </channel>
 </rss>`;
 
+    await cacheSetJson(cacheKey, { xml: rss }, 900).catch(() => {});
     return new Response(rss, {
       headers: {
         'Content-Type': 'application/xml; charset=utf-8',
         'Cache-Control': 'public, max-age=900, s-maxage=900, stale-while-revalidate=3600',
+        'X-Cache': 'MISS',
       },
     });
   } catch (error) {

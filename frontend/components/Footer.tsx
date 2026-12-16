@@ -148,18 +148,18 @@ export default async function Footer() {
   return (
     <footer
       data-band="inverse"
-      className="closing bg-[var(--p-inv-bg)] text-[var(--p-inv-muted)] border-t border-white/12"
+      className="closing bg-[var(--p-inv-bg)] text-[var(--p-inv-muted)] border-t border-[var(--p-inv-border)]"
       id="global-footer"
     >
       <div className="wrap py-12 md:py-16">
         {/* Fila 1: close-type */}
-        <div className="pb-10 mb-10 border-b border-white/12 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+        <div className="pb-10 mb-10 border-b border-[var(--p-inv-border)] flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-2xl">
             <h2 className="text-[clamp(1.75rem,2.4vw+0.75rem,2.5rem)] font-medium tracking-[-0.035em] leading-[1.1] text-[var(--p-inv-ink)] mb-3">
               Encuentra tu próximo rol técnico o publica una vacante verificada
             </h2>
             <p className="font-mono text-[13px] tabular-nums text-[var(--p-inv-muted)] flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#34d399] shrink-0" aria-hidden="true" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--p-inv-emerald)] shrink-0" aria-hidden="true" />
               <span>
                 {activeJobsCount !== null
                   ? `Sincronización automática cada 6 horas · ${activeJobsCount.toLocaleString('es-ES')} vacantes activas hoy`
@@ -174,7 +174,7 @@ export default async function Footer() {
             </Link>
             <Link
               href="/publicar-oferta"
-              className="btn-secondary !bg-transparent !text-[var(--p-inv-ink)] !border-white/25 hover:!bg-white/10 whitespace-nowrap"
+              className="btn-ghost-inverse whitespace-nowrap"
             >
               Publicar oferta →
             </Link>
@@ -209,6 +209,7 @@ export default async function Footer() {
               <a
                 href="/feed.xml"
                 target="_blank"
+                rel="noopener noreferrer"
                 className="text-[var(--p-inv-ink)] hover:text-[var(--p-inv-accent)] transition-colors inline-flex items-center min-h-[44px]"
                 id="rss-footer-link"
               >
@@ -222,10 +223,10 @@ export default async function Footer() {
             <h3 className="font-mono text-[13px] font-medium text-[var(--p-inv-ink)] mb-4">
               Sectores y Stacks
             </h3>
-            <ul className="space-y-2 text-[14px]">
+            <ul className="space-y-1 sm:space-y-2 text-[14px]">
               {categories.map((link) => (
                 <li key={link.href}>
-                  <Link href={link.href} className="text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
+                  <Link href={link.href} className="inline-flex items-center min-h-[40px] sm:min-h-[32px] py-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
                     {link.label}
                   </Link>
                 </li>
@@ -238,10 +239,10 @@ export default async function Footer() {
             <h3 className="font-mono text-[13px] font-medium text-[var(--p-inv-ink)] mb-4">
               Búsquedas Frecuentes pSEO
             </h3>
-            <ul className="space-y-2 text-[14px]">
+            <ul className="space-y-1 sm:space-y-2 text-[14px]">
               {programmaticLinks.map((link) => (
                 <li key={link.href}>
-                  <Link href={link.href} className="text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
+                  <Link href={link.href} className="inline-flex items-center min-h-[40px] sm:min-h-[32px] py-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
                     {link.label}
                   </Link>
                 </li>
@@ -254,22 +255,22 @@ export default async function Footer() {
             <h3 className="font-mono text-[13px] font-medium text-[var(--p-inv-ink)] mb-4">
               Herramientas y Legal
             </h3>
-            <ul className="grid grid-cols-2 gap-x-4 gap-y-2 text-[14px]">
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 sm:gap-y-2 text-[14px]">
               {toolsAndResources.map((link) => (
                 <li key={link.href}>
-                  <Link href={link.href} className="text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
+                  <Link href={link.href} className="inline-flex items-center min-h-[40px] sm:min-h-[32px] py-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
                     {link.label}
                   </Link>
                 </li>
               ))}
               {legal.map((link) => (
                 <li key={link.href}>
-                  <Link href={link.href} className="text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
+                  <Link href={link.href} className="inline-flex items-center min-h-[40px] sm:min-h-[32px] py-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
                     {link.label}
                   </Link>
                 </li>
               ))}
-              <li className="col-span-2 pt-1">
+              <li className="sm:col-span-2 pt-1">
                 <CookiePreferencesButton />
               </li>
             </ul>
@@ -277,7 +278,7 @@ export default async function Footer() {
         </div>
 
         {/* Fila Legal Inferior */}
-        <div className="pt-6 border-t border-white/12 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 font-mono text-[13px] text-[var(--p-inv-muted)]">
+        <div className="pt-6 border-t border-[var(--p-inv-border)] flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 font-mono text-[13px] text-[var(--p-inv-muted)]">
           <div className="flex flex-wrap items-center gap-4">
             <p className="m-0">© {currentYear} Portal Trabajo IT</p>
             <ThemeSwitcher variant="footer" />

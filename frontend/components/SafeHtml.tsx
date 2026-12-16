@@ -15,5 +15,6 @@ export default function SafeHtml({
   id?: string;
 }) {
   const sanitized = sanitizeMarkdownHtml(html);
-  return <Tag id={id} className={className} dangerouslySetInnerHTML={{ __html: sanitized }} />;
+  const mergedClassName = ['break-words [overflow-wrap:anywhere]', className].filter(Boolean).join(' ');
+  return <Tag id={id} className={mergedClassName} dangerouslySetInnerHTML={{ __html: sanitized }} />;
 }

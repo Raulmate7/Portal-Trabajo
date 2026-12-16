@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { usePathname } from 'next/navigation';
 import ThirdPartyScriptsLoader from '@/components/ThirdPartyScriptsLoader';
 
 const CookieBanner = dynamic(() => import('@/components/CookieBanner'), { ssr: false });
 const ExitIntentPopup = dynamic(() => import('@/components/ExitIntentPopup'), { ssr: false });
 const StickyMobileAd = dynamic(() => import('@/components/StickyMobileAd'), { ssr: false });
 const CompareFloatingPill = dynamic(() => import('@/components/CompareFloatingPill'), { ssr: false });
+const SaveJobToastHost = dynamic(() => import('@/components/SaveJobToastHost'), { ssr: false });
 const InAppNotification = dynamic(() => import('@/components/InAppNotification'), { ssr: false });
 const WelcomeToast = dynamic(() => import('@/components/WelcomeToast'), { ssr: false });
 const DevBreakUiToggle =
@@ -29,6 +31,8 @@ export default function ClientOnlyWidgets({
   gaMeasurementId,
   isAdminPath = false,
 }: ClientOnlyWidgetsProps) {
+  const pathname = usePathname() || '';
+  const effectiveIsAdminPath = isAdminPath || pathname.startsWith('/admin');
   const [mountExitIntent, setMountExitIntent] = useState(false);
   const [mountInAppNotif, setMountInAppNotif] = useState(false);
   const [mountWelcomeToast, setMountWelcomeToast] = useState(false);
@@ -89,13 +93,14 @@ export default function ClientOnlyWidgets({
         adsenseId={adsenseClientId}
         onesignalId={onesignalAppId}
         gaId={gaMeasurementId}
-        isAdminPath={isAdminPath}
+        isAdminPath={effectiveIsAdminPath}
       />
       <SiteMetricsTracker />
       <CookieBanner />
       {mountExitIntent && <ExitIntentPopup />}
       <StickyMobileAd />
       <CompareFloatingPill />
+      <SaveJobToastHost />
       {mountInAppNotif && <InAppNotification />}
       {mountWelcomeToast && <WelcomeToast />}
       {process.env.NODE_ENV === 'development' && <DevBreakUiToggle />}

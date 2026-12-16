@@ -19,6 +19,7 @@ export interface SharedAuthState {
   showAdminShortcut: boolean;
   user: SharedAuthUser | null;
   savedJobIds: Set<string>;
+  preferences?: Record<string, any> | null;
 }
 
 let inFlightPromise: Promise<SharedAuthState> | null = null;
@@ -92,6 +93,7 @@ export async function getSharedAuthState(forceRefresh = false): Promise<SharedAu
           showAdminShortcut: Boolean(data.showAdminShortcut),
           user: data.user as SharedAuthUser,
           savedJobIds: savedSet,
+          preferences: data.preferences || null,
         };
         cachedState = state;
 
@@ -99,7 +101,7 @@ export async function getSharedAuthState(forceRefresh = false): Promise<SharedAu
         const userUuid = String(data.user.uuid || data.user.email || '');
         if (userUuid && syncedForUserUuid !== userUuid) {
           syncedForUserUuid = userUuid;
-          syncLocalCandidateActionsToCloud()
+          syncLocalCandidateActionsToCloud(savedSet)
             .then((syncedIds) => {
               if (syncedIds.length > 0 && cachedState?.authenticated) {
                 for (const id of syncedIds) {
@@ -118,6 +120,7 @@ export async function getSharedAuthState(forceRefresh = false): Promise<SharedAu
         showAdminShortcut: Boolean(data?.showAdminShortcut),
         user: null,
         savedJobIds: new Set<string>(),
+        preferences: null,
       };
       cachedState = unauthState;
       syncedForUserUuid = null;
@@ -128,6 +131,7 @@ export async function getSharedAuthState(forceRefresh = false): Promise<SharedAu
         showAdminShortcut: false,
         user: null,
         savedJobIds: new Set<string>(),
+        preferences: null,
       };
       return fallback;
     } finally {

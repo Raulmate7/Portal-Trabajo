@@ -1,4 +1,5 @@
 import type { InterviewTech } from '@/lib/entrevistas';
+import { BASE_URL } from '@/lib/constants';
 
 /**
  * Generate a JSON‑LD HowTo schema for an interview tech page.
@@ -7,35 +8,38 @@ import type { InterviewTech } from '@/lib/entrevistas';
  * while the tech name is injected dynamically.
  */
 export function generateHowToSteps(item: InterviewTech) {
-  const steps = [
+  const basePageUrl = item.url?.startsWith('http') ? item.url : `${BASE_URL}/entrevistas/${item.slug}`;
+  const rawSteps = [
     {
-      '@type': 'HowToStep',
       name: `Investiga la tecnología ${item.name}`,
-      url: `${item.url || ''}`,
-      image: `${item.image || ''}`,
       text: `Lee la documentación oficial, blogs y tutoriales de ${item.name} para comprender conceptos clave y buenas prácticas.`,
+      ...(item.image?.startsWith('http') ? { image: item.image } : {}),
     },
     {
-      '@type': 'HowToStep',
       name: `Practica preguntas de entrevista para ${item.name}`,
       text: `Resuelve al menos 5 preguntas típicas de nivel junior, medio y senior (puedes usar la sección de preguntas de esta página).`,
     },
     {
-      '@type': 'HowToStep',
       name: `Prepara tu portfolio y CV orientado a ${item.name}`,
       text: `Incluye proyectos reales o de código abierto que usen ${item.name}, resaltando responsabilidades y resultados.`,
     },
     {
-      '@type': 'HowToStep',
       name: `Simula la entrevista para ${item.name}`,
       text: `Practica con un compañero o una herramienta de entrevista simulada, enfocándote en explicar conceptos de ${item.name} con claridad.`,
     },
     {
-      '@type': 'HowToStep',
       name: `Revisa feedback y mejora`,
       text: `Analiza la retroalimentación recibida y fortalece los puntos débiles antes de la entrevista real.`,
     },
   ];
+
+  const steps = rawSteps.map((s, idx) => ({
+    '@type': 'HowToStep',
+    name: s.name,
+    url: `${basePageUrl}#step-${idx + 1}`,
+    ...(s.image ? { image: s.image } : {}),
+    text: s.text,
+  }));
 
   return {
     '@context': 'https://schema.org',
@@ -44,8 +48,8 @@ export function generateHowToSteps(item: InterviewTech) {
     description: `Guía paso a paso para preparar la entrevista técnica de ${item.name} (junior, mid, senior).`,
     publisher: {
       '@type': 'Organization',
-      name: 'Portal Trabajo IT',
-      logo: { '@type': 'ImageObject', url: `${process.env.NEXT_PUBLIC_BASE_URL || ''}/logo.png` },
+      name: 'Portal Empleo IT',
+      logo: { '@type': 'ImageObject', url: `${BASE_URL}/logo.png` },
     },
     step: steps,
   };

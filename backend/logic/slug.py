@@ -33,3 +33,39 @@ def get_job_slug(job_id, title, location=None, company=None, title_es=None):
     slug = _truncate_slug_prefix('-'.join([p for p in parts if p]), 120)
     return f"{slug}-{job_id}" if slug else str(job_id)
 
+
+def get_sector_slug(title, category):
+    """Devuelve el slug canónico de tecnología/categoría para enlaces sociales (M10-049)."""
+    title_lower = (title or "").lower()
+    if "react" in title_lower:
+        return "react"
+    if "node" in title_lower:
+        return "node"
+    if "python" in title_lower:
+        return "python"
+    if "java" in title_lower and "javascript" not in title_lower:
+        return "java"
+    if "devops" in title_lower:
+        return "devops"
+    if "aws" in title_lower:
+        return "aws"
+    if "angular" in title_lower:
+        return "angular"
+    if "vue" in title_lower:
+        return "vue"
+    if "flutter" in title_lower:
+        return "flutter"
+    if "kotlin" in title_lower:
+        return "kotlin"
+    if "swift" in title_lower:
+        return "swift"
+
+    cat_map = {
+        "Backend": "backend",
+        "Frontend": "frontend",
+        "Data & AI": "data",
+        "Cloud & DevOps": "cloud",
+        "Mobile": "mobile",
+    }
+    return cat_map.get(category, "informatica-tecnologia")
+

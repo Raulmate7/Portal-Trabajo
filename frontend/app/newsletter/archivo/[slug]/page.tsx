@@ -1,7 +1,8 @@
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { NEWSLETTER_EDITIONS, getNewsletterEdition } from '@/lib/newsletter-archive';
+import { NEWSLETTER_EDITIONS, getNewsletterEdition, getNewsletterEditions } from '@/lib/newsletter-archive';
+import { getIndexableSectorSlugsSet } from '@/lib/seoInsights';
 import AdBanner from '@/components/AdBanner';
 import SubscribeForm from '@/components/SubscribeForm';
 import Breadcrumbs from '@/components/Breadcrumbs';
@@ -28,34 +29,68 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     return { title: 'Edición de Newsletter no encontrada' };
   }
 
+  const cleanTitle = edition.title.trim();
+  const pageTitle = cleanTitle.length > 48 ? cleanTitle : `${cleanTitle} · Archivo Newsletter`;
+
   return {
-    title: `${edition.title} · Archivo Newsletter`,
+    title: pageTitle,
     description: edition.summary,
     alternates: {
       canonical: `${BASE_URL}/newsletter/archivo/${slug}`,
     },
     openGraph: {
-      title: edition.title,
+      title: cleanTitle,
       description: edition.summary,
       url: `${BASE_URL}/newsletter/archivo/${slug}`,
       type: 'article',
-    }
+      images: [
+        {
+          url: `${BASE_URL}/og-image.png`,
+          width: 1200,
+          height: 630,
+          alt: cleanTitle,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: cleanTitle,
+      description: edition.summary,
+      images: [`${BASE_URL}/og-image.png`],
+    },
   };
 }
 
 export default async function NewsletterEditionPage({ params }: Props) {
   const { slug } = await params;
-  const edition = getNewsletterEdition(slug);
+  const allEditions = await getNewsletterEditions().catch(() => NEWSLETTER_EDITIONS);
+  const edition = allEditions.find((e) => e.slug === slug) || getNewsletterEdition(slug);
 
   if (!edition) {
     notFound();
   }
 
+  const indexableTechSet = await getIndexableSectorSlugsSet(edition.featuredTechs);
+  const safeTechs = edition.featuredTechs.map((tech) => {
+    const slugKey = tech.toLowerCase();
+    const isOk = !indexableTechSet || indexableTechSet.has(slugKey);
+    return {
+      label: tech,
+      href: isOk ? `/trabajos/${slugKey}` : '/trabajos/informatica-tecnologia',
+    };
+  });
+
   const articleJsonLd = {
     '@context': 'https://schema.org',
-    '@type': 'NewsArticle',
+    '@type': 'Article',
     headline: edition.title,
     description: edition.summary,
+    image: [`${BASE_URL}/og-image.png`],
+    mainEntityOfPage: {
+      '@type': 'WebPage',
+      '@id': `${BASE_URL}/newsletter/archivo/${slug}`,
+    },
+    inLanguage: 'es-ES',
     datePublished: edition.date,
     dateModified: edition.date,
     url: `${BASE_URL}/newsletter/archivo/${slug}`,
@@ -158,9 +193,9 @@ export default async function NewsletterEditionPage({ params }: Props) {
           <div className="ledger-card p-5 space-y-3">
             <h3 className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)]">Tecnologías Tratadas</h3>
             <div className="flex flex-wrap gap-2">
-              {edition.featuredTechs.map((tech) => (
-                <Link key={tech} href={`/trabajos/${tech}`} className="min-h-[44px] inline-flex items-center font-mono text-[13px] bg-[var(--accent-tint)] text-[var(--accent-primary)] px-3 py-1 rounded-[var(--r-sm)] font-medium hover:underline">
-                  {tech} →
+              {safeTechs.map((item) => (
+                <Link key={item.label} href={item.href} className="min-h-[44px] inline-flex items-center font-mono text-[13px] bg-[var(--accent-tint)] text-[var(--accent-primary)] px-3 py-1 rounded-[var(--r-sm)] font-medium hover:underline">
+                  {item.label} →
                 </Link>
               ))}
             </div>

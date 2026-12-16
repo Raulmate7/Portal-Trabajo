@@ -9,7 +9,7 @@ import JobCard from "@/components/JobCard";
 import { getBreakUiJobs, normalizeBreakUiDataset } from "@/lib/breakUiFixtures";
 import PushSubscribe from "@/components/PushSubscribe";
 import { Suspense } from "react";
-import { getJobs, getFeaturedJobs, getJobsCount, getFilteredJobsCount, getJobOfTheDay, getTrendingTech } from "@/lib/jobs";
+import { getJobs, getFeaturedJobs, getJobsCount, getFilteredJobsCount, getJobOfTheDay, getTrendingTech, getCachedStackSalaryBenchmarks } from "@/lib/jobs";
 import LoadMoreJobs from "@/components/LoadMoreJobs";
 import { RecentlyViewedList } from "@/components/RecentlyViewed";
 import { JobOfTheDayWidget, TrendingTechWidget, ReferralWidget } from "@/components/Widgets";
@@ -19,6 +19,7 @@ import { formatSalaryEur } from "@/lib/salary";
 import { getJobSlug } from "@/lib/slug";
 import { resolveKnownCitySlug, resolveKnownTechSlug } from "@/lib/searchIntent";
 import { TECH_DETAILS } from "@/lib/salarios";
+import type { JobSummary } from "@/types/job";
 
 export const revalidate = 300; // Cache de 5 minutos para reducir consultas frecuentes a BD
 
@@ -222,7 +223,7 @@ export default async function Home({ searchParams }: Props) {
   );
 
   // Carga de datos concurrentes en el servidor (evita getJobsCount redundante en búsquedas)
-  const [rawJobs, featuredJobs, totalJobs, filteredCount, jobOfTheDay, trendingTech, lastPosts] = await Promise.all([
+  const [rawJobs, featuredJobs, totalJobs, filteredCount, jobOfTheDay, trendingTech, lastPosts, topStacksBenchmarks] = await Promise.all([
     getJobs(filters, validPage),
     getFeaturedJobs(filters),
     hasSearchOrPage ? Promise.resolve(0) : getJobsCount(),
@@ -230,6 +231,7 @@ export default async function Home({ searchParams }: Props) {
     getJobOfTheDay(),
     getTrendingTech(),
     getLatestBlogPosts(3),
+    getCachedStackSalaryBenchmarks(['react', 'node', 'python', 'aws', 'go']),
   ]);
 
   const isDevBreakUi = process.env.NODE_ENV === 'development' && resolvedParams?.debug === 'break-ui';
@@ -278,11 +280,10 @@ export default async function Home({ searchParams }: Props) {
       ? await getJobs({ query: q.trim() || undefined }, 1, 3)
       : [];
 
-  // Muestra para el app-frame del Hero Split (hasta 3 ofertas reales)
-  const heroPreviewJobs = [...featuredJobs.slice(0, 1), ...jobs].slice(0, 3);
-  const topStacksBenchmarks = ['react', 'node', 'python', 'aws', 'go']
-    .map((slug) => ({ slug, ...TECH_DETAILS[slug] }))
-    .filter((item) => Boolean(item.label));
+  // Muestra para el app-frame del Hero Split evitando duplicar Oferta del Día ni vacantes repetidas (M01-029)
+  const heroPreviewJobs: JobSummary[] = [...featuredJobs.slice(0, 1), ...jobs]
+    .filter((j, i, arr) => j.id !== jobOfTheDay?.id && arr.findIndex((x) => String(x.id) === String(j.id)) === i)
+    .slice(0, 3);
 
   const faqItems = [
     {
@@ -439,7 +440,7 @@ export default async function Home({ searchParams }: Props) {
 
                   {/* Filas reales en vivo */}
                   <div className="divide-y divide-[var(--border-subtle)]">
-                    {heroPreviewJobs.map((previewJob: any, idx: number) => {
+                    {heroPreviewJobs.map((previewJob: JobSummary, idx: number) => {
                       const previewSlug = previewJob.id ? getJobSlug(previewJob) : '';
                       const previewUrl = previewJob.id ? `/job/${previewSlug}${queryParam}` : previewJob.url_source || '#explorador';
                       const previewTitle = isEnglish ? previewJob.title : (previewJob.title_es || previewJob.title);
@@ -575,12 +576,20 @@ export default async function Home({ searchParams }: Props) {
             <div className="lg:col-span-8 space-y-6">
               {featuredJobs.length > 0 && (
                 <div className="space-y-3">
-                  <div className="flex items-center gap-2 font-mono text-[13px] font-medium text-[var(--status-amber)]">
-                    <span className="w-2 h-2 rounded-full bg-[var(--status-amber)]" aria-hidden="true" />
-                    <span>{isEnglish ? 'Featured roles' : 'Ofertas destacadas'}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[13px] font-medium">
+                    <div className="flex items-center gap-2 text-[var(--status-amber)]">
+                      <span className="w-2 h-2 rounded-full bg-[var(--status-amber)]" aria-hidden="true" />
+                      <span>{isEnglish ? 'Featured roles' : 'Ofertas destacadas'}</span>
+                    </div>
+                    <Link
+                      href={isEnglish ? '/publicar-oferta?plan=destacada&lang=en' : '/publicar-oferta?plan=destacada'}
+                      className="text-[var(--text-secondary)] hover:text-[var(--accent-primary)] transition-colors"
+                    >
+                      {isEnglish ? 'Feature a role →' : 'Destacar vacante →'}
+                    </Link>
                   </div>
                   <div className="grid grid-cols-1 gap-4">
-                    {featuredJobs.map((job: any) => (
+                    {featuredJobs.map((job: JobSummary) => (
                       <FeaturedJobCard key={job.id} job={job} lang={lang} />
                     ))}
                   </div>
@@ -634,7 +643,7 @@ export default async function Home({ searchParams }: Props) {
 
                 {jobs.length > 0 ? (
                   <div className="space-y-4">
-                    {jobs.map((job: any, index: number) => (
+                    {jobs.map((job: JobSummary, index: number) => (
                       <div key={job.id}>
                         {index === 6 && (
                           <div className="my-5">
@@ -735,7 +744,7 @@ export default async function Home({ searchParams }: Props) {
                             : 'Quizá te interese sin restricciones de ubicación o salario:'}
                         </h3>
                         <div className="space-y-3">
-                          {zeroResultsFallbackJobs.map((altJob: any) => (
+                          {zeroResultsFallbackJobs.map((altJob: JobSummary) => (
                             <JobCard key={`alt-${altJob.id}`} job={altJob} lang={lang} variant="feed" />
                           ))}
                         </div>
@@ -879,15 +888,21 @@ export default async function Home({ searchParams }: Props) {
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)] font-mono tabular-nums text-[14px]">
                     {topStacksBenchmarks.map((item) => {
-                      const p25 = Math.round(item.baseAvg * 0.72);
-                      const p50 = item.baseAvg;
-                      const p75 = Math.round(item.baseAvg * 1.38);
+                      const { p25, p50, p75, sampleCount, source } = item;
                       return (
                         <tr key={item.slug} className="hover:bg-[var(--bg-canvas)] transition-colors">
                           <td className="py-3 pr-4 font-sans font-medium text-[var(--text-primary)]">
                             <Link href={`/salarios/${item.slug}${queryParam}`} className="hover:text-[var(--accent-primary)] transition-colors">
                               {item.label}
                             </Link>
+                            {source === 'db' && sampleCount >= 5 && (
+                              <span
+                                className="ml-2 font-mono text-[11px] text-[var(--text-muted)]"
+                                title={isEnglish ? `Calculated from ${sampleCount} active listings (90d)` : `Calculado sobre ${sampleCount} ofertas activas (90d)`}
+                              >
+                                (n={sampleCount})
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 px-3 text-[var(--text-secondary)]">{p25.toLocaleString('es-ES')}€</td>
                           <td className="py-3 px-3 font-medium text-[var(--status-emerald)]">{p50.toLocaleString('es-ES')}€</td>

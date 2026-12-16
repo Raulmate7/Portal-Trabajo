@@ -1,6 +1,7 @@
 import { safeJsonLdString } from '@/lib/constants';
 import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
+import NotFoundContextualCta from '@/components/NotFoundContextualCta';
 
 export default function NotFound() {
   const webPageSchema = {
@@ -32,18 +33,29 @@ export default function NotFound() {
             Puedes usar el buscador o explorar las ofertas y herramientas activas del portal.
           </p>
 
-          {/* Formulario de Búsqueda Integrado */}
+          {/* Búsqueda contextual desde la ruta 404 + Formulario Integrado (M01-031) */}
+          <NotFoundContextualCta />
           <div className="pt-2">
             <form action="/" method="GET" className="relative max-w-md mx-auto">
+              <label htmlFor="not-found-search" className="sr-only">
+                Buscar ofertas IT
+              </label>
               <input
+                id="not-found-search"
                 type="text"
                 name="q"
                 required
                 placeholder="Busca cargos, stacks (React, Python, Java)..."
-                className="w-full min-h-[48px] pl-4 pr-12 border border-[var(--border-subtle)] rounded-lg focus:ring-2 focus:ring-[var(--accent-primary)] focus:border-transparent outline-none bg-[var(--bg-surface)] text-[var(--text-primary)] text-[16px]"
+                className="w-full min-h-[48px] pl-4 pr-14 border border-[var(--border-subtle)] rounded-[var(--r-md)] focus:ring-2 focus:ring-[var(--accent-primary)] focus:border-transparent outline-none bg-[var(--bg-surface)] text-[var(--text-primary)] text-[16px]"
               />
-              <button type="submit" aria-label="Buscar" className="absolute right-2 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors cursor-pointer">
-                →
+              <button
+                type="submit"
+                aria-label="Buscar ofertas"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-[var(--r-sm)] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
+                </svg>
               </button>
             </form>
           </div>
@@ -93,15 +105,27 @@ export default function NotFound() {
             Calculadora Salarial
           </Link>
           <Link
+            href="/ofertas-hoy"
+            className="btn-secondary min-h-[44px] px-5 inline-flex items-center justify-center text-[14px] font-medium cursor-pointer"
+          >
+            Ofertas de Hoy
+          </Link>
+          <Link
+            href="/mejores-ofertas-semana"
+            className="btn-secondary min-h-[44px] px-5 inline-flex items-center justify-center text-[14px] font-medium cursor-pointer"
+          >
+            Mejores de la Semana
+          </Link>
+          <Link
             href="/trabajo-remoto"
             className="btn-secondary min-h-[44px] px-5 inline-flex items-center justify-center text-[14px] font-medium cursor-pointer"
           >
-            Empleos en Remoto 🌐
+            Empleos en Remoto
           </Link>
         </div>
 
         {/* Anuncio AdSense para monetizar tráfico perdido */}
-        <div className="border-t border-gray-200 dark:border-slate-800/80 pt-8 max-w-xl mx-auto">
+        <div className="border-t border-[var(--border-subtle)] pt-8 max-w-xl mx-auto">
           <AdBanner variant="inline" />
         </div>
 

@@ -13,6 +13,7 @@ from scrapers.remoteok import get_remoteok_jobs
 from scrapers.workingnomads import get_workingnomads_jobs
 from scrapers.himalayas import get_himalayas_jobs
 from scrapers.pythonorg import get_pythonorg_jobs
+from scrapers.ats_boards import get_ats_board_jobs
 from logic.classifier import (
     classify_job,
     extract_skills,
@@ -29,7 +30,7 @@ from logic.job_ingestor import (
     is_duplicate_or_fuzzy_in_db,
     translate_records_batch,
 )
-from logic.translator import translate_text
+from logic.translator import translate_text, translate_text_strict
 from logic.salary_parser import parse_salary, extract_salary_from_text
 
 
@@ -100,6 +101,7 @@ def save_jobs(jobs, source_name):
                     company=rec["company"],
                     normalized_comp=rec["normalized_company"] or "",
                     work_mode=rec["work_mode"],
+                    touch_last_seen=True,
                 ):
                     continue
                 seen_batch_urls.add(rec["url_source"])
@@ -119,7 +121,7 @@ def save_jobs(jobs, source_name):
             pass
 
         if prepared_records and os.getenv("SKIP_SYNC_TRANSLATION", "false").lower() != "true":
-            translate_records_batch(prepared_records, translate_text)
+            translate_records_batch(prepared_records, translate_text_strict)
 
         new_count = 0
         for idx, rec in enumerate(prepared_records, start=1):
@@ -163,6 +165,7 @@ def main():
         ("Remotive", get_remotive_jobs),
         ("Himalayas", get_himalayas_jobs),
         ("Python.org", get_pythonorg_jobs),
+        ("ATS Boards", get_ats_board_jobs),
     ]
 
     results = {}

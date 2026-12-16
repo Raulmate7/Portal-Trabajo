@@ -2,6 +2,7 @@ import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
+import InlineSalaryBenchmark from '@/components/InlineSalaryBenchmark';
 import JobCard from '@/components/JobCard';
 import AdBanner from '@/components/AdBanner';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
@@ -149,6 +150,14 @@ export default async function CuantoGanaRolPage({ params }: Props) {
               </tr>
             </tbody>
           </table>
+          <div className="p-4 sm:p-5 border-t border-[var(--border-subtle)]">
+            <InlineSalaryBenchmark
+              p25={junior}
+              p50={mid}
+              p75={senior}
+              techSlug={data.slug}
+            />
+          </div>
         </section>
 
         <AdBanner slot="cuanto-gana-mid" />

@@ -1,8 +1,9 @@
 import os
-import re
 import html
 import requests
 import psycopg2
+from logic.privacy import redact_secrets
+from logic.salary_parser import parse_salary_eur
 from logic.slug import get_job_slug
 from dotenv import load_dotenv
 
@@ -10,16 +11,11 @@ load_dotenv()
 
 BASE_URL = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
 
+
 def parse_max_salary(salary_str):
-    if not salary_str or "consultar" in salary_str.lower():
-        return 0
-    # Reemplazar puntos de miles para no confundir al regex
-    cleaned = salary_str.replace('.', '')
-    numbers = [int(n) for n in re.findall(r'\d+', cleaned)]
-    if not numbers:
-        return 0
-    valid_numbers = [n for n in numbers if n >= 1000]
-    return max(valid_numbers) if valid_numbers else 0
+    """Calcula salario máximo anual normalizado a EUR para ranking del digest (M07-043)."""
+    min_eur, max_eur, _curr = parse_salary_eur(salary_str or "")
+    return int(max_eur or min_eur or 0)
 
 def send_telegram_message(token, channel_id, text_content):
     """Envía un mensaje de texto con formato HTML a un canal de Telegram."""
@@ -43,7 +39,7 @@ def send_telegram_message(token, channel_id, text_content):
             print(f"⚠️ Telegram rechazó el mensaje al canal {channel_id}: {result.get('description', 'error desconocido')}")
             return False
     except Exception as e:
-        print(f"❌ Error de red al enviar mensaje a Telegram ({channel_id}): {e}")
+        print(f"❌ Error de red al enviar mensaje a Telegram ({channel_id}): {redact_secrets(str(e))}")
         return False
 
 def run_telegram_digest():
@@ -66,7 +62,7 @@ def run_telegram_digest():
         conn = psycopg2.connect(db_url)
         cur = conn.cursor()
     except Exception as e:
-        print(f"❌ Error conectando a BD: {e}")
+        print(f"❌ Error conectando a BD: {redact_secrets(str(e))}")
         return
 
     # 1. Buscar ofertas activas recientes (últimas 24 horas)
@@ -114,7 +110,7 @@ def run_telegram_digest():
             jobs = cur.fetchall()
 
     except Exception as e:
-        print(f"❌ Error al consultar ofertas en BD: {e}")
+        print(f"❌ Error al consultar ofertas en BD: {redact_secrets(str(e))}")
         cur.close()
         conn.close()
         return

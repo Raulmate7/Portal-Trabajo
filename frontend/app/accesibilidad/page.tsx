@@ -5,7 +5,7 @@ import { LEGAL_CONFIG } from "@/lib/legalConfig";
 
 export const metadata: Metadata = {
   title: "Declaración de Accesibilidad",
-  description: "Declaración oficial de accesibilidad web de Portal Trabajo IT conforme a la Ley 11/2023, la Directiva UE 2019/882 y las pautas WCAG 2.1 AA.",
+  description: "Declaración oficial de accesibilidad web de Portal Trabajo IT conforme a la Ley 11/2023, la Directiva UE 2019/882 y las pautas WCAG 2.2 AA.",
   alternates: {
     canonical: "/accesibilidad",
   },
@@ -29,10 +29,10 @@ export default function AccesibilidadPage() {
               Declaración de Accesibilidad Web
             </h1>
             <p className="text-[14px] text-[var(--text-muted)]">
-              En cumplimiento de la Ley 11/2023, de 8 de mayo, la Directiva (UE) 2019/882 (Acta Europea de Accesibilidad) y las Pautas de Accesibilidad para el Contenido Web (WCAG 2.1 Nivel AA).
+              En cumplimiento de la Ley 11/2023, de 8 de mayo, la Directiva (UE) 2019/882 (Acta Europea de Accesibilidad) y las Pautas de Accesibilidad para el Contenido Web (WCAG 2.2 Nivel AA).
             </p>
             <p className="font-mono text-[13px] text-[var(--accent-primary)] font-medium mt-1.5">
-              Última revisión y actualización técnica: Noviembre de 2026.
+              Última revisión y actualización técnica: Diciembre de 2026.
             </p>
           </header>
 
@@ -42,18 +42,18 @@ export default function AccesibilidadPage() {
               Portal Trabajo IT tiene el firme compromiso de garantizar que todos los desarrolladores, ingenieros y profesionales del sector tecnológico puedan acceder a nuestras ofertas de empleo, guías salariales y recursos informativos en igualdad de condiciones, sin que la edad, discapacidades visuales, auditivas, motrices o cognitivas supongan una barrera de acceso.
             </p>
             <p>
-              Para ello, la arquitectura técnica de este portal ha sido diseñada y desarrollada siguiendo las pautas <strong>WCAG 2.1 en su nivel de conformidad AA</strong> y la norma técnica europea <strong>UNE-EN 301 549</strong>.
+              Para ello, la arquitectura técnica de este portal ha sido diseñada y desarrollada siguiendo las pautas <strong>WCAG 2.2 en su nivel de conformidad AA</strong> y la norma técnica europea <strong>UNE-EN 301 549</strong>, incluyendo tamaño táctil mínimo (<code>&gt;=44px</code> en controles móviles) y reserva de scroll para foco visible (<em>Focus Not Obscured</em>).
             </p>
           </section>
 
           <section className="space-y-3">
             <h2 className="text-lg font-medium text-[var(--text-primary)]">2. Estado de Cumplimiento Técnico</h2>
             <p>
-              Este sitio web es <strong>parcialmente conforme con las pautas WCAG 2.1 nivel AA</strong> y la norma <strong>UNE-EN 301 549</strong> debido a las áreas en proceso de mejora continua detalladas en el apartado siguiente, contando con las siguientes medidas activas:
+              Este sitio web es <strong>parcialmente conforme con las pautas WCAG 2.2 nivel AA</strong> y la norma <strong>UNE-EN 301 549</strong> debido a las áreas en proceso de mejora continua detalladas en el apartado siguiente, contando con las siguientes medidas activas:
             </p>
             <ul className="list-disc pl-5 space-y-2 text-[13px] sm:text-sm">
               <li>
-                <strong>Navegación completa por teclado:</strong> Todos los elementos interactivos (menús, botones de filtros, formularios, acordeones y enlaces de postulación) disponen de indicadores de foco visibles y pueden ser operados mediante el tabulador y las teclas estándar sin bloqueos de teclado (*keyboard traps*).
+                <strong>Navegación completa por teclado:</strong> Todos los elementos interactivos (menús, botones de filtros, formularios, acordeones y enlaces de postulación) disponen de indicadores de foco visibles y pueden ser operados mediante el tabulador y las teclas estándar sin trampas de teclado (<em>keyboard traps</em>).
               </li>
               <li>
                 <strong>Compatibilidad con lectores de pantalla (Screen Readers):</strong> Uso de HTML5 semántico (<code>&lt;header&gt;</code>, <code>&lt;nav&gt;</code>, <code>&lt;main&gt;</code>, <code>&lt;article&gt;</code>, <code>&lt;footer&gt;</code>), atributos ARIA descriptivos (<code>aria-label</code>, <code>aria-current</code>, <code>aria-hidden</code>) y etiquetado explícito de campos de formulario mediante <code>htmlFor</code> e <code>id</code>.
@@ -73,7 +73,7 @@ export default function AccesibilidadPage() {
           <section className="space-y-3">
             <h2 className="text-lg font-medium text-[var(--text-primary)]">3. Contenido No Accesible y Limitaciones Conocidas</h2>
             <p>
-              Seguimos auditando componentes interactivos, contrastes en modo oscuro y anuncios dinámicos (`aria-live`). Actualmente existen las siguientes excepciones o limitaciones conocidas:
+              Seguimos auditando componentes interactivos, contrastes en modo oscuro y anuncios dinámicos (<code>aria-live</code>). Actualmente existen las siguientes excepciones o limitaciones conocidas:
             </p>
             <ul className="list-disc pl-5 space-y-1.5 text-[13px] sm:text-sm">
               <li>

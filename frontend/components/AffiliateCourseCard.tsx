@@ -57,20 +57,34 @@ export default function AffiliateCourseCard({ technology }: { technology: string
   };
 
   useEffect(() => {
-    // Asignación persistente de la variante para el test A/B respetando consentimiento de cookies (LSSI Art. 22.2)
-    if (hasAnalyticsConsent()) {
-      const savedVariant = localStorage.getItem('affiliate_cta_variant');
-      if (savedVariant === 'A' || savedVariant === 'B') {
-        setCtaVariant(savedVariant);
-      } else {
-        const chosenVariant = Math.random() < 0.5 ? 'A' : 'B';
-        localStorage.setItem('affiliate_cta_variant', chosenVariant);
-        setCtaVariant(chosenVariant);
+    const pickDeterministicVariant = (): 'A' | 'B' => {
+      let hash = 0;
+      for (let i = 0; i < techLower.length; i++) {
+        hash = (hash + techLower.charCodeAt(i)) % 2;
       }
-    } else {
-      setCtaVariant(Math.random() < 0.5 ? 'A' : 'B');
-    }
-  }, []);
+      return hash === 0 ? 'A' : 'B';
+    };
+
+    const syncVariant = () => {
+      // Asignación determinista cuando no hay consentimiento para evitar parpadeo en hidratación (M03-046)
+      if (hasAnalyticsConsent()) {
+        const savedVariant = localStorage.getItem('affiliate_cta_variant');
+        if (savedVariant === 'A' || savedVariant === 'B') {
+          setCtaVariant(savedVariant);
+        } else {
+          const chosenVariant = pickDeterministicVariant();
+          localStorage.setItem('affiliate_cta_variant', chosenVariant);
+          setCtaVariant(chosenVariant);
+        }
+      } else {
+        setCtaVariant(pickDeterministicVariant());
+      }
+    };
+
+    syncVariant();
+    window.addEventListener('cookie_consent_updated', syncVariant);
+    return () => window.removeEventListener('cookie_consent_updated', syncVariant);
+  }, [techLower]);
 
   const handleCtaClick = () => {
     trackPortalMetric({

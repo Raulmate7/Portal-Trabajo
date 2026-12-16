@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -59,6 +60,23 @@ class ForensicDiagnosisPayload(BaseModel):
     root_cause: str = Field(min_length=10, max_length=700)
     proposed_fix: str = Field(min_length=10, max_length=700)
     prevention_test: str = Field(min_length=10, max_length=400)
+
+
+def prune_forensics_artifacts(max_age_days: int = 14) -> int:
+    """Purga borradores y candidatos antiguos en runtime/forensics para liberar disco (M08-032)."""
+    fdir = _forensics_dir()
+    if not fdir.is_dir():
+        return 0
+    cutoff = time.time() - max(1, int(max_age_days)) * 86400
+    removed = 0
+    for item in fdir.iterdir():
+        try:
+            if item.is_file() and item.stat().st_mtime < cutoff:
+                item.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 def _forensics_dir() -> Path:
@@ -408,7 +426,14 @@ def run_sandbox_dryrun_and_tests(rel_path: str, fn_name: str, patched_code: str)
                 "*.bak.*",
                 "*.log",
                 "node_modules",
+                "frontend",
+                "docs",
+                "backups",
+                "logs",
+                "*.sqlite3",
+                "*.sql",
                 ".git",
+                ".next",
             ),
         )
         scripts_dir = REPO_ROOT / "scripts"
@@ -473,6 +498,7 @@ def run_sandbox_dryrun_and_tests(rel_path: str, fn_name: str, patched_code: str)
                     f"cache_dir={tmp_dir}/pytest_cache",
                     str(tmp_backend / "tests" / "test_phase1_infrastructure.py"),
                     str(tmp_backend / "tests" / "test_phase3_intelligence.py"),
+                    str(tmp_backend / "tests" / "test_scrapers.py"),
                     "-q",
                 ],
                 tmp_dir=tmp_dir,
@@ -632,6 +658,38 @@ def _log_autofix_pr_error(conn: Any, component: str, branch_name: str, reason: s
             pass
 
 
+def _find_existing_open_pr(repo_slug: str, pat: str, branch_prefix: str, component: str) -> Optional[str]:
+    """Busca PRs abiertas en GitHub para evitar duplicar PRs autofix del mismo componente (M08-032)."""
+    if not pat or not repo_slug:
+        return None
+    try:
+        resp = httpx.get(
+            f"https://api.github.com/repos/{repo_slug}/pulls",
+            params={"state": "open", "per_page": 30},
+            headers={
+                "Authorization": f"Bearer {pat}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+            timeout=10.0,
+        )
+        if resp.status_code != 200:
+            return None
+        comp_slug = re.sub(r"[^a-z0-9_-]+", "-", (component or "").lower()).strip("-")
+        for pr in resp.json() or []:
+            head_ref = str(((pr.get("head") or {}).get("ref")) or "").lower()
+            title_l = str(pr.get("title") or "").lower()
+            if (branch_prefix and head_ref.startswith(branch_prefix.lower())) or (
+                head_ref.startswith("autofix/") and comp_slug and (comp_slug in head_ref or comp_slug in title_l)
+            ):
+                html_url = str(pr.get("html_url") or "")
+                if html_url:
+                    return html_url
+    except Exception:
+        return None
+    return None
+
+
 def _open_github_autofix_pr(
     branch_name: str,
     pm_rel_path: str,
@@ -644,6 +702,7 @@ def _open_github_autofix_pr(
     component: str = "autofix",
 ) -> Optional[str]:
     """Crea una rama autofix/* en worktree temporal y abre PR usando extraheader en memoria sin credenciales en argv o disco."""
+    prune_forensics_artifacts(14)
     pat = (os.getenv("GITHUB_AUTOFIX_PAT") or os.getenv("GITHUB_TOKEN") or "").strip()
     if not pat:
         _log_autofix_pr_error(conn, component, branch_name, "GITHUB_AUTOFIX_PAT/GITHUB_TOKEN no configurado")
@@ -652,6 +711,10 @@ def _open_github_autofix_pr(
     import base64
 
     repo_slug = (os.getenv("GITHUB_REPOSITORY") or "Raulmate7/Portal-Trabajo").strip()
+    branch_prefix = "-".join(branch_name.split("-")[:3]) if branch_name.startswith("autofix/") else branch_name
+    existing_pr = _find_existing_open_pr(repo_slug, pat, branch_prefix, component)
+    if existing_pr:
+        return existing_pr
     basic_token = base64.b64encode(f"x-access-token:{pat}".encode("utf-8")).decode("ascii")
     with tempfile.TemporaryDirectory(prefix="portal_mode_a_") as tmp_dir:
         tmp_repo = Path(tmp_dir) / "repo"

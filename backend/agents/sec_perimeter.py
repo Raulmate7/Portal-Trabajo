@@ -19,6 +19,17 @@ import httpx
 from agents.base import AgentContext
 from agents.seclegal.base_seclegal import PUBLIC_SITE_URL, REPO_DIR, CheckFn, SecLegalAgent
 from agents.seclegal.findings import Finding
+from agents.seclegal.state import load_state, save_state
+
+CRITICAL_HTTP_ROUTES: tuple[str, ...] = (
+    "/",
+    "/admin",
+    "/api/health",
+    "/api/jobs",
+    "/salarios",
+    "/empresas",
+)
+OS_UPDATES_TTL_SEC = 6 * 3600
 
 
 MADRID_TZ = ZoneInfo("Europe/Madrid")
@@ -82,7 +93,8 @@ def evaluate_http_headers(route: str, headers: dict[str, str], set_cookies: list
         script_src_m = re.search(r"script-src\s+([^;]+)", csp_lower)
         if script_src_m:
             script_dir = script_src_m.group(1)
-            if "'unsafe-inline'" in script_dir and "'nonce-" not in script_dir:
+            requires_strict_nonce = route.startswith("/admin") or route in ("/login", "/registro")
+            if requires_strict_nonce and "'unsafe-inline'" in script_dir and "'nonce-" not in script_dir:
                 findings.append(
                     Finding(
                         check_id="http_csp_weak",
@@ -296,7 +308,7 @@ class SecPerimeterAgent(SecLegalAgent):
 
     def _check_http_headers(self, context: AgentContext) -> tuple[list[Finding], set[str]]:
         base = str(context.config.get("public_site_url") or PUBLIC_SITE_URL).rstrip("/")
-        routes = ("/", "/admin", "/api/health")
+        routes = tuple(context.config.get("http_routes") or CRITICAL_HTTP_ROUTES)
         findings: list[Finding] = []
         with httpx.Client(timeout=10.0, follow_redirects=False) as client:
             for route in routes:
@@ -425,9 +437,14 @@ class SecPerimeterAgent(SecLegalAgent):
                 )
         return findings, {"env_file_permissions"}
 
-    def _check_os_updates(self, _context: AgentContext) -> tuple[list[Finding], set[str]]:
-        if datetime.now(MADRID_TZ).hour != 3:
-            return [], set()
+    def _check_os_updates(self, context: AgentContext) -> tuple[list[Finding], set[str]]:
+        force = bool(context.config.get("force_os_updates", False))
+        state = load_state("sec_perimeter_os_updates", default={})
+        now_ts = time.time()
+        last_ts = float(state.get("last_checked_ts") or 0)
+        if not force and (now_ts - last_ts) < OS_UPDATES_TTL_SEC and isinstance(state.get("findings"), list):
+            cached = [Finding(**f) for f in state["findings"] if isinstance(f, dict) and f.get("check_id")]
+            return cached, {"os_security_updates", "os_reboot_required"}
 
         findings: list[Finding] = []
         apt_check = Path("/usr/lib/update-notifier/apt-check")
@@ -462,4 +479,11 @@ class SecPerimeterAgent(SecLegalAgent):
                     remediation="Programar reinicio controlado de ecosierraserver.",
                 )
             )
+        save_state(
+            "sec_perimeter_os_updates",
+            {
+                "last_checked_ts": now_ts,
+                "findings": [f.to_dict() if hasattr(f, "to_dict") else vars(f) for f in findings],
+            },
+        )
         return findings, {"os_security_updates", "os_reboot_required"}

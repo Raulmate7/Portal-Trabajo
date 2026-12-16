@@ -182,7 +182,7 @@ export async function GET(request: NextRequest) {
       try {
         await client.query(
           'INSERT INTO email_tracking (email, campaign, clicked_url) VALUES ($1, $2, $3)',
-          [cleanEmail, `${cleanCampaign}:click`, targetUrl]
+          [cleanEmail, cleanCampaign.replace(/:click$/i, ''), targetUrl]
         );
         const safeLogCamp = cleanCampaign.replace(/[\r\n\x00-\x1f]/g, '');
         console.log(`📈 Email click tracked in campaign ${safeLogCamp}`);

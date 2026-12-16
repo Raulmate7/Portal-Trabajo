@@ -11,30 +11,11 @@ import {
 import SaveJobButton from './SaveJobButton';
 import CompareJobButton from './CompareJobButton';
 import CompanyLogo from './CompanyLogo';
-
-interface Job {
-  id?: string | number; 
-  title: string;
-  company: string;
-  location: string;
-  url_source: string;
-  description_snippet?: string | null;
-  description_snippet_es?: string | null;
-  work_mode?: string | null;
-  skills_json?: string | string[] | null;
-  seniority_level?: string | null;
-  category?: string | null;
-  created_at?: string;
-  title_es?: string | null;
-  salary?: string | null;
-  salary_min?: number | null;
-  salary_max?: number | null;
-  salary_currency?: string | null;
-  is_featured?: boolean | number | null;
-}
+import { readLocalAppliedJobIds, readLocalRecentlyViewedIds } from '@/lib/savedJobsStorage';
+import type { JobSummary } from '@/types/job';
 
 interface JobCardProps {
-  job: Job;
+  job: JobSummary;
   lang?: string;
   prefetch?: boolean;
   variant?: 'default' | 'feed';
@@ -44,6 +25,8 @@ const MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep'
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 let cachedSubKeywords: string[] | null = null;
+let cachedAppliedSet: Set<string> | null = null;
+let cachedViewedSet: Set<string> | null = null;
 
 function readSubscriberKeywordsCached(): string[] {
   if (typeof window === 'undefined') return [];
@@ -57,6 +40,20 @@ function readSubscriberKeywordsCached(): string[] {
   return cachedSubKeywords;
 }
 
+function readAppliedSetCached(): Set<string> {
+  if (cachedAppliedSet === null) {
+    cachedAppliedSet = new Set(readLocalAppliedJobIds());
+  }
+  return cachedAppliedSet;
+}
+
+function readViewedSetCached(): Set<string> {
+  if (cachedViewedSet === null) {
+    cachedViewedSet = new Set(readLocalRecentlyViewedIds());
+  }
+  return cachedViewedSet;
+}
+
 function formatDeterministicShortDate(date: Date, isEnglish: boolean): string {
   const day = date.getUTCDate();
   const month = (isEnglish ? MONTHS_EN : MONTHS_ES)[date.getUTCMonth()];
@@ -68,10 +65,38 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
   const [compatScore, setCompatScore] = React.useState<number | null>(null);
   const [matchedKws, setMatchedKws] = React.useState<string[]>([]);
   const [nowMs, setNowMs] = React.useState<number | null>(null);
+  const [isApplied, setIsApplied] = React.useState(false);
+  const [isViewed, setIsViewed] = React.useState(false);
 
   React.useEffect(() => {
     setNowMs(Date.now());
   }, []);
+
+  React.useEffect(() => {
+    const jobIdStr = job.id !== undefined && job.id !== null ? String(job.id) : '';
+    const syncAppliedAndViewed = () => {
+      if (!jobIdStr) return;
+      setIsApplied(readAppliedSetCached().has(jobIdStr));
+      setIsViewed(readViewedSetCached().has(jobIdStr));
+    };
+    const onAppliedUpdated = () => {
+      cachedAppliedSet = null;
+      syncAppliedAndViewed();
+    };
+    const onViewedUpdated = () => {
+      cachedViewedSet = null;
+      syncAppliedAndViewed();
+    };
+    syncAppliedAndViewed();
+    window.addEventListener('applied_jobs_changed', onAppliedUpdated);
+    window.addEventListener('recently_viewed_updated', onViewedUpdated);
+    window.addEventListener('storage', onAppliedUpdated);
+    return () => {
+      window.removeEventListener('applied_jobs_changed', onAppliedUpdated);
+      window.removeEventListener('recently_viewed_updated', onViewedUpdated);
+      window.removeEventListener('storage', onAppliedUpdated);
+    };
+  }, [job.id]);
 
   React.useEffect(() => {
     const computeScore = () => {
@@ -104,10 +129,22 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
   const hasValidDate = Boolean(createdDate && !Number.isNaN(createdDate.getTime()));
   const diffMs = hasValidDate && createdDate && nowMs !== null ? Math.max(0, nowMs - createdDate.getTime()) : null;
   const diffHours = diffMs !== null ? Math.floor(diffMs / (1000 * 60 * 60)) : null;
-  const diffDays = diffMs !== null ? Math.ceil(diffMs / (1000 * 60 * 60 * 24)) : null;
+  const diffDays = diffMs !== null ? Math.floor(diffMs / (1000 * 60 * 60 * 24)) : null;
   const isRecent = diffDays !== null ? diffDays <= 1 : false;
-  const isExpiringSoon = diffDays !== null ? diffDays >= 90 : false;
+  const isExpiringSoon = diffDays !== null ? diffDays >= 38 && diffDays < 45 : false;
   const isFeatured = Boolean(job.is_featured);
+
+  const normalizedModality = (() => {
+    const mode = String(job.work_mode || '').trim().toLowerCase();
+    const locLower = String(job.location || '').trim().toLowerCase();
+    if (mode === 'remote' || mode === 'remoto' || locLower.includes('remoto') || locLower.includes('remote') || locLower.includes('teletrabajo')) {
+      return isEnglish ? 'Remote' : 'Remoto';
+    }
+    if (mode === 'hybrid' || mode === 'hibrido' || mode === 'híbrido' || locLower.includes('híbrido') || locLower.includes('hibrido') || locLower.includes('hybrid')) {
+      return isEnglish ? 'Hybrid' : 'Híbrido';
+    }
+    return null;
+  })();
 
   const relativeTime = hasValidDate && createdDate
     ? diffHours !== null && diffDays !== null
@@ -213,6 +250,20 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
                   </span>
                 </>
               )}
+              {(isApplied || isViewed) && (
+                <>
+                  <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+                  <span
+                    className={`font-mono text-[12px] font-medium ${
+                      isApplied ? 'text-[var(--status-emerald)]' : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {isApplied
+                      ? isEnglish ? 'Applied' : 'Solicitada'
+                      : isEnglish ? 'Viewed' : 'Vista'}
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -238,6 +289,12 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
         {isFeatured && (
           <span className="font-mono text-[13px] font-medium px-2.5 py-1 rounded-[var(--r-sm)] border bg-[var(--status-amber-tint)] text-[var(--status-amber)] border-[var(--border-featured)] shrink-0">
             {isEnglish ? 'Featured' : 'Destacada'}
+          </span>
+        )}
+
+        {normalizedModality && (
+          <span className="font-mono text-[13px] font-medium px-2.5 py-1 rounded-[var(--r-sm)] border bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)] shrink-0">
+            {normalizedModality}
           </span>
         )}
 

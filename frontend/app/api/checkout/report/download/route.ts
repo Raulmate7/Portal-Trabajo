@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { verifyReportToken } from '@/lib/reportToken';
+import { isReportTokenJtiRevoked, verifyReportToken } from '@/lib/reportToken';
 import { calculateSalaryStats, TECH_DETAILS, DISPLAY_CITIES, type SalaryData } from '@/lib/salarios';
 import pool from '@/lib/db';
 import { checkoutLimiter, execLocalRedisCommands, getClientIp } from '@/lib/rate-limit';
@@ -173,7 +173,7 @@ export async function GET(request: NextRequest) {
   }
 
   const verified = verifyReportToken(token);
-  if (!verified.valid || !verified.sessionId) {
+  if (!verified.valid || !verified.sessionId || (await isReportTokenJtiRevoked(verified.jti))) {
     return NextResponse.json(
       { error: 'El enlace de descarga es inválido o ha expirado (validez de 24 horas). Por favor, solicita uno nuevo desde tu correo de confirmación.' },
       { status: 403 }

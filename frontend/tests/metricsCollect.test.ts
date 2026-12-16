@@ -42,6 +42,18 @@ test('Clasifica rutas y excluye admin, api, estáticos y opengraph-image', () =>
     routeGroup: 'editorial',
     entitySlug: 'salarios-it-2026',
   });
+  assert.deepEqual(classifyRouteGroup('/empresas/vercel'), {
+    routeGroup: 'companies',
+    entitySlug: 'vercel',
+  });
+  assert.deepEqual(classifyRouteGroup('/en/ofertas-hoy'), {
+    routeGroup: 'pseo_jobs',
+    entitySlug: 'ofertas-hoy',
+  });
+  assert.deepEqual(classifyRouteGroup('/herramientas/cv'), {
+    routeGroup: 'resources',
+    entitySlug: 'herramientas:cv',
+  });
   assert.equal(normalizeMetricsPath('/salarios//python/?foo=bar'), '/salarios/python');
 });
 

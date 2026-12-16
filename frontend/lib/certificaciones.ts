@@ -18,6 +18,8 @@ export interface CertificationGuide {
     demandLevel: string;
   };
   techKey: string;
+  jobMatchKeywords?: string[];
+  examCostEur?: number;
   prerequisites: string[];
   syllabus: {
     domain: string;
@@ -52,6 +54,8 @@ export const CERTIFICATIONS: Record<string, CertificationGuide> = {
       demandLevel: 'Muy Alta'
     },
     techKey: 'aws',
+    jobMatchKeywords: ['aws', 'amazon web services', 'solutions architect'],
+    examCostEur: 140,
     prerequisites: [
       'Conocimientos básicos de redes y servidores',
       'Experiencia previa de 6-12 meses usando la consola de AWS o CLI',
@@ -95,6 +99,8 @@ export const CERTIFICATIONS: Record<string, CertificationGuide> = {
       demandLevel: 'Extrema'
     },
     techKey: 'kubernetes',
+    jobMatchKeywords: ['kubernetes', 'cka', 'k8s'],
+    examCostEur: 365,
     prerequisites: [
       'Dominio de la línea de comandos de Linux y arquitectura de contenedores Docker',
       'Conocimientos de red en Kubernetes (Services, Ingress, CNI)',
@@ -135,6 +141,8 @@ export const CERTIFICATIONS: Record<string, CertificationGuide> = {
       demandLevel: 'Alta'
     },
     techKey: 'cloud',
+    jobMatchKeywords: ['gcp', 'google cloud', 'cloud architect'],
+    examCostEur: 185,
     prerequisites: [
       'Experiencia previa en computación en la nube',
       'Comprensión de BigQuery, GKE (Google Kubernetes Engine) y Cloud Run',
@@ -175,6 +183,8 @@ export const CERTIFICATIONS: Record<string, CertificationGuide> = {
       demandLevel: 'Muy Alta'
     },
     techKey: 'cybersecurity',
+    jobMatchKeywords: ['cissp', 'security+', 'ciberseguridad', 'cybersecurity', 'iso 27001'],
+    examCostEur: 360,
     prerequisites: [
       'Fundamentos sólidos de redes informáticas (TCP/IP, Wireshark)',
       'Conocimientos de administración de sistemas Windows y Linux',
@@ -215,6 +225,8 @@ export const CERTIFICATIONS: Record<string, CertificationGuide> = {
       demandLevel: 'Alta'
     },
     techKey: 'fullstack',
+    jobMatchKeywords: ['scrum master', 'psm', 'scrum', 'agile coach'],
+    examCostEur: 140,
     prerequisites: [
       'Lectura completa y comprensión de la Guía Oficial de Scrum (Scrum Guide)',
       'Conocimientos básicos de dinámicas de equipo de desarrollo',

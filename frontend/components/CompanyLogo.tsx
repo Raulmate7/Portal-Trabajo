@@ -40,11 +40,53 @@ const COMMON_DOMAINS: Record<string, string> = {
   spotify: 'spotify.com',
   github: 'github.com',
   gitlab: 'gitlab.com',
+  bbva: 'bbva.com',
+  santander: 'santander.com',
+  caixabank: 'caixabank.com',
+  sabadell: 'bancsabadell.com',
+  bankinter: 'bankinter.com',
+  inditex: 'inditex.com',
+  iberia: 'iberia.com',
+  amadeus: 'amadeus.com',
+  redhat: 'redhat.com',
+  'red hat': 'redhat.com',
+  datadog: 'datadoghq.com',
+  celonis: 'celonis.com',
+  travelperk: 'travelperk.com',
+  typeform: 'typeform.com',
+  factorial: 'factorialhr.com',
+  playtomic: 'playtomic.io',
+  holded: 'holded.com',
+  clarity: 'clarity.ai',
+  jobandtalent: 'jobandtalent.com',
+  flywire: 'flywire.com',
+  pccomponentes: 'pccomponentes.com',
+  elcorteingles: 'elcorteingles.es',
+  repsol: 'repsol.com',
+  iberdrola: 'iberdrola.com',
+  endesa: 'endesa.com',
+  naturgy: 'naturgy.com',
+  mapfre: 'mapfre.com',
+  minsait: 'minsait.com',
+  sopra: 'soprasteria.com',
+  sopra_steria: 'soprasteria.com',
+  cgi: 'cgi.com',
+  dxc: 'dxc.com',
+  kyndryl: 'kyndryl.com',
+  atlassian: 'atlassian.com',
+  cloudflare: 'cloudflare.com',
+  mongodb: 'mongodb.com',
+  snowflake: 'snowflake.com',
+  sap: 'sap.com',
+  oracle: 'oracle.com',
+  ibm: 'ibm.com',
 };
 
 interface CompanyLogoProps {
   company: string;
   size?: number; // Tailwind class size (e.g. 10, 12, 16)
+  domain?: string | null;
+  logoUrl?: string | null;
 }
 
 const SIZE_MAP: Record<number, { tailwind: string; px: number }> = {
@@ -72,17 +114,27 @@ function getCompanyInitials(name: string): string {
   return `${firstWord.charAt(0)}${words[1].charAt(0)}`.toUpperCase();
 }
 
-export default function CompanyLogo({ company, size = 12 }: CompanyLogoProps) {
+export default function CompanyLogo({
+  company,
+  size = 12,
+  domain,
+  logoUrl: explicitLogoUrl,
+}: CompanyLogoProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const cleanCompany = company ? company.trim() : 'Empresa';
   const initials = getCompanyInitials(cleanCompany);
 
   // Intentar inferir el dominio (SEC-041: servido vía proxy propio cacheado sin exponer IP/Referer del usuario a terceros)
-  let logoUrl = null;
-  const nameLower = cleanCompany.toLowerCase();
+  let logoUrl: string | null = null;
   const DOMAIN_PATTERN = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*\.[a-z]{2,24}$/;
+  const cleanDomainProp = typeof domain === 'string' ? domain.trim().toLowerCase() : '';
+  const nameLower = cleanCompany.toLowerCase();
 
-  if (nameLower.includes('.') && !nameLower.includes(' ') && DOMAIN_PATTERN.test(nameLower)) {
+  if (typeof explicitLogoUrl === 'string' && explicitLogoUrl.startsWith('/api/company-logo')) {
+    logoUrl = explicitLogoUrl;
+  } else if (cleanDomainProp && DOMAIN_PATTERN.test(cleanDomainProp)) {
+    logoUrl = `/api/company-logo?domain=${encodeURIComponent(cleanDomainProp)}`;
+  } else if (nameLower.includes('.') && !nameLower.includes(' ') && DOMAIN_PATTERN.test(nameLower)) {
     logoUrl = `/api/company-logo?domain=${encodeURIComponent(nameLower)}`;
   } else {
     // CAT-016: Coincidencia por límite de palabra completo para evitar falsos positivos ('orange' en 'Orange County')

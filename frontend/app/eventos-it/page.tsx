@@ -7,18 +7,21 @@ import AdBanner from '@/components/AdBanner';
 
 export const revalidate = 86400; // 24h
 
-export const metadata: Metadata = {
-  title: 'Eventos y Conferencias IT en España [2026–2027] | Meetups y Hackathons',
-  description: 'Descubre las mejores conferencias de tecnología, congresos de software, meetups de programación y eventos IT en España.',
-  alternates: {
-    canonical: `${BASE_URL}/eventos-it`,
-  },
-  openGraph: {
-    title: 'Conferencias y Eventos IT en España 2026',
-    description: 'Calendario de eventos tecnológicos, congresos de desarrollo de software y meetups en España.',
-    url: `${BASE_URL}/eventos-it`,
-  }
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const currentYear = new Date().getFullYear();
+  return {
+    title: `Eventos y Conferencias IT en España [${currentYear}–${currentYear + 1}] | Meetups y Hackathons`,
+    description: 'Descubre las mejores conferencias de tecnología, congresos de software, meetups de programación y eventos IT en España.',
+    alternates: {
+      canonical: `${BASE_URL}/eventos-it`,
+    },
+    openGraph: {
+      title: `Conferencias y Eventos IT en España ${currentYear}`,
+      description: 'Calendario de eventos tecnológicos, congresos de desarrollo de software y meetups en España.',
+      url: `${BASE_URL}/eventos-it`,
+    },
+  };
+}
 
 export default function EventsPage() {
   const now = new Date();
@@ -111,7 +114,7 @@ export default function EventsPage() {
       <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-10 pb-8">
         <div className="wrap">
           <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-4">
-            Calendario Tecnológico España 2026
+            Calendario Tecnológico España {now.getFullYear()}
           </span>
           <h1 className="text-3xl md:text-4xl font-medium text-[var(--text-primary)] tracking-tight leading-tight mb-3">
             Eventos y Conferencias IT

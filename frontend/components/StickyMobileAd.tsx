@@ -21,8 +21,15 @@ const DISMISS_STORAGE_KEY = 'sticky_mobile_ad_dismissed';
 export default function StickyMobileAd() {
   const [isVisible, setIsVisible] = useState(false);
   const pathname = usePathname();
+  const adsenseClientId = (process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || '').trim();
+  const slotId = (process.env.NEXT_PUBLIC_ADSENSE_SLOT_MOBILE_ANCHOR || '3344556677').trim();
+  const hasRealInventory = Boolean(adsenseClientId && slotId && slotId !== '3344556677');
 
   useEffect(() => {
+    if (!hasRealInventory) {
+      setIsVisible(false);
+      return;
+    }
     const checkAdConsent = (): boolean => {
       if (typeof window === 'undefined') return false;
       try {
@@ -84,23 +91,21 @@ export default function StickyMobileAd() {
       window.removeEventListener('cookie_consent_updated', onConsent);
       window.removeEventListener('cookie_banner_visibility', onBannerVisibility);
     };
-  }, [pathname]);
+  }, [pathname, hasRealInventory]);
 
   useEffect(() => {
-    document.documentElement.style.setProperty('--bottom-sticky-offset', isVisible ? '104px' : '0px');
+    document.documentElement.style.setProperty('--bottom-sticky-offset', hasRealInventory && isVisible ? '104px' : '0px');
     return () => {
       document.documentElement.style.setProperty('--bottom-sticky-offset', '0px');
     };
-  }, [isVisible]);
+  }, [isVisible, hasRealInventory]);
 
   // Si cambia la ruta, resetear visibilidad para la nueva página
   useEffect(() => {
     setIsVisible(false);
   }, [pathname]);
 
-  if (!isVisible) return null;
-
-  const slotId = process.env.NEXT_PUBLIC_ADSENSE_SLOT_MOBILE_ANCHOR || '3344556677';
+  if (!hasRealInventory || !isVisible) return null;
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 bg-[var(--bg-surface)]/95 backdrop-blur-md border-t border-[var(--border-subtle)] shadow-[0_-4px_10px_rgba(0,0,0,0.05)] md:hidden py-2 px-4 transition-all duration-300 pb-[max(0.5rem,env(safe-area-inset-bottom))]">

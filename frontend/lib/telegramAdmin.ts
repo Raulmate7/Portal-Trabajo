@@ -151,7 +151,8 @@ export async function cleanupResolvedTelegramMessages(
       const remaining = Number(remRes.rows?.[0]?.cnt || 0);
       if (remaining > 0) continue;
 
-      await deleteTelegramAdminMessage(chatId, msgId);
+      const okDeleted = await deleteTelegramAdminMessage(chatId, msgId);
+      if (!okDeleted) continue;
       deleted += 1;
       await client.query(
         `UPDATE agent_events

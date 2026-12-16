@@ -20,6 +20,7 @@ from agents.legal_privacy import LegalPrivacyAgent
 from agents.legal_sources import LegalSourcesAgent
 from agents.maint_inspector import MaintInspectorAgent
 from agents.messenger import MessengerAgent
+from agents.metrics_rollup import MetricsRollupAgent
 from agents.quality_gate import QualityGateAgent
 from agents.scout import ScoutAgent
 from agents.sec_codeguard import SecCodeguardAgent
@@ -46,6 +47,7 @@ AGENT_REGISTRY_MAP = {
     "legal_sources": LegalSourcesAgent,
     "legal_privacy": LegalPrivacyAgent,
     "legal_content": LegalContentAgent,
+    "metrics_rollup": MetricsRollupAgent,
 }
 
 
@@ -66,8 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.list:
         for key, cls in AGENT_REGISTRY_MAP.items():
-            state = "activo (Fase 2)" if cls is not None else "planificado (Fase 3)"
-            print(f"- {key}: {state}")
+            print(f"- {key}: activo ({cls.__name__})")
         return 0
 
     if not args.run:
@@ -80,10 +81,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     cls = AGENT_REGISTRY_MAP[agent_key]
-    if cls is None:
-        print(f"ℹ️ Agente '{agent_key}' reservado para Fase 3.")
-        return 0
-
     runner = cls()
     return runner.run_lifecycle(
         trigger_type=args.trigger,

@@ -1,7 +1,8 @@
 import { ImageResponse } from 'next/og';
-import { getInterviewTech } from '@/lib/entrevistas';
+import { getExpandedInterviewTech } from '@/lib/entrevistas';
+import pool from '@/lib/db';
 
-export const alt = 'Preguntas de Entrevista Técnica | Portal Trabajo IT';
+export const alt = 'Preguntas de Entrevista Técnica | Portal Empleo IT';
 export const size = {
   width: 1200,
   height: 630,
@@ -9,13 +10,37 @@ export const size = {
 export const contentType = 'image/png';
 export const revalidate = 86400; // Cache 24h
 
+async function getLiveInterviewMetrics(slug: string) {
+  const client = await pool.connect();
+  try {
+    const res = await client.query(
+      `SELECT active_count, salary_avg
+       FROM seo_category_metrics
+       WHERE (LOWER(tech_slug) = $1 OR LOWER(slug) = $1)
+         AND updated_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
+       ORDER BY active_count DESC LIMIT 1`,
+      [slug.toLowerCase()]
+    );
+    const row = res.rows?.[0];
+    if (!row) return null;
+    const count = Number(row.active_count || 0);
+    const avg = row.salary_avg !== null ? Number(row.salary_avg) : null;
+    return count > 0 ? { count, avg } : null;
+  } catch {
+    return null;
+  } finally {
+    client.release();
+  }
+}
+
 export default async function Image({ params }: { params: Promise<{ tech: string }> }) {
   const { tech } = await params;
-  const item = getInterviewTech(tech);
+  const item = getExpandedInterviewTech(tech);
+  const metrics = await getLiveInterviewMetrics(item?.salariesSlug || item?.jobsSlug || tech);
 
   const techName = item ? item.name : tech.toUpperCase();
   const emoji = item ? item.emoji : '💻';
-  const qCount = item ? item.questions.length : 20;
+  const qCount = item ? item.questions.length : 12;
 
   return new ImageResponse(
     (
@@ -94,7 +119,11 @@ export default async function Image({ params }: { params: Promise<{ tech: string
               fontWeight: 700,
             }}
           >
-            ✅ Respuestas explicadas paso a paso
+            {metrics
+              ? `📊 ${metrics.count.toLocaleString('es-ES')} ofertas activas${
+                  metrics.avg ? ` · Salario medio ${metrics.avg.toLocaleString('es-ES')}€` : ''
+                }`
+              : '✅ Respuestas explicadas paso a paso'}
           </div>
           <div
             style={{

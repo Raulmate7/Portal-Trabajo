@@ -329,6 +329,24 @@ def _run_migration_steps(execute):
     except Exception as err:
         print(f"  * Nota índices recruiter_affiliates: {err}")
 
+    print("\n📦 [7b/15] Verificando tabla 'recruiter_credits' (M03-019 Packs B2B)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS recruiter_credits (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            company_email VARCHAR(255) NOT NULL,
+            company_name VARCHAR(255) NULL,
+            plan VARCHAR(50) NOT NULL,
+            target_job_plan VARCHAR(50) NOT NULL DEFAULT 'destacado_pro',
+            credits_total INT NOT NULL,
+            credits_remaining INT NOT NULL,
+            stripe_session_id VARCHAR(255) NULL,
+            expires_at TIMESTAMP NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uniq_recruiter_credits_stripe_session (stripe_session_id),
+            INDEX idx_recruiter_credits_email (company_email, credits_remaining, expires_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
     print("\n📦 [8/10] Verificando tabla 'stripe_processed_events'...")
     execute("""
         CREATE TABLE IF NOT EXISTS stripe_processed_events (
@@ -598,6 +616,11 @@ def _run_migration_steps(execute):
 
     ensure_column("newsletter_sponsors", "company_nif", "VARCHAR(64) NULL")
     ensure_column("newsletter_sponsors", "company_fiscal_address", "VARCHAR(300) NULL")
+    ensure_column("newsletter_sponsors", "headline", "VARCHAR(120) NULL")
+    ensure_column("newsletter_sponsors", "ad_copy", "VARCHAR(280) NULL")
+    ensure_column("newsletter_sponsors", "target_url", "VARCHAR(500) NULL")
+    ensure_column("newsletter_sponsors", "scheduled_edition_date", "DATE NULL")
+    ensure_column("blog_posts", "cluster_id", "VARCHAR(64) NULL")
     ensure_column("sponsored_jobs", "stripe_invoice_id", "VARCHAR(128) NULL")
     ensure_column("recruiter_affiliates", "payout_requested_at", "TIMESTAMP NULL")
     ensure_column("companies", "industry", "VARCHAR(120) NULL")
@@ -633,6 +656,9 @@ def _run_migration_steps(execute):
     ensure_column("jobs", "salary_min_eur", "INT NULL")
     ensure_column("jobs", "salary_max_eur", "INT NULL")
     ensure_column("jobs", "expired_at", "TIMESTAMP NULL")
+    ensure_column("jobs", "contract_type", "ENUM('full_time', 'freelance', 'internship', 'part_time') NULL")
+    ensure_column("jobs", "last_seen_at", "TIMESTAMP NULL")
+    ensure_column("jobs", "last_telegram_posted_at", "TIMESTAMP NULL")
     ensure_column("company_reviews", "company_id", "INT NULL")
     ensure_column("company_reviews", "is_hidden", "BOOLEAN NOT NULL DEFAULT FALSE")
     ensure_column("premium_leads", "status", "VARCHAR(50) NOT NULL DEFAULT 'active'")
@@ -1188,6 +1214,25 @@ def _run_migration_steps(execute):
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
 
+    print("\n📦 [44/44] Verificando tabla 'newsletter_editions' (archivo web semanal de newsletter)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS newsletter_editions (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            slug VARCHAR(190) NOT NULL UNIQUE,
+            title VARCHAR(255) NOT NULL,
+            summary TEXT NOT NULL,
+            editorial_md TEXT NOT NULL,
+            highlights_json JSON NULL,
+            featured_techs_json JSON NULL,
+            top_jobs_count INT NOT NULL DEFAULT 0,
+            salary_trends VARCHAR(500) NULL,
+            sponsored_note VARCHAR(300) NULL,
+            published_at DATE NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_nl_editions_published (published_at DESC)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
     print("\n🤖 Registrando catálogo inicial de los 16 agentes en 'agent_registry' (idempotente)...")
     agent_seeds = [
         ("scout", "Agente Rastreo", "Ingesta determinista de ofertas IT", "deterministic", "0 */4 * * *", "ingesta", "bot_scout"),
@@ -1257,6 +1302,7 @@ def _run_migration_steps(execute):
         ("security_legal_findings", "ft_slf_search", "CREATE FULLTEXT INDEX ft_slf_search ON security_legal_findings (title, target, check_id)"),
         ("job_reactions", "uniq_job_react_user", "CREATE UNIQUE INDEX uniq_job_react_user ON job_reactions (job_id, user_id)"),
         ("blog_posts", "idx_blog_post_type_date", "CREATE INDEX idx_blog_post_type_date ON blog_posts (post_type, date DESC)"),
+        ("blog_posts", "idx_blog_cluster_id", "CREATE INDEX idx_blog_cluster_id ON blog_posts (cluster_id, date DESC)"),
         ("sponsored_jobs", "idx_sponsored_jobs_job_id", "CREATE INDEX idx_sponsored_jobs_job_id ON sponsored_jobs (job_id)"),
     ]
     for table_name, idx_name, idx_sql in indexes:
@@ -1275,5 +1321,35 @@ def _run_migration_steps(execute):
 
     print("\n✅ Todas las tablas, columnas e índices están sincronizados y preparados para producción.")
 
+def dump_consolidated_ddl() -> str:
+    """Genera un snapshot SQL idempotente desde _run_migration_steps para database_optimization.sql (M09-009)."""
+    statements: list[str] = [
+        "-- Snapshot SQL consolidado generado desde backend/consolidate_production_schema.py (--dump-ddl).",
+        "-- NO editar manualmente: la fuente única de verdad es consolidate_production_schema.py.",
+        "",
+    ]
+    import io
+    import contextlib
+
+    def capture_execute(sql, params=None):
+        norm = " ".join(str(sql).split()).upper()
+        if norm.startswith(("SHOW ", "SELECT ")):
+            return []
+        clean_sql = str(sql).strip().rstrip(";")
+        if params:
+            # No volcar INSERT seed dinámicos con %s sin formateo o omitir si es seed parametrizado
+            if "INSERT " in norm:
+                return []
+        statements.append(f"{clean_sql};")
+        return []
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        _run_migration_steps(capture_execute)
+    return "\n".join(statements) + "\n"
+
+
 if __name__ == "__main__":
-    run_migration()
+    if "--dump-ddl" in sys.argv:
+        sys.stdout.write(dump_consolidated_ddl())
+    else:
+        run_migration()

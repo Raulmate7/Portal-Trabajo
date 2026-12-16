@@ -48,20 +48,36 @@ async function getStats(techSlug: string, citySlug: string) {
 
     const res = await client.query(sql, paramsArr);
     const summary = computeSalaryStatsSummary(res.rows, { minEur: 15000, maxEur: 180000 });
-    if (summary.count === 0 || summary.average === null) {
-      return { techLabel, locText, count: 0, average: 44000, p25: 29000, median: 42000, p75: 58000 };
+    if (summary.count < 3 || summary.average === null) {
+      return {
+        techLabel,
+        locText,
+        count: summary.count,
+        average: null as number | null,
+        p25: null as number | null,
+        median: null as number | null,
+        p75: null as number | null,
+      };
     }
     return {
       techLabel,
       locText,
       count: summary.count,
-      average: summary.average,
-      p25: summary.p25 ?? 29000,
-      median: summary.median ?? 42000,
-      p75: summary.p75 ?? 58000,
+      average: summary.average as number | null,
+      p25: summary.p25,
+      median: summary.median,
+      p75: summary.p75,
     };
   } catch {
-    return { techLabel, locText, count: 0, average: 44000, p25: 29000, median: 42000, p75: 58000 };
+    return {
+      techLabel,
+      locText,
+      count: 0,
+      average: null as number | null,
+      p25: null as number | null,
+      median: null as number | null,
+      p75: null as number | null,
+    };
   } finally {
     client.release();
   }
@@ -105,7 +121,7 @@ export default async function Image({ params }: Props) {
             {`SALARIOS IT ${year} · RADIOGRAFÍA LOCAL`}
           </div>
           <div style={{ display: 'flex', color: '#cbd5e1', fontSize: '22px', fontWeight: 600 }}>
-            {stats.count > 0 ? `${stats.count} ofertas analizadas` : 'Portal Empleo IT'}
+            {stats.count >= 3 ? `${stats.count} ofertas analizadas` : 'Muestra en análisis'}
           </div>
         </div>
 
@@ -114,20 +130,20 @@ export default async function Image({ params }: Props) {
             {`Sueldo ${stats.techLabel} ${stats.locText}`}
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '18px' }}>
-            <span style={{ fontSize: '104px', fontWeight: 800, color: '#fbbf24', lineHeight: 1 }}>
-              {`${stats.average.toLocaleString('es-ES')}€`}
+            <span style={{ fontSize: stats.average !== null ? '104px' : '72px', fontWeight: 800, color: '#fbbf24', lineHeight: 1 }}>
+              {stats.average !== null ? `${stats.average.toLocaleString('es-ES')}€` : 'En análisis'}
             </span>
             <span style={{ fontSize: '34px', fontWeight: 600, color: '#94a3b8' }}>
-              / año bruto medio
+              {stats.average !== null ? '/ año bruto medio' : `(${stats.count} ofertas verificadas)`}
             </span>
           </div>
         </div>
 
         <div style={{ display: 'flex', gap: '24px', width: '100%' }}>
           {[
-            { title: 'P25 · JUNIOR', value: `${stats.p25.toLocaleString('es-ES')}€`, accent: '#38bdf8' },
-            { title: 'MEDIANA (P50)', value: `${stats.median.toLocaleString('es-ES')}€`, accent: '#a78bfa' },
-            { title: 'P75 · SENIOR', value: `${stats.p75.toLocaleString('es-ES')}€`, accent: '#34d399' },
+            { title: 'P25 · JUNIOR', value: stats.p25 !== null ? `${stats.p25.toLocaleString('es-ES')}€` : 'N/D', accent: '#38bdf8' },
+            { title: 'MEDIANA (P50)', value: stats.median !== null ? `${stats.median.toLocaleString('es-ES')}€` : 'N/D', accent: '#a78bfa' },
+            { title: 'P75 · SENIOR', value: stats.p75 !== null ? `${stats.p75.toLocaleString('es-ES')}€` : 'N/D', accent: '#34d399' },
           ].map((item) => (
             <div
               key={item.title}

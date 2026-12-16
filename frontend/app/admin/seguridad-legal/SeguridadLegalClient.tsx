@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import type {
   SecurityLegalFinding,
@@ -24,6 +24,7 @@ interface PendingReviewReport {
 
 interface ApiPayload {
   timestamp: string;
+  legalConfigComplete?: boolean;
   openCounts: Record<FindingSeverity, number>;
   findings: SecurityLegalFinding[];
   total?: number;
@@ -63,6 +64,7 @@ export default function SeguridadLegalClient() {
   const [domainFilter, setDomainFilter] = useState<'all' | 'security' | 'legal'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | FindingStatus>('open');
   const [severityFilter, setSeverityFilter] = useState<'all' | FindingSeverity>('all');
+  const [complexityFilter, setComplexityFilter] = useState<'all' | 'low' | 'medium' | 'high'>('all');
   const [agentFilter, setAgentFilter] = useState<string>('all');
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -71,6 +73,8 @@ export default function SeguridadLegalClient() {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [noteModal, setNoteModal] = useState<{ id: number; action: 'accept_risk' | 'false_positive' } | null>(null);
   const [noteInput, setNoteInput] = useState('');
+  const noteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const noteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [toast, setToast] = useState<{ text: string; isError: boolean } | null>(null);
 
@@ -90,6 +94,7 @@ export default function SeguridadLegalClient() {
         domain: domainFilter,
         status: statusFilter,
         severity: severityFilter,
+        complexity: complexityFilter,
         agent: agentFilter,
       });
       if (searchQuery.trim()) qs.set('q', searchQuery.trim());
@@ -111,7 +116,25 @@ export default function SeguridadLegalClient() {
     } finally {
       setLoading(false);
     }
-  }, [page, domainFilter, statusFilter, severityFilter, agentFilter, searchQuery]);
+  }, [page, domainFilter, statusFilter, severityFilter, complexityFilter, agentFilter, searchQuery]);
+
+  useEffect(() => {
+    if (!noteModal) return;
+    const prevTrigger = noteTriggerRef.current;
+    requestAnimationFrame(() => noteTextareaRef.current?.focus());
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setNoteModal(null);
+        setNoteInput('');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      prevTrigger?.focus();
+    };
+  }, [noteModal]);
 
   useEffect(() => {
     loadFindings();
@@ -299,6 +322,15 @@ export default function SeguridadLegalClient() {
             <Link href="/admin" className="underline text-[var(--text-primary)]">
               Ir a /admin
             </Link>
+          </div>
+        )}
+
+        {data?.legalConfigComplete === false && (
+          <div
+            role="alert"
+            className="ledger-card bg-[var(--status-amber-tint)] border-[var(--border-featured)] px-4 py-3 text-[14px] font-medium text-[var(--text-primary)]"
+          >
+            Configuración legal LSSI-CE Art. 10 incompleta: falta definir NIF o domicilio fiscal válidos en entorno (`NEXT_PUBLIC_LEGAL_NIF` / `LEGAL_NIF`).
           </div>
         )}
 
@@ -514,7 +546,7 @@ export default function SeguridadLegalClient() {
             )}
           </form>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <label className="space-y-1 text-[13px]">
               <span className="font-mono text-[var(--text-muted)] uppercase">Dominio</span>
               <select
@@ -584,6 +616,23 @@ export default function SeguridadLegalClient() {
                     {ag}
                   </option>
                 ))}
+              </select>
+            </label>
+
+            <label className="space-y-1 text-[13px]">
+              <span className="font-mono text-[var(--text-muted)] uppercase">Complejidad</span>
+              <select
+                value={complexityFilter}
+                onChange={(e) => {
+                  setComplexityFilter(e.target.value as any);
+                  setPage(1);
+                }}
+                className="w-full min-h-[44px] px-3 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[14px]"
+              >
+                <option value="all">Todas</option>
+                <option value="low">Baja (low)</option>
+                <option value="medium">Media (medium)</option>
+                <option value="high">Alta (high)</option>
               </select>
             </label>
           </div>
@@ -689,7 +738,8 @@ export default function SeguridadLegalClient() {
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() => {
+                                onClick={(e) => {
+                                  noteTriggerRef.current = e.currentTarget;
                                   setNoteModal({ id: item.id, action: 'accept_risk' });
                                   setNoteInput('');
                                 }}
@@ -700,7 +750,8 @@ export default function SeguridadLegalClient() {
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() => {
+                                onClick={(e) => {
+                                  noteTriggerRef.current = e.currentTarget;
                                   setNoteModal({ id: item.id, action: 'false_positive' });
                                   setNoteInput('');
                                 }}
@@ -722,39 +773,47 @@ export default function SeguridadLegalClient() {
                         </div>
 
                         {noteModal && noteModal.id === item.id && (
-                          <div className="p-3 rounded-[var(--r-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2">
-                            <p className="text-[13px] font-medium">
-                              {noteModal.action === 'accept_risk'
-                                ? 'Motivo para aceptar el riesgo (mínimo 5 caracteres):'
-                                : 'Justificación de falso positivo (mínimo 5 caracteres):'}
-                            </p>
-                            <textarea
-                              value={noteInput}
-                              onChange={(e) => setNoteInput(e.target.value)}
-                              maxLength={500}
-                              rows={2}
-                              className="w-full p-2 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[14px]"
-                              placeholder="Explica brevemente por qué no requiere acción..."
-                            />
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                disabled={isBusy || noteInput.trim().length < 5}
-                                onClick={() => submitAction(item.id, noteModal.action, noteInput.trim())}
-                                className="btn-primary min-h-[44px] px-3 text-[13px] cursor-pointer disabled:opacity-50"
-                              >
-                                Confirmar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setNoteModal(null);
-                                  setNoteInput('');
-                                }}
-                                className="btn-secondary min-h-[44px] px-3 text-[13px] cursor-pointer"
-                              >
-                                Cancelar
-                              </button>
+                          <div
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby={`note-modal-title-${item.id}`}
+                            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                          >
+                            <div className="w-full max-w-md p-5 rounded-[var(--r-md)] bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-xl space-y-3">
+                              <p id={`note-modal-title-${item.id}`} className="text-[14px] font-medium text-[var(--text-primary)]">
+                                {noteModal.action === 'accept_risk'
+                                  ? 'Motivo para aceptar el riesgo (mínimo 5 caracteres):'
+                                  : 'Justificación de falso positivo (mínimo 5 caracteres):'}
+                              </p>
+                              <textarea
+                                ref={noteTextareaRef}
+                                value={noteInput}
+                                onChange={(e) => setNoteInput(e.target.value)}
+                                maxLength={500}
+                                rows={3}
+                                className="w-full p-2.5 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[14px]"
+                                placeholder="Explica brevemente por qué no requiere acción..."
+                              />
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setNoteModal(null);
+                                    setNoteInput('');
+                                  }}
+                                  className="btn-secondary min-h-[44px] px-4 text-[13px] cursor-pointer"
+                                >
+                                  Cancelar
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy || noteInput.trim().length < 5}
+                                  onClick={() => submitAction(item.id, noteModal.action, noteInput.trim())}
+                                  className="btn-primary min-h-[44px] px-4 text-[13px] cursor-pointer disabled:opacity-50"
+                                >
+                                  Confirmar
+                                </button>
+                              </div>
                             </div>
                           </div>
                         )}

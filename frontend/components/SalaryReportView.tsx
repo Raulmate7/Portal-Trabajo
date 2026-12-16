@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
 import Breadcrumbs from '@/components/Breadcrumbs';
-import SalaryPercentileBar from '@/components/SalaryPercentileBar';
+import InlineSalaryBenchmark from '@/components/InlineSalaryBenchmark';
 import { getJobSlug } from '@/lib/slug';
 
 export interface SalaryReportJob {
@@ -143,12 +143,13 @@ export default function SalaryReportView({
             </div>
 
             {p25 !== null && med !== null && p75 !== null && minVal !== null && maxVal !== null && (
-              <SalaryPercentileBar
+              <InlineSalaryBenchmark
                 p25={p25}
                 p50={med}
                 p75={p75}
                 min={minVal}
                 max={maxVal}
+                techSlug={techSlug}
               />
             )}
 
@@ -210,6 +211,25 @@ export default function SalaryReportView({
         {/* Col 9–12: Calculadora + Vacantes Activas + Ad */}
         <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-[88px]">
           {extraSidebarTop}
+          <div className="ledger-card p-6 space-y-2.5">
+            <h3 className="text-[14px] font-medium text-[var(--text-primary)] m-0">Explora más rangos</h3>
+            <div className="flex flex-col gap-2 text-[13px]">
+              <Link
+                href="/salarios/por-empresa"
+                className="inline-flex items-center justify-between text-[var(--text-secondary)] hover:text-[var(--accent-primary)] transition-colors"
+              >
+                <span>Ver sueldos por empresa</span>
+                <span aria-hidden="true">→</span>
+              </Link>
+              <Link
+                href="/salarios/por-nivel"
+                className="inline-flex items-center justify-between text-[var(--text-secondary)] hover:text-[var(--accent-primary)] transition-colors"
+              >
+                <span>Ver sueldos por nivel</span>
+                <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+          </div>
           <div className="ledger-card p-6 space-y-4">
             <div>
               <span className="font-mono text-[13px] text-[var(--accent-primary)] block mb-1">Herramienta</span>

@@ -40,7 +40,12 @@ MYSQL_SOCK="/var/run/mysqld/mysqld.sock"
 for ENV_FILE in "${REPO_DIR}/frontend/.env.local" "${REPO_DIR}/backend/.env"; do
   if [ -f "$ENV_FILE" ]; then
     sed -i -E '/^DB_SSL_REJECT_UNAUTHORIZED=false/d' "$ENV_FILE"
-    if [ -S "$MYSQL_SOCK" ] && ! grep -q '^MYSQL_SOCKET_PATH=' "$ENV_FILE"; then
+    CUR_HOST="$(grep -E '^MYSQL_HOST=' "$ENV_FILE" | head -n1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
+    IS_LOCAL_HOST="true"
+    if [ -n "$CUR_HOST" ] && [ "$CUR_HOST" != "localhost" ] && [ "$CUR_HOST" != "127.0.0.1" ]; then
+      IS_LOCAL_HOST="false"
+    fi
+    if [ "$IS_LOCAL_HOST" = "true" ] && [ -S "$MYSQL_SOCK" ] && ! grep -q '^MYSQL_SOCKET_PATH=' "$ENV_FILE"; then
       echo "MYSQL_SOCKET_PATH=${MYSQL_SOCK}" >> "$ENV_FILE"
     elif [ -f /var/lib/mysql/ca.pem ] && ! grep -q '^MYSQL_SSL_CA=' "$ENV_FILE"; then
       echo "MYSQL_SSL_CA=/var/lib/mysql/ca.pem" >> "$ENV_FILE"
@@ -48,6 +53,9 @@ for ENV_FILE in "${REPO_DIR}/frontend/.env.local" "${REPO_DIR}/backend/.env"; do
     fi
     if [ "$ENV_FILE" = "${REPO_DIR}/frontend/.env.local" ] && getent group portal-web >/dev/null 2>&1; then
       chown ecosierra:portal-web "$ENV_FILE"
+      chmod 0640 "$ENV_FILE"
+    elif [ "$ENV_FILE" = "${REPO_DIR}/backend/.env" ] && getent group portal-agents >/dev/null 2>&1; then
+      chown ecosierra:portal-agents "$ENV_FILE"
       chmod 0640 "$ENV_FILE"
     else
       chown ecosierra:ecosierra "$ENV_FILE"
@@ -60,6 +68,20 @@ if systemctl list-unit-files portal-web.service >/dev/null 2>&1 && systemctl is-
   systemctl restart portal-web.service
 elif command -v pm2 >/dev/null 2>&1; then
   su - ecosierra -c "pm2 restart portal-trabajo --update-env" || true
+fi
+
+# Verificación post-reinicio con 3 reintentos (M10-039)
+HEALTH_OK=0
+for attempt in 1 2 3; do
+  if curl -fsS --max-time 5 http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+    HEALTH_OK=1
+    break
+  fi
+  sleep 2
+done
+if [ "$HEALTH_OK" -ne 1 ]; then
+  echo "❌ Error: http://127.0.0.1:3000/api/health no respondió OK tras aplicar cambios MySQL." >&2
+  exit 1
 fi
 
 echo "Hardening servidor Bajas S4 completado."

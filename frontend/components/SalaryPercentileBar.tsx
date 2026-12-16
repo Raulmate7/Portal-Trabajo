@@ -40,6 +40,9 @@ export default function SalaryPercentileBar({
   const deltaPct =
     jobSalary && p50 > 0 ? Math.round(((jobSalary - p50) / p50) * 100) : null;
 
+  const clampedJobPct = jobPct;
+  const roleLabel = isEnglish ? 'This role' : 'Tu salario / Esta oferta';
+
   return (
     <div className="space-y-3">
       {label && (
@@ -68,8 +71,20 @@ export default function SalaryPercentileBar({
         role="img"
         aria-label={
           isEnglish
-            ? `Salary distribution: P25 ${formatShortEur(p25)}, Median ${formatShortEur(p50)}, P75 ${formatShortEur(p75)}`
-            : `Distribución salarial: P25 ${formatShortEur(p25)}, Mediana ${formatShortEur(p50)}, P75 ${formatShortEur(p75)}`
+            ? `Salary distribution: P25 ${formatShortEur(p25)}, Median ${formatShortEur(p50)}, P75 ${formatShortEur(p75)}${
+                jobSalary
+                  ? `. ${roleLabel} at ${formatShortEur(jobSalary)}${
+                      deltaPct !== null ? ` (${deltaPct >= 0 ? '+' : ''}${deltaPct}% vs median)` : ''
+                    }`
+                  : ''
+              }`
+            : `Distribución salarial: P25 ${formatShortEur(p25)}, Mediana ${formatShortEur(p50)}, P75 ${formatShortEur(p75)}${
+                jobSalary
+                  ? `. ${roleLabel}: ${formatShortEur(jobSalary)}${
+                      deltaPct !== null ? ` (${deltaPct >= 0 ? '+' : ''}${deltaPct}% vs mediana)` : ''
+                    }`
+                  : ''
+              }`
         }
       >
         {/* Banda intercuartil P25 - P75 */}
@@ -82,18 +97,39 @@ export default function SalaryPercentileBar({
         <div
           className="absolute -top-1 -bottom-1 w-[2px] bg-[var(--text-primary)]"
           style={{ left: `${medianPct}%` }}
-          title={`Mediana P50: ${formatShortEur(p50)}`}
+          title={`${isEnglish ? 'Median P50' : 'Mediana P50'}: ${formatShortEur(p50)}`}
         />
 
-        {/* Marcador de la oferta actual si existe */}
-        {jobPct !== null && (
+        {/* Marcador de la oferta actual o salario introducido */}
+        {clampedJobPct !== null && (
           <div
-            className="absolute -top-1.5 -bottom-1.5 w-[3px] rounded-full bg-[var(--accent-primary)]"
-            style={{ left: `${jobPct}%` }}
-            title={`${isEnglish ? 'This role' : 'Esta oferta'}: ${formatShortEur(jobSalary!)}`}
-          />
+            className="absolute -top-1.5 -bottom-1.5 z-10 w-[3px] rounded-full bg-[var(--accent-primary)]"
+            style={{ left: `${clampedJobPct}%` }}
+            title={`${roleLabel}: ${formatShortEur(jobSalary!)}`}
+          >
+            <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-[var(--accent-primary)] ring-2 ring-[var(--bg-surface)]" />
+          </div>
         )}
       </div>
+
+      {typeof jobSalary === 'number' && jobSalary > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--text-secondary)]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block w-2 h-2 bg-[var(--text-primary)]" aria-hidden="true" />
+            {isEnglish ? 'Market median (P50)' : 'Mediana mercado (P50)'}: {formatShortEur(p50)}
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-medium text-[var(--accent-primary)]">
+            <span className="inline-block w-2.5 h-2.5 rounded-full bg-[var(--accent-primary)]" aria-hidden="true" />
+            {roleLabel}: {formatShortEur(jobSalary)}
+            {deltaPct !== null && (
+              <span className="font-mono tabular-nums">
+                ({deltaPct >= 0 ? '+' : ''}
+                {deltaPct}%)
+              </span>
+            )}
+          </span>
+        </div>
+      )}
 
       {/* Ticks tabulares en Geist Mono 13px */}
       <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 pt-0.5 font-mono tabular-nums text-[13px]">

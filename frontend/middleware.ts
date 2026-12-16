@@ -2,8 +2,32 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getSensitiveCookieName, readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import { sanitizeNextUrl } from '@/lib/urlSafety';
+import { CONSENT_MODE_INIT_SCRIPT, THEME_INITIALIZER_SCRIPT } from '@/lib/headScripts';
 
-// SEC-037: Políticas CSP dinámicas con nonce criptográfico por petición (sin 'unsafe-inline' ni 'unsafe-eval' en script-src)
+let cachedHeadHashesPromise: Promise<string> | null = null;
+async function getHeadScriptHashesEdge(): Promise<string> {
+  if (!cachedHeadHashesPromise) {
+    cachedHeadHashesPromise = (async () => {
+      const encoder = new TextEncoder();
+      const digestHash = async (src: string) => {
+        const buf = await crypto.subtle.digest('SHA-256', encoder.encode(src));
+        let bin = '';
+        const bytes = new Uint8Array(buf);
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return `'sha256-${btoa(bin)}'`;
+      };
+      const [hConsent, hTheme] = await Promise.all([
+        digestHash(CONSENT_MODE_INIT_SCRIPT),
+        digestHash(THEME_INITIALIZER_SCRIPT),
+      ]);
+      return `${hConsent} ${hTheme}`;
+    })();
+  }
+  return cachedHeadHashesPromise;
+}
+
+// SEC-037 & M04-003: CSP estricta con nonce en rutas dinámicas sensibles (/admin, /login, /registro)
+// y política cacheable por host allowlist en rutas públicas estáticas/ISR (sin 'unsafe-eval').
 function generateNonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -14,27 +38,32 @@ function generateNonce(): string {
   return btoa(bin);
 }
 
-function buildDefaultCsp(nonce: string): string {
-  const connectAllowlist = [
-    "'self'",
-    'https://www.google-analytics.com',
-    'https://region1.google-analytics.com',
-    'https://analytics.google.com',
-    'https://www.googletagmanager.com',
-    'https://pagead2.googlesyndication.com',
-    'https://googleads.g.doubleclick.net',
-    'https://onesignal.com',
-    'https://api.onesignal.com',
-    'https://cdn.onesignal.com',
-    'https://api.stripe.com',
-    'https://checkout.stripe.com',
-    'https://challenges.cloudflare.com',
-  ].join(' ');
-  return `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://pagead2.googlesyndication.com https://cdn.onesignal.com https://onesignal.com https://www.googletagmanager.com https://js.stripe.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com; connect-src ${connectAllowlist}; frame-src 'self' https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://www.youtube.com https://js.stripe.com https://checkout.stripe.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none'; upgrade-insecure-requests;`;
+const PUBLIC_CONNECT_ALLOWLIST = [
+  "'self'",
+  'https://www.google-analytics.com',
+  'https://region1.google-analytics.com',
+  'https://analytics.google.com',
+  'https://www.googletagmanager.com',
+  'https://pagead2.googlesyndication.com',
+  'https://googleads.g.doubleclick.net',
+  'https://onesignal.com',
+  'https://api.onesignal.com',
+  'https://cdn.onesignal.com',
+  'https://api.stripe.com',
+  'https://checkout.stripe.com',
+  'https://challenges.cloudflare.com',
+].join(' ');
+
+function buildPublicStaticCsp(): string {
+  return `default-src 'self'; script-src 'self' 'unsafe-inline' https://pagead2.googlesyndication.com https://cdn.onesignal.com https://onesignal.com https://www.googletagmanager.com https://js.stripe.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com; connect-src ${PUBLIC_CONNECT_ALLOWLIST}; frame-src 'self' https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://www.youtube.com https://js.stripe.com https://checkout.stripe.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none'; upgrade-insecure-requests;`;
 }
 
-function buildAdminCsp(nonce: string): string {
-  return `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests;`;
+function buildStrictDynamicDefaultCsp(nonce: string, headHashes: string): string {
+  return `default-src 'self'; script-src 'self' 'nonce-${nonce}' ${headHashes} 'strict-dynamic' https://pagead2.googlesyndication.com https://cdn.onesignal.com https://onesignal.com https://www.googletagmanager.com https://js.stripe.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com; connect-src ${PUBLIC_CONNECT_ALLOWLIST}; frame-src 'self' https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://www.youtube.com https://js.stripe.com https://checkout.stripe.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none'; upgrade-insecure-requests;`;
+}
+
+function buildAdminCsp(nonce: string, headHashes: string): string {
+  return `default-src 'self'; script-src 'self' 'nonce-${nonce}' ${headHashes} 'strict-dynamic' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests;`;
 }
 
 function applySecurityHeaders(response: NextResponse, csp: string): NextResponse {
@@ -338,6 +367,7 @@ export async function middleware(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set('x-pathname', pathname);
+  const headHashes = await getHeadScriptHashesEdge();
 
   // SEO-056: Normalizar a minúsculas con 301 rutas taxonómicas públicas
   if (
@@ -362,7 +392,8 @@ export async function middleware(request: NextRequest) {
 
   // 3. Control centralizado y criptográfico de acceso para rutas administrativas (SEC-018 / ADM-013)
   if (pathname.startsWith('/admin')) {
-    const adminCsp = buildAdminCsp(nonce);
+    const adminCsp = buildAdminCsp(nonce, headHashes);
+    requestHeaders.set('Content-Security-Policy', adminCsp);
     const applyAdminHeaders = (res: NextResponse): NextResponse => {
       applySecurityHeaders(res, adminCsp);
       res.headers.set('X-Robots-Tag', 'noindex, nofollow');
@@ -414,35 +445,22 @@ export async function middleware(request: NextRequest) {
     return applyAdminHeaders(response);
   }
 
-  // 3.5 Redirigir usuarios ya autenticados fuera de /login y /registro (CAND-003)
-  let clearStaleUserCookie = false;
-  if (pathname === '/login' || pathname === '/registro') {
-    const forceReauth = request.nextUrl.searchParams.get('reauth') === '1';
-    const userCookie = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'user_session');
-    if (!forceReauth && (await verifyUserSessionEdge(userCookie))) {
-      try {
-        const port = process.env.PORT || '3000';
-        const cookieHeader = request.headers.get('cookie') || '';
-        const checkRes = await fetch(`http://127.0.0.1:${port}/api/auth/session-check`, {
-          method: 'GET',
-          headers: cookieHeader ? { cookie: cookieHeader } : {},
-          cache: 'no-store',
-          signal: AbortSignal.timeout(400),
-        });
-        if (checkRes.ok) {
-          const safeNext = sanitizeNextUrl(request.nextUrl.searchParams.get('next'), '/mi-perfil');
-          return NextResponse.redirect(new URL(safeNext, request.url));
-        }
-        if (checkRes.status === 401) {
-          clearStaleUserCookie = true;
-        }
-      } catch {
-        // Sin loopback disponible no redirigimos ciegamente para prevenir bucles /login <-> /mi-perfil
-      }
-    }
-  }
+  // 3.5 La redirección de usuarios ya autenticados fuera de /login y /registro se ejecuta en SSR Node.js
+  // (M09-017: elimina salto HTTP loopback /api/auth/session-check desde Edge Middleware).
+  const clearStaleUserCookie = false;
 
-  // 4. Cabeceras de seguridad globales para el resto del portal (Vector 31)
+  // 4. Cabeceras de seguridad globales para el resto del portal (Vector 31 + M04-003)
+  const needsStrictNonce =
+    pathname === '/login' ||
+    pathname.startsWith('/login/') ||
+    pathname === '/registro' ||
+    pathname.startsWith('/registro/');
+  const routeCsp = needsStrictNonce
+    ? buildStrictDynamicDefaultCsp(nonce, headHashes)
+    : buildPublicStaticCsp();
+  if (needsStrictNonce) {
+    requestHeaders.set('Content-Security-Policy', routeCsp);
+  }
   const response = NextResponse.next({
     request: { headers: requestHeaders },
   });
@@ -452,7 +470,7 @@ export async function middleware(request: NextRequest) {
     response.headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
     response.headers.delete('X-Frame-Options');
   } else {
-    applySecurityHeaders(response, buildDefaultCsp(nonce));
+    applySecurityHeaders(response, routeCsp);
   }
 
   if (clearStaleUserCookie) {

@@ -45,6 +45,7 @@ export async function GET(req: NextRequest) {
         blogAggRes,
         topPostsRes,
         activeJobsRes,
+        rollupStateRes,
       ] = await Promise.all([
         client.query(
           `SELECT agent_key, display_name, role_title, motor_type, status, is_enabled,
@@ -98,6 +99,13 @@ export async function GET(req: NextRequest) {
            LIMIT 6`
         ),
         client.query(`SELECT COUNT(*) AS active_jobs FROM jobs WHERE is_active = TRUE`),
+        client
+          .query(
+            `SELECT state_key, state_value
+             FROM metrics_ingest_state
+             WHERE state_key IN ('last_rollup_at', 'last_rollup_status')`
+          )
+          .catch(() => ({ rows: [] })),
       ]);
 
       const runs = (runsRes.rows || []).map((r: any) => ({
@@ -105,11 +113,17 @@ export async function GET(req: NextRequest) {
         metrics: parseJsonSafe(r.metrics_json),
       }));
       const latestWatchdog = runs.find((r: any) => r.agent_key === 'watchdog_maintainer' && r.metrics) || null;
+      const rollupState: Record<string, string> = {};
+      for (const row of rollupStateRes.rows || []) {
+        if (row?.state_key) rollupState[String(row.state_key)] = String(row.state_value ?? '');
+      }
 
       return NextResponse.json({
         timestamp: new Date().toISOString(),
         dbLatencyMs,
         activeJobsCount: Number(activeJobsRes.rows?.[0]?.active_jobs || 0),
+        lastRollupAt: rollupState.last_rollup_at || null,
+        lastRollupStatus: rollupState.last_rollup_status || null,
         systemHealth: latestWatchdog?.metrics || null,
         agents: agentsRes.rows || [],
         recentRuns: runs.map(({ metrics_json: _mj, ...rest }: any) => rest),

@@ -4,7 +4,7 @@ import html
 import requests
 import psycopg2
 from logic.privacy import redact_secrets
-from logic.slug import get_job_slug
+from logic.slug import get_job_slug, get_sector_slug
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
 from collections import defaultdict
@@ -14,30 +14,54 @@ load_dotenv()
 # URL base de tu web
 BASE_URL = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
 
-def get_sector_slug(title, category):
-    title_lower = (title or "").lower()
-    # Coincidencia con tecnologías específicas
-    if "react" in title_lower: return "react"
-    elif "node" in title_lower: return "node"
-    elif "python" in title_lower: return "python"
-    elif "java" in title_lower and "javascript" not in title_lower: return "java"
-    elif "devops" in title_lower: return "devops"
-    elif "aws" in title_lower: return "aws"
-    elif "angular" in title_lower: return "angular"
-    elif "vue" in title_lower: return "vue"
-    elif "flutter" in title_lower: return "flutter"
-    elif "kotlin" in title_lower: return "kotlin"
-    elif "swift" in title_lower: return "swift"
-    
-    # Mapeo de categorías generales
-    cat_map = {
-        'Backend': 'backend',
-        'Frontend': 'frontend',
-        'Data & AI': 'data',
-        'Cloud & DevOps': 'cloud',
-        'Mobile': 'mobile',
-    }
-    return cat_map.get(category, 'informatica-tecnologia')
+
+def chunk_telegram_html(header: str, body_lines: list[str], footer: str = "", max_chars: int = 3800) -> list[str]:
+    """Divide mensajes HTML de Telegram en bloques <= max_chars sin romper etiquetas ni líneas (M07-042)."""
+    if not body_lines:
+        single = f"{header}{footer}"
+        return [single[:max_chars]] if single else []
+
+    chunks: list[str] = []
+    current_lines: list[str] = []
+    current_prefix = header
+    overhead_end = len(footer)
+
+    for line in body_lines:
+        candidate_len = len(current_prefix) + sum(len(x) for x in current_lines) + len(line) + overhead_end
+        if current_lines and candidate_len > max_chars:
+            chunks.append(f"{current_prefix}{''.join(current_lines)}")
+            current_prefix = ""
+            current_lines = [line]
+        else:
+            current_lines.append(line)
+
+    if current_lines:
+        final_chunk = f"{current_prefix}{''.join(current_lines)}{footer}"
+        if len(final_chunk) > max_chars and footer:
+            chunks.append(f"{current_prefix}{''.join(current_lines)}"[:max_chars])
+            chunks.append(footer[:max_chars])
+        else:
+            chunks.append(final_chunk)
+
+    return chunks
+
+
+def _mark_jobs_telegram_posted(job_ids: list[str]) -> None:
+    if not job_ids:
+        return
+    try:
+        conn = psycopg2.connect(os.getenv("DATABASE_URL"))
+        cur = conn.cursor()
+        placeholders = ",".join(["%s"] * len(job_ids))
+        cur.execute(
+            f"UPDATE jobs SET last_telegram_posted_at = NOW() WHERE id IN ({placeholders})",
+            tuple(job_ids),
+        )
+        conn.commit()
+        cur.close()
+        conn.close()
+    except Exception:
+        pass
 
 
 def send_telegram_message(token, channel_id, text_content, reply_markup=None):
@@ -88,13 +112,15 @@ def send_to_telegram():
         print(f"❌ Error conectando a BD: {redact_secrets(str(e))}")
         return
 
-    # 3. Buscar ofertas NUEVAS (Últimas 7 horas)
+    # 3. Buscar ofertas NUEVAS aún no difundidas en Telegram (M07-042)
     time_window = datetime.now() - timedelta(hours=7)
 
     cur.execute("""
         SELECT id, title, company, location, salary, category, title_es
         FROM jobs
-        WHERE is_active = TRUE AND created_at > %s
+        WHERE is_active = TRUE
+          AND created_at > %s
+          AND last_telegram_posted_at IS NULL
         ORDER BY created_at DESC
         LIMIT 25
     """, (time_window,))
@@ -125,31 +151,34 @@ def send_to_telegram():
         if any(term in loc_lower for term in ["remoto", "remote", "teletrabajo", "worldwide"]):
             remote_jobs.append(job)
 
-    # 5. Enviar mensaje unificado al canal GENERAL (comportamiento clásico)
+    posted_any = False
+
+    # 5. Enviar mensaje unificado al canal GENERAL (chunking <=3800 chars, M07-042)
     if GENERAL_CHANNEL:
         print("📢 Generando mensaje para el canal General...")
-        message = f"🔥 <b>NUEVAS OFERTAS DE EMPLEO IT</b> ({len(jobs)} vacantes)\n\n"
-        
+        header = f"🔥 <b>NUEVAS OFERTAS DE EMPLEO IT</b> ({len(jobs)} vacantes)\n\n"
+        body_lines: list[str] = []
+
         for cat, cat_jobs in jobs_by_category.items():
-            message += f"📁 <b>{cat}</b>\n"
+            body_lines.append(f"📁 <b>{cat}</b>\n")
             for job in cat_jobs:
                 job_id, title, company, location, salary, _ = job[:6]
                 title_es = job[6] if len(job) > 6 else None
                 job_url = f"{BASE_URL}/job/{get_job_slug(job_id, title, location, company, title_es=title_es)}?utm_source=telegram&utm_medium=social&utm_campaign=tg_general_job"
                 title_clean = html.escape(str((title_es or title) or ''), quote=True)
                 company_clean = html.escape(str(company or 'Desconocida'), quote=True)
-                message += f"▪️ <a href=\"{job_url}\">{title_clean}</a> en {company_clean}\n"
+                body_lines.append(f"▪️ <a href=\"{job_url}\">{title_clean}</a> en {company_clean}\n")
             cat_slug = get_sector_slug("", cat)
-            message += f"🔗 <a href='{BASE_URL}/trabajos/{cat_slug}?utm_source=telegram&utm_medium=social&utm_campaign=tg_general_cat_more'>Ver más ofertas de {cat}</a>\n\n"
+            body_lines.append(f"🔗 <a href='{BASE_URL}/trabajos/{cat_slug}?utm_source=telegram&utm_medium=social&utm_campaign=tg_general_cat_more'>Ver más ofertas de {cat}</a>\n\n")
 
-        message += (
+        footer = (
             f"━━━━━━━━━━━━━━━━━━━━\n"
             f"⭐ <b>¿Eres Senior (+3 años)?</b>\n"
             f"Accede a ofertas exclusivas con salarios +45K.\n"
             f"👉 <a href=\"{BASE_URL}/talento-premium?utm_source=telegram&utm_medium=social&utm_campaign=tg_general_premium_cta\">Registrarse gratis</a>\n"
             f"━━━━━━━━━━━━━━━━━━━━"
         )
-        
+
         reply_markup = {
             "inline_keyboard": [
                 [
@@ -161,7 +190,11 @@ def send_to_telegram():
                 ]
             ]
         }
-        send_telegram_message(TOKEN, GENERAL_CHANNEL, message, reply_markup)
+        chunks = chunk_telegram_html(header, body_lines, footer=footer, max_chars=3800)
+        for idx, chunk in enumerate(chunks):
+            markup = reply_markup if idx == len(chunks) - 1 else None
+            if send_telegram_message(TOKEN, GENERAL_CHANNEL, chunk, markup):
+                posted_any = True
 
     # 6. Enviar a canales segmentados por categoría/tecnología si están configurados
     channels_map = {
@@ -175,15 +208,16 @@ def send_to_telegram():
     for cat_name, channel_id in channels_map.items():
         if not channel_id:
             continue
-            
+
         cat_jobs = jobs_by_category.get(cat_name)
         if not cat_jobs:
             print(f"ℹ️ No hay ofertas nuevas de {cat_name} para su canal segmentado.")
             continue
-            
+
         print(f"📢 Enviando {len(cat_jobs)} ofertas al canal segmentado de {cat_name} ({channel_id})...")
-        cat_message = f"💻 <b>NUEVAS OFERTAS DE {cat_name.upper()}</b> ({len(cat_jobs)} vacantes)\n\n"
-        
+        cat_header = f"💻 <b>NUEVAS OFERTAS DE {cat_name.upper()}</b> ({len(cat_jobs)} vacantes)\n\n"
+        cat_lines: list[str] = []
+
         for job in cat_jobs:
             job_id, title, company, location, salary, _ = job[:6]
             title_es = job[6] if len(job) > 6 else None
@@ -193,30 +227,33 @@ def send_to_telegram():
             company_clean = html.escape(str(company or 'Desconocida'), quote=True)
             location_clean = html.escape(str(location or 'Remoto'), quote=True)
             salary_text = f" | 💰 {html.escape(str(salary), quote=True)}" if salary and salary != "Consultar" else ""
-            cat_message += f"▪️ <a href=\"{job_url}\">{title_clean}</a> en {company_clean} (📍 {location_clean}{salary_text})\n"
-            
+            cat_lines.append(f"▪️ <a href=\"{job_url}\">{title_clean}</a> en {company_clean} (📍 {location_clean}{salary_text})\n")
+
         cat_slug = get_sector_slug("", cat_name)
         cat_slug_utm = cat_name.lower().replace(' & ', '_').replace(' ', '_')
-        cat_message += f"\n👉 <a href='{BASE_URL}/trabajos/{cat_slug}?utm_source=telegram&utm_medium=social&utm_campaign=tg_{cat_slug_utm}_cat_more'>Ver más ofertas de {cat_name}</a>"
-        
-        # Inyectar botones de reacciones
-        cat_slug = cat_name.lower().replace(' & ', '_').replace(' ', '_')
+        cat_footer = f"\n👉 <a href='{BASE_URL}/trabajos/{cat_slug}?utm_source=telegram&utm_medium=social&utm_campaign=tg_{cat_slug_utm}_cat_more'>Ver más ofertas de {cat_name}</a>"
+
         reply_markup_cat = {
             "inline_keyboard": [
                 [
-                    {"text": "👍 Me interesa", "callback_data": f"like_{cat_slug}"},
-                    {"text": "👎 No me interesa", "callback_data": f"dislike_{cat_slug}"}
+                    {"text": "👍 Me interesa", "callback_data": f"like_{cat_slug_utm}"},
+                    {"text": "👎 No me interesa", "callback_data": f"dislike_{cat_slug_utm}"}
                 ]
             ]
         }
-        send_telegram_message(TOKEN, channel_id, cat_message, reply_markup_cat)
+        cat_chunks = chunk_telegram_html(cat_header, cat_lines, footer=cat_footer, max_chars=3800)
+        for idx, chunk in enumerate(cat_chunks):
+            markup = reply_markup_cat if idx == len(cat_chunks) - 1 else None
+            if send_telegram_message(TOKEN, channel_id, chunk, markup):
+                posted_any = True
 
     # 7. Enviar al canal segmentado de Remoto
     channel_remoto = os.getenv("TELEGRAM_CHANNEL_REMOTO")
     if channel_remoto and remote_jobs:
         print(f"📢 Enviando {len(remote_jobs)} ofertas al canal segmentado de Remoto ({channel_remoto})...")
-        remoto_message = f"🌎 <b>NUEVAS OFERTAS EN REMOTO / TELETRABAJO</b> ({len(remote_jobs)} vacantes)\n\n"
-        
+        rem_header = f"🌎 <b>NUEVAS OFERTAS EN REMOTO / TELETRABAJO</b> ({len(remote_jobs)} vacantes)\n\n"
+        rem_lines: list[str] = []
+
         for job in remote_jobs:
             job_id, title, company, location, salary, _ = job[:6]
             title_es = job[6] if len(job) > 6 else None
@@ -224,11 +261,10 @@ def send_to_telegram():
             title_clean = html.escape(str((title_es or title) or ''), quote=True)
             company_clean = html.escape(str(company or 'Desconocida'), quote=True)
             salary_text = f" | 💰 {html.escape(str(salary), quote=True)}" if salary and salary != "Consultar" else ""
-            remoto_message += f"▪️ <a href=\"{job_url}\">{title_clean}</a> en {company_clean}{salary_text}\n"
-            
-        remoto_message += f"\n👉 <a href='{BASE_URL}/trabajo-remoto?utm_source=telegram&utm_medium=social&utm_campaign=tg_remoto_more'>Ver todas las ofertas en remoto</a>"
-        
-        # Inyectar botones de reacciones
+            rem_lines.append(f"▪️ <a href=\"{job_url}\">{title_clean}</a> en {company_clean}{salary_text}\n")
+
+        rem_footer = f"\n👉 <a href='{BASE_URL}/trabajo-remoto?utm_source=telegram&utm_medium=social&utm_campaign=tg_remoto_more'>Ver todas las ofertas en remoto</a>"
+
         reply_markup_remoto = {
             "inline_keyboard": [
                 [
@@ -237,7 +273,14 @@ def send_to_telegram():
                 ]
             ]
         }
-        send_telegram_message(TOKEN, channel_remoto, remoto_message, reply_markup_remoto)
+        rem_chunks = chunk_telegram_html(rem_header, rem_lines, footer=rem_footer, max_chars=3800)
+        for idx, chunk in enumerate(rem_chunks):
+            markup = reply_markup_remoto if idx == len(rem_chunks) - 1 else None
+            if send_telegram_message(TOKEN, channel_remoto, chunk, markup):
+                posted_any = True
+
+    if posted_any:
+        _mark_jobs_telegram_posted([str(j[0]) for j in jobs if j and j[0]])
 
     print("===============================================")
 

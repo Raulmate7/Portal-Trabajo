@@ -1,4 +1,4 @@
-from logic.job_identity import extract_language_and_visa, is_recent_pubdate
+from logic.job_identity import extract_language_and_visa, is_recent_pubdate, is_spain_location, normalize_location
 from logic.scraper_http import ScraperHttpClient
 from logic.ssrf import safe_http_get
 from logic.tdm import DEFAULT_USER_AGENT, format_source_snippet, is_scraping_allowed
@@ -36,7 +36,7 @@ def get_workingnomads_jobs():
                 location_raw = item.get('location', '') or ""
                 loc_lower = location_raw.lower()
 
-                if not any(word in loc_lower for word in keywords_europe):
+                if not is_spain_location(location_raw) and not any(word in loc_lower for word in keywords_europe):
                     continue
 
                 title = item.get('title', 'Sin título')
@@ -57,9 +57,11 @@ def get_workingnomads_jobs():
                     f"Vacante remota para Europa/España en {company}.",
                 )
 
-                location_display = "Europa / España"
-                if any(w in loc_lower for w in ['spain', 'españa', 'madrid', 'barcelona']):
-                    location_display = "España"
+                location_display = normalize_location(
+                    location_raw,
+                    default="Europa / España",
+                    collapse_spain=True,
+                )
 
                 jobs.append({
                     'title': title,

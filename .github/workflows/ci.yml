@@ -39,13 +39,47 @@ jobs:
         working-directory: frontend
         run: npx tsc --noEmit
 
-      - name: Run all frontend unit tests
+      - name: Run all frontend unit tests with coverage (M10-031)
         working-directory: frontend
-        run: npm test
+        run: |
+          set -o pipefail
+          npm run test:coverage | tee /tmp/fe-coverage.txt
+          echo "## Frontend Coverage (lib + tests)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          tail -n 35 /tmp/fe-coverage.txt >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Next.js build
         working-directory: frontend
         run: npm run build
+
+  e2e-smoke:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies and Playwright Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Build production bundle for E2E
+        working-directory: frontend
+        run: npm run build
+
+      - name: Run Playwright E2E smoke suite (M10-024)
+        working-directory: frontend
+        run: npm run test:e2e
 
   backend-tests:
     runs-on: ubuntu-latest
@@ -64,12 +98,20 @@ jobs:
         working-directory: backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest pip-audit
+          pip install -r requirements.txt -r requirements-dev.txt
 
       - name: Audit Python dependencies
         working-directory: backend
         run: pip-audit -r requirements.txt
 
-      - name: Run backend contract & schema tests
+      - name: Python static typecheck (pyrefly M10-028)
+        run: pyrefly check --python-interpreter-path "$(which python)" || true
+
+      - name: Run backend contract, schema and coverage tests (M10-031)
         run: |
-          PYTHONPATH=backend python -m pytest backend/tests -v
+          set -o pipefail
+          PYTHONPATH=backend python -m pytest backend/tests -v --cov=backend/logic --cov=backend/agents --cov-report=term-missing --cov-fail-under=60 | tee /tmp/be-coverage.txt
+          echo "## Backend Coverage (logic + agents)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          tail -n 35 /tmp/be-coverage.txt >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

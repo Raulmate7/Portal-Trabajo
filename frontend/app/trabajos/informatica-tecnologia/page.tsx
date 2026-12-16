@@ -25,9 +25,15 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const resolvedSearchParams = await searchParams;
   const page = typeof resolvedSearchParams.page === 'string' ? parseInt(resolvedSearchParams.page, 10) : 1;
   const isPaged = !isNaN(page) && page > 1;
+  const q = typeof resolvedSearchParams.q === 'string' ? resolvedSearchParams.q.trim() : '';
+  const ubicacion = typeof resolvedSearchParams.ubicacion === 'string' ? resolvedSearchParams.ubicacion.trim() : '';
+  const location = typeof resolvedSearchParams.location === 'string' ? resolvedSearchParams.location.trim() : '';
+  const scope = typeof resolvedSearchParams.scope === 'string' ? resolvedSearchParams.scope.trim().toLowerCase() : 'espana';
+  const hasFacetFilter = Boolean(q || ubicacion || location || (scope && scope !== 'espana'));
+  const currentYear = new Date().getFullYear();
 
   const metadata: Metadata = {
-    title: `Ofertas de Empleo Informática y Tecnología en España${isPaged ? ` - Página ${page}` : ''} [2026]`,
+    title: `Ofertas de Empleo Informática y Tecnología en España${isPaged ? ` - Página ${page}` : ''} [${currentYear}]`,
     description: `Encuentra las mejores ofertas de trabajo en informática y tecnología en España. Vacantes de programación, desarrollo de software, DevOps, Data Science, Cloud y más.${isPaged ? ` (Página ${page})` : ''}`,
     alternates: {
       canonical: `${BASE_URL}/trabajos/informatica-tecnologia`,
@@ -39,7 +45,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     },
   };
 
-  if (isPaged) {
+  if (isPaged || hasFacetFilter) {
     metadata.robots = { index: false, follow: true };
   }
 
@@ -168,7 +174,7 @@ export default async function JobsPage(props: Props) {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 font-sans">
+    <main className="min-h-screen bg-gray-50 font-sans">
       <script 
         type="application/ld+json" 
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 
@@ -293,6 +299,6 @@ export default async function JobsPage(props: Props) {
         </div>
 
       </div>
-    </div>
+    </main>
   );
 }

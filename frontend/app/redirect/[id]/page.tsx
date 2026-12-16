@@ -117,10 +117,12 @@ export default async function RedirectPage({ params, searchParams }: Props) {
 
   return (
     <RedirectClient
+      jobId={job.id}
       url={job.url_source}
       company={job.company}
       title={lang === 'en' ? job.title : (job.title_es || job.title)}
       lang={lang}
+      fast={resolvedSearch.fast === '1'}
     />
   );
 }

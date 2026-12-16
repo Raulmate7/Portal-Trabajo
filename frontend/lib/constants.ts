@@ -1,5 +1,12 @@
 export const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://portalempleoit.com';
 
+export type SupportedDocumentLocale = 'es' | 'en' | 'ca' | 'eu';
+export type UiLocale = 'es' | 'en';
+
+export function toUiLocale(locale: SupportedDocumentLocale): UiLocale {
+  return locale === 'en' ? 'en' : 'es';
+}
+
 export const CITIES = [
   'madrid', 'barcelona', 'valencia', 'sevilla', 'bilbao', 'malaga', 'zaragoza',
   'valladolid', 'alicante', 'vigo', 'coruna', 'pamplona', 'san-sebastian', 'murcia', 'santander', 'palma', 'las-palmas',

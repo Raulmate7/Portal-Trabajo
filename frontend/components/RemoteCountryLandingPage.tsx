@@ -3,6 +3,7 @@ import JobCard from "@/components/JobCard";
 import SubscribeForm from "@/components/SubscribeForm";
 import PushSubscribe from "@/components/PushSubscribe";
 import AdBanner from "@/components/AdBanner";
+import Breadcrumbs from "@/components/Breadcrumbs";
 import Link from "next/link";
 import { Metadata } from "next";
 import { BASE_URL } from "@/lib/constants";
@@ -101,9 +102,10 @@ export async function generateRemoteCountryMetadata(
   const isEnglish = lang === 'en';
   const stats = await getRemoteCountryStats(sqlFilter, sqlParams);
 
+  const currentYear = new Date().getFullYear();
   const title = isEnglish
-    ? { absolute: `Remote IT Jobs in ${countryNameEn}${isPaged ? ` - Page ${page}` : ''} [2026] | IT Job Portal` }
-    : `Trabajo Remoto IT en ${countryName}${isPaged ? ` - Página ${page}` : ''} [2026]`;
+    ? { absolute: `Remote IT Jobs in ${countryNameEn}${isPaged ? ` - Page ${page}` : ''} [${currentYear}] | IT Job Portal` }
+    : `Trabajo Remoto IT en ${countryName}${isPaged ? ` - Página ${page}` : ''} [${currentYear}]`;
 
   const description = isEnglish
     ? `Find active remote jobs for candidates residing in Spain or worldwide working for companies in ${countryNameEn}. Browse ${stats.total} listings.`
@@ -166,13 +168,20 @@ export default async function RemoteCountryLandingPage({
   const nextUrl = hasNextPage ? `/trabajo-remoto-${countryKey}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}` : null;
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {prevUrl && <link rel="prev" href={`${BASE_URL}${prevUrl}`} />}
       {nextUrl && <link rel="next" href={`${BASE_URL}${nextUrl}`} />}
 
       {/* Cabecera Operativa Compacta */}
       <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
         <div className="wrap space-y-5">
+          <Breadcrumbs
+            items={[
+              { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
+              { label: isEnglish ? 'Remote jobs' : 'Trabajo remoto', href: isEnglish ? '/en/trabajo-remoto' : '/trabajo-remoto' },
+              { label: isEnglish ? countryNameEn : countryName },
+            ]}
+          />
           <div className="max-w-3xl space-y-2.5">
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
               {isEnglish ? 'INTERNATIONAL REMOTE WORK' : 'TELETRABAJO INTERNACIONAL'}
@@ -295,6 +304,6 @@ export default async function RemoteCountryLandingPage({
           </aside>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

@@ -11,6 +11,7 @@ import {
   classifyRouteGroup,
   computeDailyVisitorHashAsync,
   getMadridDateKey,
+  isDuplicateEphemeralKey,
   isExcludedMetricsPath,
   isLikelyBotUserAgent,
   isPrefetchRequest,
@@ -45,31 +46,7 @@ async function isDuplicateMetricEvent(
   dedupKey: string,
   ttlSeconds: number
 ): Promise<boolean> {
-  const redisUrl = process.env.REDIS_URL;
-  if (redisUrl) {
-    try {
-      const res = await execLocalRedisCommands(redisUrl, [
-        ['SET', `analytics:dedup:${dedupKey}`, '1', 'EX', String(ttlSeconds), 'NX'],
-      ]);
-      // Redis devuelve "OK" si se creó la clave, null ($-1) si ya existía
-      if (res && res[0] === null) return true;
-      if (res && res[0] === 'OK') return false;
-    } catch {
-      // Caer a respaldo en memoria si Redis falla puntualmente
-    }
-  }
-  const now = Date.now();
-  const expiresAt = recentEventsFallback.get(dedupKey);
-  if (expiresAt && expiresAt > now) {
-    return true;
-  }
-  if (recentEventsFallback.size > 5000) {
-    for (const [k, exp] of recentEventsFallback.entries()) {
-      if (exp <= now) recentEventsFallback.delete(k);
-    }
-  }
-  recentEventsFallback.set(dedupKey, now + ttlSeconds * 1000);
-  return false;
+  return isDuplicateEphemeralKey('analytics:dedup', dedupKey, ttlSeconds, recentEventsFallback);
 }
 
 export async function POST(request: NextRequest) {

@@ -5,18 +5,23 @@ import AdBanner from '@/components/AdBanner';
 import Link from 'next/link';
 import { sendSafeGAEvent } from '@/lib/analytics';
 import { getSafeRedirectUrl } from '@/lib/urlSafety';
+import ReportBrokenLinkButton from '@/components/ReportBrokenLinkButton';
 
 interface Props {
+  jobId?: number | string;
   url: string;
   company: string;
   title: string;
   lang: string;
+  fast?: boolean;
 }
 
-export default function RedirectClient({ url, company, title, lang }: Props) {
-  const [countdown, setCountdown] = useState(2);
+export default function RedirectClient({ jobId, url, company, title, lang, fast = false }: Props) {
+  const initialSeconds = fast ? 1 : 2;
+  const [countdown, setCountdown] = useState(initialSeconds);
   const [redirected, setRedirected] = useState(false);
   const isEnglish = lang === 'en';
+  const safeTargetUrl = getSafeRedirectUrl(url);
 
   const getDestinationHost = (rawUrl: string): string => {
     try {
@@ -33,7 +38,7 @@ export default function RedirectClient({ url, company, title, lang }: Props) {
     sendSafeGAEvent({ event: 'redirect_page_view', company, job_title: title, destination: destinationHost });
   }, [company, title, destinationHost]);
 
-  // Temporizador de seguridad de 2 segundos (Vector 22: Transparencia y prevención de phishing ciego)
+  // Temporizador de seguridad de 1-2 segundos (Vector 22: Transparencia y prevención de phishing ciego)
   useEffect(() => {
     if (countdown > 0) {
       const timer = setTimeout(() => {
@@ -43,14 +48,14 @@ export default function RedirectClient({ url, company, title, lang }: Props) {
     } else if (countdown === 0 && !redirected) {
       setRedirected(true);
       sendSafeGAEvent({ event: 'redirect_auto', company, job_title: title, destination: destinationHost });
-      window.location.replace(getSafeRedirectUrl(url));
+      window.location.replace(safeTargetUrl);
     }
-  }, [countdown, redirected, url, company, title, destinationHost]);
+  }, [countdown, redirected, safeTargetUrl, company, title, destinationHost]);
 
   const handleManualRedirect = () => {
     sendSafeGAEvent({ event: 'redirect_manual', company, job_title: title, destination: destinationHost });
     setRedirected(true);
-    window.location.replace(getSafeRedirectUrl(url));
+    window.location.replace(safeTargetUrl);
   };
 
   return (
@@ -77,7 +82,7 @@ export default function RedirectClient({ url, company, title, lang }: Props) {
                 stroke="var(--accent-primary)"
                 strokeWidth="5"
                 strokeLinecap="round"
-                strokeDasharray={`${((2 - countdown) / 2) * 163.4} 163.4`}
+                strokeDasharray={`${((initialSeconds - countdown) / initialSeconds) * 163.4} 163.4`}
                 className="transition-all duration-1000 ease-linear"
               />
             </svg>
@@ -114,11 +119,29 @@ export default function RedirectClient({ url, company, title, lang }: Props) {
           {isEnglish ? `Go to ${destinationHost || 'job'} now →` : `Ir a ${destinationHost || 'la oferta'} ahora →`}
         </button>
 
+        <noscript>
+          <div className="mb-4 p-3 rounded-[var(--r-md)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+            <a
+              href={safeTargetUrl}
+              rel="noopener noreferrer nofollow"
+              className="text-[14px] font-medium text-[var(--accent-primary)] underline"
+            >
+              {isEnglish ? 'JavaScript is disabled: open external job posting →' : 'JavaScript desactivado: abrir oferta original →'}
+            </a>
+          </div>
+        </noscript>
+
         <p className="text-[var(--text-muted)] text-[13px] m-0">
           {isEnglish
             ? 'You will leave our site and go to the company\'s official external job posting.'
             : 'Accederás al portal de empleo externo oficial de la empresa anunciante.'}
         </p>
+
+        {jobId && (
+          <div className="mt-4 pt-3 border-t border-[var(--border-subtle)]">
+            <ReportBrokenLinkButton jobId={jobId} lang={lang} />
+          </div>
+        )}
       </div>
 
       {/* Anuncio inline centrado — impresión monetizada durante la espera */}

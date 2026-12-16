@@ -21,6 +21,7 @@ const VALID_GROUPS = new Set([
   'all',
   'home',
   'job',
+  'companies',
   'pseo_jobs',
   'editorial',
   'salaries',
@@ -59,17 +60,20 @@ export async function GET(req: NextRequest) {
 
     const client = await pool.connect();
     try {
-      // Exportaciones CSV seguras respetando rango y sección activos (ADM-010 / ADM-031)
+      // Exportaciones CSV seguras respetando rango y sección activos (ADM-010 / ADM-031 / M10-012)
       if (exportType === 'csv_ledger') {
         const ledgerRes = await client.query(
           `SELECT id, occurred_at, provider, product_line, status, currency,
-                  amount_gross_cents, fee_cents, amount_net_cents, provider_event_id
+                  amount_gross_cents, fee_cents, amount_net_cents, provider_event_id,
+                  JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.note')) AS note
            FROM payments_ledger
            WHERE occurred_at >= ${dateStartSql}
            ORDER BY occurred_at DESC
            LIMIT 2000`,
           dateStartParams
         );
+        const rows = ledgerRes.rows || [];
+        const isTruncated = rows.length >= 2000;
         const header = [
           'id',
           'fecha',
@@ -81,8 +85,9 @@ export async function GET(req: NextRequest) {
           'comision_eur',
           'neto_eur',
           'referencia_evento',
+          'nota',
         ].join(',');
-        const lines = (ledgerRes.rows || []).map((r: any) =>
+        const lines = rows.map((r: any) =>
           [
             escapeCsvCell(r.id),
             escapeCsvCell(r.occurred_at ? new Date(r.occurred_at).toISOString() : ''),
@@ -94,6 +99,7 @@ export async function GET(req: NextRequest) {
             escapeCsvCell((Number(r.fee_cents || 0) / 100).toFixed(2)),
             escapeCsvCell((Number(r.amount_net_cents || 0) / 100).toFixed(2)),
             escapeCsvCell(r.provider_event_id),
+            escapeCsvCell(r.note ? String(r.note).slice(0, 300) : ''),
           ].join(',')
         );
         return new NextResponse([header, ...lines].join('\n'), {
@@ -102,6 +108,7 @@ export async function GET(req: NextRequest) {
             'Content-Type': 'text/csv; charset=utf-8',
             'Content-Disposition': `attachment; filename="portalempleoit_pagos_${rangeKey}.csv"`,
             'Cache-Control': 'no-store',
+            ...(isTruncated ? { 'X-Export-Truncated': 'true' } : {}),
           },
         });
       }

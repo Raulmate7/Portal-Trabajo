@@ -1,6 +1,8 @@
 'use server';
 
 import pool from '@/lib/db';
+import { cacheGetJson, cacheInvalidateTag, cacheSetJson } from '@/lib/redis';
+import { isValidJobId } from '@/lib/sqlUtils';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import crypto from 'crypto';
@@ -35,6 +37,34 @@ import { z } from 'zod';
 
 // --- Rate Limiter Unificado (Redis local/Upstash + fallback LRU, SEC-027) ---
 const actionLimitersByWindow = new Map<number, RateLimiter>();
+
+async function syncSubscriberSkills(
+  client: { query: (sql: string, params?: unknown[]) => Promise<unknown> },
+  email: string,
+  keywordsList: string[]
+): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) return;
+  const normalized = Array.from(
+    new Set(
+      keywordsList
+        .map((k) => String(k || '').trim().toLowerCase().slice(0, 100))
+        .filter((k) => k && k !== 'todas' && k !== 'reporte_mercado_2026')
+    )
+  ).slice(0, 25);
+
+  try {
+    await client.query('DELETE FROM subscriber_skills WHERE subscriber_email = $1', [cleanEmail]);
+    for (const skill of normalized) {
+      await client.query(
+        'INSERT IGNORE INTO subscriber_skills (subscriber_email, skill) VALUES ($1, $2)',
+        [cleanEmail, skill]
+      );
+    }
+  } catch {
+    // Fallback tolerante si el entorno de test/BD no tiene subscriber_skills creada
+  }
+}
 
 async function getActionClientIp(): Promise<string> {
   try {
@@ -305,6 +335,9 @@ export async function subscribeUser(formData: FormData) {
        VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8, NOW(), $9, $10, $11)`,
       [email, techKeywords, locationPref, frequency, referredBy, initialActive, initialStatus, jsonVal, consentIpHash, consentPolicyVersion, marketingAccepted]
     );
+
+    const parsedKeywords = techKeywords.split(',').map((s: string) => s.trim()).filter(Boolean);
+    await syncSubscriberSkills(client, email, parsedKeywords);
 
     if (initialActive && referredBy) {
       await syncReferrerRewards(client, referredBy, email);
@@ -813,8 +846,7 @@ export async function reactToJob(jobId: string, reactionType: 'like' | 'dislike'
   }
 
   // Validar formato del ID (UUID o numérico)
-  const isValidId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobId) || /^\d+$/.test(jobId);
-  if (!isValidId) {
+  if (!isValidJobId(jobId)) {
     return { success: false, error: 'Identificador de oferta inválido.' };
   }
 
@@ -885,11 +917,17 @@ export async function reactToJob(jobId: string, reactionType: 'like' | 'dislike'
       [jobId]
     );
     const row = counts.rows?.[0];
+    const likes = parseInt(row?.likes || '0', 10);
+    const dislikes = parseInt(row?.dislikes || '0', 10);
+    try {
+      await cacheInvalidateTag(`job-reactions:${jobId}`);
+      await cacheSetJson(`job:reactions:${jobId}`, { likes, dislikes }, 120, [`job-reactions:${jobId}`]);
+    } catch {}
     return {
       success: true,
       userReaction: nextUserReaction,
-      likes: parseInt(row?.likes || '0', 10),
-      dislikes: parseInt(row?.dislikes || '0', 10),
+      likes,
+      dislikes,
     };
   } catch (error: any) {
     console.error("Error guardando reacción:", error);
@@ -900,9 +938,17 @@ export async function reactToJob(jobId: string, reactionType: 'like' | 'dislike'
 }
 
 export async function getJobReactions(jobId: string) {
-  if (!jobId) {
+  if (!isValidJobId(jobId)) {
     return { likes: 0, dislikes: 0 };
   }
+  const cacheKey = `job:reactions:${jobId}`;
+  try {
+    const cached = await cacheGetJson<{ likes: number; dislikes: number }>(cacheKey);
+    if (cached && typeof cached.likes === 'number' && typeof cached.dislikes === 'number') {
+      return cached;
+    }
+  } catch {}
+
   const client = await pool.connect();
   try {
     const res = await client.query(
@@ -913,10 +959,14 @@ export async function getJobReactions(jobId: string) {
       [jobId]
     );
     const row = res.rows[0];
-    return {
+    const payload = {
       likes: parseInt(row?.likes || '0', 10),
       dislikes: parseInt(row?.dislikes || '0', 10)
     };
+    try {
+      await cacheSetJson(cacheKey, payload, 120, [`job-reactions:${jobId}`]);
+    } catch {}
+    return payload;
   } catch (error) {
     console.error("Error obteniendo reacciones:", error);
     return { likes: 0, dislikes: 0 };
@@ -1199,10 +1249,11 @@ export async function generateRecruiterLoginLink(email: string, turnstileToken?:
 
   const client = await pool.connect();
   try {
-    // B2B-012: Emitir magic link a reclutadores con solicitudes pendientes/aprobadas, ofertas vinculadas o afiliados B2B
+    // B2B-012 + M03-020: Emitir magic link a reclutadores con solicitudes patrocinadas, ofertas propias (incl. gratuitas) o afiliados
     const checkSponsored = await client.query(
       `SELECT (
          (SELECT COUNT(*) FROM sponsored_jobs WHERE LOWER(company_email) = $1 AND status IN ('aprobado', 'pendiente')) +
+         (SELECT COUNT(*) FROM jobs WHERE LOWER(COALESCE(company_email, '')) = $1) +
          (SELECT COUNT(*) FROM recruiter_affiliates WHERE LOWER(recruiter_email) = $1)
        ) AS count`,
       [cleanEmail]
@@ -1282,30 +1333,30 @@ export async function getRecruiterJobs(email?: string, token?: string) {
       );
     }
 
-    // SEC-2026-030: Exigir status = 'aprobado' y vincular preferentemente por job_id exacto
+    // SEC-2026-030 + M03-020: Vincular ofertas patrocinadas aprobadas Y vacantes gratuitas propias por company_email
     let jobsList: any[] = [];
     try {
       const jobsQuery = `
-        SELECT DISTINCT j.id, j.title, j.title_es, j.company, j.location, j.plan, j.is_featured, j.featured_expires_at, j.created_at, j.is_active, j.archived_reason,
+        SELECT DISTINCT j.id, j.title, j.title_es, j.company, j.location, j.plan, j.is_featured, j.featured_expires_at, j.created_at, j.is_active, j.archived_reason, j.moderation_status,
           COALESCE(j.impressions_count, 0) AS impressions_count,
           COALESCE(j.clicks_count, 0) AS clicks_count
         FROM jobs j
-        INNER JOIN sponsored_jobs s
+        LEFT JOIN sponsored_jobs s
           ON ((s.job_id IS NOT NULL AND j.id = s.job_id) OR (s.job_id IS NULL AND j.url_source = s.job_url))
-        WHERE s.company_email = $1
-          AND s.status = 'aprobado'
+        WHERE LOWER(COALESCE(j.company_email, '')) = $1
+           OR (LOWER(s.company_email) = $1 AND s.status = 'aprobado')
         ORDER BY j.created_at DESC
       `;
       const jRes = await client.query(jobsQuery, [authedEmail]);
       jobsList = jRes.rows || [];
     } catch {
       const fallbackQuery = `
-        SELECT DISTINCT j.id, j.title, j.company, j.location, j.plan, j.is_featured, j.created_at, j.is_active,
+        SELECT DISTINCT j.id, j.title, j.company, j.location, j.plan, j.is_featured, j.created_at, j.is_active, 'auto_scraper' AS moderation_status,
           0 AS impressions_count, 0 AS clicks_count
         FROM jobs j
-        INNER JOIN sponsored_jobs s ON j.url_source = s.job_url
-        WHERE s.company_email = $1
-          AND s.status = 'aprobado'
+        LEFT JOIN sponsored_jobs s ON j.url_source = s.job_url
+        WHERE LOWER(COALESCE(j.company_email, '')) = $1
+           OR (LOWER(s.company_email) = $1 AND s.status = 'aprobado')
         ORDER BY j.created_at DESC
       `;
       const jRes = await client.query(fallbackQuery, [authedEmail]);
@@ -1799,6 +1850,8 @@ export async function updateSubscriberPreferences(
         [cleanTech, cleanLocation, cleanFreq, email.trim().toLowerCase()]
       );
     }
+    const updatedSkillList = cleanTech.split(',').map((s: string) => s.trim()).filter(Boolean);
+    await syncSubscriberSkills(client, cleanEmail, updatedSkillList);
     return { success: true, sessionToken: nextSessionToken };
   } catch (error: any) {
     console.error('Error actualizando preferencias de suscriptor:', error);

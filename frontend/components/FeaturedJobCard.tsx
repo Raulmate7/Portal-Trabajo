@@ -5,26 +5,7 @@ import { extractJobTechs } from '@/lib/techExtract';
 import CompanyLogo from './CompanyLogo';
 import SaveJobButton from './SaveJobButton';
 import CompareJobButton from './CompareJobButton';
-
-interface FeaturedJob {
-  id: string | number;
-  title: string;
-  title_es?: string | null;
-  company: string;
-  location: string;
-  url_source?: string;
-  description_snippet?: string | null;
-  description_snippet_es?: string | null;
-  work_mode?: string | null;
-  skills_json?: string | string[] | null;
-  seniority_level?: string | null;
-  category?: string | null;
-  salary?: string | null;
-  salary_min?: number | null;
-  salary_max?: number | null;
-  salary_currency?: string | null;
-  created_at: string;
-}
+import type { JobSummary } from '@/types/job';
 
 const MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -38,7 +19,7 @@ function formatUtcShortDate(rawDate: string | undefined, isEnglish: boolean): st
   return `${day} ${month}`;
 }
 
-export default function FeaturedJobCard({ job, lang }: { job: FeaturedJob; lang?: string }) {
+export default function FeaturedJobCard({ job, lang }: { job: JobSummary; lang?: string }) {
   const isEnglish = lang === 'en';
 
   const jobSlug = getJobSlug(job);

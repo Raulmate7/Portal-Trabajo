@@ -333,6 +333,7 @@ export default async function NewsDetailPage({ params }: Props) {
                 slug={resolvedParams.slug}
                 readingTimeMinutes={Math.max(1, Math.ceil(post.content.split(/\s+/).length / 220))}
                 emitSchema={!isOrgAuthor}
+                hideAiNotice={true}
               />
             </article>
           </div>

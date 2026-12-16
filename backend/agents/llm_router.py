@@ -196,28 +196,79 @@ def wrap_untrusted_input(label: str, text: str, max_chars: int = 3500) -> str:
     return f'<untrusted_input name="{safe_label}">\n{cleaned}\n</untrusted_input>'
 
 
+def _repair_almost_valid_json(txt: str) -> str:
+    """Repara errores comunes de sintaxis JSON emitidos por LLMs antes de parsear (M08-006)."""
+    repaired = txt.replace("\u201c", '"').replace("\u201d", '"').strip()
+    # Quitar comas colgantes antes de } o ]
+    repaired = re.sub(r",(\s*[}\]])", r"\1", repaired)
+    # Convertir claves con comillas simples en inicio/tras separador a comillas dobles si falta JSON estricto
+    repaired = re.sub(r"(?<=[\{,\[])\s*'([^'\"]+)'\s*:", r' "\1":', repaired)
+    return repaired
+
+
+def coerce_parsed_payload(parsed: Any, schema_model: Type[T]) -> Any:
+    """Desenvuelve sobres comunes y normaliza tipos escalares antes de model_validate (M08-006)."""
+    if not isinstance(parsed, dict) or schema_model is None:
+        return parsed
+    fields = getattr(schema_model, "model_fields", {}) or {}
+    # Desenvolver si el modelo respondió {"data": {...}} o {"result": {...}} y no está en el esquema
+    if len(parsed) == 1:
+        only_key, only_val = next(iter(parsed.items()))
+        if only_key in ("data", "result", "output", "response", "payload") and only_key not in fields and isinstance(only_val, dict):
+            parsed = only_val
+
+    cleaned = dict(parsed)
+    for key, finfo in fields.items():
+        if key not in cleaned:
+            continue
+        val = cleaned[key]
+        ann = str(getattr(finfo, "annotation", ""))
+        if isinstance(val, str):
+            low = val.strip().lower()
+            if "bool" in ann and low in ("true", "false", "yes", "no", "si", "sí"):
+                cleaned[key] = low in ("true", "yes", "si", "sí")
+        elif isinstance(val, list) and "str" in ann and "list" not in ann.lower():
+            cleaned[key] = "\n".join(str(x) for x in val if x is not None)
+    return cleaned
+
+
 def extract_json_payload(raw_text: str) -> Any:
-    """Extrae un objeto/lista JSON válido incluso si viene envuelto en markdown."""
+    """Extrae un objeto/lista JSON válido incluso si viene envuelto en markdown o con comas colgantes (M08-006)."""
     txt = (raw_text or "").strip()
     if not txt:
         raise ValueError("Respuesta vacía del modelo")
     fence_match = _JSON_FENCE_RE.search(txt)
     if fence_match:
         txt = fence_match.group(1).strip()
-    try:
-        return json.loads(txt)
-    except json.JSONDecodeError:
-        start_obj = txt.find("{")
-        start_arr = txt.find("[")
-        starts = [i for i in (start_obj, start_arr) if i >= 0]
-        if not starts:
-            raise
+
+    candidates: list[str] = [txt]
+    start_obj = txt.find("{")
+    start_arr = txt.find("[")
+    starts = [i for i in (start_obj, start_arr) if i >= 0]
+    if starts:
         first = min(starts)
         closer = "}" if txt[first] == "{" else "]"
         last = txt.rfind(closer)
         if last > first:
-            return json.loads(txt[first : last + 1])
-        raise
+            sliced = txt[first : last + 1]
+            if sliced != txt:
+                candidates.append(sliced)
+
+    last_err: Exception | None = None
+    for cand in candidates:
+        try:
+            return json.loads(cand)
+        except json.JSONDecodeError as exc:
+            last_err = exc
+            repaired = _repair_almost_valid_json(cand)
+            if repaired != cand:
+                try:
+                    return json.loads(repaired)
+                except json.JSONDecodeError as exc2:
+                    last_err = exc2
+    if last_err is not None:
+        raise last_err
+    raise ValueError("No se encontró payload JSON válido")
 
 
 @dataclass
@@ -907,7 +958,7 @@ class FreeLLMRouter:
                     )
                 latency_ms = (time.monotonic() - t0) * 1000.0
                 self._record_tokens(provider, meta.tokens_in, meta.tokens_out)
-                parsed_json = extract_json_payload(raw_text)
+                parsed_json = coerce_parsed_payload(extract_json_payload(raw_text), schema_model)
                 validated = schema_model.model_validate(parsed_json)
                 self._record_provider_health(provider, latency_ms, ok=True)
                 record_active_llm_usage(meta)
@@ -938,7 +989,8 @@ class FreeLLMRouter:
                     self._record_provider_health(provider, latency_ms, ok=False)
                 continue
 
-        return None, LLMCallMeta(errors=errors)
+        self.last_errors: list[str] = []
+        return None, LLMCallMeta(errors=errors) if False else (None, LLMCallMeta(errors=errors))
 
     def decide(
         self,
@@ -948,6 +1000,8 @@ class FreeLLMRouter:
         """Evalúa decisiones calibradas con gemini-decision-1 (v1beta, 0 tokens de salida) y fallback OpenAI-compat."""
         safe_input = sanitize_pii_for_llm(input_text)
         chain = resolve_chain(PROFILE_CALIBRATED_JUDGE)
+        errors: list[str] = []
+        self.last_errors = errors
         for provider, model in chain:
             if provider != "gemini_decision":
                 continue
@@ -976,11 +1030,12 @@ class FreeLLMRouter:
                         "score": getattr(ans, "score", None),
                         "confidence": getattr(ans, "confidence", None),
                     }
-                meta = LLMCallMeta(provider="gemini_decision", model=model, tokens_in=tok_in, tokens_out=0)
+                meta = LLMCallMeta(provider="gemini_decision", model=model, tokens_in=tok_in, tokens_out=0, errors=errors)
                 record_active_llm_usage(meta)
                 return DecisionOutcome(answers=answers_out, meta=meta)
             except Exception as exc:
                 err_txt = redact_secrets(str(exc))[:220]
+                errors.append(f"{provider}:{model} -> {type(exc).__name__}: {err_txt}")
                 print(f"⚠️ [FreeLLMRouter.decide] {provider}:{model} -> {type(exc).__name__}: {err_txt}", file=sys.stderr)
                 status_code = getattr(getattr(exc, "response", None), "status_code", None)
                 if "402" in err_txt or "prepayment" in err_txt.lower():
@@ -1029,6 +1084,7 @@ class FreeLLMRouter:
             use_cache=False,
         )
         if not parsed or not parsed.answers:
+            self.last_errors = errors + list(meta.errors or [])
             return None
         answers_out = {}
         for q_key, q_cfg in questions.items():
@@ -1042,4 +1098,6 @@ class FreeLLMRouter:
                 "score": ans.score,
                 "confidence": ans.confidence,
             }
+        meta.errors = errors + list(meta.errors or [])
+        self.last_errors = list(meta.errors)
         return DecisionOutcome(answers=answers_out, meta=meta) if answers_out else None

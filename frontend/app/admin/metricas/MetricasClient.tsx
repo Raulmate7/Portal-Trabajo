@@ -69,13 +69,16 @@ interface MetricasPayload {
 
 const ROUTE_GROUP_OPTIONS = [
   { key: 'all', label: 'Todas las secciones' },
+  { key: 'home', label: 'Portada (home)' },
   { key: 'job', label: 'Ofertas' },
+  { key: 'companies', label: 'Empresas' },
   { key: 'pseo_jobs', label: 'pSEO Empleo' },
   { key: 'editorial', label: 'Blog y Noticias' },
   { key: 'salaries', label: 'Salarios' },
   { key: 'glossary', label: 'Glosario' },
-  { key: 'resources', label: 'Recursos' },
+  { key: 'resources', label: 'Recursos y Herramientas' },
   { key: 'monetization', label: 'Monetización' },
+  { key: 'other', label: 'Otras' },
 ];
 
 const RANGE_OPTIONS: Array<{ key: RangeKey; label: string }> = [
@@ -130,6 +133,47 @@ export default function MetricasClient() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const downloadCsv = async (exportType: 'csv_pages' | 'csv_ledger') => {
+    setToast('');
+    const url =
+      exportType === 'csv_pages'
+        ? `/api/admin/metricas?range=${encodeURIComponent(range)}&routeGroup=${encodeURIComponent(routeGroup)}&export=csv_pages`
+        : `/api/admin/metricas?range=${encodeURIComponent(range)}&export=csv_ledger`;
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (res.status === 401) {
+        setToast('Sesión expirada. Redirigiendo a /admin...');
+        window.location.href = '/admin';
+        return;
+      }
+      if (res.status === 429) {
+        setToast('Demasiadas descargas seguidas. Espera unos segundos e inténtalo de nuevo.');
+        return;
+      }
+      if (!res.ok) {
+        setToast(`No se pudo exportar el CSV (HTTP ${res.status}).`);
+        return;
+      }
+      const blob = await res.blob();
+      const dlUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = dlUrl;
+      a.download =
+        exportType === 'csv_pages'
+          ? `portalempleoit_paginas_${range}_${routeGroup}.csv`
+          : `portalempleoit_pagos_${range}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(dlUrl);
+      if (res.headers.get('x-export-truncated') === 'true') {
+        setToast('Aviso: La exportación se ha limitado a los primeros 2.000 registros del rango.');
+      }
+    } catch {
+      setToast('Error de red al descargar el CSV.');
+    }
+  };
 
   const handleManualLedgerSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -431,12 +475,13 @@ export default function MetricasClient() {
                     ))}
                   </select>
                 </div>
-                <a
-                  href={`/api/admin/metricas?range=${encodeURIComponent(range)}&routeGroup=${encodeURIComponent(routeGroup)}&export=csv_pages`}
-                  className="btn-secondary min-h-[44px] px-3.5 inline-flex items-center text-[13px]"
+                <button
+                  type="button"
+                  onClick={() => void downloadCsv('csv_pages')}
+                  className="btn-secondary min-h-[44px] px-3.5 inline-flex items-center text-[13px] cursor-pointer"
                 >
                   ⬇ Exportar CSV
-                </a>
+                </button>
               </div>
 
               <div className="overflow-x-auto">
@@ -635,12 +680,13 @@ export default function MetricasClient() {
               <div className="ledger-card p-5 space-y-4 lg:col-span-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-base font-medium">Libro Contable (`payments_ledger`)</h2>
-                  <a
-                    href={`/api/admin/metricas?range=${encodeURIComponent(range)}&export=csv_ledger`}
-                    className="btn-secondary min-h-[44px] px-3.5 inline-flex items-center text-[13px]"
+                  <button
+                    type="button"
+                    onClick={() => void downloadCsv('csv_ledger')}
+                    className="btn-secondary min-h-[44px] px-3.5 inline-flex items-center text-[13px] cursor-pointer"
                   >
                     ⬇ Exportar CSV Fiscal
-                  </a>
+                  </button>
                 </div>
 
                 {Boolean(data?.ledgerByProduct.length) && (

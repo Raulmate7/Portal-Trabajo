@@ -24,9 +24,9 @@ from agents.llm_router import (
     FreeLLMRouter,
     wrap_untrusted_input,
 )
+from agents.quality_gate import CONTENT_MIN_WORDS
 from logic.ssrf import is_safe_public_url, safe_http_get
 from logic.slug import slugify
-from logic.ssrf import is_safe_public_url
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -43,7 +43,7 @@ class ArticleDraftPayload(BaseModel):
     title: str = Field(min_length=12, max_length=220)
     slug_hint: str = Field(min_length=4, max_length=120)
     excerpt: str = Field(min_length=40, max_length=350)
-    content_md: str = Field(min_length=1200)
+    content_md: str = Field(min_length=1800)
 
 
 def _fetch_rss_headlines(max_items: int = 6) -> list[dict[str, str]]:
@@ -52,8 +52,6 @@ def _fetch_rss_headlines(max_items: int = 6) -> list[dict[str, str]]:
         if len(items) >= max_items:
             break
         if not is_safe_public_url(url, resolve_dns=True):
-            continue
-        if not is_safe_public_url(url, resolve_dns=False):
             continue
         try:
             resp = safe_http_get(url, timeout=(3, 5), max_bytes=1024 * 1024, max_redirects=3)
@@ -236,7 +234,7 @@ class SeoWriterAgent(BaseAgentRunner):
             content_kind = str(context.config.get("force_kind") or _choose_content_kind(now_madrid, has_monthly_trends=has_monthly_trends))
             if content_kind not in ("news_post", "evergreen_guide", "trends_report", "refresh_rewrite"):
                 content_kind = "news_post"
-            min_words = 1200 if content_kind in ("evergreen_guide", "trends_report") else 650
+            min_words = max(CONTENT_MIN_WORDS.get(content_kind, 750), 900 if content_kind in ("evergreen_guide", "trends_report") else 450)
             anti_cannibal_hint = (
                 f"Títulos ya publicados (PROHIBIDO repetir enfoque o titular similar): {json.dumps(recent_titles, ensure_ascii=False)}.\n"
                 if recent_titles

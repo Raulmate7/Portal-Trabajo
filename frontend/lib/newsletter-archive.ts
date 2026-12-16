@@ -1,3 +1,5 @@
+import pool from '@/lib/db';
+
 export interface NewsletterEdition {
   slug: string;
   title: string;
@@ -71,6 +73,60 @@ export const NEWSLETTER_EDITIONS: NewsletterEdition[] = [
     }
   }
 ];
+
+function safeParseJsonArray(val: unknown): string[] {
+  if (Array.isArray(val)) return val.map(String).filter(Boolean);
+  if (typeof val === 'string' && val.trim()) {
+    try {
+      const parsed = JSON.parse(val);
+      return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+/**
+ * M06-049: Fusiona ediciones dinámicas desde MySQL (`newsletter_editions`) con el catálogo histórico.
+ */
+export async function getNewsletterEditions(): Promise<NewsletterEdition[]> {
+  try {
+    const res = await pool.query(
+      `SELECT slug, title, summary, editorial_md, highlights_json, featured_techs_json, top_jobs_count, salary_trends, sponsored_note, published_at
+       FROM newsletter_editions
+       ORDER BY published_at DESC
+       LIMIT 50`
+    );
+    const dbEditions: NewsletterEdition[] = (res.rows || []).map((r: any) => {
+      const editorialText = String(r.editorial_md || r.summary || '');
+      const pubDate = r.published_at ? new Date(r.published_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
+      return {
+        slug: String(r.slug),
+        title: String(r.title),
+        date: pubDate,
+        summary: String(r.summary || ''),
+        highlights: safeParseJsonArray(r.highlights_json),
+        featuredTechs: safeParseJsonArray(r.featured_techs_json),
+        readTimeMinutes: Math.max(2, Math.ceil(editorialText.split(/\s+/).length / 180)),
+        content: {
+          editorial: editorialText,
+          topJobsCount: Number(r.top_jobs_count || 0),
+          salaryTrends: String(r.salary_trends || ''),
+          ...(r.sponsored_note ? { sponsoredNote: String(r.sponsored_note) } : {}),
+        },
+      };
+    });
+    const bySlug = new Map<string, NewsletterEdition>();
+    for (const item of dbEditions) bySlug.set(item.slug, item);
+    for (const fallback of NEWSLETTER_EDITIONS) {
+      if (!bySlug.has(fallback.slug)) bySlug.set(fallback.slug, fallback);
+    }
+    return Array.from(bySlug.values()).sort((a, b) => b.date.localeCompare(a.date));
+  } catch {
+    return NEWSLETTER_EDITIONS;
+  }
+}
 
 export function getNewsletterEdition(slug: string): NewsletterEdition | undefined {
   return NEWSLETTER_EDITIONS.find(e => e.slug === slug);

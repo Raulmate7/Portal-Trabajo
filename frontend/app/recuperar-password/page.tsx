@@ -27,6 +27,14 @@ function RecuperarPasswordContent() {
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [resetCompleted, setResetCompleted] = useState(false);
+  const [requestSent, setRequestSent] = useState(false);
+
+  useEffect(() => {
+    if (isEnglish) {
+      document.title = 'Reset password | Portal Trabajo IT';
+    }
+  }, [isEnglish]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -60,6 +68,7 @@ function RecuperarPasswordContent() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        setRequestSent(true);
         setStatusMsg(data.message);
       } else {
         setErrorMsg(data.error || 'No se pudo procesar la solicitud.');
@@ -104,6 +113,7 @@ function RecuperarPasswordContent() {
         try {
           sessionStorage.removeItem(RESET_TOKEN_SESSION_KEY);
         } catch {}
+        setResetCompleted(true);
         setStatusMsg(data.message);
       } else {
         setErrorMsg(data.error || 'El enlace ha caducado o no es válido.');
@@ -143,6 +153,14 @@ function RecuperarPasswordContent() {
         </div>
 
         {token ? (
+          resetCompleted ? (
+            <div className="p-4 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[14px] font-medium text-[var(--status-emerald)] space-y-3">
+              <p className="m-0">{statusMsg || (isEnglish ? 'Your password has been updated.' : 'Tu contraseña ha sido actualizada.')}</p>
+              <Link href={loginHref} className="btn-primary w-full min-h-[44px] inline-flex items-center justify-center text-[14px]">
+                {isEnglish ? 'Sign in with my new password →' : 'Iniciar sesión con mi nueva contraseña →'}
+              </Link>
+            </div>
+          ) : (
           <form onSubmit={handleConfirmReset} className="space-y-4">
             <div>
               <label htmlFor="reset-new-password" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
@@ -218,12 +236,22 @@ function RecuperarPasswordContent() {
             <button
               type="submit"
               disabled={loading}
+              aria-busy={loading}
               className="btn-primary w-full min-h-[48px] px-6 text-[14px] disabled:opacity-60 cursor-pointer"
             >
-              {loading ? 'Guardando...' : 'Actualizar contraseña'}
+              {loading ? (isEnglish ? 'Saving...' : 'Guardando...') : (isEnglish ? 'Update password' : 'Actualizar contraseña')}
             </button>
           </form>
+          )
         ) : (
+          requestSent ? (
+            <div className="p-4 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[14px] font-medium text-[var(--status-emerald)] space-y-3">
+              <p className="m-0">{statusMsg || (isEnglish ? 'Check your inbox for the reset link.' : 'Revisa tu bandeja de entrada para restablecer la contraseña.')}</p>
+              <Link href={loginHref} className="btn-primary w-full min-h-[44px] inline-flex items-center justify-center text-[14px]">
+                {isEnglish ? 'Go to Sign in →' : 'Ir a Iniciar sesión →'}
+              </Link>
+            </div>
+          ) : (
           <form onSubmit={handleRequestReset} className="space-y-4">
             <div>
               <label htmlFor="reset-email" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
@@ -261,11 +289,13 @@ function RecuperarPasswordContent() {
             <button
               type="submit"
               disabled={loading}
+              aria-busy={loading}
               className="btn-primary w-full min-h-[48px] px-6 text-[14px] disabled:opacity-60 cursor-pointer"
             >
-              {loading ? 'Enviando...' : 'Enviar enlace de recuperación'}
+              {loading ? (isEnglish ? 'Sending...' : 'Enviando...') : (isEnglish ? 'Send recovery link' : 'Enviar enlace de recuperación')}
             </button>
           </form>
+          )
         )}
 
         <p className="text-center text-[13px] text-[var(--text-muted)]">

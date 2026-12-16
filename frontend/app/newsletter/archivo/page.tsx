@@ -1,11 +1,11 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
-import { NEWSLETTER_EDITIONS } from '@/lib/newsletter-archive';
+import { getNewsletterEditions, NEWSLETTER_EDITIONS } from '@/lib/newsletter-archive';
 import AdBanner from '@/components/AdBanner';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 
-export const revalidate = 86400; // 24h
+export const revalidate = 3600; // 1h
 
 export const metadata: Metadata = {
   title: 'Archivo de Newsletters de Empleo IT | Boletines Semanales',
@@ -20,7 +20,8 @@ export const metadata: Metadata = {
   }
 };
 
-export default function NewsletterArchivePage() {
+export default async function NewsletterArchivePage() {
+  const editions = await getNewsletterEditions().catch(() => NEWSLETTER_EDITIONS);
   const collectionJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'CollectionPage',
@@ -29,8 +30,8 @@ export default function NewsletterArchivePage() {
     url: `${BASE_URL}/newsletter/archivo`,
     mainEntity: {
       '@type': 'ItemList',
-      numberOfItems: NEWSLETTER_EDITIONS.length,
-      itemListElement: NEWSLETTER_EDITIONS.map((e, idx) => ({
+      numberOfItems: editions.length,
+      itemListElement: editions.map((e, idx) => ({
         '@type': 'ListItem',
         position: idx + 1,
         url: `${BASE_URL}/newsletter/archivo/${e.slug}`,
@@ -72,7 +73,7 @@ export default function NewsletterArchivePage() {
         <AdBanner variant="inline" />
 
         <div className="space-y-4">
-          {NEWSLETTER_EDITIONS.map((item) => (
+          {editions.map((item) => (
             <article 
               key={item.slug} 
               className="ledger-card ledger-card-interactive p-6 flex flex-col md:flex-row md:items-center justify-between gap-6"

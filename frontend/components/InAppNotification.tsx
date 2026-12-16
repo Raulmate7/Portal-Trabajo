@@ -78,12 +78,17 @@ export default function InAppNotification() {
   return (
     <div
       data-band="inverse"
-      className="fixed left-4 sm:left-6 z-[85] max-w-sm w-[calc(100%-32px)] bg-[var(--p-inv-bg)] border border-white/15 border-l-[3px] border-l-[var(--status-emerald)] text-[var(--p-inv-ink)] rounded-[var(--r-lg)] p-4 shadow-[var(--shadow-overlay)]"
-      style={{ bottom: 'calc(1.5rem + var(--safe-bottom, 0px) + var(--bottom-sticky-offset, 0px))' }}
+      className="fixed z-[85] max-w-sm w-[calc(100%-32px)] bg-[var(--p-inv-bg)] border border-[var(--p-inv-border)] border-l-[3px] border-l-[var(--p-inv-emerald)] text-[var(--p-inv-ink)] rounded-[var(--r-lg)] p-4 shadow-[var(--shadow-overlay)]"
+      style={{
+        left: 'max(1rem, var(--safe-left, 0px))',
+        bottom: 'calc(1.5rem + var(--safe-bottom, 0px) + var(--bottom-sticky-offset, 0px))',
+      }}
       role="status"
+      aria-atomic="true"
+      aria-label="Notificación de nuevas vacantes"
     >
       <div className="flex items-start justify-between gap-2 mb-1">
-        <p className="font-mono text-[13px] font-medium text-[#34d399]">
+        <p className="font-mono text-[13px] font-medium text-[var(--p-inv-emerald)]">
           Nuevas vacantes detectadas
         </p>
         <button
@@ -105,7 +110,7 @@ export default function InAppNotification() {
         <Link
           href={searchUrl}
           onClick={() => setShowToast(false)}
-          className="btn-primary !min-h-[44px] !px-4 !text-[14px]"
+          className="btn-primary btn-sm"
         >
           Ver ofertas →
         </Link>

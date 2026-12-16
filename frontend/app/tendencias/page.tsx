@@ -47,21 +47,21 @@ async function getTrendsData() {
     const totalRes = await client.query(totalSql);
     const totalJobs = parseInt(totalRes.rows[0]?.count || '0', 10);
 
-    // 2. Work mode counts
+    // 2. Work mode counts (mutually exclusive CASE so remotePct + hybridPct + onsitePct === 100)
     const remoteRes = await client.query(`
-      SELECT 
-        SUM(CASE WHEN location LIKE '%remoto%' OR location LIKE '%teletrabajo%' OR location LIKE '%remote%' THEN 1 ELSE 0 END) as remote,
-        SUM(CASE WHEN location LIKE '%híbrido%' OR location LIKE '%hybrid%' OR title LIKE '%híbrido%' OR title LIKE '%hybrid%' OR description_snippet LIKE '%híbrido%' OR description_snippet LIKE '%hybrid%' THEN 1 ELSE 0 END) as hybrid
-      FROM jobs 
+      SELECT
+        SUM(CASE WHEN work_mode = 'hybrid' OR (work_mode IS NULL AND (location LIKE '%híbrido%' OR location LIKE '%hybrid%' OR title LIKE '%híbrido%' OR title LIKE '%hybrid%' OR description_snippet LIKE '%híbrido%' OR description_snippet LIKE '%hybrid%')) THEN 1 ELSE 0 END) as hybrid,
+        SUM(CASE WHEN NOT (work_mode = 'hybrid' OR (work_mode IS NULL AND (location LIKE '%híbrido%' OR location LIKE '%hybrid%' OR title LIKE '%híbrido%' OR title LIKE '%hybrid%' OR description_snippet LIKE '%híbrido%' OR description_snippet LIKE '%hybrid%'))) AND (work_mode = 'remote' OR location LIKE '%remoto%' OR location LIKE '%teletrabajo%' OR location LIKE '%remote%') THEN 1 ELSE 0 END) as remote
+      FROM jobs
       WHERE ${activeModerationFilter}
     `);
-    const remoteCount = parseInt(remoteRes.rows[0]?.remote || '0', 10);
     const hybridCount = parseInt(remoteRes.rows[0]?.hybrid || '0', 10);
+    const remoteCount = parseInt(remoteRes.rows[0]?.remote || '0', 10);
     const onsiteCount = Math.max(0, totalJobs - remoteCount - hybridCount);
 
     const remotePct = totalJobs > 0 ? Math.round((remoteCount / totalJobs) * 100) : 0;
     const hybridPct = totalJobs > 0 ? Math.round((hybridCount / totalJobs) * 100) : 0;
-    const onsitePct = totalJobs > 0 ? Math.round((onsiteCount / totalJobs) * 100) : 0;
+    const onsitePct = totalJobs > 0 ? Math.max(0, 100 - remotePct - hybridPct) : 0;
 
     // 3. Top cities counts
     const citiesRes = await client.query(`

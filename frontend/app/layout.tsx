@@ -2,10 +2,9 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import Footer from "@/components/Footer";
-import { BASE_URL, safeJsonLdString } from "@/lib/constants";
+import { BASE_URL, safeJsonLdString, type SupportedDocumentLocale } from "@/lib/constants";
 import Header from "@/components/Header";
 import { Suspense } from "react";
-import { headers } from "next/headers";
 import ClientOnlyWidgets from "@/components/ClientOnlyWidgets";
 import { CONSENT_MODE_INIT_SCRIPT, THEME_INITIALIZER_SCRIPT } from "@/lib/headScripts";
 
@@ -14,6 +13,8 @@ const geistSans = Geist({
   subsets: ["latin"],
   display: "swap",
   preload: true,
+  adjustFontFallback: true,
+  fallback: ["system-ui", "-apple-system", "sans-serif"],
   variable: "--font-geist-sans",
 });
 
@@ -21,12 +22,14 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
   weight: ["400", "500"],
   display: "swap",
-  preload: true,
+  preload: false,
+  adjustFontFallback: true,
   variable: "--font-geist-mono",
 });
 
 export const viewport: Viewport = {
   viewportFit: "cover",
+  interactiveWidget: "resizes-content",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#ffffff" },
     { media: "(prefers-color-scheme: dark)", color: "#0a0d14" },
@@ -97,6 +100,7 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
       { url: "/favicon.ico", sizes: "any" },
       { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -106,12 +110,6 @@ export const metadata: Metadata = {
     ],
   },
   alternates: {
-    canonical: BASE_URL,
-    languages: {
-      'es-ES': BASE_URL,
-      'en': `${BASE_URL}/en`,
-      'x-default': BASE_URL,
-    },
     types: {
       'application/rss+xml': `${BASE_URL}/feed.xml`,
     },
@@ -121,59 +119,38 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const reqHeaders = await headers();
-  const nonce = reqHeaders.get("x-nonce") || undefined;
-  const currentPathname = reqHeaders.get("x-pathname") || "";
-  const isAdminPath = currentPathname.startsWith("/admin");
-  const acceptLang = (reqHeaders.get("accept-language") || "").toLowerCase();
-  const localeFromPath: "es" | "en" | "ca" | "eu" | null = currentPathname === "/en" || currentPathname.startsWith("/en/")
-    ? "en"
-    : currentPathname === "/ca" || currentPathname.startsWith("/ca/")
-      ? "ca"
-      : currentPathname === "/eu" || currentPathname.startsWith("/eu/")
-        ? "eu"
-        : null;
-  const systemLang: "es" | "en" | "ca" | "eu" = localeFromPath ?? (acceptLang.split(",")[0]?.trim().startsWith("en") ? "en" : "es");
+  // M04-003: Layout raíz estático sin lectura de headers() por petición para desbloquear SSG/ISR en rutas públicas.
   const adsenseClientId = process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || "";
   const onesignalAppId = process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID || "";
   const gaMeasurementId = process.env.NEXT_PUBLIC_GA_ID || "";
 
   return (
     <html
-      lang={systemLang}
-      data-type="software"
-      data-radius="sharp"
-      data-buttons="solid"
+      lang="es"
+      suppressHydrationWarning
       data-motion="true"
       className={`${geistSans.variable} ${geistMono.variable}`}
     >
       <head>
-        <meta name="page-type" content="portal" />
-        <meta name="site-kind" content="software" />
-
-        {/* Google Consent Mode v2 por defecto denegado (omitido en /admin/* por SEC-2026-050) */}
-        {!isAdminPath && (
-          <script
-            nonce={nonce}
-            id="google-consent-mode-init"
-            dangerouslySetInnerHTML={{ __html: CONSENT_MODE_INIT_SCRIPT }}
-          />
-        )}
+        {/* Google Consent Mode v2 por defecto denegado */}
+        <script
+          id="google-consent-mode-init"
+          dangerouslySetInnerHTML={{ __html: CONSENT_MODE_INIT_SCRIPT }}
+        />
         {/* Inicializador de Tema Oscuro automático según sistema para evitar flash de color */}
         <script
-          nonce={nonce}
           id="theme-initializer"
           dangerouslySetInnerHTML={{ __html: THEME_INITIALIZER_SCRIPT }}
         />
       </head>
       <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased min-h-dvh flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-[var(--accent-tint)] selection:text-[var(--accent-primary)]`}>
         <Suspense fallback={<div className="fixed top-0 inset-x-0 z-40 h-[var(--nav-total)] pt-[var(--safe-top)] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]" />}>
-          <Header defaultLang={systemLang === "en" ? "en" : "es"} />
+          <Header defaultLang="es" />
         </Suspense>
         <div id="top" tabIndex={-1} className="flex-grow pt-[var(--nav-total)] outline-none">
           {children}
@@ -183,7 +160,6 @@ export default async function RootLayout({
           adsenseClientId={adsenseClientId}
           onesignalAppId={onesignalAppId}
           gaMeasurementId={gaMeasurementId}
-          isAdminPath={isAdminPath}
         />
       </body>
     </html>

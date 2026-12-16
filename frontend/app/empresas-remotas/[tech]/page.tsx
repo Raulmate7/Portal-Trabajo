@@ -115,6 +115,16 @@ export default async function EmpresasRemotasTechPage({ params }: Props) {
               <JobCard key={job.id} job={job} />
             ))}
           </div>
+          {data.totalCount > data.jobs.length && (
+            <div className="pt-2 flex justify-center">
+              <Link
+                href={`/trabajos/${data.slug}-remoto`}
+                className="btn-secondary min-h-[44px] inline-flex items-center px-5 text-[14px]"
+              >
+                Ver todas las {data.totalCount} vacantes remotas de {data.role.label} →
+              </Link>
+            </div>
+          )}
         </section>
       </div>
     </main>

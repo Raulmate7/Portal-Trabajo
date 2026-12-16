@@ -35,4 +35,5 @@ Volver a [[00_INDICE]].
 ## 4. Rotación de Secretos ante Sospecha de Fuga
 1. Seguir el protocolo de [RAT_EIPD_BRECHAS_RGPD.md](file:///home/raul/proyecto_empleo/docs/legal/RAT_EIPD_BRECHAS_RGPD.md).
 2. Rotar en `/var/www/proyecto_empleo/frontend/.env.local` y `backend/.env`: `ADMIN_SESSION_SECRET`, `USER_SESSION_SECRET`, `CRON_SECRET`, `HEALTH_CHECK_SECRET`, `TRACKING_HMAC_SECRET`, `STRIPE_WEBHOOK_SECRET`.
-3. Recargar `pm2 reload portal-trabajo --update-env` y reiniciar `portal-agents.service`.
+3. Recargar `systemctl restart portal-web.service portal-agents.service` y verificar postura en solo lectura:
+   `sudo bash /var/www/proyecto_empleo/scripts/hardening/verify_server_posture.sh`

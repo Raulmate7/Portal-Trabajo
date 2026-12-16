@@ -16,9 +16,10 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
+  const currentYear = new Date().getFullYear();
   const title = isEnglish
-    ? `IT and Programming Jobs in ${CITY_NAME}${isPaged ? ` - Page ${page}` : ''} [2026]`
-    : `Trabajo de Informática y Programación en ${CITY_NAME}${isPaged ? ` - Página ${page}` : ''} [2026]`;
+    ? `IT and Programming Jobs in ${CITY_NAME}${isPaged ? ` - Page ${page}` : ''} [${currentYear}]`
+    : `Trabajo de Informática y Programación en ${CITY_NAME}${isPaged ? ` - Página ${page}` : ''} [${currentYear}]`;
 
   const description = isEnglish
     ? `Find the best IT and software development job offers in ${CITY_NAME}. Apply to active openings for React, Java, Python, DevOps, and more.${isPaged ? ` (Page ${page})` : ''}`

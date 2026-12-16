@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { requireAdminSession } from '@/lib/adminAuth';
+import { isLegalConfigComplete } from '@/lib/legalConfig';
 import { adminActionLimiter, getClientIp } from '@/lib/rate-limit';
 import { escapeLikePattern } from '@/lib/sqlUtils';
 
@@ -31,6 +32,7 @@ export async function GET(req: NextRequest) {
     const domain = sp.get('domain') || 'all';
     const status = sp.get('status') || 'all';
     const severity = sp.get('severity') || 'all';
+    const complexity = sp.get('complexity') || 'all';
     const agent = sp.get('agent') || 'all';
     const page = Math.max(1, parseInt(sp.get('page') || '1', 10) || 1);
     const limit = Math.min(200, Math.max(10, parseInt(sp.get('limit') || '100', 10) || 100));
@@ -51,6 +53,10 @@ export async function GET(req: NextRequest) {
     if (['critical', 'high', 'medium', 'low', 'info'].includes(severity)) {
       whereParts.push(`severity = $${idx++}`);
       params.push(severity);
+    }
+    if (['low', 'medium', 'high'].includes(complexity)) {
+      whereParts.push(`complexity = $${idx++}`);
+      params.push(complexity);
     }
     if (agent !== 'all' && agent.length <= 50) {
       whereParts.push(`agent_key = $${idx++}`);
@@ -153,6 +159,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(
         {
           timestamp: new Date().toISOString(),
+          legalConfigComplete: isLegalConfigComplete(),
           openCounts,
           findings,
           total,

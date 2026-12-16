@@ -108,6 +108,16 @@ SOURCES_REGISTRY: dict[str, dict[str, object]] = {
         "is_international": False,
         "geo_scope": "ES",
     },
+    "ats_boards": {
+        "name": "Direct Company ATS APIs (Greenhouse / Lever / Ashby)",
+        "name_short": "Company Careers",
+        "legal_basis": "direct_company_ats_api",
+        "allow_full_description": False,
+        "max_snippet_chars": 240,
+        "require_rel_nofollow": True,
+        "is_international": True,
+        "geo_scope": "ES/EU",
+    },
 }
 
 
@@ -137,6 +147,8 @@ def resolve_source_key(source_name_or_key: str) -> str:
         "remote ok": "remoteok",
         "working nomads": "workingnomads",
         "python.org": "pythonorg",
+        "ats boards": "ats_boards",
+        "company careers": "ats_boards",
     }
     if raw in aliases:
         return aliases[raw]

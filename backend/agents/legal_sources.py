@@ -37,6 +37,8 @@ SCOUT_KEY_NORMALIZATION = {
     "python.org": "pythonorg",
     "stratos": "stratos",
     "tecnoempleo": "tecnoempleo",
+    "ats boards": "ats_boards",
+    "ats_boards": "ats_boards",
 }
 
 

@@ -170,8 +170,23 @@ export default function TurnstileWidget({
     document.head.appendChild(script);
   };
 
+  useEffect(() => {
+    if (!SITE_KEY && process.env.NODE_ENV === 'production') {
+      errorCallbackRef.current?.('missing_site_key');
+    }
+  }, []);
+
   if (!SITE_KEY) {
-    return <input ref={hiddenInputRef} type="hidden" name="turnstileToken" value="" />;
+    return (
+      <>
+        <input ref={hiddenInputRef} type="hidden" name="turnstileToken" value="" />
+        {process.env.NODE_ENV === 'production' && (
+          <p role="alert" className="mt-2 text-[13px] text-[var(--status-danger)]">
+            Falta configurar NEXT_PUBLIC_TURNSTILE_SITE_KEY en el entorno para verificar el envío.
+          </p>
+        )}
+      </>
+    );
   }
 
   return (

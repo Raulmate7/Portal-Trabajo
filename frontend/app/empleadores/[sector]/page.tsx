@@ -9,7 +9,13 @@ import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { slugify } from "@/lib/slug";
 import { notFound } from "next/navigation";
 import { ACTIVE_MODERATED_JOB_SQL, EXCLUDED_ANONYMOUS_COMPANIES_SQL } from "@/lib/jobFiltersSql";
-import { KNOWN_SECTOR_SLUGS, parseSectorSlug } from "@/lib/sectorParser";
+import {
+  buildSectorJobsWhereClause,
+  getSectorDisplayName,
+  KNOWN_SECTOR_SLUGS,
+  parseSectorSlug,
+  type ParsedSectorSlug,
+} from "@/lib/sectorParser";
 
 export const revalidate = 3600; // Cache de 1 hora (ISR)
 
@@ -25,189 +31,21 @@ type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
 
-const categoryMap: Record<string, string> = {
-  'backend': 'Backend',
-  'frontend': 'Frontend',
-  'data': 'Data & AI',
-  'cloud': 'Cloud & DevOps',
-  'mobile': 'Mobile',
-  'sistemas': 'Cloud & DevOps',
-  'inteligencia-artificial': 'Data & AI'
-};
-
-const displayNameMap: Record<string, string> = {
-  'react': 'React',
-  'angular': 'Angular',
-  'vue': 'Vue',
-  'node': 'Node.js',
-  'python': 'Python',
-  'java': 'Java',
-  'php': 'PHP',
-  'csharp': 'C#',
-  'ruby': 'Ruby',
-  'go': 'Go',
-  'javascript': 'JavaScript',
-  'typescript': 'TypeScript',
-  'aws': 'AWS',
-  'docker': 'Docker',
-  'kubernetes': 'Kubernetes',
-  'nextjs': 'Next.js',
-  'flutter': 'Flutter',
-  'kotlin': 'Kotlin',
-  'swift': 'Swift',
-  'sql': 'SQL',
-  'salesforce': 'Salesforce',
-  'cybersecurity': 'Ciberseguridad',
-  'ciberseguridad': 'Ciberseguridad',
-  'backend': 'Backend',
-  'frontend': 'Frontend',
-  'data': 'Data',
-  'cloud': 'Cloud',
-  'mobile': 'Mobile',
-  'desarrollador-fullstack': 'Desarrollador Full Stack',
-  'fullstack': 'Desarrollador Full Stack',
-  'devops-engineer': 'DevOps Engineer',
-  'scrum-master': 'Scrum Master',
-  'product-manager': 'Product Manager',
-  'data-analyst': 'Data Analyst',
-  'qa-engineer': 'QA Engineer',
-  'ux-designer': 'UX Designer',
-  'informatica-tecnologia': 'Informática y Tecnología',
-  'rust': 'Rust',
-  'scala': 'Scala',
-  'elixir': 'Elixir',
-  'terraform': 'Terraform',
-  'haskell': 'Haskell',
-  'erlang': 'Erlang',
-  'cobol': 'COBOL'
-};
-
-const displayNameMapEn: Record<string, string> = {
-  'react': 'React',
-  'angular': 'Angular',
-  'vue': 'Vue',
-  'node': 'Node.js',
-  'python': 'Python',
-  'java': 'Java',
-  'php': 'PHP',
-  'csharp': 'C#',
-  'ruby': 'Ruby',
-  'go': 'Go',
-  'javascript': 'JavaScript',
-  'typescript': 'TypeScript',
-  'aws': 'AWS',
-  'docker': 'Docker',
-  'kubernetes': 'Kubernetes',
-  'nextjs': 'Next.js',
-  'flutter': 'Flutter',
-  'kotlin': 'Kotlin',
-  'swift': 'Swift',
-  'sql': 'SQL',
-  'salesforce': 'Salesforce',
-  'cybersecurity': 'Cybersecurity',
-  'ciberseguridad': 'Cybersecurity',
-  'backend': 'Backend',
-  'frontend': 'Frontend',
-  'data': 'Data',
-  'cloud': 'Cloud',
-  'mobile': 'Mobile',
-  'desarrollador-fullstack': 'Full Stack Developer',
-  'fullstack': 'Full Stack Developer',
-  'devops-engineer': 'DevOps Engineer',
-  'scrum-master': 'Scrum Master',
-  'product-manager': 'Product Manager',
-  'data-analyst': 'Data Analyst',
-  'qa-engineer': 'QA Engineer',
-  'ux-designer': 'UX Designer',
-  'informatica-tecnologia': 'IT and Technology',
-  'rust': 'Rust',
-  'scala': 'Scala',
-  'elixir': 'Elixir',
-  'terraform': 'Terraform',
-  'haskell': 'Haskell',
-  'erlang': 'Erlang',
-  'cobol': 'COBOL'
-};
-
-function parseSector(sectorSlug: string) {
-  let tec = sectorSlug;
-  let ciudad = '';
-  const experiencia = '';
-  const modalidad = '';
-  const contrato = '';
-
-  const enIndex = tec.indexOf('-en-');
-  if (enIndex !== -1) {
-    const afterEn = tec.substring(enIndex + 4);
-    tec = tec.substring(0, enIndex);
-    ciudad = afterEn.replace(/-/g, ' ');
-  } else if (tec.endsWith('-remoto')) {
-    tec = tec.slice(0, -7);
-    ciudad = 'remoto';
-  }
-
-  if (tec === '') {
-    tec = 'informatica-tecnologia';
-  }
-
-  const dbCategory = categoryMap[tec];
-  return { tec, ciudad, experiencia, modalidad, contrato, dbCategory };
-}
-
 const getCompaniesBySector = cache(async (
-  tec: string, 
-  ciudad: string, 
-  dbCategory: string | undefined
+  parsedSector: ParsedSectorSlug
 ): Promise<CompanyRow[]> => {
   const client = await pool.connect();
   try {
-    let sql = `
+    const { clauses, params: paramsQuery } = buildSectorJobsWhereClause(parsedSector, 1);
+    const extraWhere = clauses.length > 0 ? ` AND ${clauses.join(' AND ')}` : '';
+    const sql = `
       SELECT company, COUNT(*) as count, 
              AVG(CASE WHEN salary_min >= 12000 AND salary_max <= 150000 THEN (salary_min + salary_max)/2 ELSE NULL END) as average_salary,
              COUNT(CASE WHEN location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' THEN 1 ELSE NULL END) as remote_count
       FROM jobs 
-      WHERE ${ACTIVE_MODERATED_JOB_SQL} AND ${EXCLUDED_ANONYMOUS_COMPANIES_SQL}
+      WHERE ${ACTIVE_MODERATED_JOB_SQL} AND ${EXCLUDED_ANONYMOUS_COMPANIES_SQL}${extraWhere}
+      GROUP BY company ORDER BY count DESC LIMIT 50
     `;
-    const paramsQuery: any[] = [];
-    let paramIndex = 1;
-
-    if (dbCategory) {
-      sql += ` AND category = $${paramIndex}`;
-      paramsQuery.push(dbCategory);
-      paramIndex++;
-    } else if (tec !== 'informatica-tecnologia') {
-      if (tec === 'nextjs') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%nextjs%', '%next.js%', '%next-js%');
-        paramIndex += 3;
-      } else if (tec === 'csharp') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%c#%', '%c-sharp%', '%csharp%');
-        paramIndex += 3;
-      } else if (tec === 'cybersecurity' || tec === 'ciberseguridad') {
-        sql += ` AND (title ILIKE $${paramIndex} OR title ILIKE $${paramIndex + 1} OR title ILIKE $${paramIndex + 2})`;
-        paramsQuery.push('%cybersecurity%', '%ciberseguridad%', '%seguridad%');
-        paramIndex += 3;
-      } else {
-        sql += ` AND title ILIKE $${paramIndex}`;
-        paramsQuery.push(`%${tec}%`);
-        paramIndex++;
-      }
-    }
-
-    if (ciudad) {
-      if (ciudad.toLowerCase() === 'remoto') {
-        sql += ` AND (location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3})`;
-        paramsQuery.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
-        paramIndex += 4;
-      } else {
-        sql += ` AND location ILIKE $${paramIndex}`;
-        paramsQuery.push(`%${ciudad}%`);
-        paramIndex++;
-      }
-    }
-
-    sql += ` GROUP BY company ORDER BY count DESC LIMIT 50`;
 
     const result = await client.query(sql, paramsQuery);
     return result.rows.map((row: any) => {
@@ -235,8 +73,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
-  const { tec, ciudad, dbCategory } = parseSector(sectorSlug);
   const parsedSector = parseSectorSlug(sectorSlug);
+  const { tec, ciudad, dbCategory } = parsedSector;
   const isKnown = Boolean(dbCategory || tec === 'informatica-tecnologia' || KNOWN_SECTOR_SLUGS.has(parsedSector.tec));
   if (!isKnown) {
     return {
@@ -244,17 +82,17 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       robots: { index: false, follow: false },
     };
   }
-  const companies = await getCompaniesBySector(tec, ciudad, dbCategory);
+  const companies = await getCompaniesBySector(parsedSector);
   const isIndexable = companies.length >= 3;
 
-  const displayNameMapUsed = isEnglish ? displayNameMapEn : displayNameMap;
-  const categoriaBonita = displayNameMapUsed[tec] || dbCategory || tec.replace(/-/g, ' ');
+  const categoriaBonita = getSectorDisplayName(tec, isEnglish, dbCategory);
 
   const locLabel = ciudad ? (ciudad.toLowerCase() === 'remoto' ? (isEnglish ? ' Remote' : ' en Remoto') : (isEnglish ? ` in ${ciudad}` : ` en ${ciudad}`)) : (isEnglish ? ' in Spain' : ' en España');
 
+  const currentYear = new Date().getFullYear();
   const title = isEnglish
-    ? `Best Companies to Work for in ${categoriaBonita}${locLabel} [2026]`
-    : `Mejores Empresas para Trabajar en ${categoriaBonita}${locLabel} [Ranking 2026]`;
+    ? `Best Companies to Work for in ${categoriaBonita}${locLabel} [${currentYear}]`
+    : `Mejores Empresas para Trabajar en ${categoriaBonita}${locLabel} [Ranking ${currentYear}]`;
 
   const description = isEnglish
     ? `Discover the top tech companies hiring for ${categoriaBonita} roles${locLabel}. Compare average salaries, remote work rates, and search active jobs.`
@@ -298,15 +136,14 @@ export default async function EmpleadoresPage({ params, searchParams }: Props) {
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
-  const { tec, ciudad, dbCategory } = parseSector(sectorSlug);
   const parsedSector = parseSectorSlug(sectorSlug);
+  const { tec, ciudad, dbCategory } = parsedSector;
   if (!dbCategory && tec !== 'informatica-tecnologia' && !KNOWN_SECTOR_SLUGS.has(parsedSector.tec)) {
     notFound();
   }
-  const companies = await getCompaniesBySector(tec, ciudad, dbCategory);
+  const companies = await getCompaniesBySector(parsedSector);
 
-  const displayNameMapUsed = isEnglish ? displayNameMapEn : displayNameMap;
-  const categoriaBonita = displayNameMapUsed[tec] || dbCategory || tec.replace(/-/g, ' ');
+  const categoriaBonita = getSectorDisplayName(tec, isEnglish, dbCategory);
   const locLabel = ciudad ? (ciudad.toLowerCase() === 'remoto' ? (isEnglish ? 'Remote' : 'en Remoto') : (isEnglish ? `in ${ciudad}` : `en ${ciudad}`)) : (isEnglish ? 'in Spain' : 'en España');
 
   const breadcrumbItems = [

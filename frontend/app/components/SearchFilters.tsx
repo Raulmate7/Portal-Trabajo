@@ -546,9 +546,58 @@ export default function SearchFilters() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
             </svg>
             <span>{showAdvanced ? "Ocultar filtros" : "Filtros avanzados"}</span>
+            {(() => {
+              const activeAdvancedCount = [modality, experience, minSalary, dateRange].filter(Boolean).length;
+              return activeAdvancedCount > 0 ? (
+                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[var(--accent-primary)] text-[var(--p-action-ink)] font-mono text-[12px] font-medium tabular-nums">
+                  {activeAdvancedCount}
+                </span>
+              ) : null;
+            })()}
           </button>
         </div>
       </div>
+
+      {/* CHIPS DE FILTROS ACTIVOS REMOVIBLES (M01-021) */}
+      {(() => {
+        const activeFilterChips: Array<{ key: string; label: string; onClear: () => void }> = [];
+        if (query.trim()) activeFilterChips.push({ key: 'q', label: `Stack: ${query.trim()}`, onClear: () => setQuery('') });
+        if (location.trim()) activeFilterChips.push({ key: 'loc', label: `Ubicación: ${location.trim()}`, onClear: () => setLocation('') });
+        if (modality) {
+          const modLabels: Record<string, string> = { remoto: 'Remoto', hibrido: 'Híbrido', presencial: 'Presencial' };
+          activeFilterChips.push({ key: 'mod', label: `Modalidad: ${modLabels[modality] || modality}`, onClear: () => setModality('') });
+        }
+        if (experience) {
+          const expLabels: Record<string, string> = { junior: 'Junior', mid: 'Mid-level', senior: 'Senior' };
+          activeFilterChips.push({ key: 'exp', label: `Nivel: ${expLabels[experience] || experience}`, onClear: () => setExperience('') });
+        }
+        if (minSalary) activeFilterChips.push({ key: 'sal', label: `Desde ${Number(minSalary).toLocaleString('es-ES')}€`, onClear: () => setMinSalary('') });
+        if (dateRange) {
+          const dateLabels: Record<string, string> = { '24h': 'Últimas 24h', week: 'Última semana', month: 'Último mes' };
+          activeFilterChips.push({ key: 'date', label: dateLabels[dateRange] || dateRange, onClear: () => setDateRange('') });
+        }
+        if (withSalary) activeFilterChips.push({ key: 'wsal', label: 'Con salario publicado', onClear: () => setWithSalary(false) });
+        if (sort === 'salary') activeFilterChips.push({ key: 'sort', label: 'Orden: Mayor salario', onClear: () => setSort('recent') });
+
+        if (activeFilterChips.length === 0) return null;
+        return (
+          <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-1.5" aria-label="Filtros activos">
+            <span className="text-[12px] font-mono text-[var(--text-muted)] mr-1">Activos:</span>
+            {activeFilterChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={chip.onClear}
+                aria-label={`Quitar filtro ${chip.label}`}
+                className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[var(--accent-primary)] font-mono text-[12px] font-medium hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+              >
+                <span>{chip.label}</span>
+                <span aria-hidden="true" className="text-[14px] leading-none">×</span>
+              </button>
+            ))}
+          </div>
+        );
+      })()}
     </div>
   );
 }

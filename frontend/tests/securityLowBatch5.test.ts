@@ -235,7 +235,7 @@ test('SEC-2026-012/013/014/041/042/043/052/053/062/072: contratos de hardening r
   assert.match(scriptBajas, /xrdp/);
   assert.match(scriptBajas, /MYSQL_SOCKET_PATH/);
   assert.match(dbSrc, /MYSQL_SOCKET_PATH/);
-  assert.match(dbSrc, /DB_SSL_REJECT_UNAUTHORIZED=false/);
+  assert.match(dbSrc, /LEGACY_CONFIG_ERROR/);
 
   // 041 & 052
   assert.match(actionsSrc, /safeRevalidatePath/);

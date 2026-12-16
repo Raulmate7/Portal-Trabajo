@@ -12,11 +12,15 @@ export default function WidgetGeneratorPage() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [mode, setMode] = useState<'full' | 'compact'>('full');
   const [copied, setCopied] = useState(false);
+  const [badgeCopied, setBadgeCopied] = useState(false);
 
   const iframeHeight = mode === 'compact' ? 220 : 400;
   const query = `tech=${encodeURIComponent(tech)}&city=${encodeURIComponent(city)}&theme=${theme}&mode=${mode}`;
   const previewSrc = `/api/widget?${query}`;
   const iframeCode = `<iframe src="${BASE_URL}/api/widget?${query}" width="100%" height="${iframeHeight}" frameborder="0" loading="lazy" title="Ofertas IT en Portal Empleo IT" style="border-radius:16px; border:1px solid ${theme === 'dark' ? '#334155' : '#e2e8f0'};"></iframe>`;
+  const badgeTech = tech === 'all' ? 'python' : tech;
+  const badgeSvgSrc = `/api/widget/badge.svg?tech=${encodeURIComponent(badgeTech)}`;
+  const badgeMarkdown = `[![Empleo ${badgeTech} en España](${BASE_URL}/api/widget/badge.svg?tech=${encodeURIComponent(badgeTech)})](${BASE_URL}/trabajos/${encodeURIComponent(badgeTech)})`;
 
   const handleCopy = () => {
     navigator.clipboard.writeText(iframeCode);
@@ -24,12 +28,18 @@ export default function WidgetGeneratorPage() {
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleCopyBadge = () => {
+    navigator.clipboard.writeText(badgeMarkdown);
+    setBadgeCopied(true);
+    setTimeout(() => setBadgeCopied(false), 2000);
+  };
+
   return (
     <main className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] py-10 px-4 sm:px-6 lg:px-8">
       <div className="max-w-5xl mx-auto space-y-8">
         <Breadcrumbs
           items={[
-            { label: 'Herramientas', href: '/herramientas/widget-empleo' },
+            { label: 'Herramientas', href: '/herramientas' },
             { label: 'Widget Empleo IT' },
           ]}
         />
@@ -148,6 +158,31 @@ export default function WidgetGeneratorPage() {
                 rows={4}
                 value={iframeCode}
                 className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] p-3 font-mono text-xs text-[var(--text-primary)]"
+              />
+            </div>
+
+            <div className="space-y-2 pt-3 border-t border-[var(--border-subtle)]">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="badge-markdown" className="text-sm font-medium">
+                  Badge SVG para README / Portfolio
+                </label>
+                <button
+                  type="button"
+                  onClick={handleCopyBadge}
+                  className="px-3 py-1 rounded-lg text-xs font-semibold border border-[var(--border-default)] hover:border-[var(--accent-primary)]"
+                >
+                  {badgeCopied ? 'Copiado ✓' : 'Copiar Markdown'}
+                </button>
+              </div>
+              <div className="py-1">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={badgeSvgSrc} alt={`Badge empleo ${badgeTech}`} height={20} />
+              </div>
+              <input
+                id="badge-markdown"
+                readOnly
+                value={badgeMarkdown}
+                className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]"
               />
             </div>
 

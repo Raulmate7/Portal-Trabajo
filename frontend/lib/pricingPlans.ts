@@ -44,6 +44,69 @@ export const JOB_PRICING_PLANS: Record<string, JobPlanConfig> = {
 
 export const VALID_JOB_PLAN_IDS = new Set(Object.keys(JOB_PRICING_PLANS));
 
+export interface JobPackConfig {
+  id: 'pack_3_pro' | 'pack_5_pro' | 'pack_10_enterprise';
+  name: string;
+  targetJobPlan: 'destacado_pro' | 'destacado_enterprise';
+  creditsTotal: number;
+  durationDays: number;
+  validityMonths: number;
+  priceEur: number;
+  unitAmountCents: number;
+  savingsPercent: number;
+  description: string;
+}
+
+export const JOB_PACK_PLANS: Record<string, JobPackConfig> = {
+  pack_3_pro: {
+    id: 'pack_3_pro',
+    name: 'Pack 3× Pro',
+    targetJobPlan: 'destacado_pro',
+    creditsTotal: 3,
+    durationDays: 30,
+    validityMonths: 12,
+    priceEur: 49,
+    unitAmountCents: 4900,
+    savingsPercent: 14,
+    description: '3 créditos para vacantes Destacado Pro (30 días + Newsletter), válidos 12 meses.',
+  },
+  pack_5_pro: {
+    id: 'pack_5_pro',
+    name: 'Pack 5× Pro',
+    targetJobPlan: 'destacado_pro',
+    creditsTotal: 5,
+    durationDays: 30,
+    validityMonths: 12,
+    priceEur: 75,
+    unitAmountCents: 7500,
+    savingsPercent: 21,
+    description: '5 créditos para vacantes Destacado Pro (30 días + Newsletter), válidos 12 meses.',
+  },
+  pack_10_enterprise: {
+    id: 'pack_10_enterprise',
+    name: 'Pack 10× Enterprise',
+    targetJobPlan: 'destacado_enterprise',
+    creditsTotal: 10,
+    durationDays: 30,
+    validityMonths: 12,
+    priceEur: 390,
+    unitAmountCents: 39000,
+    savingsPercent: 20,
+    description: '10 créditos Enterprise (30 días + Newsletter + Telegram/Redes), válidos 12 meses.',
+  },
+};
+
+export const VALID_JOB_PACK_IDS = new Set(Object.keys(JOB_PACK_PLANS));
+
+export function getJobPackConfig(rawPackId?: string | null): JobPackConfig | null {
+  const key = (rawPackId || '').toString().trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(JOB_PACK_PLANS, key) ? JOB_PACK_PLANS[key] : null;
+}
+
+export function getExpectedJobPackAmountCents(rawPackId?: string | null): number {
+  return getJobPackConfig(rawPackId)?.unitAmountCents ?? JOB_PACK_PLANS.pack_3_pro.unitAmountCents;
+}
+
 export const NEWSLETTER_SPONSOR_AMOUNT_CENTS = 4900;
 export const PREMIUM_CANDIDATE_AMOUNT_CENTS = 499;
 export const DISPLAY_BANNER_MONTHLY_AMOUNT_CENTS = 7900;

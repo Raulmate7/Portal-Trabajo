@@ -119,7 +119,7 @@ export default async function PracticasInformaticaPage() {
   };
 
   return (
-    <div className="container mx-auto px-4 py-8 font-sans max-w-6xl min-h-screen">
+    <main className="container mx-auto px-4 py-8 font-sans max-w-6xl min-h-screen">
       <script 
         type="application/ld+json" 
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} 
@@ -181,7 +181,7 @@ export default async function PracticasInformaticaPage() {
               Prepara tus entrevistas técnicas, orienta tu aprendizaje según el mercado y consulta salarios reales en España:
             </p>
             <div className="flex flex-wrap gap-2.5 pt-1 text-[14px] font-medium">
-              <Link href="/convertirse-en/fullstack" className="btn-primary text-[14px]">
+              <Link href="/convertirse-en/fullstack-developer" className="btn-primary text-[14px]">
                 Guías de carrera IT
               </Link>
               <Link href="/entrevistas" className="btn-secondary text-[14px]">
@@ -202,6 +202,6 @@ export default async function PracticasInformaticaPage() {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

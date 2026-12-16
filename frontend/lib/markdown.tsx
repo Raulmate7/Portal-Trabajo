@@ -88,9 +88,17 @@ export function autoLinkHtml(
   let inLink = false;
   let inCode = false;
   
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const prefix = isEnglish ? '/en/trabajos' : '/trabajos';
   const localCounts = context?.linkCounts || {};
   const maxTotal = context?.maxTotal ?? 4;
+  const allowedSlugs = (context as { allowedSlugs?: Set<string> } | undefined)?.allowedSlugs;
+  const PARENT_FALLBACK: Record<string, string> = {
+    'next.js': 'react',
+    kotlin: 'mobile',
+    swift: 'mobile',
+    ruby: 'backend',
+    flutter: 'mobile',
+  };
 
   const processed = tokens.map(token => {
     if (token.startsWith('<') && token.endsWith('>')) {
@@ -113,11 +121,15 @@ export function autoLinkHtml(
     
     return token.replace(techRegex, (matched) => {
       const lowerMatched = matched.toLowerCase();
-      const slug = techSlugMap[lowerMatched];
-      if (slug) {
+      const rawSlug = techSlugMap[lowerMatched];
+      if (rawSlug) {
+        const slug =
+          allowedSlugs && !allowedSlugs.has(rawSlug)
+            ? PARENT_FALLBACK[lowerMatched] || 'informatica-tecnologia'
+            : rawSlug;
         // Si no hay contexto global, permitimos enlazar libremente (mantiene compatibilidad anterior)
         if (!context) {
-          return `<a href="/trabajos/${slug}${queryParam}" class="text-[var(--accent-primary)] font-bold hover:underline">${matched}</a>`;
+          return `<a href="${prefix}/${slug}" class="text-[var(--accent-primary)] hover:underline">${matched}</a>`;
         }
         
         // Con contexto global: máx. 1 enlace por tecnología y máx. total de 4 enlaces
@@ -125,7 +137,7 @@ export function autoLinkHtml(
         if (currentCount < 1 && context.totalLinks < maxTotal) {
           localCounts[lowerMatched] = currentCount + 1;
           context.totalLinks++;
-          return `<a href="/trabajos/${slug}${queryParam}" class="text-[var(--accent-primary)] font-bold hover:underline">${matched}</a>`;
+          return `<a href="${prefix}/${slug}" class="text-[var(--accent-primary)] hover:underline">${matched}</a>`;
         }
       }
       return matched;

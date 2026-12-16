@@ -15,7 +15,15 @@ import { getJobSlug, slugify } from "@/lib/slug";
 import StickyDesktopAd from "@/components/StickyDesktopAd";
 import { getIndexableSectorSlugsSet } from "@/lib/seoInsights";
 import { extractAnnualSalaryEur } from "@/lib/salary";
-import { buildSectorJobsWhereClause, KNOWN_SECTOR_SLUGS, parseSectorSlug } from "@/lib/sectorParser";
+import {
+  buildSectorJobsWhereClause,
+  CONTRACT_TYPES,
+  EXPERIENCE_SUFFIXES,
+  KNOWN_SECTOR_SLUGS,
+  parseSectorSlug,
+  SECTOR_DISPLAY_NAME_MAP,
+  SECTOR_DISPLAY_NAME_MAP_EN,
+} from "@/lib/sectorParser";
 
 const CITY_DISPLAY_NAMES: Record<string, string> = {
   madrid: 'Madrid',
@@ -71,149 +79,19 @@ interface Job {
   title_es?: string | null;
 }
 
-const categoryMap: Record<string, string> = {
-  'backend': 'Backend',
-  'frontend': 'Frontend',
-  'data': 'Data & AI',
-  'cloud': 'Cloud & DevOps',
-  'mobile': 'Mobile',
-  'sistemas': 'Cloud & DevOps',
-  'inteligencia-artificial': 'Data & AI'
-};
+type Params = Promise<{ sector: string }>;
 
-const displayNameMap: Record<string, string> = {
-  'react': 'React',
-  'angular': 'Angular',
-  'vue': 'Vue',
-  'node': 'Node.js',
-  'python': 'Python',
-  'java': 'Java',
-  'php': 'PHP',
-  'csharp': 'C#',
-  'ruby': 'Ruby',
-  'go': 'Go',
-  'javascript': 'JavaScript',
-  'typescript': 'TypeScript',
-  'aws': 'AWS',
-  'docker': 'Docker',
-  'kubernetes': 'Kubernetes',
-  'nextjs': 'Next.js',
-  'flutter': 'Flutter',
-  'kotlin': 'Kotlin',
-  'swift': 'Swift',
-  'sql': 'SQL',
-  'salesforce': 'Salesforce',
-  'cybersecurity': 'Ciberseguridad',
-  'ciberseguridad': 'Ciberseguridad',
-  'backend': 'Backend',
-  'frontend': 'Frontend',
-  'data': 'Data',
-  'cloud': 'Cloud',
-  'mobile': 'Mobile',
-  'desarrollador-fullstack': 'Desarrollador Full Stack',
-  'fullstack': 'Desarrollador Full Stack',
-  'devops-engineer': 'DevOps Engineer',
-  'scrum-master': 'Scrum Master',
-  'product-manager': 'Product Manager',
-  'data-analyst': 'Data Analyst',
-  'qa-engineer': 'QA Engineer',
-  'ux-designer': 'UX Designer',
-  'informatica-tecnologia': 'Informática y Tecnología',
-  'rust': 'Rust',
-  'scala': 'Scala',
-  'elixir': 'Elixir',
-  'terraform': 'Terraform',
-  'haskell': 'Haskell',
-  'erlang': 'Erlang',
-  'cobol': 'COBOL',
-  'graphql': 'GraphQL',
-  'redis': 'Redis',
-  'mongodb': 'MongoDB',
-  'django': 'Django',
-  'fastapi': 'FastAPI',
-  'spring-boot': 'Spring Boot',
-  'laravel': 'Laravel',
-  'spark': 'Apache Spark',
-  'kafka': 'Apache Kafka',
-  'linux': 'Linux',
-  'azure': 'Azure',
-  'gcp': 'Google Cloud',
-  'jenkins': 'Jenkins',
-  'ansible': 'Ansible'
-};
-
-const displayNameMapEn: Record<string, string> = {
-  'react': 'React',
-  'angular': 'Angular',
-  'vue': 'Vue',
-  'node': 'Node.js',
-  'python': 'Python',
-  'java': 'Java',
-  'php': 'PHP',
-  'csharp': 'C#',
-  'ruby': 'Ruby',
-  'go': 'Go',
-  'javascript': 'JavaScript',
-  'typescript': 'TypeScript',
-  'aws': 'AWS',
-  'docker': 'Docker',
-  'kubernetes': 'Kubernetes',
-  'nextjs': 'Next.js',
-  'flutter': 'Flutter',
-  'kotlin': 'Kotlin',
-  'swift': 'Swift',
-  'sql': 'SQL',
-  'salesforce': 'Salesforce',
-  'cybersecurity': 'Cybersecurity',
-  'ciberseguridad': 'Cybersecurity',
-  'backend': 'Backend',
-  'frontend': 'Frontend',
-  'data': 'Data',
-  'cloud': 'Cloud',
-  'mobile': 'Mobile',
-  'desarrollador-fullstack': 'Full Stack Developer',
-  'fullstack': 'Full Stack Developer',
-  'devops-engineer': 'DevOps Engineer',
-  'scrum-master': 'Scrum Master',
-  'product-manager': 'Product Manager',
-  'data-analyst': 'Data Analyst',
-  'qa-engineer': 'QA Engineer',
-  'ux-designer': 'UX Designer',
-  'informatica-tecnologia': 'IT and Technology',
-  'rust': 'Rust',
-  'scala': 'Scala',
-  'elixir': 'Elixir',
-  'terraform': 'Terraform',
-  'haskell': 'Haskell',
-  'erlang': 'Erlang',
-  'cobol': 'COBOL',
-  'graphql': 'GraphQL',
-  'redis': 'Redis',
-  'mongodb': 'MongoDB',
-  'django': 'Django',
-  'fastapi': 'FastAPI',
-  'spring-boot': 'Spring Boot',
-  'laravel': 'Laravel',
-  'spark': 'Apache Spark',
-  'kafka': 'Apache Kafka',
-  'linux': 'Linux',
-  'azure': 'Azure',
-  'gcp': 'Google Cloud',
-  'jenkins': 'Jenkins',
-  'ansible': 'Ansible'
-};
-
-const adMap: Record<string, { title: string, text: string, link: string }> = {
-  'backend': { 
-    title: '¿Quieres ser experto en Java/Spring?', 
-    text: 'Las empresas pagan +40k a los seniors. Fórmate aquí.', 
-    link: 'https://trk.udemy.com/9VMAEj?ulp=https%3A%2F%2Fwww.udemy.com%2Fcourses%2Fsearch%2F%3Fq%3Djava+spring+backend'
+const adMap: Record<string, { title: string; text: string; link: string }> = {
+  backend: {
+    title: '¿Quieres ser experto en Java/Spring?',
+    text: 'Las empresas pagan +40k a los seniors. Fórmate aquí.',
+    link: 'https://trk.udemy.com/9VMAEj?ulp=https%3A%2F%2Fwww.udemy.com%2Fcourses%2Fsearch%2F%3Fq%3Djava+spring+backend',
   },
-  'data': { 
-    title: 'Domina el Big Data y PowerBI', 
-    text: 'El perfil más demandado de 2026.', 
-    link: 'https://trk.udemy.com/9VMAEj?ulp=https%3A%2F%2Fwww.udemy.com%2Fcourses%2Fsearch%2F%3Fq%3Dbig+data+powerbi'
-  }
+  data: {
+    title: 'Domina el Big Data y PowerBI',
+    text: 'El perfil más demandado.',
+    link: 'https://trk.udemy.com/9VMAEj?ulp=https%3A%2F%2Fwww.udemy.com%2Fcourses%2Fsearch%2F%3Fq%3Dbig+data+powerbi',
+  },
 };
 
 const TECH_DESCRIPTIONS: Record<string, { es: string; en: string }> = {
@@ -283,138 +161,6 @@ const TECH_DESCRIPTIONS: Record<string, { es: string; en: string }> = {
   }
 };
 
-type Params = Promise<{ sector: string }>;
-
-const EXPERIENCE_SUFFIXES: Record<string, { keywords: string[]; label: string; labelEn: string }> = {
-  'junior': {
-    keywords: ['junior', 'jr', 'junior developer', 'trainee', 'becario', 'prácticas', 'entry level', 'sin experiencia'],
-    label: 'Junior',
-    labelEn: 'Junior'
-  },
-  'mid': {
-    keywords: ['mid', 'mid-level', 'middle', 'semi-senior', 'semisenior', 'pleno', '2 años', '3 años'],
-    label: 'Mid / Semi-Senior',
-    labelEn: 'Mid-Level'
-  },
-  'senior': {
-    keywords: ['senior', 'sr', 'lead', 'principal', 'tech lead', 'staff'],
-    label: 'Senior',
-    labelEn: 'Senior'
-  },
-  'sin-experiencia': {
-    keywords: ['sin experiencia', 'entry level', 'trainee', 'becario', 'prácticas', 'junior'],
-    label: 'Sin Experiencia',
-    labelEn: 'No Experience Required'
-  },
-};
-
-const CONTRACT_TYPES: Record<string, { keywords: string[]; label: string; labelEn: string }> = {
-  'contrato-indefinido': {
-    keywords: ['indefinido', 'contrato indefinido', 'puesto estable', 'permanente', 'permanent'],
-    label: 'Contrato Indefinido',
-    labelEn: 'Permanent Contract'
-  },
-  'contrato-temporal': {
-    keywords: ['temporal', 'contrato temporal', 'obra y servicio', 'temporary'],
-    label: 'Contrato Temporal',
-    labelEn: 'Temporary Contract'
-  },
-  'contrato-practicas': {
-    keywords: ['practicas', 'beca', 'becario', 'trainee', 'internship', 'en prácticas'],
-    label: 'Contrato de Prácticas',
-    labelEn: 'Internship'
-  },
-  'freelance': {
-    keywords: ['freelance', 'autonomo', 'autónomo', 'contractor'],
-    label: 'Freelance / Autónomo',
-    labelEn: 'Freelance / Contractor'
-  }
-};
-
-function parseSector(sectorSlug: string) {
-  let tec = sectorSlug;
-  let ciudad = '';
-  let experiencia = '';
-  let modalidad = '';
-  let contrato = '';
-  let salaryMin: number | null = null;
-  let salaryMax: number | null = null;
-
-  // Buscar coincidencia de salario y limpiarlo de tec (BUG-010: k literal obligatoria para multiplicar por 1000)
-  const salaryMatch1 = tec.match(/salario-mas-de-(\d+)k\b/i);
-  const salaryMatch2 = tec.match(/salario-mas-de-(\d+)/i);
-  const salaryMatch3 = tec.match(/salario-(\d+)k-(\d+)k\b/i);
-  const salaryMatch4 = tec.match(/salario-(\d+)-(\d+)/i);
-
-  if (salaryMatch1) {
-    salaryMin = parseInt(salaryMatch1[1]) * 1000;
-    tec = tec.replace(salaryMatch1[0], '').replace(/--+/g, '-').replace(/^-|-$/g, '');
-  } else if (salaryMatch2) {
-    let val = parseInt(salaryMatch2[1]);
-    if (val < 1000) val = val * 1000;
-    salaryMin = val;
-    tec = tec.replace(salaryMatch2[0], '').replace(/--+/g, '-').replace(/^-|-$/g, '');
-  } else if (salaryMatch3) {
-    salaryMin = parseInt(salaryMatch3[1]) * 1000;
-    salaryMax = parseInt(salaryMatch3[2]) * 1000;
-    tec = tec.replace(salaryMatch3[0], '').replace(/--+/g, '-').replace(/^-|-$/g, '');
-  } else if (salaryMatch4) {
-    salaryMin = parseInt(salaryMatch4[1]);
-    salaryMax = parseInt(salaryMatch4[2]);
-    tec = tec.replace(salaryMatch4[0], '').replace(/--+/g, '-').replace(/^-|-$/g, '');
-  }
-
-  if (tec.includes('-hibrido')) {
-    modalidad = 'hibrido';
-    tec = tec.replace('-hibrido', '');
-  }
-
-  const enIndex = tec.indexOf('-en-');
-  if (enIndex !== -1) {
-    const afterEn = tec.substring(enIndex + 4);
-    tec = tec.substring(0, enIndex);
-    ciudad = afterEn.replace(/-/g, ' ');
-  } else if (tec.endsWith('-remoto')) {
-    tec = tec.slice(0, -7);
-    ciudad = 'remoto';
-  }
-
-  for (const suffix of Object.keys(EXPERIENCE_SUFFIXES)) {
-    if (tec.endsWith(`-${suffix}`)) {
-      experiencia = suffix;
-      tec = tec.slice(0, -(suffix.length + 1));
-      break;
-    }
-  }
-
-  for (const cKey of Object.keys(CONTRACT_TYPES)) {
-    if (tec.endsWith(`-${cKey}`)) {
-      contrato = cKey;
-      tec = tec.slice(0, -(cKey.length + 1));
-      break;
-    } else if (tec.includes(`-${cKey}-`)) {
-      contrato = cKey;
-      tec = tec.replace(`-${cKey}-`, '-');
-      break;
-    } else if (tec.startsWith(`${cKey}-`)) {
-      contrato = cKey;
-      tec = tec.slice(cKey.length + 1);
-      break;
-    } else if (tec === cKey) {
-      contrato = cKey;
-      tec = '';
-      break;
-    }
-  }
-
-  if (tec === '') {
-    tec = 'informatica-tecnologia';
-  }
-
-  const dbCategory = categoryMap[tec];
-  return { tec, ciudad, experiencia, modalidad, contrato, dbCategory, salaryMin, salaryMax };
-}
-
 const getJobsCount = cache(async (
   tec: string, 
   ciudad: string, 
@@ -476,7 +222,7 @@ export async function generateMetadata({ params, searchParams }: { params: Param
   const isThinPage = totalCount < 5;
   const jobCount = jobs.length;
 
-  const displayNameMapUsed = isEnglish ? displayNameMapEn : displayNameMap;
+  const displayNameMapUsed = isEnglish ? SECTOR_DISPLAY_NAME_MAP_EN : SECTOR_DISPLAY_NAME_MAP;
   const categoriaBonita = displayNameMapUsed[tec] || dbCategory || tec.replace(/-/g, ' ');
   
   const expLabelObj = EXPERIENCE_SUFFIXES[experiencia];
@@ -882,7 +628,7 @@ export default async function SectorPage({
   
   const ad = adMap[tec];
   
-  const displayNameMapUsed = isEnglish ? displayNameMapEn : displayNameMap;
+  const displayNameMapUsed = isEnglish ? SECTOR_DISPLAY_NAME_MAP_EN : SECTOR_DISPLAY_NAME_MAP;
   const categoriaBonita = displayNameMapUsed[tec] || dbCategory || tec.replace(/-/g, ' ');
   const expLabelObj = EXPERIENCE_SUFFIXES[experiencia];
   const expLabel = experiencia ? ` ${isEnglish ? expLabelObj?.labelEn : expLabelObj?.label}` : '';
@@ -1024,7 +770,7 @@ export default async function SectorPage({
     numberOfItems: jobs.length,
     itemListElement: jobs.map((job: Job, idx: number) => ({
       '@type': 'ListItem',
-      position: idx + 1,
+      position: (validPage - 1) * 20 + idx + 1,
       url: `${BASE_URL}/job/${getJobSlug(job)}`,
       name: `${job.title} - ${job.company}`
     }))
@@ -1351,32 +1097,31 @@ export default async function SectorPage({
 }
 
 export async function generateStaticParams() {
-  const technologies = [
+  try {
+    const client = await pool.connect();
+    try {
+      const res = await client.query(
+        `SELECT slug
+         FROM seo_category_metrics
+         WHERE route_type = 'jobs_sector'
+           AND active_count >= 5
+         ORDER BY active_count DESC
+         LIMIT 60`
+      );
+      if (res.rows && res.rows.length > 0) {
+        return res.rows
+          .map((r: { slug?: string }) => String(r.slug || '').trim().toLowerCase())
+          .filter(Boolean)
+          .map((sector: string) => ({ sector }));
+      }
+    } finally {
+      client.release();
+    }
+  } catch {}
+
+  const baseTechs = [
     'react', 'node', 'python', 'java', 'typescript', 'javascript', 'aws', 'docker', 'kubernetes', 'backend', 'frontend', 'fullstack'
   ];
-  const experiences = ['junior', 'senior', 'sin-experiencia'];
-  const cities = ['remoto', 'madrid', 'barcelona'];
-
-  const paths = [];
-
-  // Technologies
-  for (const tech of technologies) {
-    paths.push({ sector: tech });
-
-    // Tech + Experience
-    for (const exp of experiences) {
-      paths.push({ sector: `${tech}-${exp}` });
-    }
-
-    // Tech + City
-    paths.push({ sector: `${tech}-remoto` });
-    for (const city of cities) {
-      if (city !== 'remoto') {
-        paths.push({ sector: `${tech}-en-${city}` });
-      }
-    }
-  }
-
-  return paths;
+  return baseTechs.map((sector) => ({ sector }));
 }
 

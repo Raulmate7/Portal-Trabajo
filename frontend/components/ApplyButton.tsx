@@ -8,6 +8,7 @@ import { getSharedAuthState } from '@/lib/clientAuthState';
 import TurnstileWidget from '@/components/TurnstileWidget';
 import AccessibleModal from '@/components/AccessibleModal';
 import { extractJobTechs } from '@/lib/techExtract';
+import { markLocalJobApplied } from '@/lib/savedJobsStorage';
 
 
 interface ApplyButtonProps {
@@ -40,6 +41,9 @@ export default function ApplyButton({
 
   const isEnglish = lang === 'en';
   const targetHref = jobId ? `/redirect/${jobId}${isEnglish ? '?lang=en' : ''}` : url;
+  const fastTargetHref = jobId
+    ? `/redirect/${jobId}?fast=1${isEnglish ? '&lang=en' : ''}`
+    : url;
 
   useEffect(() => {
     let active = true;
@@ -80,6 +84,7 @@ export default function ApplyButton({
   }, [modalRole, jobId]);
 
   const handleTrackDirectClick = () => {
+    markLocalJobApplied(jobId);
     trackPortalMetric({
       eventType: 'apply_click',
       entitySlug: jobId ? String(jobId) : undefined,
@@ -105,14 +110,14 @@ export default function ApplyButton({
   };
 
   const handleDirectRedirect = () => {
+    markLocalJobApplied(jobId);
     trackPortalMetric({
       eventType: 'apply_click',
       entitySlug: jobId ? String(jobId) : undefined,
     });
     sendSafeGAEvent({ event: 'click_apply', value: 'direct', company, job_title: title });
     if (jobId) {
-      const queryParam = isEnglish ? '?lang=en' : '';
-      window.open(`/redirect/${jobId}${queryParam}`, '_blank', 'noopener,noreferrer');
+      window.open(fastTargetHref, '_blank', 'noopener,noreferrer');
     } else {
       window.open(url, '_blank', 'noopener,noreferrer');
     }
@@ -156,6 +161,7 @@ export default function ApplyButton({
     if (result.success) {
       setStatus('success');
       setHasSubscribedOrAuth(true);
+      markLocalJobApplied(jobId);
       try {
         localStorage.setItem('portal_subscribed', '1');
       } catch {}
@@ -173,7 +179,7 @@ export default function ApplyButton({
       sendSafeGAEvent({ event: 'newsletter_signup', value: 'apply_modal', company, job_title: title });
       sendSafeGAEvent({ event: 'generate_lead', value: 'apply_modal', company, job_title: title });
 
-      const opened = window.open(targetHref, '_blank', 'noopener,noreferrer');
+      const opened = window.open(fastTargetHref, '_blank', 'noopener,noreferrer');
       if (opened) {
         handleCloseModal();
       }
@@ -188,7 +194,7 @@ export default function ApplyButton({
     <>
       {modalRole !== 'host-only' && (hasSubscribedOrAuth ? (
         <a
-          href={targetHref}
+          href={fastTargetHref}
           target="_blank"
           rel="noopener noreferrer"
           onClick={handleTrackDirectClick}

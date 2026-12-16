@@ -9,6 +9,7 @@ import { getJobSlug } from '@/lib/slug';
 import { getSharedAuthState, mutateCachedSavedJobId, resetSharedAuthState } from '@/lib/clientAuthState';
 import {
   ApplicationStatus,
+  cleanSimilarRoleKeywords,
   readLocalSavedJobs,
   removeLocalSavedJob,
   syncLocalCandidateActionsToCloud,
@@ -59,6 +60,16 @@ export default function OfertasGuardadasPage() {
   const [openNoteIds, setOpenNoteIds] = useState<Record<string, boolean>>({});
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [savingMetaId, setSavingMetaId] = useState<string | null>(null);
+  const [isEnglish, setIsEnglish] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const en = new URLSearchParams(window.location.search).get('lang') === 'en';
+    setIsEnglish(en);
+    if (en) {
+      document.title = 'Saved Jobs | Portal Trabajo IT';
+    }
+  }, []);
 
   const loadSavedJobs = useCallback(async () => {
     setErrorMsg('');
@@ -130,7 +141,7 @@ export default function OfertasGuardadasPage() {
       }
 
       setIsAuthenticated(true);
-      await syncLocalCandidateActionsToCloud();
+      await syncLocalCandidateActionsToCloud(authState.savedJobIds);
 
       const res = await fetch('/api/auth/saved-jobs', { cache: 'no-store' });
       if (res.status === 401) {
@@ -288,11 +299,14 @@ export default function OfertasGuardadasPage() {
   }, [savedJobs, searchFilter, hideExpired, onlyWithSalary, onlyRemote, sortBy]);
 
   const breadcrumbItems = [
-    { label: 'Inicio', href: '/' },
-    { label: 'Ofertas Guardadas' },
+    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
+    { label: isEnglish ? 'Saved Jobs' : 'Ofertas Guardadas' },
   ];
 
-  const loginSyncHref = buildAuthHref('/login', { next: '/ofertas-guardadas' });
+  const loginSyncHref = buildAuthHref('/login', {
+    lang: isEnglish ? 'en' : 'es',
+    next: isEnglish ? '/ofertas-guardadas?lang=en' : '/ofertas-guardadas',
+  });
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] py-8">
@@ -302,12 +316,16 @@ export default function OfertasGuardadasPage() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
           <div>
             <h1 className="text-3xl font-medium tracking-tight text-[var(--text-primary)]">
-              Mis Ofertas Guardadas
+              {isEnglish ? 'My Saved Jobs' : 'Mis Ofertas Guardadas'}
             </h1>
             <p className="text-[var(--text-secondary)] text-[14px] mt-1">
               {isAuthenticated
-                ? 'Vacantes de empleo IT sincronizadas con tu cuenta. Organiza tu pipeline de candidaturas y notas privadas.'
-                : 'Vacantes guardadas al instante en este navegador. Puedes sincronizarlas en la nube cuando quieras.'}
+                ? isEnglish
+                  ? 'IT vacancies synced with your account. Track your application pipeline and private notes.'
+                  : 'Vacantes de empleo IT sincronizadas con tu cuenta. Organiza tu pipeline de candidaturas y notas privadas.'
+                : isEnglish
+                  ? 'Jobs saved locally in this browser. Sign in anytime to sync across devices.'
+                  : 'Vacantes guardadas al instante en este navegador. Puedes sincronizarlas en la nube cuando quieras.'}
             </p>
           </div>
         </div>
@@ -491,18 +509,35 @@ export default function OfertasGuardadasPage() {
                           salary: job.salary || null,
                         }}
                       />
-                      <Link
-                        href={`/job/${slug}`}
-                        className="btn-primary min-h-[44px] inline-flex items-center justify-center px-4 text-[13px] font-medium"
-                      >
-                        Ver oferta
-                      </Link>
+                      {job.isExpired ? (
+                        <>
+                          <Link
+                            href={`/?q=${encodeURIComponent(cleanSimilarRoleKeywords(title))}${isEnglish ? '&lang=en' : ''}`}
+                            className="btn-primary min-h-[44px] inline-flex items-center justify-center px-4 text-[13px] font-medium"
+                          >
+                            {isEnglish ? 'Find similar →' : 'Buscar similares →'}
+                          </Link>
+                          <Link
+                            href={`/job/${slug}${isEnglish ? '?lang=en' : ''}`}
+                            className="btn-secondary min-h-[44px] inline-flex items-center justify-center px-4 text-[13px] font-medium"
+                          >
+                            {isEnglish ? 'View details' : 'Ver detalle'}
+                          </Link>
+                        </>
+                      ) : (
+                        <Link
+                          href={`/job/${slug}${isEnglish ? '?lang=en' : ''}`}
+                          className="btn-primary min-h-[44px] inline-flex items-center justify-center px-4 text-[13px] font-medium"
+                        >
+                          {isEnglish ? 'View offer' : 'Ver oferta'}
+                        </Link>
+                      )}
                       <button
                         onClick={() => handleRemove(job.job_id)}
                         className="btn-secondary min-h-[44px] px-4 text-[13px] font-medium hover:text-[var(--status-danger)] cursor-pointer"
-                        title="Quitar de guardadas"
+                        title={isEnglish ? 'Remove from saved' : 'Quitar de guardadas'}
                       >
-                        Quitar
+                        {isEnglish ? 'Remove' : 'Quitar'}
                       </button>
                     </div>
                   </div>

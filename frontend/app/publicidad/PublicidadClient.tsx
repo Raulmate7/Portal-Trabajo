@@ -9,9 +9,10 @@ import type { B2BPortalMetrics } from '@/lib/b2bMetrics';
 
 interface PublicidadClientProps {
   metrics: B2BPortalMetrics;
+  availableDates: string[];
 }
 
-function PublicidadContent({ metrics }: PublicidadClientProps) {
+function PublicidadContent({ metrics, availableDates }: PublicidadClientProps) {
   const searchParams = useSearchParams();
   const isSuccess = searchParams.get('success') === 'true';
   const isDisplaySuccess = searchParams.get('display_success') === 'true';
@@ -51,6 +52,10 @@ function PublicidadContent({ metrics }: PublicidadClientProps) {
   const [companyEmail, setCompanyEmail] = useState('');
   const [companyNif, setCompanyNif] = useState('');
   const [companyFiscalAddress, setCompanyFiscalAddress] = useState('');
+  const [scheduledEditionDate, setScheduledEditionDate] = useState(availableDates[0] || '');
+  const [nlHeadline, setNlHeadline] = useState('');
+  const [nlCopy, setNlCopy] = useState('');
+  const [nlTargetUrl, setNlTargetUrl] = useState('');
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
@@ -85,6 +90,10 @@ function PublicidadContent({ metrics }: PublicidadClientProps) {
       setErrorMsg('Debes aceptar las Condiciones de Contratación y la Política de Privacidad.');
       return;
     }
+    if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !turnstileToken) {
+      setErrorMsg('Completando verificación de seguridad anti-bot, espera un segundo...');
+      return;
+    }
 
     setLoading(true);
     setErrorMsg('');
@@ -98,6 +107,10 @@ function PublicidadContent({ metrics }: PublicidadClientProps) {
           company_email: companyEmail.trim().toLowerCase(),
           company_nif: companyNif.trim(),
           company_fiscal_address: companyFiscalAddress.trim(),
+          headline: nlHeadline.trim(),
+          ad_copy: nlCopy.trim(),
+          target_url: nlTargetUrl.trim(),
+          scheduled_edition_date: scheduledEditionDate,
           privacy_accepted: true,
           turnstileToken,
         }),
@@ -122,6 +135,10 @@ function PublicidadContent({ metrics }: PublicidadClientProps) {
     e.preventDefault();
     if (!dispPrivacy) {
       setDispError('Debes aceptar las Condiciones de Contratación y la Política de Privacidad.');
+      return;
+    }
+    if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !dispTurnstile) {
+      setDispError('Completando verificación de seguridad anti-bot, espera un segundo...');
       return;
     }
     setDispLoading(true);
@@ -380,6 +397,70 @@ function PublicidadContent({ metrics }: PublicidadClientProps) {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="nl-edition-date" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Edición Disponible</label>
+                  <select
+                    id="nl-edition-date"
+                    value={scheduledEditionDate}
+                    onChange={(e) => setScheduledEditionDate(e.target.value)}
+                    className="w-full min-h-[48px] px-3 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[14px] text-[var(--text-primary)]"
+                  >
+                    {availableDates.map((d) => (
+                      <option key={d} value={d}>
+                        {new Date(`${d}T12:00:00Z`).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })} (Hueco único)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="nl-target-url" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">URL Destino / UTM</label>
+                  <input
+                    id="nl-target-url"
+                    type="url"
+                    maxLength={500}
+                    placeholder="https://tuempresa.com/?utm_source=newsletter_it"
+                    value={nlTargetUrl}
+                    onChange={(e) => setNlTargetUrl(e.target.value)}
+                    className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[15px] text-[var(--text-primary)]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="nl-headline" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Titular del Bloque Editorial</label>
+                <input
+                  id="nl-headline"
+                  type="text"
+                  maxLength={120}
+                  placeholder="Ej: Escala tus despliegues Kubernetes sin fricción"
+                  value={nlHeadline}
+                  onChange={(e) => setNlHeadline(e.target.value)}
+                  className="w-full min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[15px] text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="nl-copy" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] m-0">Texto del Patrocinio</label>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">{nlCopy.length}/240</span>
+                </div>
+                <textarea
+                  id="nl-copy"
+                  rows={2}
+                  maxLength={240}
+                  placeholder="Mensaje breve para el bloque destacado de la newsletter..."
+                  value={nlCopy}
+                  onChange={(e) => setNlCopy(e.target.value)}
+                  className="w-full p-3 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[14px] text-[var(--text-primary)] resize-none"
+                />
+              </div>
+              {(nlHeadline || nlCopy) && (
+                <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-featured)] text-left space-y-1">
+                  <span className="font-mono text-[11px] uppercase text-[var(--status-amber)]">Vista previa en email · Patrocinado</span>
+                  <p className="font-medium text-[14px] text-[var(--text-primary)] m-0">{nlHeadline || companyName || 'Tu titular'}</p>
+                  {nlCopy && <p className="text-[13px] text-[var(--text-secondary)] m-0">{nlCopy}</p>}
+                </div>
+              )}
+
               <label className="flex items-start gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer text-left min-h-[44px]">
                 <input
                   type="checkbox"
@@ -465,6 +546,70 @@ function PublicidadContent({ metrics }: PublicidadClientProps) {
                 <input id="disp-cta" type="text" maxLength={40} value={dispCta} onChange={e => setDispCta(e.target.value)} className="w-full min-h-[44px] px-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[15px] text-[var(--text-primary)]" />
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="nl-edition-date" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Edición Disponible</label>
+                  <select
+                    id="nl-edition-date"
+                    value={scheduledEditionDate}
+                    onChange={(e) => setScheduledEditionDate(e.target.value)}
+                    className="w-full min-h-[48px] px-3 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[14px] text-[var(--text-primary)]"
+                  >
+                    {availableDates.map((d) => (
+                      <option key={d} value={d}>
+                        {new Date(`${d}T12:00:00Z`).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })} (Hueco único)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="nl-target-url" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">URL Destino / UTM</label>
+                  <input
+                    id="nl-target-url"
+                    type="url"
+                    maxLength={500}
+                    placeholder="https://tuempresa.com/?utm_source=newsletter_it"
+                    value={nlTargetUrl}
+                    onChange={(e) => setNlTargetUrl(e.target.value)}
+                    className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[15px] text-[var(--text-primary)]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="nl-headline" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Titular del Bloque Editorial</label>
+                <input
+                  id="nl-headline"
+                  type="text"
+                  maxLength={120}
+                  placeholder="Ej: Escala tus despliegues Kubernetes sin fricción"
+                  value={nlHeadline}
+                  onChange={(e) => setNlHeadline(e.target.value)}
+                  className="w-full min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[15px] text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="nl-copy" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] m-0">Texto del Patrocinio</label>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">{nlCopy.length}/240</span>
+                </div>
+                <textarea
+                  id="nl-copy"
+                  rows={2}
+                  maxLength={240}
+                  placeholder="Mensaje breve para el bloque destacado de la newsletter..."
+                  value={nlCopy}
+                  onChange={(e) => setNlCopy(e.target.value)}
+                  className="w-full p-3 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[14px] text-[var(--text-primary)] resize-none"
+                />
+              </div>
+              {(nlHeadline || nlCopy) && (
+                <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-featured)] text-left space-y-1">
+                  <span className="font-mono text-[11px] uppercase text-[var(--status-amber)]">Vista previa en email · Patrocinado</span>
+                  <p className="font-medium text-[14px] text-[var(--text-primary)] m-0">{nlHeadline || companyName || 'Tu titular'}</p>
+                  {nlCopy && <p className="text-[13px] text-[var(--text-secondary)] m-0">{nlCopy}</p>}
+                </div>
+              )}
+
               <label className="flex items-start gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer text-left min-h-[44px]">
                 <input type="checkbox" required checked={dispPrivacy} onChange={e => setDispPrivacy(e.target.checked)} className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)] shrink-0" />
                 <span className="leading-snug">
@@ -507,10 +652,10 @@ function PublicidadContent({ metrics }: PublicidadClientProps) {
   );
 }
 
-export default function PublicidadClient({ metrics }: PublicidadClientProps) {
+export default function PublicidadClient({ metrics, availableDates }: PublicidadClientProps) {
   return (
     <Suspense fallback={<div className="min-h-screen bg-[var(--bg-canvas)]" />}>
-      <PublicidadContent metrics={metrics} />
+      <PublicidadContent metrics={metrics} availableDates={availableDates} />
     </Suspense>
   );
 }

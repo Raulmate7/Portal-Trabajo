@@ -13,15 +13,43 @@ type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
 
-export async function generateMetadata(): Promise<Metadata> {
-  const title = 'Comparador de Ofertas de Empleo IT';
-  const description = 'Compara características clave de múltiples ofertas de empleo tecnológico en España lado a lado de forma interactiva.';
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const resolved = await searchParams;
+  const idsParam = typeof resolved.ids === 'string' ? resolved.ids.trim() : '';
+  const lang = resolved.lang === 'en' ? 'en' : 'es';
+  const isEnglish = lang === 'en';
+  const count = idsParam
+    ? idsParam
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean)
+        .slice(0, 3).length
+    : 0;
+
+  if (count > 0) {
+    return {
+      title: isEnglish ? `Comparing ${count} IT Jobs` : `Comparando ${count} ofertas IT`,
+      description: isEnglish
+        ? 'Side-by-side comparison of salary, location, remote mode, and tech stack.'
+        : 'Comparativa lado a lado de salario, ubicación, modalidad y stack tecnológico.',
+      robots: { index: false, follow: true },
+      alternates: {
+        canonical: `${BASE_URL}/comparar-ofertas`,
+      },
+    };
+  }
 
   return {
-    title,
-    description,
+    title: isEnglish ? 'IT Job Comparison Tool' : 'Comparador de Ofertas de Empleo IT',
+    description: isEnglish
+      ? 'Compare key attributes of multiple tech job listings in Spain side by side.'
+      : 'Compara características clave de múltiples ofertas de empleo tecnológico en España lado a lado de forma interactiva.',
     alternates: {
-      canonical: `${BASE_URL}/comparar-ofertas`,
+      canonical: isEnglish ? `${BASE_URL}/comparar-ofertas?lang=en` : `${BASE_URL}/comparar-ofertas`,
+      languages: {
+        'es-ES': `${BASE_URL}/comparar-ofertas`,
+        'en': `${BASE_URL}/comparar-ofertas?lang=en`,
+      },
     },
   };
 }

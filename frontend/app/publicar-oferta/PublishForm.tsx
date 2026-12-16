@@ -12,6 +12,8 @@ import { VALID_JOB_PLAN_IDS, JOB_PRICING_PLANS } from "@/lib/pricingPlans";
 import { trackPortalMetric } from "@/lib/analytics";
 import TurnstileWidget from "@/components/TurnstileWidget";
 
+const EVASIVE_SALARY_RE = /^(?:a\s+convenir|seg[uú]n\s+val[ií]a|competitivo|consultar|n\/?a|negociable|por\s+definir)$/i;
+
 const jobSchema = z.object({
   company_name: z.string().min(2, "El nombre de la empresa o razón social es muy corto"),
   company_nif: z.string().optional(),
@@ -25,7 +27,9 @@ const jobSchema = z.object({
     .trim()
     .min(3, "Indica la banda salarial o retribución inicial (Directiva UE 2023/970)")
     .max(80, "El salario no puede superar los 80 caracteres")
-    .refine((val) => !/^\s*-\d/.test(val), "El salario no puede ser negativo"),
+    .refine((val) => !/^\s*-\d/.test(val), "El salario no puede ser negativo")
+    .refine((val) => /\d/.test(val), "Incluye al menos un importe o rango numérico (ej. 40.000€ - 55.000€)")
+    .refine((val) => !EVASIVE_SALARY_RE.test(val), "No se admiten fórmulas ambiguas como 'A convenir' o 'Competitivo' (UE 2023/970)"),
   job_description: z.string().min(50, "La descripción debe tener al menos 50 caracteres"),
   job_url: z.string().url("Debe ser una URL válida (ej. https://...)").refine((u) => /^https?:\/\//i.test(u), "La URL debe comenzar por https:// o http://"),
   category: z.string().optional(),
@@ -59,7 +63,29 @@ export default function PublishForm() {
   const [honeypot, setHoneypot] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [compareBasicPreview, setCompareBasicPreview] = useState(false);
+  const [availableCredits, setAvailableCredits] = useState(0);
+  const [creditTargetPlan, setCreditTargetPlan] = useState<'destacado_pro' | 'destacado_enterprise'>('destacado_pro');
+  const [useCreditMode, setUseCreditMode] = useState(false);
+  const [creditRedeemedSlug, setCreditRedeemedSlug] = useState<string | null>(null);
   const draftHydratedRef = useRef(false);
+
+  useEffect(() => {
+    fetch('/api/recruiter/credits', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cred) => {
+        if (cred && typeof cred.creditsRemaining === 'number' && cred.creditsRemaining > 0) {
+          setAvailableCredits(cred.creditsRemaining);
+          const firstTarget = cred.packs?.[0]?.targetJobPlan === 'destacado_enterprise'
+            ? 'destacado_enterprise'
+            : 'destacado_pro';
+          setCreditTargetPlan(firstTarget);
+          setUseCreditMode(true);
+          setSelectedPlan(firstTarget);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // VULN-22: Validación estricta del plan seleccionado vía parámetro de consulta y persistencia de código de afiliado B2B
   useEffect(() => {
@@ -111,6 +137,7 @@ export default function PublishForm() {
     register,
     handleSubmit,
     watch,
+    setValue,
     reset,
     setError,
     setFocus,
@@ -203,6 +230,12 @@ export default function PublishForm() {
       return;
     }
 
+    if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !turnstileToken) {
+      setStatus("error");
+      setMessage("Completando verificación de seguridad anti-bot, espera un segundo y vuelve a intentarlo.");
+      return;
+    }
+
     setStatus("loading");
     setMessage("");
 
@@ -216,6 +249,50 @@ export default function PublishForm() {
     formData.append("privacy_accepted", "true");
     if (turnstileToken) {
       formData.append("turnstileToken", turnstileToken);
+    }
+
+    if (useCreditMode && availableCredits > 0) {
+      if (!waiverAccepted) {
+        setStatus("error");
+        setMessage("Debes aceptar las condiciones de publicación inmediata para canjear tu crédito B2B.");
+        return;
+      }
+      try {
+        const res = await fetch("/api/checkout/redeem-credit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: data.job_title,
+            company: data.company_name,
+            company_phone: data.company_phone || "",
+            company_nif: (data.company_nif || "").trim(),
+            company_fiscal_address: (data.company_fiscal_address || "").trim(),
+            privacy_accepted: true,
+            waiver_accepted: true,
+            location: data.job_location,
+            salary: data.job_salary,
+            description_snippet: data.job_description,
+            url_source: data.job_url,
+            category: data.category || "Otros",
+            turnstileToken,
+          }),
+        });
+        const resData = await res.json().catch(() => ({}));
+        if (res.ok && resData?.success) {
+          setAvailableCredits(Number(resData.creditsRemaining ?? Math.max(0, availableCredits - 1)));
+          setCreditRedeemedSlug(typeof resData.jobSlug === "string" ? resData.jobSlug : null);
+          try { sessionStorage.removeItem(DRAFT_STORAGE_KEY); } catch {}
+          setStatus("success");
+          setMessage("Oferta publicada y destacada al instante usando 1 crédito de tu Pack B2B.");
+          return;
+        }
+        throw new Error(resData?.error || "No se pudo canjear el crédito disponible.");
+      } catch (err: any) {
+        setStatus("error");
+        setMessage(err.message || "Error al canjear tu crédito disponible.");
+        setTurnstileResetKey((k) => k + 1);
+      }
+      return;
     }
 
     if (selectedPlan === "basico") {
@@ -379,25 +456,38 @@ export default function PublishForm() {
 
   if (status === "success") {
     return (
-      <div className="ledger-card p-8 md:p-12 border-[var(--border-featured)] text-center">
-        <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] font-mono text-[13px] font-medium mb-4">
-          Confirmado
+      <div className="ledger-card p-8 md:p-12 border-[var(--border-featured)] text-center space-y-5">
+        <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] font-mono text-[13px] font-medium">
+          {creditRedeemedSlug ? "Publicada con crédito B2B" : "Confirmado"}
         </span>
-        <h2 className="text-2xl md:text-3xl font-medium text-[var(--text-primary)] mb-4">
-          Solicitud recibida
+        <h2 className="text-2xl md:text-3xl font-medium text-[var(--text-primary)] m-0">
+          {creditRedeemedSlug ? "Vacante destacada publicada al instante" : "Solicitud recibida"}
         </h2>
-        <p className="text-[var(--text-secondary)] mb-4 max-w-md mx-auto text-[15px]">
+        <p className="text-[var(--text-secondary)] max-w-md mx-auto text-[15px] m-0">
           {message}
         </p>
-        <p className="text-[var(--text-muted)] text-[14px] max-w-md mx-auto mb-8">
-          Te contactaremos por email en menos de 24 horas para confirmar y activar tu oferta gratuita.
-        </p>
-        <button
-          onClick={() => { setStatus("idle"); setMessage(""); }}
-          className="link-arrow text-[14px] font-medium min-h-[44px] cursor-pointer"
-        >
-          ← Enviar otra oferta
-        </button>
+        {!creditRedeemedSlug && (
+          <p className="text-[var(--text-muted)] text-[14px] max-w-md mx-auto m-0">
+            Te contactaremos por email en menos de 24 horas para confirmar y activar tu oferta gratuita.
+          </p>
+        )}
+        <div className="flex flex-wrap justify-center gap-3 pt-2">
+          {creditRedeemedSlug && (
+            <Link href={`/job/${creditRedeemedSlug}`} className="btn-primary min-h-[44px] inline-flex items-center px-5 text-[14px]">
+              Ver mi oferta publicada →
+            </Link>
+          )}
+          <Link href="/empresa-dashboard" className="btn-secondary min-h-[44px] inline-flex items-center px-5 text-[14px]">
+            Ir a Panel de Empresa →
+          </Link>
+          <button
+            type="button"
+            onClick={() => { setStatus("idle"); setMessage(""); setCreditRedeemedSlug(null); }}
+            className="link-arrow text-[14px] font-medium min-h-[44px] cursor-pointer px-3"
+          >
+            ← Enviar otra oferta
+          </button>
+        </div>
       </div>
     );
   }
@@ -486,11 +576,41 @@ export default function PublishForm() {
           </span>
         </div>
         <div className="text-left sm:text-right shrink-0">
-          <span className={`block text-lg font-medium font-mono tabular-nums ${selectedPlan === "basico" ? "text-[var(--status-emerald)]" : "text-[var(--accent-primary)]"}`}>
-            {selectedPlan === "basico" ? "0€" : `${formatEur(baseEur)}€ + ${formatEur(vatEur)}€ IVA = ${formatEur(totalEur)}€`}
+          <span className={`block text-lg font-medium font-mono tabular-nums ${selectedPlan === "basico" || useCreditMode ? "text-[var(--status-emerald)]" : "text-[var(--accent-primary)]"}`}>
+            {useCreditMode && availableCredits > 0
+              ? `1 crédito B2B (saldo: ${availableCredits})`
+              : selectedPlan === "basico"
+              ? "0€"
+              : `${formatEur(baseEur)}€ + ${formatEur(vatEur)}€ IVA = ${formatEur(totalEur)}€`}
           </span>
         </div>
       </div>
+
+      {/* M03-019: Selector de uso de crédito disponible cuando la sesión de reclutador tiene saldo */}
+      {availableCredits > 0 && (
+        <div className="mb-6 p-4 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--status-emerald)]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <label className="flex items-start gap-2.5 cursor-pointer text-[14px] text-[var(--text-primary)]">
+            <input
+              type="checkbox"
+              checked={useCreditMode}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setUseCreditMode(checked);
+                if (checked) {
+                  setSelectedPlan(creditTargetPlan);
+                }
+              }}
+              className="mt-1 h-4 w-4 rounded accent-[var(--accent-primary)] shrink-0"
+            />
+            <span>
+              <strong>Publicar usando 1 crédito disponible</strong>{' '}
+              <span className="font-mono text-[13px] text-[var(--status-emerald)]">
+                (Saldo actual: {availableCredits} · Plan {creditTargetPlan === 'destacado_enterprise' ? 'Enterprise' : 'Destacado Pro'})
+              </span>
+            </span>
+          </label>
+        </div>
+      )}
 
       {/* M03-048: Indicador visible o entrada opcional de código partner */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-2 text-[13px]">
@@ -710,6 +830,19 @@ export default function PublishForm() {
                   placeholder="Ej: 40.000€ - 55.000€"
                   className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors disabled:opacity-50"
                 />
+                <div className="flex flex-wrap gap-1.5 mt-1.5">
+                  {["30.000€ - 40.000€", "40.000€ - 55.000€", "55.000€ - 75.000€"].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      disabled={isLoading}
+                      onClick={() => setValue("job_salary", preset, { shouldValidate: true, shouldDirty: true })}
+                      className="px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors cursor-pointer"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
                 {errors.job_salary && <p className="field__error text-[var(--status-danger)] text-[13px] mt-1.5">{errors.job_salary.message}</p>}
               </div>
             </div>
@@ -740,9 +873,19 @@ export default function PublishForm() {
               </select>
             </div>
             <div>
-              <label htmlFor="job_description" className="block text-[14px] font-medium text-[var(--text-primary)] mb-1.5">
-                Descripción del puesto
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="job_description" className="block text-[14px] font-medium text-[var(--text-primary)] m-0">
+                  Descripción del puesto
+                </label>
+                {(() => {
+                  const len = (watch("job_description") || "").trim().length;
+                  return (
+                    <span className={`font-mono text-[12px] ${len >= 50 ? "text-[var(--status-emerald)]" : "text-[var(--text-muted)]"}`}>
+                      {len} / 50 mín.
+                    </span>
+                  );
+                })()}
+              </div>
               <textarea
                 id="job_description"
                 {...register("job_description")}
@@ -821,15 +964,89 @@ export default function PublishForm() {
           </div>
         )}
 
+        {/* Vista previa en vivo ("Así verán tu vacante") — M03-022 */}
+        {(() => {
+          const previewCompany = (watch("company_name") || "").trim() || "Tu Empresa Tech";
+          const previewTitle = (watch("job_title") || "").trim() || "Senior Full-Stack Engineer (React / Node.js)";
+          const previewLocation = (watch("job_location") || "").trim() || "Madrid · Híbrido / Remoto";
+          const previewSalary = (watch("job_salary") || "").trim() || "45.000€ - 60.000€";
+          const previewCategory = (watch("category") || "").trim() || "React";
+          const isFeaturedPreview = selectedPlan !== "basico" && !compareBasicPreview;
+          const activePlanMeta = selectedPlan !== "basico" ? JOB_PRICING_PLANS[selectedPlan] : null;
+
+          return (
+            <div className="p-4 sm:p-5 rounded-[var(--r-lg)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] space-y-3 text-left">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                  Así verán tu vacante en el listado
+                </span>
+                {selectedPlan !== "basico" && (
+                  <button
+                    type="button"
+                    onClick={() => setCompareBasicPreview((v) => !v)}
+                    aria-pressed={compareBasicPreview}
+                    className="font-mono text-[13px] font-medium text-[var(--accent-primary)] hover:underline min-h-[44px] px-2 cursor-pointer"
+                  >
+                    {compareBasicPreview ? "Ver con mi plan destacado →" : "Comparar con Básica"}
+                  </button>
+                )}
+              </div>
+
+              <div
+                className={`ledger-card p-4 sm:p-5 transition-all ${
+                  isFeaturedPreview
+                    ? "border-[var(--border-featured)] bg-[var(--status-amber-tint)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[14px] font-medium text-[var(--text-secondary)]">
+                      {previewCompany}
+                    </span>
+                    <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
+                    <span className="text-[13px] text-[var(--text-muted)]">{previewLocation}</span>
+                  </div>
+                  {isFeaturedPreview && activePlanMeta ? (
+                    <span className="font-mono text-[13px] font-medium px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-featured)]">
+                      {activePlanMeta.badge}
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[13px] px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] text-[var(--text-muted)] border border-[var(--border-subtle)]">
+                      Publicación estándar
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-[17px] font-medium text-[var(--text-primary)] mb-2.5">
+                  {previewTitle}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono tabular-nums text-[13px] font-medium px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border border-[var(--status-emerald)]/25">
+                    {previewSalary}
+                  </span>
+                  <span className="font-mono text-[13px] px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
+                    {previewCategory}
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         <TurnstileWidget onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} className="flex justify-center" />
 
         <button
           type="submit"
           disabled={isLoading}
+          aria-busy={isLoading}
           className="btn-primary w-full min-h-[48px] font-medium text-[15px] px-6 disabled:opacity-50 flex justify-center items-center gap-2 cursor-pointer"
         >
           {isLoading
             ? "Enviando..."
+            : useCreditMode && availableCredits > 0
+            ? `Publicar ahora usando 1 crédito (Quedan ${Math.max(0, availableCredits - 1)}) →`
             : selectedPlan === "basico"
             ? "Enviar oferta gratuita para revisión"
             : `Pagar y Destacar con Stripe (${getPlanPrice()} + ${formatEur(vatEur)}€ IVA = ${formatEur(totalEur)}€)`}

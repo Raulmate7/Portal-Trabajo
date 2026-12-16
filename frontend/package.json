@@ -9,6 +9,8 @@
     "start": "next start -H 127.0.0.1 -p 3000",
     "lint": "eslint",
     "test": "node scripts/run-tests.mjs",
+    "test:coverage": "COVERAGE=1 node scripts/run-tests.mjs",
+    "test:e2e": "playwright test",
     "test:2fa": "node scripts/run-tests.mjs admin2fa",
     "test:metrics": "node scripts/run-tests.mjs metricsCollect paymentsLedger",
     "test:affiliates": "node scripts/run-tests.mjs affiliates",
@@ -29,6 +31,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",

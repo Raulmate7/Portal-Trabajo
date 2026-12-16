@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import pool from '@/lib/db';
+import pool, { getDbPoolHealth } from '@/lib/db';
 import { isLegalConfigComplete } from '@/lib/legalConfig';
 import { adminActionLimiter, execLocalRedisCommands, getClientIp } from '@/lib/rate-limit';
 
@@ -54,17 +54,41 @@ export async function GET(request: NextRequest) {
     const ageHours = latestJobAt ? (Date.now() - latestJobAt.getTime()) / (1000 * 60 * 60) : null;
     const isFresh = ageHours !== null && ageHours <= maxAgeHours;
 
-    // Comprobar conectividad de Redis si está configurado
+    // Comprobar conectividad y latencia de Redis si está configurado (M10-022)
     let redisOk = true;
+    let redisLatencyMs: number | null = null;
     const redisUrl = process.env.REDIS_URL;
     if (redisUrl) {
+      const rStart = Date.now();
       try {
         const [pong] = await execLocalRedisCommands(redisUrl, [['PING']]);
+        redisLatencyMs = Date.now() - rStart;
         redisOk = String(pong || '').toUpperCase() === 'PONG';
       } catch {
+        redisLatencyMs = Date.now() - rStart;
         redisOk = false;
       }
     }
+
+    // Frescura de portal-agents.service desde agent_runs (M10-022)
+    let agentsFreshHours: number | null = null;
+    const maxAgentsHours = Number(process.env.HEALTH_MAX_AGENTS_STALE_HOURS || 24);
+    try {
+      const agentRunRes = await client.query(
+        "SELECT MAX(finished_at) AS last_agent_run FROM agent_runs WHERE status = 'success'"
+      );
+      const lastAgentAt = agentRunRes.rows?.[0]?.last_agent_run
+        ? new Date(agentRunRes.rows[0].last_agent_run)
+        : null;
+      if (lastAgentAt && !Number.isNaN(lastAgentAt.getTime())) {
+        agentsFreshHours = Number(((Date.now() - lastAgentAt.getTime()) / (1000 * 60 * 60)).toFixed(2));
+      }
+    } catch {
+      agentsFreshHours = null;
+    }
+    const agentsStale = agentsFreshHours !== null && Number.isFinite(maxAgentsHours) && agentsFreshHours > maxAgentsHours;
+    const nodeRssMb = Math.round(process.memoryUsage().rss / 1048576);
+    const dbPool = getDbPoolHealth();
 
     // SEC-062: Verificación de coherencia de entorno Stripe (solo exige webhook/impuestos si Stripe está activado)
     const stripeKey = process.env.STRIPE_SECRET_KEY || '';
@@ -89,6 +113,7 @@ export async function GET(request: NextRequest) {
     if (stripeEnabled && !stripeConfigOk) degradedReasons.push('stripe_config');
     if (stripeEnabled && !b2bTaxConfigOk) degradedReasons.push('b2b_tax_config');
     if (!redisOk) degradedReasons.push('redis_unreachable');
+    if (agentsStale) degradedReasons.push('agents_stale');
     if (isProd && !legalConfigOk) degradedReasons.push('legal_config_incomplete');
 
     const healthy =
@@ -97,6 +122,7 @@ export async function GET(request: NextRequest) {
       isFresh &&
       (!stripeEnabled || (stripeConfigOk && b2bTaxConfigOk)) &&
       redisOk &&
+      !agentsStale &&
       (!isProd || legalConfigOk);
 
     return NextResponse.json(
@@ -104,7 +130,11 @@ export async function GET(request: NextRequest) {
         status: healthy ? 'ok' : 'degraded',
         degraded_reasons: degradedReasons,
         db_latency_ms: dbLatencyMs,
+        db_pool: dbPool,
         redis_ok: redisOk,
+        redis_latency_ms: redisLatencyMs,
+        node_rss_mb: nodeRssMb,
+        agents_fresh_hours: agentsFreshHours,
         active_jobs: activeJobs,
         latest_job_at: latestJobAt ? latestJobAt.toISOString() : null,
         freshness_hours: ageHours !== null ? Number(ageHours.toFixed(2)) : null,

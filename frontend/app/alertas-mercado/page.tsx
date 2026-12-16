@@ -10,18 +10,21 @@ import { extractAnnualSalaryEur } from '@/lib/salary';
 
 export const revalidate = 7200; // 2 horas
 
-export const metadata: Metadata = {
-  title: 'Alertas de Mercado IT [2026] | Cambios de Demanda y Salarios en España',
-  description: 'Monitoriza las variaciones semanales reales del mercado laboral IT: tecnologías en alza, teletrabajo y sueldos detectados en España.',
-  alternates: {
-    canonical: `${BASE_URL}/alertas-mercado`,
-  },
-  openGraph: {
-    title: 'Alertas de Mercado IT [2026] | Tendencias de Empleo',
-    description: 'Alertas objetivas calculadas sobre vacantes reales publicadas en España.',
-    url: `${BASE_URL}/alertas-mercado`,
-  }
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const currentYear = new Date().getFullYear();
+  return {
+    title: `Alertas de Mercado IT [${currentYear}] | Cambios de Demanda y Salarios en España`,
+    description: 'Monitoriza las variaciones semanales reales del mercado laboral IT: tecnologías en alza, teletrabajo y sueldos detectados en España.',
+    alternates: {
+      canonical: `${BASE_URL}/alertas-mercado`,
+    },
+    openGraph: {
+      title: `Alertas de Mercado IT [${currentYear}] | Tendencias de Empleo`,
+      description: 'Alertas objetivas calculadas sobre vacantes reales publicadas en España.',
+      url: `${BASE_URL}/alertas-mercado`,
+    },
+  };
+}
 
 interface DynamicMarketAlert {
   id: number;
@@ -160,6 +163,21 @@ export default async function MarketAlertsPage() {
     name: 'Alertas y Estadísticas del Mercado Laboral IT en España',
     description: 'Alertas automatizadas sobre demanda tecnológica, salarios medios y volumen de contratación.',
     url: `${BASE_URL}/alertas-mercado`,
+    license: 'https://creativecommons.org/licenses/by/4.0/',
+    isAccessibleForFree: true,
+    creator: {
+      '@type': 'Organization',
+      name: 'Portal Trabajo IT',
+      url: BASE_URL,
+    },
+    spatialCoverage: {
+      '@type': 'Place',
+      name: 'España',
+      address: { '@type': 'PostalAddress', addressCountry: 'ES' },
+    },
+    temporalCoverage: `${new Date().getFullYear() - 1}/${new Date().getFullYear()}`,
+    dateModified: new Date().toISOString().split('T')[0],
+    variableMeasured: ['Vacantes activas IT', 'Salario bruto anual EUR', 'Porcentaje de teletrabajo'],
     keywords: ['empleo IT', 'salarios programación', 'alertas mercado laboral', 'teletrabajo España']
   };
 

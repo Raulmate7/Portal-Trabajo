@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { calculateSalaryStats } from '@/lib/salarios';
+import { calculateSalaryStats, getPrecomputedTechSalaryMap, TECH_DETAILS } from '@/lib/salarios';
+import { escapeCsvCell } from '@/lib/paymentsLedgerPure';
 import { execLocalRedisCommands, salariosLimiter, getClientIp } from '@/lib/rate-limit';
+import { cacheGetJson, cacheSetJson } from '@/lib/redis';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,12 +34,104 @@ export async function GET(request: NextRequest) {
   }
 
   const { searchParams } = new URL(request.url);
+  const summaryMode = (searchParams.get('summary') || '').toLowerCase().trim();
+  const formatMode = (searchParams.get('format') || 'json').toLowerCase().trim();
   const tech = (searchParams.get('tech') || '').slice(0, 50).trim();
   const rawLocation = searchParams.get('location') ?? searchParams.get('city') ?? '';
   const location = rawLocation.slice(0, 50).trim();
   const experience = (searchParams.get('experience') || '').slice(0, 50).trim();
 
   try {
+    if (summaryMode === 'all') {
+      const summaryCacheKey = 'salarios:summary:all:v1';
+      let rows = await cacheGetJson<Array<{
+        slug: string;
+        label: string;
+        count: number;
+        average: number | null;
+        median: number | null;
+        p25: number | null;
+        p75: number | null;
+        min: number | null;
+        max: number | null;
+      }>>(summaryCacheKey);
+      const cacheStatus: 'HIT' | 'MISS' = rows ? 'HIT' : 'MISS';
+
+      if (!rows) {
+        const slugs = Object.keys(TECH_DETAILS);
+        const precomputed = await getPrecomputedTechSalaryMap(slugs);
+        rows = await Promise.all(
+          slugs.map(async (slug) => {
+            const info = TECH_DETAILS[slug];
+            const stats =
+              precomputed[slug] ??
+              (await calculateSalaryStats(slug, '', '').catch(() => ({
+                count: 0,
+                average: null,
+                median: null,
+                min: null,
+                max: null,
+                p25: null,
+                p75: null,
+              })));
+            return {
+              slug,
+              label: info.label,
+              count: stats.count ?? 0,
+              average: stats.average ?? null,
+              median: stats.median ?? null,
+              p25: stats.p25 ?? null,
+              p75: stats.p75 ?? null,
+              min: stats.min ?? null,
+              max: stats.max ?? null,
+            };
+          })
+        );
+        await cacheSetJson(summaryCacheKey, rows, 1800).catch(() => {});
+      }
+
+      if (formatMode === 'csv') {
+        const header = ['tecnologia', 'slug', 'ofertas', 'media_eur', 'mediana_eur', 'p25_eur', 'p75_eur', 'min_eur', 'max_eur'];
+        const csvLines = [
+          header.join(','),
+          ...rows.map((r) =>
+            [
+              escapeCsvCell(r.label),
+              escapeCsvCell(r.slug),
+              escapeCsvCell(r.count),
+              escapeCsvCell(r.average ?? ''),
+              escapeCsvCell(r.median ?? ''),
+              escapeCsvCell(r.p25 ?? ''),
+              escapeCsvCell(r.p75 ?? ''),
+              escapeCsvCell(r.min ?? ''),
+              escapeCsvCell(r.max ?? ''),
+            ].join(',')
+          ),
+        ];
+        return new NextResponse('\uFEFF' + csvLines.join('\r\n'), {
+          status: 200,
+          headers: {
+            ...corsHeaders,
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="salarios-it-espana-2026.csv"',
+            'Cache-Control': 'public, max-age=600, s-maxage=1800',
+            'X-Cache': cacheStatus,
+          },
+        });
+      }
+
+      return NextResponse.json(
+        { count: rows.length, generatedAt: new Date().toISOString(), technologies: rows },
+        {
+          headers: {
+            ...corsHeaders,
+            'Cache-Control': 'public, max-age=600, s-maxage=1800',
+            'X-Cache': cacheStatus,
+          },
+        }
+      );
+    }
+
     const cacheKey = `salarios:stats:v1:${tech.toLowerCase()}:${location.toLowerCase()}:${experience.toLowerCase()}`;
     const redisUrl = process.env.REDIS_URL;
     let cacheStatus: 'HIT' | 'MISS' = 'MISS';

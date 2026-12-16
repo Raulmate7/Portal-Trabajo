@@ -9,11 +9,16 @@ interface CachedJob {
   title?: string;
   company?: string;
   location?: string;
+  salary?: string | null;
+  category?: string | null;
   slug?: string;
 }
 
 export default function OfflinePage() {
   const [savedJobs, setSavedJobs] = useState<CachedJob[]>([]);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : false
+  );
 
   useEffect(() => {
     try {
@@ -27,42 +32,77 @@ export default function OfflinePage() {
     } catch {
       // Sin acceso a storage o caché vacía
     }
+
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    setIsOnline(typeof navigator !== 'undefined' ? navigator.onLine : false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
   }, []);
 
   return (
     <main className="min-h-[calc(100dvh-var(--nav-total))] bg-[var(--bg-canvas)] text-[var(--text-primary)] py-12 px-4 sm:px-6">
       <div className="max-w-xl mx-auto ledger-card p-6 sm:p-8 space-y-6">
         <div className="space-y-2">
-          <span className="inline-block font-mono text-[13px] uppercase tracking-wider px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)]">
-            Modo sin conexión
+          <span
+            className={`inline-block font-mono text-[13px] px-2.5 py-1 rounded-[var(--r-sm)] ${
+              isOnline
+                ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)]'
+                : 'bg-[var(--accent-tint)] text-[var(--accent-primary)]'
+            }`}
+          >
+            {isOnline ? 'Conexión restablecida' : 'Modo sin conexión'}
           </span>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Sin conexión a internet en este momento
+          <h1 className="text-2xl font-medium tracking-[-0.025em]">
+            {isOnline
+              ? 'Ya vuelves a tener conexión a internet'
+              : 'Sin conexión a internet en este momento'}
           </h1>
           <p className="text-[15px] text-[var(--text-secondary)] leading-relaxed">
-            No pudimos conectar con los servidores de Portal Trabajo IT. Comprueba tu cobertura Wi-Fi o datos móviles e inténtalo de nuevo.
+            {isOnline
+              ? 'Puedes volver al buscador de ofertas o recargar la página para ver vacantes actualizadas.'
+              : 'No pudimos conectar con los servidores de Portal Trabajo IT. Comprueba tu cobertura Wi-Fi o datos móviles e inténtalo de nuevo.'}
           </p>
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3">
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="min-h-[44px] px-5 py-2.5 rounded-[var(--r-md)] bg-[var(--accent-primary)] text-[var(--accent-ink)] font-medium text-[15px] cursor-pointer"
-          >
-            Reintentar conexión
-          </button>
+          {isOnline ? (
+            <Link
+              href="/"
+              className="btn-primary min-h-[44px] text-[15px] no-underline"
+            >
+              Volver al buscador →
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="btn-primary min-h-[44px] text-[15px]"
+            >
+              Reintentar conexión
+            </button>
+          )}
           <Link
-            href="/"
-            className="min-h-[44px] px-5 py-2.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium text-[15px] inline-flex items-center justify-center no-underline"
+            href="/ofertas-guardadas"
+            className="btn-secondary min-h-[44px] text-[15px] no-underline"
           >
-            Volver al inicio
+            Ver ofertas guardadas local ({savedJobs.length})
           </Link>
         </div>
 
+        {!isOnline && (
+          <p className="text-[13px] text-[var(--text-muted)] m-0">
+            Mientras sigas sin red, navegar a páginas remotas volverá a esta vista local. En cuanto vuelva la cobertura, aparecerá el acceso directo al buscador.
+          </p>
+        )}
+
         {savedJobs.length > 0 && (
           <section className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
-            <h2 className="text-[14px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+            <h2 className="text-[13px] font-mono font-medium text-[var(--text-muted)]">
               Últimas ofertas guardadas localmente
             </h2>
             <ul className="space-y-2">
@@ -71,11 +111,24 @@ export default function OfflinePage() {
                   key={job.id}
                   className="p-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
                 >
-                  <div className="font-medium text-[15px] text-[var(--text-primary)]">
-                    {job.title || 'Oferta IT guardada'}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-medium text-[15px] text-[var(--text-primary)]">
+                      {isOnline && job.slug ? (
+                        <Link href={`/job/${job.slug}`} className="hover:text-[var(--accent-primary)] hover:underline">
+                          {job.title || 'Oferta IT guardada'}
+                        </Link>
+                      ) : (
+                        job.title || 'Oferta IT guardada'
+                      )}
+                    </div>
+                    {job.salary && (
+                      <span className="shrink-0 font-mono tabular-nums text-[13px] font-medium text-[var(--status-emerald)]">
+                        {job.salary}
+                      </span>
+                    )}
                   </div>
                   <div className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-                    {[job.company, job.location].filter(Boolean).join(' · ') || 'Disponible al recuperar conexión'}
+                    {[job.company, job.location, job.category].filter(Boolean).join(' · ') || 'Disponible al recuperar conexión'}
                   </div>
                 </li>
               ))}

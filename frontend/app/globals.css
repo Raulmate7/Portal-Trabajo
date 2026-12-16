@@ -16,7 +16,6 @@
   --gut: 80px;
   --hgap: 48px;
   --hpadb: 64px;
-  --bar: 0px;
 
   /* Radius Scale (data-radius="sharp") */
   --r-sm: 4px;
@@ -56,6 +55,8 @@
   --p-inv-muted: #949eb0;
   --p-inv-accent: #5ab9fc;
   --p-inv-accent-ink: #0b0c0e;
+  --p-inv-emerald: #34d399;
+  --p-inv-border: rgba(238, 240, 243, 0.14);
 
   /* Semantic Aliases for App Components */
   --background: var(--p-bg);
@@ -241,8 +242,47 @@ button, [role="button"], .chip, .tab {
 /* Equal Edges Container, Grid & Reading Measure */
 @layer components {
 .wrap {
-  width: min(100% - 2 * var(--gut), 1280px);
+  width: min(100% - 2 * max(var(--gut), var(--safe-left), var(--safe-right)), 1280px);
   margin-inline: auto;
+}
+
+.type-display {
+  font-size: var(--t-h1);
+  line-height: 1.06;
+  letter-spacing: var(--display-tracking-xl);
+  font-weight: var(--display-weight);
+}
+
+.type-h1 {
+  font-size: var(--t-h1);
+  line-height: 1.1;
+  letter-spacing: var(--display-tracking);
+  font-weight: var(--display-weight);
+}
+
+.type-h2 {
+  font-size: var(--t-h2);
+  line-height: 1.15;
+  letter-spacing: var(--display-tracking);
+  font-weight: var(--display-weight);
+}
+
+.type-h3 {
+  font-size: var(--t-h3);
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  font-weight: var(--display-weight);
+}
+
+.type-lead {
+  font-size: var(--t-lead);
+  line-height: 1.55;
+}
+
+.type-label {
+  font-size: var(--t-label);
+  line-height: 1.3;
+  font-weight: var(--display-weight);
 }
 
 .grid-12 {
@@ -330,8 +370,52 @@ button, [role="button"], .chip, .tab {
 
 .btn-primary:active,
 .btn-secondary:active,
+.btn-icon:active,
+.btn-sm:active,
+.btn-ghost-inverse:active,
 .ui-btn-press:active {
   transform: scale(0.97);
+}
+
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: var(--r-btn);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+  transition: transform 120ms var(--ease-out), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.btn-sm {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+
+.btn-ghost-inverse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 24px;
+  border-radius: var(--r-btn);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.25;
+  background-color: transparent;
+  color: var(--p-inv-ink);
+  border: 1px solid rgba(238, 240, 243, 0.25);
+  cursor: pointer;
+  transition: transform 120ms var(--ease-out), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .ui-btn-press {
@@ -377,9 +461,14 @@ button, [role="button"], .chip, .tab {
   .btn-primary:hover {
     background-color: var(--accent-hover);
   }
-  .btn-secondary:hover {
+  .btn-secondary:hover,
+  .btn-icon:hover {
     background-color: var(--bg-subtle);
     border-color: var(--text-primary);
+  }
+  .btn-ghost-inverse:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+    border-color: rgba(238, 240, 243, 0.45);
   }
   .link-arrow:hover {
     color: var(--accent-primary);
@@ -416,9 +505,39 @@ button, [role="button"], .chip, .tab {
   animation: hero-enter-rise 400ms var(--ease-out) 70ms both;
 }
 
+@keyframes modal-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modal-panel-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+[data-motion="true"] .modal-backdrop-enter {
+  animation: modal-backdrop-in 180ms var(--ease-out) both;
+}
+
+[data-motion="true"] .modal-panel-enter {
+  animation: modal-panel-in 180ms var(--ease-out) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .modal-backdrop-enter,
+  .modal-panel-enter {
+    animation: none !important;
+  }
   .btn-primary,
   .btn-secondary,
+  .btn-icon,
+  .btn-ghost-inverse,
   .ui-btn-press,
   .ledger-card,
   .ui-card,

@@ -32,6 +32,12 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 MIN_PUBLISH_SCORE = 85
 REWRITE_MIN_SCORE = 65
+CONTENT_MIN_WORDS: dict[str, int] = {
+    "news_post": 350,
+    "evergreen_guide": 750,
+    "trends_report": 750,
+    "refresh_rewrite": 600,
+}
 URL_SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "cutt.ly", "goo.gl", "ow.ly", "is.gd"}
 FORBIDDEN_SCAM_RE = re.compile(
     r"\b(telegram\s+vip|hazte\s+rico|cripto\s+inversion|pago\s+previo|solo\s+chicas|solo\s+hombres|menor\s+de\s+30)\b",
@@ -69,7 +75,7 @@ def deterministic_article_checks(
 ) -> tuple[bool, dict[str, Any]]:
     """Valida higiene HTML, extensión mínima, interlinking activo y anti-canibalización."""
     words = len(re.findall(r"\S+", content_md or ""))
-    min_words = 350 if content_kind == "news_post" else 750
+    min_words = CONTENT_MIN_WORDS.get(content_kind, 750)
     internal_links = INTERNAL_PATH_RE.findall(content_md or "")
 
     verified_links: list[str] = []
@@ -217,26 +223,16 @@ class QualityGateAgent(BaseAgentRunner):
             return raw_score, {
                 "engine": dec.meta.model,
                 "tokens_in": dec.meta.tokens_in,
+                "tokens_out": dec.meta.tokens_out,
+                "errors": list(dec.meta.errors or []),
                 "answers": dec.answers,
                 "actionable_feedback": (
                     "Reforzar profundidad técnica y estructura FAQ/E-E-A-T." if raw_score < MIN_PUBLISH_SCORE else "OK"
                 ),
             }
 
-        # Respaldo estructurado si Decisions API no está disponible aún
-        fb, meta = router.generate_structured(
-            profile=PROFILE_CALIBRATED_JUDGE,
-            prompt=(
-                "Puntúa de 0 a 100 este borrador SEO para Portal Trabajo IT España (rigor, datos reales, cero relleno IA):\n"
-                + judge_input
-            ),
-            schema_model=FallbackJudgePayload,
-        )
-        if fb:
-            sc = fb.score_0_100 if not fb.is_spam_or_plagiarism else min(fb.score_0_100, 40)
-            return sc, {"engine": meta.model, "tokens_in": meta.tokens_in, "tokens_out": meta.tokens_out, "reason": fb.reason}
-
-        return None, {"engine": "none"}
+        router_errors = list(getattr(router, "last_errors", []) or [])
+        return None, {"engine": "none", "errors": router_errors}
 
     def _evaluate_free_job(self, router: FreeLLMRouter, title: str, company: str, desc: str) -> tuple[Optional[bool], str]:
         job_input = wrap_untrusted_input(
@@ -265,17 +261,11 @@ class QualityGateAgent(BaseAgentRunner):
             raw_eu = dec.answers.get("spain_or_eu_eligible", {}).get("noul")
             p_eu = float(raw_eu) if raw_eu is not None else 1.0
             approved = p_legit >= 0.72 and p_scam < 0.30 and p_eu >= 0.35
-            return approved, f"decision-1 P(legit)={p_legit:.2f}, P(scam)={p_scam:.2f}, P(eu)={p_eu:.2f}"
+            return approved, f"{dec.meta.model} P(legit)={p_legit:.2f}, P(scam)={p_scam:.2f}, P(eu)={p_eu:.2f}"
 
-        fb, _meta = router.generate_structured(
-            profile=PROFILE_CALIBRATED_JUDGE,
-            prompt="Determina si esta oferta IT gratuita es legítima o sospechosa:\n" + job_input,
-            schema_model=FallbackJudgePayload,
-        )
-        if fb:
-            approved = bool(fb.is_legit_it_job and not fb.is_spam_or_plagiarism)
-            return approved, fb.reason
-        return None, "Sin evaluador IA disponible"
+        router_errors = list(getattr(router, "last_errors", []) or [])
+        suffix = f" ({'; '.join(router_errors[:2])})" if router_errors else ""
+        return None, f"Sin evaluador IA disponible{suffix}"
 
     def execute(self, context: AgentContext) -> AgentRunResult:
         db_url = build_agent_database_url()

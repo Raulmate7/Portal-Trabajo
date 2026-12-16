@@ -38,6 +38,12 @@ export default function JobDetailError({
               Reintentar
             </button>
             <Link
+              href="/"
+              className="btn-secondary min-h-[44px] px-6 inline-flex items-center justify-center text-[14px] font-medium"
+            >
+              Volver al buscador
+            </Link>
+            <Link
               href="/trabajos/informatica-tecnologia"
               className="btn-secondary min-h-[44px] px-6 inline-flex items-center justify-center text-[14px] font-medium"
             >

@@ -117,9 +117,9 @@ export async function syncEmailNotificationPreference(params: SyncEmailParams): 
            WHERE email = $6`,
           [
             params.userId,
-            params.techKeywords ? cleanTech : '',
-            params.locationPref ? cleanLoc : '',
-            params.frequency ? cleanFreq : '',
+            params.techKeywords !== undefined ? cleanTech : '',
+            params.locationPref !== undefined ? cleanLoc : '',
+            params.frequency !== undefined ? cleanFreq : '',
             params.techKeywordsJson ?? null,
             cleanEmail,
             params.minSalaryPref !== undefined ? 1 : 0,

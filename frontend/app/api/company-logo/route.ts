@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { companyLogoLimiter, getClientIp } from '@/lib/rate-limit';
 import { isSafePublicUrl } from '@/lib/urlSafety';
+import { cacheGetJson, cacheSetJson } from '@/lib/redis';
 
 const DOMAIN_REGEX = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*\.[a-z]{2,24}$/;
 
@@ -64,17 +65,30 @@ export async function GET(request: NextRequest) {
     return new NextResponse(null, { status: 403 });
   }
 
-  // CAT-016: Evitar Clearbit (API retirada con timeout 4s); consultar tabla local `companies` o devolver monograma SVG instantáneo
+  // CAT-016 & M05-037: Cache Redis (logo o NONE) + match exacto indexado por dominio
+  const cacheKey = `logo:url:v1:${rawDomain}`;
   try {
-    const res = await pool.query(
-      `SELECT logo_url
-       FROM companies
-       WHERE logo_url IS NOT NULL AND logo_url != ''
-         AND (LOWER(domain) LIKE $1 OR LOWER(canonical_name) LIKE $2)
-       LIMIT 1`,
-      [`%${rawDomain}%`, `%${rawDomain.split('.')[0]}%`]
-    );
-    const logoUrl = res.rows?.[0]?.logo_url ? String(res.rows[0].logo_url).trim() : '';
+    const cachedEntry = await cacheGetJson<{ url: string | null }>(cacheKey).catch(() => null);
+    let logoUrl = '';
+    if (cachedEntry !== null) {
+      if (!cachedEntry.url) {
+        return buildDeterministicMonogramSvg(rawDomain);
+      }
+      logoUrl = cachedEntry.url;
+    } else {
+      const res = await pool.query(
+        `SELECT logo_url
+         FROM companies
+         WHERE logo_url IS NOT NULL AND logo_url != ''
+           AND (LOWER(domain) = $1 OR LOWER(domain) LIKE $2)
+         ORDER BY (LOWER(domain) = $1) DESC
+         LIMIT 1`,
+        [rawDomain, `%.${rawDomain}`]
+      );
+      logoUrl = res.rows?.[0]?.logo_url ? String(res.rows[0].logo_url).trim() : '';
+      await cacheSetJson(cacheKey, { url: logoUrl || null }, 86400).catch(() => {});
+    }
+
     if (logoUrl && isSafePublicUrl(logoUrl)) {
       const upstream = await fetch(logoUrl, {
         method: 'GET',

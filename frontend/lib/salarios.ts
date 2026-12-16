@@ -2,6 +2,7 @@ import pool from './db';
 import { escapeLikePattern } from './sqlUtils';
 import { extractAnnualSalaryEur } from './salary';
 import { execLocalRedisCommands } from './rate-limit';
+import { resolveTechTaxonomy } from './techTaxonomy';
 
 /**
  * M05-007: Filtro geográfico compartido de mercado nacional español (excluye divisas y hubs US/UK/CH/DE).
@@ -72,7 +73,9 @@ export function getTechSalaryTitleFilter(
   techLabel: string,
   paramStartIdx: number = 1
 ): { clause: string; params: string[]; nextParamIndex: number } {
-  const slug = techSlug.toLowerCase().trim();
+  const rawSlug = techSlug.toLowerCase().trim();
+  const tax = resolveTechTaxonomy(rawSlug);
+  const slug = tax?.salariesSlug || tax?.canonicalSlug || rawSlug;
   if (slug === 'csharp' || slug === 'c#') {
     return {
       clause: `(title ILIKE $${paramStartIdx} ESCAPE '\\\\' OR title ILIKE $${paramStartIdx + 1} ESCAPE '\\\\')`,
@@ -164,7 +167,9 @@ export interface SalaryData {
 }
 
 export async function calculateSalaryStats(tech: string, location: string, experience: string): Promise<SalaryData> {
-  const cleanTech = (tech || '').toLowerCase().trim();
+  const rawTech = (tech || '').toLowerCase().trim();
+  const tax = resolveTechTaxonomy(rawTech);
+  const cleanTech = tax?.salariesSlug || tax?.canonicalSlug || rawTech;
   const cleanLocation = (location || '').toLowerCase().trim();
   const cleanExperience = (experience || '').toLowerCase().trim();
 

@@ -1,4 +1,11 @@
+import { TECH_TAXONOMY } from './techTaxonomy';
+
+const TAXONOMY_COMPARE_LABELS: Record<string, string> = Object.fromEntries(
+  TECH_TAXONOMY.map((t) => [t.canonicalSlug, t.displayName])
+);
+
 export const COMPARE_LABELS: Record<string, string> = {
+  ...TAXONOMY_COMPARE_LABELS,
   react: 'React',
   angular: 'Angular',
   vue: 'Vue',

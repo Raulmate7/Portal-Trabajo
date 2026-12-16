@@ -5,32 +5,7 @@ import random
 from datetime import datetime
 import time
 from logic.image_generator import generate_job_card
-from logic.slug import get_job_slug
-
-def get_sector_slug(title, category):
-    title_lower = (title or "").lower()
-    # Coincidencia con tecnologías específicas
-    if "react" in title_lower: return "react"
-    elif "node" in title_lower: return "node"
-    elif "python" in title_lower: return "python"
-    elif "java" in title_lower and "javascript" not in title_lower: return "java"
-    elif "devops" in title_lower: return "devops"
-    elif "aws" in title_lower: return "aws"
-    elif "angular" in title_lower: return "angular"
-    elif "vue" in title_lower: return "vue"
-    elif "flutter" in title_lower: return "flutter"
-    elif "kotlin" in title_lower: return "kotlin"
-    elif "swift" in title_lower: return "swift"
-    
-    # Mapeo de categorías generales
-    cat_map = {
-        'Backend': 'backend',
-        'Frontend': 'frontend',
-        'Data & AI': 'data',
-        'Cloud & DevOps': 'cloud',
-        'Mobile': 'mobile',
-    }
-    return cat_map.get(category, 'informatica-tecnologia')
+from logic.slug import get_job_slug, get_sector_slug
 
 
 def upload_image_to_linkedin(access_token, urn, image_path, job_title):

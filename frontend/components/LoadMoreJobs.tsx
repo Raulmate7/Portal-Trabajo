@@ -6,26 +6,7 @@ import Link from 'next/link';
 import AdBanner from './AdBanner';
 import JobCard from './JobCard';
 import JobCardSkeleton from './JobCardSkeleton';
-
-interface Job {
-  id: string;
-  title: string;
-  title_es?: string | null;
-  company: string;
-  location: string;
-  url_source?: string;
-  description_snippet?: string | null;
-  description_snippet_es?: string | null;
-  work_mode?: string | null;
-  skills_json?: string | string[] | null;
-  seniority_level?: string | null;
-  category?: string | null;
-  salary?: string | null;
-  salary_min?: number | null;
-  salary_max?: number | null;
-  salary_currency?: string | null;
-  created_at: string;
-}
+import type { JobSummary } from '@/types/job';
 
 interface LoadMoreJobsProps {
   lang?: string;
@@ -42,7 +23,7 @@ export default function LoadMoreJobs({
   const searchParams = useSearchParams();
 
   const startNextPage = Math.max(2, initialPage + 1);
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [page, setPage] = useState(startNextPage);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -50,7 +31,7 @@ export default function LoadMoreJobs({
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
-  const jobsRef = useRef<Job[]>([]);
+  const jobsRef = useRef<JobSummary[]>([]);
   const pageRef = useRef<number>(startNextPage);
   const loadingRef = useRef<boolean>(false);
 
@@ -116,7 +97,7 @@ export default function LoadMoreJobs({
       if (!response.ok) throw new Error('Failed to fetch jobs');
 
       const data = await response.json();
-      const newJobs: Job[] = Array.isArray(data) ? data : (data.jobs || []);
+      const newJobs: JobSummary[] = Array.isArray(data) ? data : (data.jobs || []);
       const serverHasMore = Array.isArray(data) ? newJobs.length >= 20 : Boolean(data.hasMore);
 
       if (newJobs.length === 0) {

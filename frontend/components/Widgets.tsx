@@ -33,8 +33,8 @@ export function JobOfTheDayWidget({ job, lang = 'es' }: { job: Job | null; lang?
     <div className="relative overflow-hidden ui-card ui-card-interactive rounded-xl border-[var(--border-featured)] p-5 group">
       <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-[var(--status-amber)]" />
 
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-[var(--status-amber)] font-mono text-[13px] font-medium uppercase tracking-wider mb-3">
-        {isEnglish ? 'Job of the Day' : 'Oferta del Día'}
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-[var(--status-amber)] font-mono text-[13px] font-medium mb-3">
+        {isEnglish ? 'Job of the Day' : 'Oferta del día'}
       </span>
 
       <div className="flex gap-3 items-start">
@@ -82,8 +82,8 @@ export function TrendingTechWidget({ trends, lang = 'es' }: { trends: Trend[]; l
 
   return (
     <div className="ui-card rounded-xl p-5">
-      <h3 className="font-mono text-[13px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-3.5">
-        {isEnglish ? 'Trending Categories' : 'Categorías en Tendencia'}
+      <h3 className="font-mono text-[13px] font-medium tracking-[-0.02em] text-[var(--text-muted)] mb-3.5">
+        {isEnglish ? 'Trending categories' : 'Categorías en tendencia'}
       </h3>
 
       <div className="space-y-1.5">
@@ -118,8 +118,8 @@ export function ReferralWidget({ lang = 'es' }: { lang?: string }) {
 
   return (
     <div className="ledger-card p-5 relative overflow-hidden group">
-      <span className="inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider mb-3">
-        {isEnglish ? 'Referral Program' : 'Programa de Referidos'}
+      <span className="inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] font-medium mb-3">
+        {isEnglish ? 'Referral program' : 'Programa de referidos'}
       </span>
 
       <h3 className="text-[15px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors leading-snug mb-1.5 mt-0">

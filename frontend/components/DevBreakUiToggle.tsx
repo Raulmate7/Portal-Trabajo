@@ -37,13 +37,21 @@ export default function DevBreakUiToggle() {
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   };
 
+  const toggleDarkMode = () => {
+    const html = document.documentElement;
+    const nextDark = !html.classList.contains('dark');
+    html.classList.toggle('dark', nextDark);
+    try {
+      localStorage.setItem('theme_preference', nextDark ? 'dark' : 'light');
+    } catch {}
+  };
+
   return (
     <aside
       aria-label="Break-UI Stress Test Toggle (Dev Only)"
-      className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 bg-neutral-200/95 backdrop-blur-sm border border-neutral-300 rounded-full p-1 shadow-lg flex items-center gap-1"
-      style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
+      className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--r-lg)] p-1.5 shadow-[var(--shadow-overlay)] flex flex-wrap items-center justify-center gap-1 max-w-[calc(100vw-16px)]"
     >
-      <span className="px-2.5 text-[13px] font-medium text-neutral-700 hidden sm:inline">
+      <span className="px-2.5 text-[13px] font-mono font-medium text-[var(--text-muted)] hidden sm:inline">
         break-ui:
       </span>
       {OPTIONS.map((opt) => {
@@ -54,16 +62,23 @@ export default function DevBreakUiToggle() {
             type="button"
             onClick={() => handleSelect(opt.key)}
             aria-pressed={isActive}
-            className={`min-h-[36px] px-3 rounded-full text-[13px] font-medium cursor-pointer whitespace-nowrap ${
+            className={`min-h-[44px] px-3 rounded-[var(--r-md)] text-[13px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
               isActive
-                ? 'bg-white text-neutral-900 shadow-sm'
-                : 'text-neutral-700 hover:text-neutral-900'
+                ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
             }`}
           >
             {opt.label}
           </button>
         );
       })}
+      <button
+        type="button"
+        onClick={toggleDarkMode}
+        className="min-h-[44px] px-3 rounded-[var(--r-md)] text-[13px] font-mono font-medium border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer whitespace-nowrap"
+      >
+        Tema
+      </button>
     </aside>
   );
 }

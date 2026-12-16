@@ -88,26 +88,22 @@ def extract_annual_eur(salary_min, salary_max, salary_currency, salary_str) -> i
     return int(round(val)) if 12000 <= val <= 180000 else None
 
 
+_FREELANCE_RE = re.compile(
+    r"\b(?:freelance|aut[oó]nomo|contractor|b2b\s+contract|por\s+proyecto)\b",
+    re.IGNORECASE,
+)
+
+
 def build_metrics():
     print("📊 [SEO Metrics] Calculando métricas pSEO desde MySQL...")
     conn = get_db_connection()
     cur = conn.cursor()
 
-    cutoff_180d = datetime.now() - timedelta(days=180)
-    cutoff_72h = datetime.now() - timedelta(hours=72)
+    run_started_at = datetime.now()
+    cutoff_180d = run_started_at - timedelta(days=180)
+    cutoff_72h = run_started_at - timedelta(hours=72)
 
-    cur.execute("""
-        SELECT id, title, company, location, category, salary, salary_min, salary_max,
-               salary_currency, work_mode, is_active, created_at, LEFT(description_snippet, 400),
-               normalized_city, seniority_level
-        FROM jobs
-        WHERE (created_at >= %s OR is_active = TRUE)
-          AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('flagged_ai', 'manual_rejected', 'pending_ai')
-        ORDER BY created_at DESC
-    """, (cutoff_180d,))
-    rows = cur.fetchall()
-
-    # Buckets por clave de segmento
+    # Buckets por clave de segmento (procesados por páginas para acotar RAM, M09-010)
     buckets = defaultdict(lambda: {
         "route_type": "jobs_sector",
         "tech_slug": None,
@@ -124,58 +120,91 @@ def build_metrics():
     })
 
     backfill_updates = []
+    batch_size = 2000
+    offset = 0
+    total_scanned = 0
 
-    for row in rows:
-        (job_id, title, company, location, category, salary_str, s_min, s_max,
-         s_curr, raw_mode, is_active, created_at, snippet, norm_city, sen_level) = row
+    while True:
+        cur.execute("""
+            SELECT id, title, company, location, category, salary, salary_min, salary_max,
+                   salary_currency, work_mode, is_active, created_at, LEFT(description_snippet, 400),
+                   normalized_city, seniority_level
+            FROM jobs
+            WHERE (created_at >= %s OR is_active = TRUE)
+              AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('flagged_ai', 'manual_rejected', 'pending_ai')
+            ORDER BY created_at DESC, id ASC
+            LIMIT %s OFFSET %s
+        """, (cutoff_180d, batch_size, offset))
+        batch_rows = cur.fetchall()
+        if not batch_rows:
+            break
+        total_scanned += len(batch_rows)
 
-        techs = detect_techs(title, category, snippet)
-        city = norm_city or detect_city(location)
-        seniority = sen_level or detect_seniority(title, snippet)
-        mode = detect_work_mode(title, location, snippet, raw_mode)
-        annual_eur = extract_annual_eur(s_min, s_max, s_curr, salary_str)
+        for row in batch_rows:
+            (job_id, title, company, location, category, salary_str, s_min, s_max,
+             s_curr, raw_mode, is_active, created_at, snippet, norm_city, sen_level) = row
 
-        if (norm_city is None and city) or sen_level is None:
-            backfill_updates.append((city, seniority, json.dumps(techs[:10]), job_id))
+            techs = detect_techs(title, category, snippet)
+            city = norm_city or detect_city(location)
+            seniority = sen_level or detect_seniority(title, snippet)
+            mode = detect_work_mode(title, location, snippet, raw_mode)
+            annual_eur = extract_annual_eur(s_min, s_max, s_curr, salary_str)
+            is_freelance = bool(_FREELANCE_RE.search(f"{title or ''} {snippet or ''}"))
 
-        is_act = bool(is_active)
-        is_72h = bool(is_act and created_at and created_at >= cutoff_72h)
+            if (norm_city is None and city) or sen_level is None:
+                backfill_updates.append((city, seniority, json.dumps(techs[:10]), job_id))
 
-        def add_to_bucket(key: str, rtype: str, t_slug: str | None, c_slug: str | None, s_slug: str | None):
-            b = buckets[key]
-            b["route_type"] = rtype
-            b["tech_slug"] = t_slug
-            b["city_slug"] = c_slug
-            b["seniority_slug"] = s_slug
-            b["historical_180d_count"] += 1
-            if is_act:
-                b["active_count"] += 1
-                b["modes"][mode] += 1
-                if created_at and (b["last_job_created_at"] is None or created_at > b["last_job_created_at"]):
-                    b["last_job_created_at"] = created_at
-                if company and company != "Desconocida":
-                    b["companies"][company]["count"] += 1
-                    if annual_eur:
-                        b["companies"][company]["salaries"].append(annual_eur)
-                for sk in techs:
-                    if sk != t_slug:
-                        b["co_skills"][sk] += 1
-            if is_72h:
-                b["new_72h_count"] += 1
-            if annual_eur:
-                b["salaries"].append(annual_eur)
+            is_act = bool(is_active)
+            is_72h = bool(is_act and created_at and created_at >= cutoff_72h)
 
-        if city:
-            add_to_bucket(f"city:{city}", "city_hub", None, city, None)
+            def add_to_bucket(key: str, rtype: str, t_slug: str | None, c_slug: str | None, s_slug: str | None):
+                b = buckets[key]
+                b["route_type"] = rtype
+                b["tech_slug"] = t_slug
+                b["city_slug"] = c_slug
+                b["seniority_slug"] = s_slug
+                b["historical_180d_count"] += 1
+                if is_act:
+                    b["active_count"] += 1
+                    b["modes"][mode] += 1
+                    if created_at and (b["last_job_created_at"] is None or created_at > b["last_job_created_at"]):
+                        b["last_job_created_at"] = created_at
+                    if company and company != "Desconocida":
+                        b["companies"][company]["count"] += 1
+                        if annual_eur:
+                            b["companies"][company]["salaries"].append(annual_eur)
+                    for sk in techs:
+                        if sk != t_slug:
+                            b["co_skills"][sk] += 1
+                if is_72h:
+                    b["new_72h_count"] += 1
+                if annual_eur:
+                    b["salaries"].append(annual_eur)
 
-        for tech in techs:
-            add_to_bucket(tech, "jobs_sector", tech, None, None)
-            add_to_bucket(f"salarios:{tech}", "salary", tech, None, None)
             if city:
-                sector_key = f"{tech}-remoto" if city == "remoto" else f"{tech}-en-{city}"
-                add_to_bucket(sector_key, "jobs_sector", tech, city, None)
-                add_to_bucket(f"salarios:{tech}:{city}", "salary", tech, city, None)
-                add_to_bucket(f"salarios:{tech}:{city}:{seniority}", "salary", tech, city, seniority)
+                add_to_bucket(f"city:{city}", "city_hub", None, city, None)
+
+            if company and company != "Desconocida":
+                comp_slug = slugify(company)
+                if comp_slug:
+                    add_to_bucket(f"company:{comp_slug}", "company", None, None, None)
+
+            for tech in techs:
+                add_to_bucket(tech, "jobs_sector", tech, None, None)
+                add_to_bucket(f"salarios:{tech}", "salary", tech, None, None)
+                if seniority == "junior":
+                    add_to_bucket(f"junior:{tech}", "junior_tech", tech, None, "junior")
+                if is_freelance:
+                    add_to_bucket(f"freelance:{tech}", "freelance_tech", tech, None, None)
+                if city:
+                    sector_key = f"{tech}-remoto" if city == "remoto" else f"{tech}-en-{city}"
+                    add_to_bucket(sector_key, "jobs_sector", tech, city, None)
+                    add_to_bucket(f"salarios:{tech}:{city}", "salary", tech, city, None)
+                    add_to_bucket(f"salarios:{tech}:{city}:{seniority}", "salary", tech, city, seniority)
+
+        if len(batch_rows) < batch_size:
+            break
+        offset += batch_size
 
     # Backfill completo por lotes de columnas normalizadas en jobs (BACK-017)
     if backfill_updates:
@@ -282,10 +311,16 @@ def build_metrics():
                 last_job_created_at = VALUES(last_job_created_at)
         """, upsert_rows)
 
+    # Limpiar contadores obsoletos de slugs que ya no tienen vacantes recientes (M09-010)
+    cur.execute(
+        "UPDATE seo_category_metrics SET active_count = 0, new_72h_count = 0 WHERE updated_at < %s",
+        (run_started_at,),
+    )
+
     conn.commit()
     cur.close()
     conn.close()
-    print(f"✅ [SEO Metrics] Actualizados {len(upsert_rows)} segmentos en seo_category_metrics.")
+    print(f"✅ [SEO Metrics] Actualizados {len(upsert_rows)} segmentos ({total_scanned} ofertas escaneadas) en seo_category_metrics.")
     try:
         from logic.revalidate import trigger_revalidate
 

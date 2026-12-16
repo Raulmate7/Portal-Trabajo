@@ -135,9 +135,9 @@ export default function ExitIntentPopup() {
       isOpen={visible}
       onClose={handleClose}
       labelledBy="exit-intent-modal-title"
-      overlayClassName="fixed inset-0 flex items-center justify-center z-[100] bg-[#0b0c0e]/70 p-4 animate-in fade-in duration-200"
+      overlayClassName="fixed inset-0 flex items-center justify-center z-[100] bg-[#0b0c0e]/70 p-4 modal-backdrop-enter"
     >
-      <div className="bg-[var(--bg-surface)] rounded-[var(--r-lg)] shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-y-contain p-6 sm:p-8 relative border border-[var(--border-subtle)] animate-in zoom-in-95 duration-200">
+      <div className="bg-[var(--bg-surface)] rounded-[var(--r-lg)] shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-y-contain p-6 sm:p-8 relative border border-[var(--border-subtle)] modal-panel-enter">
         
         {/* Botón Cerrar */}
         <button

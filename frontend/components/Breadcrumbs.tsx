@@ -44,16 +44,15 @@ export default function Breadcrumbs({ items }: Props) {
                 )}
                 {isLast || !item.href ? (
                   <span
-                    className="text-[var(--text-primary)] truncate max-w-[200px] sm:max-w-[380px]"
+                    className="text-[var(--text-primary)] break-words"
                     aria-current="page"
-                    title={item.label}
                   >
                     {item.label}
                   </span>
                 ) : (
                   <Link
                     href={item.href}
-                    className="text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors truncate max-w-[160px] sm:max-w-none"
+                    className="inline-flex items-center min-h-[36px] py-1 text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors break-words"
                   >
                     {item.label}
                   </Link>

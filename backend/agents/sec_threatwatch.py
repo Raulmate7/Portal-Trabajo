@@ -13,6 +13,8 @@ from pathlib import Path
 from agents.base import AgentContext
 from agents.seclegal.base_seclegal import REPO_DIR, CheckFn, SecLegalAgent
 from agents.seclegal.findings import Finding
+from agents.seclegal.state import load_state, save_state
+import time
 
 
 CRITICAL_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -239,35 +241,85 @@ class SecThreatwatchAgent(SecLegalAgent):
                 files.append(Path(root) / fn)
         return files
 
-    def _check_secrets_repo(self, _context: AgentContext) -> tuple[list[Finding], set[str]]:
+    def _get_git_head_and_dirty(self) -> tuple[str, bool]:
+        if not (REPO_DIR / ".git").exists():
+            return "", True
+        head_res = subprocess.run(
+            ["git", "-C", str(REPO_DIR), "-c", f"safe.directory={REPO_DIR}", "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        head_sha = (head_res.stdout or "").strip() if head_res.returncode == 0 else ""
+        st_res = subprocess.run(
+            ["git", "-C", str(REPO_DIR), "-c", f"safe.directory={REPO_DIR}", "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        dirty = bool((st_res.stdout or "").strip()) if st_res.returncode == 0 else True
+        return head_sha, dirty
+
+    def _check_secrets_repo(self, context: AgentContext) -> tuple[list[Finding], set[str]]:
         findings: list[Finding] = []
-        for path in self._list_repo_files():
-            if not path.is_file():
-                continue
-            rel = str(path.relative_to(REPO_DIR)).replace("\\", "/")
-            if any(seg in rel.split("/") for seg in ("node_modules", "venv", ".next")):
-                continue
-            if path.name.startswith(".env") and not path.name.endswith(".example"):
-                findings.append(
-                    Finding(
-                        check_id="repo_tracked_env",
-                        target=rel,
-                        severity="critical",
-                        complexity="high",
-                        title=f"Archivo .env rastreado en Git: {rel}",
-                        details={"file": rel},
-                        remediation="Eliminar del índice Git (`git rm --cached`) y rotar credenciales.",
-                    )
-                )
-            try:
-                if path.stat().st_size > 1_048_576:
+        force_full = bool(context.config.get("force_full_scan", False))
+        head_sha, is_dirty = self._get_git_head_and_dirty()
+        cache = load_state("threatwatch_repo_scan_state", default={})
+        now_ts = time.time()
+        use_cached_repo = (
+            not force_full
+            and bool(head_sha)
+            and not is_dirty
+            and cache.get("head_sha") == head_sha
+            and (now_ts - float(cache.get("ts") or 0)) < 86400
+            and isinstance(cache.get("repo_findings"), list)
+        )
+
+        if use_cached_repo:
+            repo_findings = [Finding(**f) for f in cache["repo_findings"] if isinstance(f, dict) and f.get("check_id")]
+            findings.extend(repo_findings)
+        else:
+            repo_findings: list[Finding] = []
+            for path in self._list_repo_files():
+                if not path.is_file():
                     continue
-                raw = path.read_bytes()
-            except OSError:
-                continue
-            if b"\x00" in raw[:4096]:
-                continue
-            findings.extend(scan_text_for_secrets(rel, raw.decode("utf-8", errors="replace")))
+                rel = str(path.relative_to(REPO_DIR)).replace("\\", "/")
+                if any(seg in rel.split("/") for seg in ("node_modules", "venv", ".next")):
+                    continue
+                if path.name.startswith(".env") and not path.name.endswith(".example"):
+                    repo_findings.append(
+                        Finding(
+                            check_id="repo_tracked_env",
+                            target=rel,
+                            severity="critical",
+                            complexity="high",
+                            title=f"Archivo .env rastreado en Git: {rel}",
+                            details={"file": rel},
+                            remediation="Eliminar del índice Git (`git rm --cached`) y rotar credenciales.",
+                        )
+                    )
+                try:
+                    if path.stat().st_size > 1_048_576:
+                        continue
+                    raw = path.read_bytes()
+                except OSError:
+                    continue
+                if b"\x00" in raw[:4096]:
+                    continue
+                repo_findings.extend(scan_text_for_secrets(rel, raw.decode("utf-8", errors="replace")))
+
+            findings.extend(repo_findings)
+            if head_sha and not is_dirty:
+                save_state(
+                    "threatwatch_repo_scan_state",
+                    {
+                        "head_sha": head_sha,
+                        "ts": now_ts,
+                        "repo_findings": [f.to_dict() if hasattr(f, "to_dict") else vars(f) for f in repo_findings],
+                    },
+                )
 
         if (REPO_DIR / ".git").exists():
             diff_res = subprocess.run(

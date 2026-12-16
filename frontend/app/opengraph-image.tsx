@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
+import { buildOgFontsOption } from '@/lib/ogFont';
 
 export const alt = 'Portal Trabajo IT — Ofertas de Empleo Tecnológico';
 export const size = {
@@ -9,14 +10,17 @@ export const size = {
 export const contentType = 'image/png';
 export const revalidate = 86400; // Cache 24 horas (CDN)
 
-
-async function getJobsCount() {
+async function getJobsCount(): Promise<number> {
   const client = await pool.connect();
   try {
-    const result = await client.query("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE");
-    return parseInt(result.rows[0].count, 10);
+    const result = await client.query(
+      "SELECT COUNT(*) AS count FROM jobs WHERE is_active = TRUE AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')"
+    );
+    const val = result.rows?.[0]?.count ?? 0;
+    const parsed = parseInt(String(val), 10);
+    return Number.isNaN(parsed) ? 0 : parsed;
   } catch (error) {
-    console.error("Error loading jobs count for Home OG Image:", error);
+    console.error('Error loading jobs count for Home OG Image:', error);
     return 0;
   } finally {
     client.release();
@@ -25,6 +29,7 @@ async function getJobsCount() {
 
 export default async function Image() {
   const totalJobs = await getJobsCount();
+  const fonts = buildOgFontsOption();
 
   return new ImageResponse(
     (
@@ -36,55 +41,29 @@ export default async function Image() {
           flexDirection: 'column',
           alignItems: 'flex-start',
           justifyContent: 'space-between',
-          background: 'linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #2e1065 100%)',
-          padding: '80px',
-          fontFamily: 'sans-serif',
-          color: 'white',
+          background: 'linear-gradient(135deg, #0b0c0e 0%, #131824 65%, #17224a 100%)',
+          padding: '72px 80px',
+          fontFamily: fonts ? '"Noto Sans", sans-serif' : 'sans-serif',
+          color: '#eef0f3',
         }}
       >
-        {/* Decoraciones de fondo */}
-        <div
-          style={{
-            position: 'absolute',
-            top: '-150px',
-            right: '-150px',
-            width: '450px',
-            height: '450px',
-            borderRadius: '50%',
-            background: 'rgba(99, 102, 241, 0.15)',
-            filter: 'blur(50px)',
-          }}
-        />
-        <div
-          style={{
-            position: 'absolute',
-            bottom: '-100px',
-            left: '-100px',
-            width: '350px',
-            height: '350px',
-            borderRadius: '50%',
-            background: 'rgba(236, 72, 153, 0.1)',
-            filter: 'blur(40px)',
-          }}
-        />
-
-        {/* Cabecera / Logo */}
+        {/* Cabecera / Logo SVG */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '12px',
+            gap: '14px',
           }}
         >
-          <span style={{ fontSize: '36px' }}>🚀</span>
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+            <path d="M5 17h14M5 12h14M5 7h10" stroke="#5ab9fc" strokeWidth="2.5" strokeLinecap="round" />
+          </svg>
           <span
             style={{
-              fontSize: '32px',
-              fontWeight: 900,
+              fontSize: '30px',
+              fontWeight: 700,
               letterSpacing: '1px',
-              background: 'linear-gradient(to right, #818cf8, #c084fc)',
-              backgroundClip: 'text',
-              color: 'transparent',
+              color: '#5ab9fc',
             }}
           >
             PORTAL TRABAJO IT
@@ -104,19 +83,19 @@ export default async function Image() {
             style={{
               fontSize: '22px',
               fontWeight: 700,
-              color: '#fbbf24',
+              color: '#34d399',
               textTransform: 'uppercase',
               letterSpacing: '3px',
             }}
           >
-            Agregador de Empleo de Programación
+            Agregador de Empleo y Salarios IT
           </span>
           <h1
             style={{
-              fontSize: '56px',
-              fontWeight: 900,
+              fontSize: '54px',
+              fontWeight: 700,
               lineHeight: 1.15,
-              color: 'white',
+              color: '#ffffff',
               margin: 0,
               padding: 0,
             }}
@@ -125,12 +104,12 @@ export default async function Image() {
           </h1>
         </div>
 
-        {/* Fila inferior con el recuento total y stacks */}
+        {/* Fila inferior con recuento verificado y stacks */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '24px',
+            gap: '20px',
             width: '100%',
           }}
         >
@@ -139,14 +118,14 @@ export default async function Image() {
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                background: 'rgba(251, 191, 36, 0.12)',
-                border: '1px solid rgba(251, 191, 36, 0.25)',
-                borderRadius: '16px',
-                padding: '16px 28px',
+                background: 'rgba(52, 211, 153, 0.14)',
+                border: '1px solid rgba(52, 211, 153, 0.35)',
+                borderRadius: '10px',
+                padding: '14px 24px',
               }}
             >
-              <span style={{ fontSize: '24px', fontWeight: 800, color: '#fbbf24' }}>
-                ✨ {totalJobs} vacantes activas hoy
+              <span style={{ fontSize: '24px', fontWeight: 700, color: '#34d399' }}>
+                {totalJobs.toLocaleString('es-ES')} vacantes activas hoy
               </span>
             </div>
           )}
@@ -156,12 +135,12 @@ export default async function Image() {
               display: 'flex',
               alignItems: 'center',
               background: 'rgba(255, 255, 255, 0.06)',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
-              borderRadius: '16px',
-              padding: '16px 28px',
+              border: '1px solid rgba(255, 255, 255, 0.14)',
+              borderRadius: '10px',
+              padding: '14px 24px',
               color: '#e2e8f0',
               fontSize: '20px',
-              fontWeight: 600,
+              fontWeight: 500,
             }}
           >
             React · Java · Python · Node · Cloud
@@ -172,12 +151,12 @@ export default async function Image() {
               marginLeft: 'auto',
               display: 'flex',
               alignItems: 'center',
-              background: 'linear-gradient(to right, #4f46e5, #7c3aed)',
-              borderRadius: '12px',
-              padding: '16px 32px',
+              background: '#1f2de6',
+              borderRadius: '10px',
+              padding: '14px 28px',
               fontSize: '20px',
-              fontWeight: 700,
-              boxShadow: '0 4px 12px rgba(79, 70, 229, 0.3)',
+              fontWeight: 600,
+              color: '#ffffff',
             }}
           >
             Buscar Trabajo →
@@ -187,6 +166,7 @@ export default async function Image() {
     ),
     {
       ...size,
+      ...(fonts ? { fonts } : {}),
     }
   );
 }

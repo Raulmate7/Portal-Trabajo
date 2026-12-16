@@ -1,7 +1,6 @@
 import Breadcrumbs from "@/components/Breadcrumbs";
 import { Metadata } from "next";
 import Link from "next/link";
-import { BASE_URL } from "@/lib/constants";
 import { LEGAL_CONFIG } from "@/lib/legalConfig";
 
 export const metadata: Metadata = {

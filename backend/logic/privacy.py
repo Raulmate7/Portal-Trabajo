@@ -36,6 +36,10 @@ def redact_secrets(text: str) -> str:
     cleaned = re.sub(r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b", "[STRIPE_KEY_REDACTED]", cleaned)
     cleaned = re.sub(r"\bwhsec_[A-Za-z0-9]{16,}\b", "[STRIPE_WEBHOOK_REDACTED]", cleaned)
     cleaned = re.sub(r"\bgsk_[A-Za-z0-9]{20,}\b", "[GROQ_KEY_REDACTED]", cleaned)
+    cleaned = re.sub(r"\bnvapi-[A-Za-z0-9_-]{20,}\b", "[NVIDIA_KEY_REDACTED]", cleaned)
+    cleaned = re.sub(r"\bsk-or-v1-[A-Za-z0-9]{20,}\b", "[OPENROUTER_KEY_REDACTED]", cleaned)
+    cleaned = re.sub(r"\b(?:cfat|cfut)_[A-Za-z0-9_-]{20,}\b", "[CLOUDFLARE_TOKEN_REDACTED]", cleaned)
+    cleaned = re.sub(r"(MYSQL_PASSWORD\s*[:=]\s*)\S+", r"\1***", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\bre_[A-Za-z0-9_]{16,}\b", "[RESEND_KEY_REDACTED]", cleaned)
     cleaned = re.sub(r"\bAIza[0-9A-Za-z\-_]{25,}\b", "[GOOGLE_API_KEY_REDACTED]", cleaned)
     return cleaned

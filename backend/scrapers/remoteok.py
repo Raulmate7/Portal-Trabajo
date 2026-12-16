@@ -2,7 +2,7 @@ import re
 import threading
 from typing import Any
 
-from logic.job_identity import extract_language_and_visa
+from logic.job_identity import extract_language_and_visa, normalize_location
 from logic.scraper_http import ScraperHttpClient
 from logic.ssrf import safe_http_get
 
@@ -30,20 +30,8 @@ def pop_last_remoteok_report() -> dict[str, Any] | None:
     return rep
 
 
-def _normalize_spain_display_location(location_lower: str) -> str:
-    if "madrid" in location_lower:
-        return "Madrid"
-    if "barcelona" in location_lower:
-        return "Barcelona"
-    if "valencia" in location_lower:
-        return "Valencia"
-    if "sevilla" in location_lower:
-        return "Sevilla"
-    if "bilbao" in location_lower:
-        return "Bilbao"
-    if "malaga" in location_lower or "málaga" in location_lower:
-        return "Málaga"
-    return "España (Remoto)"
+def _normalize_spain_display_location(location_raw: str) -> str:
+    return normalize_location(location_raw, default="España (Remoto)", remote_country_label="España (Remoto)")
 
 
 def get_remoteok_jobs_report() -> dict[str, Any]:
@@ -123,7 +111,7 @@ def get_remoteok_jobs_report() -> dict[str, Any]:
                     "Oferta tecnológica en España.",
                 )
 
-                location_display = _normalize_spain_display_location(location)
+                location_display = _normalize_spain_display_location(location_raw)
                 salary = item.get("salary_min")
                 salary_display = str(salary) if salary else "Competitivo"
 

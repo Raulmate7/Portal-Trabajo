@@ -1,16 +1,9 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import { readComparedJobIds, writeComparedJobIds } from '@/lib/savedJobsStorage';
+import type { JobSummary } from '@/types/job';
 
-interface Job {
-  id?: string | number;
-  title: string;
-  company: string;
-  location: string;
-  url_source: string;
-  category?: string | null;
-  salary?: string | null;
-}
+type Job = Pick<JobSummary, 'title' | 'company' | 'location' | 'url_source'> & Partial<JobSummary>;
 
 interface CompareJobButtonProps {
   job: Job;

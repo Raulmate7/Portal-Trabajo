@@ -1,20 +1,7 @@
 export type BreakUiDatasetKey = 'demo' | 'worst' | 'empty' | 'one' | 'huge';
 
-export interface BreakUiJob {
-  id: string;
-  title: string;
-  company: string;
-  location: string;
-  url_source: string;
-  description_snippet?: string | null;
-  category?: string | null;
-  created_at?: string;
-  title_es?: string | null;
-  salary?: string | null;
-  salary_min?: number | null;
-  salary_max?: number | null;
-  is_featured?: boolean | number | null;
-}
+import type { JobSummary } from '../types/job';
+export type BreakUiJob = JobSummary;
 
 export interface BreakUiSalaryData {
   count: number;
@@ -96,6 +83,20 @@ export const BREAK_UI_JOBS_WORST: BreakUiJob[] = [
     salary: '68.000€ - 92.000€',
     salary_min: 68000,
     salary_max: 92000,
+    is_featured: false,
+  },
+  {
+    id: 'break-worst-4',
+    title: 'Northwind_MultiRegion_Kubernetes_eBPF_Core_Platform_Architecture_v2',
+    company: 'NorthwindSystemsEnterpriseCloudInfrastructureHoldingsInternationalLimited',
+    location: 'https://careers.northwind-systems-multiregion-kubernetes-platform.example.com/spain',
+    url_source: 'https://portalempleoit.com/job/break-worst-4',
+    description_snippet: 'Supercalifragilisticoespialidoso_DistributedConsensusPaxosRaftImplementationWithoutSpacesInToken',
+    category: 'Cloud & DevOps',
+    created_at: new Date(Date.now() - 1000 * 60 * 60 * 12).toISOString(),
+    salary: null,
+    salary_min: null,
+    salary_max: null,
     is_featured: false,
   },
 ];

@@ -15,13 +15,14 @@ async function getMarketSnapshot() {
     const res = await client.query(`
       SELECT
         COUNT(*) AS total,
-        SUM(CASE WHEN location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' THEN 1 ELSE 0 END) AS remote_cnt,
+        SUM(CASE WHEN work_mode = 'remote' OR ((work_mode IS NULL OR work_mode != 'hybrid') AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%')) THEN 1 ELSE 0 END) AS remote_cnt,
         SUM(CASE WHEN title ILIKE '%python%' OR description_snippet ILIKE '%python%' THEN 1 ELSE 0 END) AS python_cnt,
         SUM(CASE WHEN title ILIKE '%react%' OR description_snippet ILIKE '%react%' THEN 1 ELSE 0 END) AS react_cnt,
-        SUM(CASE WHEN title ILIKE '%java%' OR description_snippet ILIKE '%java%' THEN 1 ELSE 0 END) AS java_cnt,
+        SUM(CASE WHEN (title ILIKE '%java%' AND title NOT ILIKE '%javascript%') OR (description_snippet ILIKE '%java%' AND description_snippet NOT ILIKE '%javascript%') THEN 1 ELSE 0 END) AS java_cnt,
         SUM(CASE WHEN title ILIKE '%aws%' OR description_snippet ILIKE '%aws%' THEN 1 ELSE 0 END) AS aws_cnt
       FROM jobs
       WHERE is_active = TRUE
+        AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
     `);
     const row = res.rows[0] || {};
     const total = parseInt(row.total || '0', 10);

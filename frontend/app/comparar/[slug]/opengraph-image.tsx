@@ -2,6 +2,7 @@ import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
 import { extractAnnualSalaryEur } from '@/lib/salary';
 import { SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
+import { COMPARE_LABELS, COMPARE_CITY_KEYS } from '@/lib/comparar';
 
 export const alt = 'Comparativa de Mercado IT en España';
 export const size = {
@@ -15,23 +16,10 @@ type Props = {
   params: Promise<{ slug: string }>;
 };
 
-const CITY_KEYS = new Set(['madrid', 'barcelona', 'valencia', 'malaga', 'bilbao', 'sevilla', 'remoto']);
-
-const LABELS: Record<string, string> = {
-  react: 'React', angular: 'Angular', vue: 'Vue', node: 'Node.js', python: 'Python',
-  java: 'Java', php: 'PHP', csharp: 'C# / .NET', go: 'Go', rust: 'Rust',
-  aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud', kubernetes: 'Kubernetes',
-  typescript: 'TypeScript', javascript: 'JavaScript', flutter: 'Flutter',
-  kotlin: 'Kotlin', swift: 'Swift', sql: 'SQL', docker: 'Docker',
-  nextjs: 'Next.js', devops: 'DevOps', sre: 'SRE', terraform: 'Terraform',
-  madrid: 'Madrid', barcelona: 'Barcelona', valencia: 'Valencia',
-  malaga: 'Málaga', bilbao: 'Bilbao', sevilla: 'Sevilla', remoto: 'Remoto',
-};
-
 async function getEntityMetrics(rawKey: string) {
   const key = rawKey.toLowerCase();
-  const label = LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1);
-  const isCity = CITY_KEYS.has(key);
+  const label = COMPARE_LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1);
+  const isCity = COMPARE_CITY_KEYS.has(key);
   const pattern = `%${key === 'remoto' ? 'remoto' : label}%`;
 
   const client = await pool.connect();
@@ -51,7 +39,7 @@ async function getEntityMetrics(rawKey: string) {
           label,
           total: Number(m.active_count || 0),
           remotePct: Number(m.remote_pct || 0),
-          avgSalary: m.salary_avg !== null ? Number(m.salary_avg) : 41000,
+          avgSalary: m.salary_avg !== null ? Number(m.salary_avg) : (null as number | null),
         };
       }
     } catch {}
@@ -104,10 +92,13 @@ async function getEntityMetrics(rawKey: string) {
       const eur = extractAnnualSalaryEur(r, { minEur: 15000, maxEur: 180000 });
       if (eur !== null) salaries.push(eur);
     }
-    const avgSalary = salaries.length > 0 ? Math.round(salaries.reduce((a, b) => a + b, 0) / salaries.length) : 41000;
+    const avgSalary =
+      salaries.length >= 3
+        ? Math.round(salaries.reduce((a, b) => a + b, 0) / salaries.length)
+        : null;
     return { label, total, remotePct, avgSalary };
   } catch {
-    return { label, total: 0, remotePct: 0, avgSalary: 41000 };
+    return { label, total: 0, remotePct: 0, avgSalary: null as number | null };
   } finally {
     client.release();
   }
@@ -199,7 +190,7 @@ export default async function Image({ params }: Props) {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '22px', color: '#94a3b8', fontWeight: 600 }}>Salario medio</span>
                 <span style={{ fontSize: '34px', fontWeight: 800, color: '#fbbf24' }}>
-                  {`${data.avgSalary.toLocaleString('es-ES')}€`}
+                  {data.avgSalary !== null ? `${data.avgSalary.toLocaleString('es-ES')}€` : 'N/D'}
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

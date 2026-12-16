@@ -127,10 +127,22 @@ export default async function PrimerEmpleoTechPage({ params }: Props) {
             Vacantes Junior de {data.role.label} disponibles ahora
           </h2>
           {data.jobs.length > 0 ? (
-            <div className="grid grid-cols-1 gap-4">
-              {data.jobs.map((job) => (
-                <JobCard key={job.id} job={job} />
-              ))}
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4">
+                {data.jobs.map((job) => (
+                  <JobCard key={job.id} job={job} />
+                ))}
+              </div>
+              {data.totalCount > data.jobs.length && (
+                <div className="pt-2 flex justify-center">
+                  <Link
+                    href={`/trabajos/${data.slug}-junior`}
+                    className="btn-secondary min-h-[44px] inline-flex items-center px-5 text-[14px]"
+                  >
+                    Ver todas las {data.totalCount} vacantes Junior de {data.role.label} →
+                  </Link>
+                </div>
+              )}
             </div>
           ) : (
             <div className="ledger-card p-6 text-[var(--text-secondary)] text-[14px]">

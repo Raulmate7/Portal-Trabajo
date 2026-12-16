@@ -1,27 +1,28 @@
 import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
-import FaqClient from '@/components/FaqClient';
+import FaqClient, { type FaqCategory } from '@/components/FaqClient';
 import { Metadata } from 'next';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 
 export const revalidate = 86400; // Cache por 1 día
 
-const FAQ_DATA = [
+const FAQ_DATA: FaqCategory[] = [
   {
-    icon: '🔍',
+    icon: '01',
     title: 'Sobre las Ofertas de Empleo',
     items: [
       {
         q: '¿De dónde provienen las ofertas de empleo?',
-        plainText: 'Agregamos vacantes de más de una decena de fuentes especializadas en empleo tecnológico en España —incluyendo bolsas de trabajo de grandes empresas, portales IT nacionales e internacionales y publicaciones directas de equipos de People & Talent. Nuestro sistema revisa todas las fuentes cada 6 horas para incorporar las novedades en tiempo real.'
+        plainText: 'Agregamos vacantes de más de una decena de fuentes especializadas en empleo tecnológico en España —incluyendo bolsas de trabajo de grandes empresas, portales IT nacionales e internacionales y publicaciones directas de equipos de People & Talent. Nuestro sistema revisa todas las fuentes cada 4 horas para incorporar las novedades en tiempo real.'
       },
       {
         q: '¿Con qué frecuencia se actualizan las ofertas?',
-        plainText: 'El pipeline de ingesta y deduplicación se ejecuta de forma automática cada 6 horas. Esto significa que el catálogo de vacantes activas se renueva aproximadamente 4 veces al día, ofreciéndote siempre la información más fresca disponible en el mercado español.'
+        plainText: 'El pipeline de ingesta y deduplicación se ejecuta de forma automática cada 4 horas. Esto significa que el catálogo de vacantes activas se renueva varias veces al día, ofreciéndote siempre la información más fresca disponible en el mercado español.'
       },
       {
         q: '¿Por qué veo algunas ofertas sin salario indicado?',
-        plainText: 'Lamentablemente, una parte significativa de las empresas en España aún publica sus vacantes sin indicar el rango salarial. Nosotros mostramos los datos tal y como los publica la empresa original, sin inventar ni estimar salarios. Para aquellas sin dato, te recomendamos usar nuestra Calculadora de Salarios IT para obtener una referencia de mercado real.'
+        plainText: 'Lamentablemente, una parte significativa de las empresas en España aún publica sus vacantes sin indicar el rango salarial. Nosotros mostramos los datos tal y como los publica la empresa original, sin inventar ni estimar salarios. Para aquellas sin dato, te recomendamos usar nuestra Calculadora de Salarios IT para obtener una referencia de mercado real.',
+        links: [{ match: 'Calculadora de Salarios IT', href: '/salarios' }]
       },
       {
         q: '¿Cómo se eliminan las ofertas duplicadas?',
@@ -29,17 +30,22 @@ const FAQ_DATA = [
       },
       {
         q: '¿Cómo puedo filtrar por trabajo remoto o híbrido?',
-        plainText: 'En nuestro Buscador IT encontrarás filtros rápidos de modalidad (100% Remoto, Híbrido, Presencial). También puedes acceder directamente a nuestra sección de Trabajo Remoto con las mejores vacantes sin necesidad de desplazamiento.'
+        plainText: 'En nuestro Buscador IT encontrarás filtros rápidos de modalidad (100% Remoto, Híbrido, Presencial). También puedes acceder directamente a nuestra sección de Trabajo Remoto con las mejores vacantes sin necesidad de desplazamiento.',
+        links: [
+          { match: 'Buscador IT', href: '/trabajos/informatica-tecnologia' },
+          { match: 'Trabajo Remoto', href: '/trabajo-remoto' },
+        ]
       },
     ],
   },
   {
-    icon: '💶',
+    icon: '02',
     title: 'Salarios y Calculadora',
     items: [
       {
         q: '¿Cómo funciona la Calculadora de Salarios IT?',
-        plainText: 'Nuestra Calculadora de Salarios IT cruza los datos salariales reales extraídos de las ofertas activas para calcular percentiles de mercado (P25, mediana P50 y P75) según tu tecnología, nivel de experiencia (Junior / Mid / Senior) y modalidad de trabajo. Los datos se actualizan periódicamente para reflejar el estado real del mercado.'
+        plainText: 'Nuestra Calculadora de Salarios IT cruza los datos salariales reales extraídos de las ofertas activas para calcular percentiles de mercado (P25, mediana P50 y P75) según tu tecnología, nivel de experiencia (Junior / Mid / Senior) y modalidad de trabajo. Los datos se actualizan periódicamente para reflejar el estado real del mercado.',
+        links: [{ match: 'Calculadora de Salarios IT', href: '/salarios' }]
       },
       {
         q: '¿Los salarios son brutos o netos?',
@@ -51,12 +57,13 @@ const FAQ_DATA = [
       },
       {
         q: '¿Por qué varía el salario según la tecnología?',
-        plainText: 'El mercado retribuye de forma diferente cada especialidad en función de la demanda y la oferta de talento disponible. Tecnologías con menor número de profesionales cualificados (ej: Rust, Go, Scala o Ciberseguridad) suelen tener salarios notablemente superiores a stacks de mayor adopción masiva. Consulta la comparativa detallada en nuestra sección de salarios.'
+        plainText: 'El mercado retribuye de forma diferente cada especialidad en función de la demanda y la oferta de talento disponible. Tecnologías con menor número de profesionales cualificados (ej: Rust, Go, Scala o Ciberseguridad) suelen tener salarios notablemente superiores a stacks de mayor adopción masiva. Consulta la comparativa detallada en nuestra sección de salarios.',
+        links: [{ match: 'sección de salarios', href: '/salarios' }]
       },
     ],
   },
   {
-    icon: '👤',
+    icon: '03',
     title: 'Para Candidatos',
     items: [
       {
@@ -65,54 +72,64 @@ const FAQ_DATA = [
       },
       {
         q: '¿Cómo puedo guardar ofertas para revisarlas después?',
-        plainText: 'Puedes guardar cualquier vacante haciendo clic en el icono de marcador (🔖) en la tarjeta de la oferta. Las ofertas guardadas quedan almacenadas en tu dispositivo y son accesibles desde la sección de Ofertas Guardadas sin necesidad de registrarte.'
+        plainText: 'Puedes guardar cualquier vacante haciendo clic en el icono de marcador en la tarjeta de la oferta. Las ofertas guardadas quedan almacenadas en tu dispositivo y son accesibles desde la sección de Ofertas Guardadas sin necesidad de registrarte.',
+        links: [{ match: 'Ofertas Guardadas', href: '/ofertas-guardadas' }]
       },
       {
         q: '¿El portal recoge y vende mis datos personales?',
-        plainText: 'No vendemos ni compartimos datos personales de nuestros usuarios con terceros. El portal utiliza cookies de analítica web (Google Analytics) para mejorar la experiencia y cookies de publicidad contextual (Google AdSense) para financiar el mantenimiento del servicio gratuito. Puedes consultar todos los detalles en nuestra Política de Privacidad y gestionar tus preferencias en el banner de cookies.'
+        plainText: 'No vendemos ni compartimos datos personales de nuestros usuarios con terceros. El portal utiliza cookies de analítica web (Google Analytics) para mejorar la experiencia y cookies de publicidad contextual (Google AdSense) para financiar el mantenimiento del servicio gratuito. Puedes consultar todos los detalles en nuestra Política de Privacidad y gestionar tus preferencias en el banner de cookies.',
+        links: [{ match: 'Política de Privacidad', href: '/privacy' }]
       },
       {
         q: '¿Cómo puedo recibir alertas de nuevas ofertas?',
-        plainText: 'Puedes suscribirte a notificaciones push desde el navegador (a través del botón que aparece en la esquina inferior derecha de la página, gestionado por OneSignal). También puedes seguir nuestro canal de Telegram @PortalDeTrabajo donde publicamos las nuevas vacantes en tiempo real.'
+        plainText: 'Puedes suscribirte a notificaciones push desde el navegador (a través del botón que aparece en la esquina inferior derecha de la página, gestionado por OneSignal). También puedes seguir nuestro canal de Telegram @PortalDeTrabajo donde publicamos las nuevas vacantes en tiempo real.',
+        links: [{ match: '@PortalDeTrabajo', href: 'https://t.me/PortalDeTrabajo', external: true }]
       },
     ],
   },
   {
-    icon: '🏢',
+    icon: '04',
     title: 'Para Empresas y Reclutadores',
     items: [
       {
         q: '¿Cómo puedo publicar una oferta de empleo?',
-        plainText: 'Accede a nuestra sección de Publicar Oferta para enviar los detalles de tu vacante. Las ofertas patrocinadas aparecen destacadas en la parte superior de los resultados y tienen mayor visibilidad ante candidatos cualificados activos. Consulta nuestros planes y precios para más detalles.'
+        plainText: 'Accede a nuestra sección de Publicar Oferta para enviar los detalles de tu vacante. Las ofertas patrocinadas aparecen destacadas en la parte superior de los resultados y tienen mayor visibilidad ante candidatos cualificados activos. Consulta nuestros planes y precios para más detalles.',
+        links: [
+          { match: 'Publicar Oferta', href: '/publicar-oferta' },
+          { match: 'planes y precios', href: '/precios' },
+        ]
       },
       {
         q: '¿Puedo solicitar que se retire una oferta indexada?',
-        plainText: 'Sí. Si eres la empresa o el representante autorizado de la empresa que publicó la vacante y deseas que la retiremos de nuestro índice, escríbenos a contacto@portalempleoit.com indicando la URL de la oferta. Gestionaremos la baja en un plazo máximo de 48 horas laborables.'
+        plainText: 'Sí. Si eres la empresa o el representante autorizado de la empresa que publicó la vacante y deseas que la retiremos de nuestro índice, escríbenos a contacto@portalempleoit.com indicando la URL de la oferta. Gestionaremos la baja en un plazo máximo de 48 horas laborables.',
+        links: [{ match: 'contacto@portalempleoit.com', href: 'mailto:contacto@portalempleoit.com' }]
       },
       {
         q: '¿Disponéis de opciones de publicidad o patrocinio?',
-        plainText: 'Sí. Ofrecemos espacios de publicidad contextual y patrocinio de categorías para empresas que deseen aumentar su visibilidad ante un público de desarrolladores y profesionales IT en España. Consulta nuestra página de publicidad o contáctanos directamente para recibir un presupuesto personalizado.'
+        plainText: 'Sí. Ofrecemos espacios de publicidad contextual y patrocinio de categorías para empresas que deseen aumentar su visibilidad ante un público de desarrolladores y profesionales IT en España. Consulta nuestra página de publicidad o contáctanos directamente para recibir un presupuesto personalizado.',
+        links: [{ match: 'página de publicidad', href: '/publicidad' }]
       },
     ],
   },
 ];
 
-const FAQ_DATA_EN = [
+const FAQ_DATA_EN: FaqCategory[] = [
   {
-    icon: '🔍',
+    icon: '01',
     title: 'About Job Listings',
     items: [
       {
         q: 'Where do the job openings come from?',
-        plainText: 'We aggregate tech vacancies across more than a dozen specialized sources in Spain—including company career pages, national and international IT job boards, and direct submissions from People & Talent teams. Our pipeline checks every source every 6 hours to surface fresh openings.'
+        plainText: 'We aggregate tech vacancies across more than a dozen specialized sources in Spain—including company career pages, national and international IT job boards, and direct submissions from People & Talent teams. Our pipeline checks every source every 4 hours to surface fresh openings.'
       },
       {
         q: 'How often are job listings updated?',
-        plainText: 'Our ingestion and deduplication pipeline runs automatically every 6 hours, refreshing the active catalog roughly 4 times a day with up-to-date vacancies across Spain and remote-from-Spain.'
+        plainText: 'Our ingestion and deduplication pipeline runs automatically every 4 hours, refreshing the active catalog roughly 6 times a day with up-to-date vacancies across Spain and remote-from-Spain.'
       },
       {
         q: 'Why do some job posts not list a salary?',
-        plainText: 'Unfortunately, many companies in Spain still publish openings without indicating a salary range. We show the data exactly as published by the original employer, without guessing salaries. For those without data, we recommend our IT Salary Calculator for a real market benchmark.'
+        plainText: 'Unfortunately, many companies in Spain still publish openings without indicating a salary range. We show the data exactly as published by the original employer, without guessing salaries. For those without data, we recommend our IT Salary Calculator for a real market benchmark.',
+        links: [{ match: 'IT Salary Calculator', href: '/salarios?lang=en' }]
       },
       {
         q: 'How are duplicate listings removed?',
@@ -120,17 +137,22 @@ const FAQ_DATA_EN = [
       },
       {
         q: 'How can I filter by remote or hybrid work?',
-        plainText: 'In our IT Job Search you will find quick work-mode filters (100% Remote, Hybrid, On-site). You can also go directly to our Remote Jobs section with top openings requiring zero commuting.'
+        plainText: 'In our IT Job Search you will find quick work-mode filters (100% Remote, Hybrid, On-site). You can also go directly to our Remote Jobs section with top openings requiring zero commuting.',
+        links: [
+          { match: 'IT Job Search', href: '/trabajos/informatica-tecnologia?lang=en' },
+          { match: 'Remote Jobs', href: '/trabajo-remoto' },
+        ]
       },
     ],
   },
   {
-    icon: '💶',
+    icon: '02',
     title: 'Salaries & Calculator',
     items: [
       {
         q: 'How does the IT Salary Calculator work?',
-        plainText: 'Our IT Salary Calculator aggregates real salary ranges extracted from active openings to compute market percentiles (P25, median P50, and P75) by technology, seniority (Junior / Mid / Senior), and work mode.'
+        plainText: 'Our IT Salary Calculator aggregates real salary ranges extracted from active openings to compute market percentiles (P25, median P50, and P75) by technology, seniority (Junior / Mid / Senior), and work mode.',
+        links: [{ match: 'IT Salary Calculator', href: '/salarios?lang=en' }]
       },
       {
         q: 'Are listed salaries gross or net?',
@@ -147,7 +169,7 @@ const FAQ_DATA_EN = [
     ],
   },
   {
-    icon: '👤',
+    icon: '03',
     title: 'For Candidates',
     items: [
       {
@@ -156,33 +178,42 @@ const FAQ_DATA_EN = [
       },
       {
         q: 'How can I bookmark jobs for later?',
-        plainText: 'You can bookmark any role using the save button on each job card. Bookmarks stay stored on your device and are accessible anytime in Saved Jobs without registration.'
+        plainText: 'You can bookmark any role using the save button on each job card. Bookmarks stay stored on your device and are accessible anytime in Saved Jobs without registration.',
+        links: [{ match: 'Saved Jobs', href: '/ofertas-guardadas' }]
       },
       {
         q: 'Does the portal collect or sell my personal data?',
-        plainText: 'We do not sell or share personal data with third parties. The portal uses web analytics and contextual ads solely to keep the service free. Review full details in our Privacy Policy and manage your choices in the cookie consent banner.'
+        plainText: 'We do not sell or share personal data with third parties. The portal uses web analytics and contextual ads solely to keep the service free. Review full details in our Privacy Policy and manage your choices in the cookie consent banner.',
+        links: [{ match: 'Privacy Policy', href: '/privacy' }]
       },
       {
         q: 'How can I get alerts for new jobs?',
-        plainText: 'You can enable browser push alerts or follow our Telegram channel @PortalDeTrabajo where we share new IT openings in real time.'
+        plainText: 'You can enable browser push alerts or follow our Telegram channel @PortalDeTrabajo where we share new IT openings in real time.',
+        links: [{ match: '@PortalDeTrabajo', href: 'https://t.me/PortalDeTrabajo', external: true }]
       },
     ],
   },
   {
-    icon: '🏢',
+    icon: '04',
     title: 'For Employers & Recruiters',
     items: [
       {
         q: 'How can I publish a job opening?',
-        plainText: 'Visit our Post a Job page to submit your vacancy details. Sponsored jobs appear highlighted at the top of search results. Check our pricing plans for details.'
+        plainText: 'Visit our Post a Job page to submit your vacancy details. Sponsored jobs appear highlighted at the top of search results. Check our pricing plans for details.',
+        links: [
+          { match: 'Post a Job', href: '/publicar-oferta' },
+          { match: 'pricing plans', href: '/precios' },
+        ]
       },
       {
         q: 'Can I request takedown of an indexed job listing?',
-        plainText: 'Yes. If you are an authorized company representative wishing to remove an indexed listing, email contacto@portalempleoit.com with the listing URL. We process takedown requests within 48 business hours.'
+        plainText: 'Yes. If you are an authorized company representative wishing to remove an indexed listing, email contacto@portalempleoit.com with the listing URL. We process takedown requests within 48 business hours.',
+        links: [{ match: 'contacto@portalempleoit.com', href: 'mailto:contacto@portalempleoit.com' }]
       },
       {
         q: 'Do you offer sponsorship or advertising?',
-        plainText: 'Yes. We provide category sponsorships and featured job placements targeting software engineers and IT specialists in Spain. Email contacto@portalempleoit.com for custom packages.'
+        plainText: 'Yes. We provide category sponsorships and featured job placements targeting software engineers and IT specialists in Spain. Email contacto@portalempleoit.com for custom packages.',
+        links: [{ match: 'contacto@portalempleoit.com', href: 'mailto:contacto@portalempleoit.com' }]
       },
     ],
   },
@@ -259,7 +290,7 @@ export default async function FaqPage({ searchParams }: Props) {
   ];
 
   return (
-    <>
+    <main className="min-h-screen bg-[var(--bg-canvas)]">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }}
@@ -316,6 +347,6 @@ export default async function FaqPage({ searchParams }: Props) {
         </div>
 
       </div>
-    </>
+    </main>
   );
 }

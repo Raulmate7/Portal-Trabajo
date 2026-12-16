@@ -10,6 +10,13 @@ import { cacheGetJson, cacheSetJson } from './redis';
 const useProxy = !!process.env.DB_PROXY_URL;
 const proxyUrl = process.env.DB_PROXY_URL || '';
 const proxyToken = process.env.DB_PROXY_TOKEN || '';
+if (
+  useProxy &&
+  process.env.NODE_ENV === 'production' &&
+  process.env.NEXT_PHASE !== 'phase-production-build'
+) {
+  throw new Error('LEGACY_CONFIG_ERROR (M09-009): DB_PROXY_URL está retirado en producción; configura conexión MySQL directa en ecosierraserver.');
+}
 if (useProxy && !proxyToken) {
   console.warn('⚠️ Warning: DB_PROXY_URL is set but DB_PROXY_TOKEN is empty.');
 }
@@ -138,6 +145,7 @@ if (!useProxy && globalForDb.__portalMysqlPool) {
         connectionLimit,
         queueLimit: 50,
         waitForConnections: true,
+        idleTimeout: 30000,
         connectTimeout: 5000,
         enableKeepAlive: true,
         keepAliveInitialDelay: 10000,
@@ -158,6 +166,30 @@ if (!useProxy && globalForDb.__portalMysqlPool) {
         ...(sslOptions ? { ssl: sslOptions } : {}),
       });
   globalForDb.__portalMysqlPool = poolConnection;
+}
+
+export function getDbPoolHealth(): {
+  configured: boolean;
+  allConnections: number | null;
+  freeConnections: number | null;
+  queuedRequests: number | null;
+} {
+  const internalPool = (poolConnection as unknown as {
+    pool?: {
+      _allConnections?: unknown[];
+      _freeConnections?: unknown[];
+      _connectionQueue?: unknown[];
+    };
+  })?.pool;
+  if (!internalPool) {
+    return { configured: Boolean(poolConnection), allConnections: null, freeConnections: null, queuedRequests: null };
+  }
+  return {
+    configured: true,
+    allConnections: Array.isArray(internalPool._allConnections) ? internalPool._allConnections.length : null,
+    freeConnections: Array.isArray(internalPool._freeConnections) ? internalPool._freeConnections.length : null,
+    queuedRequests: Array.isArray(internalPool._connectionQueue) ? internalPool._connectionQueue.length : null,
+  };
 }
 
 
@@ -246,6 +278,12 @@ export function translatePostgresToMysql(sql: string, params: any[] = []): { mys
  * Envía una petición HTTP al proxy PHP con timeout estricto (SEC-012).
  */
 async function sendProxyRequest(payload: Record<string, any>) {
+  if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.NEXT_PHASE !== 'phase-production-build'
+  ) {
+    throw new Error('LEGACY_CONFIG_ERROR (M09-009): DB_PROXY_URL está retirado en producción; configura conexión MySQL directa en ecosierraserver.');
+  }
   if (!proxyUrl) {
     throw new Error('DB_PROXY_URL no configurado.');
   }

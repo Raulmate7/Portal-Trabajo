@@ -41,6 +41,8 @@ def get_db_connection():
         ssl_ctx.verify_mode = ssl.CERT_REQUIRED
         ssl_config = ssl_ctx
 
+    read_timeout = max(5, int(os.getenv("MYSQL_READ_TIMEOUT", "15")))
+    write_timeout = max(5, int(os.getenv("MYSQL_WRITE_TIMEOUT", "15")))
     try:
         return pymysql.connect(
             host=host,
@@ -51,6 +53,8 @@ def get_db_connection():
             charset='utf8mb4',
             autocommit=True,  # Confirmaciones automáticas para simplificar escrituras
             connect_timeout=5,
+            read_timeout=read_timeout,
+            write_timeout=write_timeout,
             ssl=ssl_config
         )
     except Exception as conn_err:

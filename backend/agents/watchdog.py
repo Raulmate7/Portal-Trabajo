@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -16,6 +17,7 @@ import requests
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
 from agents.db import build_agent_database_url, record_agent_event, resolve_pending_agent_events
+from logic.ssrf import is_safe_public_url, safe_http_head
 
 
 MADRID_TZ = ZoneInfo("Europe/Madrid")
@@ -421,6 +423,42 @@ class WatchdogAgent(BaseAgentRunner):
                     telegram_delivery="queued_window",
                 )
 
+        # M03-049: Auditoría semanal SSRF-safe de URLs de afiliados (domingos 07:00-07:25 Madrid o manual)
+        affiliate_audit_ran = False
+        if context.trigger_type in ("manual_admin", "manual_telegram") or (
+            now_madrid.weekday() == 6 and now_madrid.hour == 7 and 0 <= now_madrid.minute <= 25
+        ):
+            try:
+                affiliate_audit_ran = True
+                broken_affiliates = self._check_affiliate_links()
+                if broken_affiliates:
+                    record_agent_event(
+                        context.conn,
+                        self.agent_key,
+                        "warn",
+                        "broken_affiliate_links",
+                        f"Detectados {len(broken_affiliates)} enlaces de afiliado rotos (404/410)",
+                        details={"broken": broken_affiliates[:15]},
+                        run_id=context.run_id,
+                        telegram_delivery="queued_window",
+                    )
+                else:
+                    resolve_pending_agent_events(
+                        context.conn,
+                        agent_key=self.agent_key,
+                        event_types=("broken_affiliate_links",),
+                    )
+            except Exception as aff_exc:
+                record_agent_event(
+                    context.conn,
+                    self.agent_key,
+                    "warn",
+                    "affiliate_audit_failed",
+                    f"Fallo comprobando enlaces de afiliados: {str(aff_exc)[:140]}",
+                    run_id=context.run_id,
+                    telegram_delivery="queued_window",
+                )
+
         # Mantenimiento: solo observación y aviso por defecto (sin parches/PRs automáticos).
         # Únicamente ejecuta Modo B/A si es dry-run manual o AUTO_MAINTENANCE_ENABLED=true.
         maintenance_summary: dict[str, Any] = {"mode": "report_only"}
@@ -486,6 +524,26 @@ class WatchdogAgent(BaseAgentRunner):
                 "disk": disk_info,
                 "backups": backup_info,
                 "seo_audit_ran": seo_audit_ran,
+                "affiliate_audit_ran": affiliate_audit_ran,
                 "maintenance": maintenance_summary,
             },
         )
+
+    def _check_affiliate_links(self) -> list[dict[str, Any]]:
+        """Verifica con safe_http_head las URLs estáticas de afiliados en frontend/lib/affiliates.ts."""
+        affiliates_path = Path(__file__).resolve().parents[2] / "frontend" / "lib" / "affiliates.ts"
+        if not affiliates_path.exists():
+            return []
+        raw_text = affiliates_path.read_text(encoding="utf-8", errors="ignore")
+        urls = sorted(set(re.findall(r"https://[^\s'\"`]+", raw_text)))
+        broken: list[dict[str, Any]] = []
+        for url in urls[:25]:
+            if not is_safe_public_url(url):
+                continue
+            try:
+                resp = safe_http_head(url, timeout=6.0)
+                if resp.status_code in (404, 410):
+                    broken.append({"url": url, "status": resp.status_code})
+            except Exception:
+                continue
+        return broken

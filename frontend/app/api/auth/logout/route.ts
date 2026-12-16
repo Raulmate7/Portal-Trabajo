@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getUserSessionCookieName, revokeUserSession, USER_SESSION_COOKIE_NAME } from '@/lib/userAuth';
+import { MAGIC_SESSION_COOKIE } from '@/lib/magicSessionCookie';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,13 @@ export async function POST(request: NextRequest) {
       maxAge: 0,
     });
   }
+  response.cookies.set(MAGIC_SESSION_COOKIE, '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 0,
+  });
 
   return response;
 }

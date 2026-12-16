@@ -21,6 +21,10 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: false,
   },
   images: {
+    formats: ['image/avif', 'image/webp'],
+    minimumCacheTTL: 604800,
+    imageSizes: [32, 40, 56, 96, 128, 256],
+    deviceSizes: [320, 640, 768, 1024, 1280, 1440],
     remotePatterns: [
       {
         protocol: 'https',

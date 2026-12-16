@@ -89,7 +89,9 @@ def deactivate_expired_jobs():
                 placeholders = ', '.join(['%s'] * len(chunk_ids))
                 cur.execute(f"""
                     UPDATE jobs
-                    SET is_active = 0, expired_at = COALESCE(expired_at, NOW())
+                    SET is_active = 0,
+                        expired_at = COALESCE(expired_at, NOW()),
+                        archived_reason = COALESCE(archived_reason, 'expired_45d')
                     WHERE id IN ({placeholders})
                 """, tuple(chunk_ids))
             conn.commit()
@@ -211,9 +213,10 @@ def deactivate_expired_jobs():
                     f"UPDATE jobs SET link_fail_count = 0, last_link_check_at = NOW() WHERE id IN ({ph_alive})",
                     tuple(alive_ids),
                 )
-            elif checked_ids:
-                ph_chk = ",".join(["%s"] * len(checked_ids))
-                cur.execute(f"UPDATE jobs SET last_link_check_at = NOW() WHERE id IN ({ph_chk})", tuple(checked_ids))
+            other_checked = [jid for jid in checked_ids if jid not in set(alive_ids) and jid not in set(dead_ids)]
+            if other_checked:
+                ph_chk = ",".join(["%s"] * len(other_checked))
+                cur.execute(f"UPDATE jobs SET last_link_check_at = NOW() WHERE id IN ({ph_chk})", tuple(other_checked))
             if dead_ids:
                 placeholders = ",".join(["%s"] * len(dead_ids))
                 cur.execute(
@@ -221,7 +224,7 @@ def deactivate_expired_jobs():
                     tuple(dead_ids),
                 )
                 cur.execute(
-                    f"UPDATE jobs SET is_active = 0, expired_at = COALESCE(expired_at, NOW()) WHERE id IN ({placeholders}) AND link_fail_count >= 2",
+                    f"UPDATE jobs SET is_active = 0, expired_at = COALESCE(expired_at, NOW()), archived_reason = COALESCE(archived_reason, 'dead_link_404') WHERE id IN ({placeholders}) AND link_fail_count >= 2",
                     tuple(dead_ids),
                 )
                 deactivated_dl = int(cur.rowcount or 0)

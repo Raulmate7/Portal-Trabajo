@@ -6,10 +6,30 @@
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait-primary",
-  "background_color": "#ffffff",
-  "theme_color": "#0a0d14",
+  "background_color": "#eef0f3",
+  "theme_color": "#1f2de6",
   "lang": "es-ES",
+  "categories": ["business", "productivity"],
+  "shortcuts": [
+    {
+      "name": "Explorar vacantes IT",
+      "short_name": "Vacantes",
+      "url": "/trabajos/informatica-tecnologia",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Calculadora salarial",
+      "short_name": "Salarios",
+      "url": "/salarios",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Ofertas guardadas",
+      "short_name": "Guardadas",
+      "url": "/ofertas-guardadas",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
   "icons": [
     {
       "src": "/icon-192.png",

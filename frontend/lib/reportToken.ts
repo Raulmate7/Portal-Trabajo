@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { cacheGetJson, cacheSetJson } from './redis';
 
 function getReportTokenSecret(): string {
   // VULN-08: Se elimina terminantemente la reutilización de STRIPE_SECRET_KEY o CRON_SECRET.
@@ -15,22 +16,22 @@ function getReportTokenSecret(): string {
 
 /**
  * Genera un token firmado criptográficamente (HMAC-SHA256) para autorizar la descarga
- * de informes de mercado IT de pago, mitigando ataques de bypass de paywall por IDOR o URL.
+ * de informes de mercado IT de pago, con identificador único `jti` revocable por Redis (M03-039).
  */
 export function generateReportToken(email: string, plan: string, sessionId: string, customExpiresAt?: number): string {
   const secret = getReportTokenSecret();
-  // VULN-11: Soporte para timestamp de expiración acotado temporalmente al tiempo de creación de la compra en Stripe
-  const expiresAt = customExpiresAt || (Date.now() + 24 * 60 * 60 * 1000); // Validez por defecto de 24 horas
+  const expiresAt = customExpiresAt || (Date.now() + 24 * 60 * 60 * 1000);
   const cleanEmail = (email || '').trim().toLowerCase();
   const cleanPlan = (plan || 'full').trim().toLowerCase();
   const cleanSessionId = (sessionId || '').trim();
+  const jti = crypto.randomBytes(12).toString('hex');
 
-  // VULN-09: Serialización JSON en base64url para prevenir ambigüedad de delimitadores ':' e inyección de parámetros
   const payloadObj = {
     e: cleanEmail,
     p: cleanPlan,
     s: cleanSessionId,
     exp: expiresAt,
+    jti,
   };
   const payload = Buffer.from(JSON.stringify(payloadObj), 'utf-8').toString('base64url');
   const sig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
@@ -44,9 +45,9 @@ export function generateReportToken(email: string, plan: string, sessionId: stri
 }
 
 /**
- * Verifica la firma y la fecha de expiración del token de descarga del informe.
+ * Verifica la firma y la fecha de expiración del token de descarga del informe (estricto JSON base64url).
  */
-export function verifyReportToken(token: string): { valid: boolean; email?: string; plan?: string; sessionId?: string } {
+export function verifyReportToken(token: string): { valid: boolean; email?: string; plan?: string; sessionId?: string; jti?: string } {
   if (!token || typeof token !== 'string') {
     return { valid: false };
   }
@@ -70,33 +71,15 @@ export function verifyReportToken(token: string): { valid: boolean; email?: stri
       return { valid: false };
     }
 
-    let email = '';
-    let plan = '';
-    let sessionId = '';
-    let expiresAt = 0;
+    const jsonStr = payload.startsWith('{') ? payload : Buffer.from(payload, 'base64url').toString('utf-8');
+    const data = JSON.parse(jsonStr);
+    const email = typeof data?.e === 'string' ? data.e : '';
+    const plan = typeof data?.p === 'string' ? data.p : '';
+    const sessionId = typeof data?.s === 'string' ? data.s : '';
+    const expiresAt = Number(data?.exp);
+    const jti = typeof data?.jti === 'string' ? data.jti : undefined;
 
-    // VULN-09: Deserialización estructurada segura con retrocompatibilidad para tokens legacy
-    if (payload.startsWith('{') || !payload.includes(':')) {
-      try {
-        const jsonStr = payload.startsWith('{') ? payload : Buffer.from(payload, 'base64url').toString('utf-8');
-        const data = JSON.parse(jsonStr);
-        email = data.e || '';
-        plan = data.p || '';
-        sessionId = data.s || '';
-        expiresAt = Number(data.exp);
-      } catch {
-        return { valid: false };
-      }
-    } else {
-      const parts = payload.split(':');
-      if (parts.length !== 4) {
-        return { valid: false };
-      }
-      [email, plan, sessionId] = parts;
-      expiresAt = parseInt(parts[3], 10);
-    }
-
-    if (isNaN(expiresAt) || Date.now() > expiresAt) {
+    if (!email || !sessionId || Number.isNaN(expiresAt) || Date.now() > expiresAt) {
       return { valid: false };
     }
 
@@ -105,9 +88,30 @@ export function verifyReportToken(token: string): { valid: boolean; email?: stri
       email,
       plan,
       sessionId,
+      jti,
     };
   } catch {
     return { valid: false };
+  }
+}
+
+export async function revokeReportTokenJti(jti: string, ttlSeconds = 48 * 3600): Promise<boolean> {
+  if (!jti || !/^[a-f0-9]{16,64}$/i.test(jti)) return false;
+  try {
+    await cacheSetJson(`revoked_report_jti:${jti}`, true, Math.max(60, ttlSeconds));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function isReportTokenJtiRevoked(jti?: string): Promise<boolean> {
+  if (!jti) return false;
+  try {
+    const val = await cacheGetJson<boolean>(`revoked_report_jti:${jti}`);
+    return val === true;
+  } catch {
+    return false;
   }
 }
 

@@ -1,3 +1,5 @@
+import { TECH_TAXONOMY } from './techTaxonomy';
+
 export const SECTOR_CATEGORY_MAP: Record<string, string> = {
   backend: 'Backend',
   frontend: 'Frontend',
@@ -8,7 +10,12 @@ export const SECTOR_CATEGORY_MAP: Record<string, string> = {
   'inteligencia-artificial': 'Data & AI',
 };
 
+const TAXONOMY_SECTOR_NAMES: Record<string, string> = Object.fromEntries(
+  TECH_TAXONOMY.map((t) => [t.jobsSlug, t.displayName])
+);
+
 export const SECTOR_DISPLAY_NAME_MAP: Record<string, string> = {
+  ...TAXONOMY_SECTOR_NAMES,
   react: 'React',
   angular: 'Angular',
   vue: 'Vue',
@@ -68,6 +75,24 @@ export const SECTOR_DISPLAY_NAME_MAP: Record<string, string> = {
   jenkins: 'Jenkins',
   ansible: 'Ansible',
 };
+
+export const SECTOR_DISPLAY_NAME_MAP_EN: Record<string, string> = {
+  ...SECTOR_DISPLAY_NAME_MAP,
+  cybersecurity: 'Cybersecurity',
+  ciberseguridad: 'Cybersecurity',
+  'desarrollador-fullstack': 'Full Stack Developer',
+  fullstack: 'Full Stack Developer',
+  'informatica-tecnologia': 'IT and Technology',
+};
+
+export function getSectorDisplayName(
+  tec: string,
+  isEnglish: boolean = false,
+  dbCategory?: string
+): string {
+  const map = isEnglish ? SECTOR_DISPLAY_NAME_MAP_EN : SECTOR_DISPLAY_NAME_MAP;
+  return map[tec] || dbCategory || tec.replace(/-/g, ' ');
+}
 
 export const EXPERIENCE_SUFFIXES: Record<string, { keywords: string[]; label: string; labelEn: string }> = {
   junior: {

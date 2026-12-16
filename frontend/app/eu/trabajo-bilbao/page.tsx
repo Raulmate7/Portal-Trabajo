@@ -14,7 +14,8 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const page = typeof resolvedSearchParams.page === 'string' ? parseInt(resolvedSearchParams.page, 10) : 1;
   const isPaged = !isNaN(page) && page > 1;
 
-  const title = `Informatika eta Programazio Lanak Bilbon${isPaged ? ` - ${page}. orrialdea` : ''} [2026]`;
+  const currentYear = new Date().getFullYear();
+  const title = `Informatika eta Programazio Lanak Bilbon${isPaged ? ` - ${page}. orrialdea` : ''} [${currentYear}]`;
   const description = `Aurkitu informatikako eta software garapeneko lan-eskaintza onenak Bilbon. React, Java, Python, DevOps eta gehiago.${isPaged ? ` (${page}. orrialdea)` : ''}`;
 
   const metadata: Metadata = {

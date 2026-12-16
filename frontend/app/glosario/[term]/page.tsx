@@ -11,6 +11,8 @@ import AuthorBox from '@/components/AuthorBox';
 import pool from '@/lib/db';
 import JobCard from '@/components/JobCard';
 import { computeSalaryStatsSummary } from '@/lib/salary';
+import { getTechSalaryTitleFilter } from '@/lib/salarios';
+import { cacheGetJson, cacheSetJson } from '@/lib/redis';
 
 export const revalidate = 3600; // Cache por 1 hora
 
@@ -18,51 +20,81 @@ type Props = {
   params: Promise<{ term: string }>;
 };
 
-async function getGlossaryTechData(tech: string) {
+async function getGlossaryTechData(tech: string, displayTerm?: string, salariesSlug?: string) {
+  const cleanTech = tech.toLowerCase().trim();
+  const cacheKey = `glossary:tech:v1:${cleanTech}`;
+  const cached = await cacheGetJson<{
+    averageSalary: number | null;
+    jobs: any[];
+    lastUpdatedDate: string | null;
+  }>(cacheKey).catch(() => null);
+  if (cached) return cached;
+
   const client = await pool.connect();
   try {
-    const cleanTech = tech.toLowerCase().trim();
     const modFilter = `(moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))`;
-    let matchCond = `(title ILIKE $1 OR category ILIKE $1)`;
-    let matchParam = `%${cleanTech}%`;
+    const filterKey = (salariesSlug || cleanTech).toLowerCase().trim();
+    const titleFilter = getTechSalaryTitleFilter(filterKey, displayTerm || cleanTech, 1);
 
-    if (cleanTech === 'java') {
-      matchCond = `(title REGEXP $1 OR category ILIKE '%java%')`;
-      matchParam = '(^|[^a-zA-Z0-9])java([^a-zA-Z0-9]|$)';
-    } else if (cleanTech === 'go') {
-      matchCond = `(title REGEXP $1 OR category ILIKE '%go%')`;
-      matchParam = '(^|[^a-zA-Z0-9])(go|golang)([^a-zA-Z0-9]|$)';
+    let precomputedAvg: number | null = null;
+    try {
+      const mRes = await client.query(
+        `SELECT salary_avg, salary_sample_count
+         FROM seo_category_metrics
+         WHERE route_type = 'salary'
+           AND city_slug IS NULL
+           AND seniority_slug IS NULL
+           AND LOWER(tech_slug) = $1
+           AND updated_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
+         LIMIT 1`,
+        [filterKey]
+      );
+      const m = mRes.rows?.[0];
+      if (m && Number(m.salary_sample_count || 0) >= 2 && m.salary_avg !== null) {
+        precomputedAvg = Number(m.salary_avg);
+      }
+    } catch {}
+
+    let averageSalary = precomputedAvg;
+    if (averageSalary === null) {
+      const salaryRes = await client.query(
+        `SELECT salary, salary_min, salary_max, salary_currency
+         FROM jobs
+         WHERE is_active = TRUE
+           AND ${modFilter}
+           AND ${titleFilter.clause}
+           AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
+         LIMIT 250`,
+        titleFilter.params
+      );
+      const summary = computeSalaryStatsSummary(salaryRes.rows, { minEur: 12000, maxEur: 180000 });
+      averageSalary = summary.count >= 2 ? summary.average : null;
     }
 
-    const salaryRes = await client.query(`
-      SELECT salary, salary_min, salary_max, salary_currency
-      FROM jobs
-      WHERE is_active = TRUE
-        AND ${modFilter}
-        AND ${matchCond}
-        AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
-      LIMIT 300
-    `, [matchParam]);
+    const jobsRes = await client.query(
+      `SELECT id, title, title_es, company, location, url_source, salary, salary_min, salary_max, salary_currency, work_mode, category, created_at, description_snippet, is_featured
+       FROM jobs
+       WHERE is_active = TRUE
+         AND ${modFilter}
+         AND ${titleFilter.clause}
+       ORDER BY created_at DESC
+       LIMIT 5`,
+      titleFilter.params
+    );
 
-    const summary = computeSalaryStatsSummary(salaryRes.rows, { minEur: 12000, maxEur: 180000 });
-
-    const jobsRes = await client.query(`
-      SELECT id, title, title_es, company, location, url_source, salary, salary_min, salary_max, salary_currency, work_mode, category, created_at, description_snippet, is_featured
-      FROM jobs
-      WHERE is_active = TRUE
-        AND ${modFilter}
-        AND ${matchCond}
-      ORDER BY created_at DESC
-      LIMIT 5
-    `, [matchParam]);
-
-    return {
-      averageSalary: summary.count >= 2 ? summary.average : null,
-      jobs: jobsRes.rows
+    const latestCreatedAt = jobsRes.rows?.[0]?.created_at
+      ? new Date(jobsRes.rows[0].created_at).toISOString().split('T')[0]
+      : null;
+    const payload = {
+      averageSalary,
+      jobs: jobsRes.rows,
+      lastUpdatedDate: latestCreatedAt,
     };
+    await cacheSetJson(cacheKey, payload, 3600).catch(() => {});
+    return payload;
   } catch (error) {
     console.error(`Error fetching glossary tech data for ${tech}:`, error);
-    return { averageSalary: null, jobs: [] };
+    return { averageSalary: null, jobs: [], lastUpdatedDate: null };
   } finally {
     client.release();
   }
@@ -104,9 +136,11 @@ export default async function GlossaryDetailPage({ params }: Props) {
     notFound();
   }
 
-  const techData = item.linkedJobsSlug 
-    ? await getGlossaryTechData(item.linkedJobsSlug)
-    : { averageSalary: null, jobs: [] };
+  const techData = item.linkedJobsSlug
+    ? await getGlossaryTechData(item.linkedJobsSlug, item.term.split(' (')[0], item.linkedSalariesSlug)
+    : { averageSalary: null, jobs: [], lastUpdatedDate: null };
+  const formattedUpdatedDate =
+    techData.lastUpdatedDate || new Date().toISOString().split('T')[0];
 
   // Schema DefinedTerm
   const definedTermSchema = {
@@ -147,7 +181,7 @@ export default async function GlossaryDetailPage({ params }: Props) {
               Definición técnica y relevancia del concepto en el empleo de tecnología en España.
             </p>
             <div className="flex flex-wrap items-center gap-4 font-mono text-[13px] text-[var(--text-muted)]">
-              <span>Actualizado: Hoy</span>
+              <span>Actualizado: {formattedUpdatedDate}</span>
               <span>·</span>
               <span>Supervisor: <Link href="/sobre-nosotros" className="font-medium text-[var(--accent-primary)] hover:underline">Raúl M.</Link></span>
             </div>
@@ -185,7 +219,7 @@ export default async function GlossaryDetailPage({ params }: Props) {
 
           <AuthorBox 
             author="Equipo Portal Empleo" 
-            date="2026-07-01" 
+            date={formattedUpdatedDate} 
             slug={term} 
           />
 

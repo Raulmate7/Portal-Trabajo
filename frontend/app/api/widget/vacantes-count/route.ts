@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { execLocalRedisCommands, vacantesWidgetLimiter, getClientIp } from '@/lib/rate-limit';
+import { getTechSalaryTitleFilter, TECH_DETAILS } from '@/lib/salarios';
+import { cacheGetJson, cacheSetJson } from '@/lib/redis';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,8 +69,91 @@ export async function GET(req: NextRequest) {
 
   const rawReferer = req.headers.get('referer') || '';
   if (rawReferer) {
-    const sanitizedReferer = rawReferer.replace(/[\r\n\x00-\x1f\x7f-\x9f]/g, '').slice(0, 150);
-    console.log(`Widget cargado desde referer: ${sanitizedReferer}`);
+    try {
+      const refHost = new URL(rawReferer).hostname.toLowerCase().slice(0, 120);
+      const redisUrl = process.env.REDIS_URL;
+      if (redisUrl && refHost) {
+        const dayKey = `widget:ref:${new Date().toISOString().slice(0, 10)}`;
+        await execLocalRedisCommands(redisUrl, [
+          ['HINCRBY', dayKey, refHost, '1'],
+          ['EXPIRE', dayKey, '2592000'],
+        ]).catch(() => {});
+      }
+    } catch {}
+  }
+
+  const { searchParams } = new URL(req.url);
+  const rawTech = (searchParams.get('tech') || '').toLowerCase().trim().slice(0, 40);
+  if (rawTech && /^[a-z0-9-]+$/.test(rawTech)) {
+    const techCacheKey = `widget:tech_count:v1:${rawTech}`;
+    const techCached = await cacheGetJson<{
+      tech: string;
+      count: number;
+      averageSalaryEur: number | null;
+      updatedAt: string;
+    }>(techCacheKey).catch(() => null);
+    if (techCached) {
+      return NextResponse.json(techCached, {
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, OPTIONS',
+          'Cache-Control': 'public, max-age=1800, s-maxage=1800, stale-while-revalidate=600',
+          'X-Cache': 'HIT',
+        },
+      });
+    }
+
+    const client = await pool.connect();
+    try {
+      const techInfo = TECH_DETAILS[rawTech];
+      let count = 0;
+      let averageSalaryEur: number | null = null;
+      const mRes = await client.query(
+        `SELECT active_count, salary_avg
+         FROM seo_category_metrics
+         WHERE route_type IN ('jobs_sector', 'salary')
+           AND LOWER(tech_slug) = $1
+           AND updated_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
+         ORDER BY active_count DESC
+         LIMIT 1`,
+        [rawTech]
+      );
+      if (mRes.rows?.[0]) {
+        count = Number(mRes.rows[0].active_count || 0);
+        averageSalaryEur = mRes.rows[0].salary_avg !== null ? Number(mRes.rows[0].salary_avg) : null;
+      } else {
+        const titleFilter = getTechSalaryTitleFilter(rawTech, techInfo?.label || rawTech, 1);
+        const countRes = await client.query(
+          `SELECT COUNT(*) AS total
+           FROM jobs
+           WHERE is_active = TRUE
+             AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+             AND ${titleFilter.clause}`,
+          titleFilter.params
+        );
+        count = Number(countRes.rows?.[0]?.total || 0);
+      }
+      const payload = {
+        tech: rawTech,
+        count,
+        averageSalaryEur,
+        updatedAt: new Date().toISOString(),
+      };
+      await cacheSetJson(techCacheKey, payload, 1800).catch(() => {});
+      return NextResponse.json(payload, {
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, OPTIONS',
+          'Cache-Control': 'public, max-age=1800, s-maxage=1800',
+          'X-Cache': 'MISS',
+        },
+      });
+    } catch (error) {
+      console.error('Error fetching widget tech count:', error);
+      return NextResponse.json({ error: 'Database error' }, { status: 500 });
+    } finally {
+      client.release();
+    }
   }
 
   const cached = await readSharedWidgetCache();

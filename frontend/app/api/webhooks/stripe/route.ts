@@ -17,9 +17,11 @@ import {
 } from '@/lib/paymentsLedger';
 import {
   DISPLAY_BANNER_MONTHLY_AMOUNT_CENTS,
+  getExpectedJobPackAmountCents,
   getExpectedJobPlanAmountCents,
   getExpectedMarketReportAmountCents,
   getExpectedPremiumCandidateAmountCents,
+  getJobPackConfig,
   isValidCheckoutPaidAmount,
   isValidPaidAmount,
   NEWSLETTER_SPONSOR_AMOUNT_CENTS,
@@ -436,6 +438,76 @@ export async function POST(request: Request) {
         if (mailRes.sent) {
           console.log(`📧 Correo de entrega del informe enviado a ${maskEmail(customerEmail)}`);
         }
+      }
+    }
+    // --- Caso D0: Packs Multi-Vacante B2B (`recruiter_credits`) ---
+    else if (type === 'job_pack') {
+      const packId = session.metadata?.pack_id || session.metadata?.plan || 'pack_3_pro';
+      const packConfig = getJobPackConfig(packId);
+      const expectedPackAmount = getExpectedJobPackAmountCents(packId);
+
+      if (
+        !packConfig ||
+        !isValidCheckoutPaidAmount({
+          amountTotal: session.amount_total,
+          amountSubtotal: session.amount_subtotal,
+          amountDiscount: session.total_details?.amount_discount,
+          expectedMinCents: expectedPackAmount,
+        })
+      ) {
+        await logSecurityEvent('SECURITY_CRITICAL', 'stripe_underpaid_session', {
+          sessionId: session.id,
+          type: 'job_pack',
+          packId,
+          amountTotal: session.amount_total,
+          expectedAmount: expectedPackAmount,
+        });
+        return NextResponse.json({ received: true, status: 'rejected_underpaid' });
+      }
+
+      const payerEmail = (
+        session.metadata?.company_email ||
+        session.customer_details?.email ||
+        session.customer_email ||
+        ''
+      )
+        .toLowerCase()
+        .trim();
+      const companyName = (session.metadata?.company_name || 'Empresa B2B').trim();
+
+      if (payerEmail) {
+        const client = await pool.connect();
+        try {
+          await client.query(
+            `INSERT IGNORE INTO recruiter_credits
+               (company_email, company_name, plan, target_job_plan, credits_total, credits_remaining, stripe_session_id, expires_at, created_at)
+             VALUES ($1, $2, $3, $4, $5, $5, $6, DATE_ADD(NOW(), INTERVAL 12 MONTH), NOW())`,
+            [
+              payerEmail,
+              companyName,
+              packConfig.id,
+              packConfig.targetJobPlan,
+              packConfig.creditsTotal,
+              session.id,
+            ]
+          );
+        } finally {
+          client.release();
+        }
+
+        await sendTransactionalEmail({
+          to: payerEmail,
+          from: process.env.EMAIL_FROM || 'Portal Trabajo IT <alertas@portalempleoit.com>',
+          subject: `${packConfig.name} activado — ${packConfig.creditsTotal} créditos disponibles`,
+          context: 'stripe_webhook_job_pack',
+          timeoutMs: 4000,
+          html: `<p>Hola ${escapeHtml(companyName)},</p><p>Hemos abonado <strong>${packConfig.creditsTotal} créditos</strong> (${escapeHtml(packConfig.name)}) en tu bolsa de reclutador válida durante 12 meses.</p><p>Inicia sesión en <a href="${BASE_URL}/empresa-dashboard">/empresa-dashboard</a> con tu correo corporativo y publica directamente en <a href="${BASE_URL}/publicar-oferta">/publicar-oferta</a> usando tus créditos sin volver a pasar por caja.</p>`,
+        }).catch(() => {});
+
+        await sendTelegramAdminMessage(
+          `📦 <b>PACK B2B COMPRADO</b>\n\n🏢 <b>Empresa:</b> ${escapeHtml(companyName)}\n🎫 <b>Pack:</b> ${escapeHtml(packConfig.name)} (${packConfig.creditsTotal} créditos)`,
+          { topic: 'business', parseMode: 'HTML' }
+        ).catch(() => {});
       }
     }
     // --- Caso D: Oferta de trabajo destacada estándar ---
