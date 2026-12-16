@@ -643,6 +643,8 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         mock_enqueue.assert_called_once()
 
     def test_scout_records_remoteok_healthy_filtered_empty_without_failing(self):
+        from scrapers import remoteok as remoteok_mod
+
         cursor = FakeCursor(fetchone_queue=[(datetime.now(), 100), (100,), (0,)])
         conn = FakeConnection(cursor)
         ctx = AgentContext(agent_key="scout", trigger_type="schedule", run_id=10, conn=conn, source_filter="RemoteOK")
@@ -655,8 +657,13 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
             "status": "ok_filtered_empty",
             "error": None,
         }
-        with patch.object(agent, "_run_python_source", return_value=(0, None)), \
-             patch("scrapers.remoteok.pop_last_remoteok_report", return_value=fake_report), \
+
+        def fake_run_python_source(source_name, fn):
+            if source_name == "RemoteOK":
+                remoteok_mod._STATE.last_report = dict(fake_report)
+            return 0, None
+
+        with patch.object(agent, "_run_python_source", side_effect=fake_run_python_source), \
              patch("agents.scout.resolve_pending_agent_events") as mock_resolve:
             res = agent.execute(ctx)
 

@@ -169,27 +169,26 @@ class ScoutAgent(BaseAgentRunner):
             if not (context.source_filter and context.source_filter.lower() != name.lower())
         ]
 
-        def _timed_python_source(item_name: str, item_fn: Callable[[], list]) -> tuple[str, int, str | None, int]:
+        def _timed_python_source(item_name: str, item_fn: Callable[[], list]) -> tuple[str, int, str | None, int, dict | None]:
             t0 = time.monotonic()
             cnt, err_msg = self._run_python_source(item_name, item_fn)
             dur_ms = int((time.monotonic() - t0) * 1000)
-            return item_name, cnt, err_msg, dur_ms
+            rep = pop_last_remoteok_report() if item_name == "RemoteOK" else None
+            return item_name, cnt, err_msg, dur_ms, rep
 
         context.touch_lock()
         with ThreadPoolExecutor(max_workers=min(3, max(1, len(filtered_items)))) as pool:
             futures = [pool.submit(_timed_python_source, name, fn) for name, fn in filtered_items]
             for fut in as_completed(futures):
-                name, count, err, dur_ms = fut.result()
+                name, count, err, dur_ms, report = fut.result()
                 source_durations_ms[name] = dur_ms
-                if name == "RemoteOK":
-                    report = pop_last_remoteok_report()
-                    if report:
-                        source_raw_counts[name] = int(report.get("raw_count") or 0)
-                        rep_status = str(report.get("status") or "")
-                        if rep_status == "error" and not err:
-                            err = str(report.get("error") or "remoteok_error")[:200]
-                        elif rep_status in ("ok_filtered_empty", "blocked_tdm"):
-                            source_statuses[name] = rep_status
+                if name == "RemoteOK" and report:
+                    source_raw_counts[name] = int(report.get("raw_count") or 0)
+                    rep_status = str(report.get("status") or "")
+                    if rep_status == "error" and not err:
+                        err = str(report.get("error") or "remoteok_error")[:200]
+                    elif rep_status in ("ok_filtered_empty", "blocked_tdm"):
+                        source_statuses[name] = rep_status
                 source_counts[name] = count
                 if err:
                     sources_failed[name] = err
