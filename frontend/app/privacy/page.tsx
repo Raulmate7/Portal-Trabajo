@@ -1,13 +1,20 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { LEGAL_CONFIG } from "@/lib/legalConfig";
+import { encodeLegalValue, LEGAL_CONFIG } from "@/lib/legalConfig";
 import CookiePreferencesButton from "@/components/CookiePreferencesButton";
+import ProtectedLegalDisclosure from "@/components/ProtectedLegalDisclosure";
 
 export const metadata: Metadata = {
   title: "Política de Privacidad",
   description: "Información legal y transparencia sobre el tratamiento de datos personales en Portal Trabajo IT de acuerdo con el RGPD y la LOPDGDD.",
   alternates: {
     canonical: "/privacy",
+  },
+  robots: {
+    index: false,
+    follow: true,
+    noarchive: true,
+    nosnippet: true,
   },
 };
 
@@ -32,11 +39,13 @@ export default function PrivacyPage() {
             </p>
             <ul className="list-disc pl-5 mt-2 space-y-1">
               <li><strong>Identidad del Responsable:</strong> {legalOwner}</li>
-              <li><strong>NIF / CIF:</strong> {legalNif}</li>
-              <li><strong>Domicilio postal:</strong> {legalAddress}</li>
               <li><strong>Contacto de Privacidad y Ejercicio de Derechos:</strong> {legalEmail}</li>
               <li><strong>Actividad principal:</strong> Agregador y metabuscador de empleo tecnológico en España, calculadora salarial y servicios de difusión para reclutadores.</li>
             </ul>
+            <ProtectedLegalDisclosure
+              encodedNif={encodeLegalValue(legalNif)}
+              encodedAddress={encodeLegalValue(legalAddress)}
+            />
           </section>
 
           <section>

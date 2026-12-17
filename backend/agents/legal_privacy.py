@@ -160,6 +160,7 @@ class LegalPrivacyAgent(SecLegalAgent):
             ("pii_leaks", self._check_pii_leaks),
             ("legal_pages", self._check_legal_pages),
             ("third_party_drift", self._check_third_party_drift),
+            ("lssi_art10", self._check_lssi_monetization_compliance),
         ]
 
     def _check_retention(self, context: AgentContext) -> tuple[list[Finding], set[str]]:
@@ -424,3 +425,82 @@ class LegalPrivacyAgent(SecLegalAgent):
             pass
 
         return findings, ran_checks
+
+    @staticmethod
+    def _load_merged_legal_env() -> dict[str, str]:
+        merged: dict[str, str] = {}
+        try:
+            from dotenv import dotenv_values
+
+            for env_path in (REPO_DIR / "backend" / ".env", REPO_DIR / "frontend" / ".env.local"):
+                if env_path.is_file() and os.access(env_path, os.R_OK):
+                    for k, v in (dotenv_values(env_path) or {}).items():
+                        if k and v is not None:
+                            merged[str(k)] = str(v)
+        except Exception:
+            pass
+        for k, v in os.environ.items():
+            if v:
+                merged[k] = v
+        return merged
+
+    def _check_lssi_monetization_compliance(self, _context: AgentContext) -> tuple[list[Finding], set[str]]:
+        """Alerta si existe monetización activa (Stripe/AdSense/afiliados) sin NIF o domicilio LSSI-CE Art. 10."""
+        env_map = self._load_merged_legal_env()
+        findings: list[Finding] = []
+
+        stripe_key = env_map.get("STRIPE_SECRET_KEY", "").strip()
+        adsense_id = env_map.get("NEXT_PUBLIC_ADSENSE_CLIENT_ID", "").strip()
+        monetization_sources: list[str] = []
+        if stripe_key and not stripe_key.endswith("..."):
+            monetization_sources.append("stripe")
+        if re.match(r"^ca-pub-\d{8,}$", adsense_id):
+            monetization_sources.append("adsense")
+        for aff_key in (
+            "NEXT_PUBLIC_AMAZON_TAG",
+            "NEXT_PUBLIC_UDEMY_AFFILIATE_URL",
+            "NEXT_PUBLIC_COURSERA_AFFILIATE_ID",
+            "NEXT_PUBLIC_LINKEDIN_AFFILIATE_ID",
+            "NEXT_PUBLIC_DOMESTIKA_AFFILIATE_URL",
+            "NEXT_PUBLIC_PLATZI_AFFILIATE_URL",
+        ):
+            val = env_map.get(aff_key, "").strip()
+            if val and not val.startswith("TU_") and "XXXX" not in val:
+                monetization_sources.append(aff_key.lower())
+        if env_map.get("LEGAL_MONETIZATION_ACTIVE", "").strip().lower() == "true":
+            monetization_sources.append("explicit_flag")
+
+        if not monetization_sources:
+            return [], {"lssi_art10_missing"}
+
+        nif = (env_map.get("NEXT_PUBLIC_LEGAL_NIF") or env_map.get("LEGAL_NIF") or "").strip()
+        address = (env_map.get("NEXT_PUBLIC_LEGAL_ADDRESS") or env_map.get("LEGAL_ADDRESS") or "").strip()
+        nif_invalid = (not nif) or ("pendiente" in nif.lower()) or nif.upper() == "12345678Z"
+        addr_invalid = (
+            (not address)
+            or ("domicilio de notificaciones:" in address.lower())
+            or ("calle principal 1" in address.lower())
+        )
+
+        if nif_invalid or addr_invalid:
+            missing_fields = []
+            if nif_invalid:
+                missing_fields.append("NIF/DNI (NEXT_PUBLIC_LEGAL_NIF / LEGAL_NIF)")
+            if addr_invalid:
+                missing_fields.append("domicilio fiscal (NEXT_PUBLIC_LEGAL_ADDRESS / LEGAL_ADDRESS)")
+            findings.append(
+                Finding(
+                    check_id="lssi_art10_missing",
+                    target="lssi:art10",
+                    severity="high",
+                    complexity="low",
+                    title="Monetización activa sin NIF o domicilio fiscal válidos (LSSI-CE Art. 10)",
+                    details={
+                        "monetization_sources": sorted(set(monetization_sources)),
+                        "missing_fields": missing_fields,
+                    },
+                    remediation="Definir NEXT_PUBLIC_LEGAL_NIF, LEGAL_NIF, NEXT_PUBLIC_LEGAL_ADDRESS y LEGAL_ADDRESS reales en entorno y recompilar frontend.",
+                )
+            )
+
+        return findings, {"lssi_art10_missing"}

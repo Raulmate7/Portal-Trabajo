@@ -1,13 +1,20 @@
 import Breadcrumbs from "@/components/Breadcrumbs";
+import ProtectedLegalDisclosure from "@/components/ProtectedLegalDisclosure";
 import { Metadata } from "next";
 import Link from "next/link";
-import { LEGAL_CONFIG } from "@/lib/legalConfig";
+import { encodeLegalValue, LEGAL_CONFIG } from "@/lib/legalConfig";
 
 export const metadata: Metadata = {
   title: "Términos y Condiciones Generales de Contratación",
   description: "Términos del servicio, condiciones de contratación de publicaciones para empresas, planes premium y desistimiento en Portal Trabajo IT.",
   alternates: {
     canonical: "/terminos",
+  },
+  robots: {
+    index: false,
+    follow: true,
+    noarchive: true,
+    nosnippet: true,
   },
 };
 
@@ -44,11 +51,13 @@ export default function TerminosPage() {
             </p>
             <ul className="list-disc pl-5 space-y-1 text-[13px] sm:text-sm">
               <li><strong>Titular:</strong> {legalOwner}</li>
-              <li><strong>NIF / CIF:</strong> {legalNif}</li>
-              <li><strong>Domicilio:</strong> {legalAddress}</li>
-              <li><strong>Datos registrales:</strong> {legalRegistry}</li>
               <li><strong>Correo Electrónico:</strong> {legalEmail}</li>
             </ul>
+            <ProtectedLegalDisclosure
+              encodedNif={encodeLegalValue(legalNif)}
+              encodedAddress={encodeLegalValue(legalAddress)}
+              registry={legalRegistry}
+            />
           </section>
 
           <section className="space-y-3">

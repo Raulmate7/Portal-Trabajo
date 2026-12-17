@@ -1,5 +1,6 @@
 import Breadcrumbs from "@/components/Breadcrumbs";
-import { LEGAL_CONFIG } from "@/lib/legalConfig";
+import ProtectedLegalDisclosure from "@/components/ProtectedLegalDisclosure";
+import { encodeLegalValue, LEGAL_CONFIG } from "@/lib/legalConfig";
 import { Metadata } from "next";
 import Link from "next/link";
 
@@ -117,9 +118,17 @@ export default async function ContactoPage({ searchParams }: Props) {
             <h4 className="font-medium text-[var(--text-primary)] text-[13px]">
               Información Básica sobre Protección de Datos (RGPD / LOPDGDD)
             </h4>
-            <p>
-              <strong>Responsable:</strong> {LEGAL_CONFIG.owner} (NIF: {LEGAL_CONFIG.nif}, {LEGAL_CONFIG.address}).
-            </p>
+            <div>
+              <p>
+                <strong>Responsable:</strong> {LEGAL_CONFIG.owner} ({LEGAL_CONFIG.email}).
+              </p>
+              <ProtectedLegalDisclosure
+                encodedNif={encodeLegalValue(LEGAL_CONFIG.nif)}
+                encodedAddress={encodeLegalValue(LEGAL_CONFIG.address)}
+                summaryLabel="Ver datos identificativos completos (LSSI-CE Art. 10)"
+                compact
+              />
+            </div>
             <p>
               <strong>Finalidad:</strong> Atender y resolver tus consultas, propuestas de colaboración, solicitudes comerciales o incidencias remitidas por correo electrónico.
             </p>

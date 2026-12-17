@@ -6,6 +6,7 @@ import { isValidJobId } from '../lib/sqlUtils';
 import { sanitizeMarkdownHtml } from '../lib/htmlSanitize';
 import { redactSensitiveValues } from '../lib/securityLogger';
 import { isDuplicateEphemeralKey } from '../lib/metricsCollect';
+import { decodeLegalValue, encodeLegalValue } from '../lib/legalConfig';
 
 const FRONTEND_DIR = fs.existsSync(path.join(process.cwd(), 'app'))
   ? process.cwd()
@@ -88,5 +89,25 @@ test('M10-021: isDuplicateEphemeralKey deduplica correctamente en ventana RAM', 
     assert.equal(await isDuplicateEphemeralKey('test', 'k1', 60, map), true);
   } finally {
     if (prevRedis) process.env.REDIS_URL = prevRedis;
+  }
+});
+
+test('LSSI-CE anti-scraping: encodeLegalValue/decodeLegalValue evitan texto en claro en SSR y páginas legales usan noindex/nosnippet', () => {
+  const sampleNif = '99999999X';
+  const sampleAddress = 'Calle Ejemplo 99, Localidad';
+  const encodedNif = encodeLegalValue(sampleNif);
+  const encodedAddress = encodeLegalValue(sampleAddress);
+
+  assert.notEqual(encodedNif, sampleNif);
+  assert.ok(!encodedNif.includes(sampleNif));
+  assert.ok(!encodedAddress.includes('Ejemplo'));
+  assert.equal(decodeLegalValue(encodedNif), sampleNif);
+  assert.equal(decodeLegalValue(encodedAddress), sampleAddress);
+
+  for (const rel of ['app/aviso-legal/page.tsx', 'app/terminos/page.tsx', 'app/privacy/page.tsx']) {
+    const src = fs.readFileSync(path.join(FRONTEND_DIR, rel), 'utf8');
+    assert.match(src, /ProtectedLegalDisclosure/);
+    assert.match(src, /index:\s*false/);
+    assert.match(src, /nosnippet:\s*true/);
   }
 });

@@ -1,12 +1,19 @@
 import Breadcrumbs from "@/components/Breadcrumbs";
+import ProtectedLegalDisclosure from "@/components/ProtectedLegalDisclosure";
 import { Metadata } from "next";
-import { LEGAL_CONFIG } from "@/lib/legalConfig";
+import { encodeLegalValue, LEGAL_CONFIG } from "@/lib/legalConfig";
 
 export const metadata: Metadata = {
   title: 'Aviso Legal y Condiciones de Uso',
   description: 'Términos y condiciones legales, estatuto de agregador de empleo y protocolo de retirada de Portal Trabajo IT.',
   alternates: {
     canonical: '/aviso-legal',
+  },
+  robots: {
+    index: false,
+    follow: true,
+    noarchive: true,
+    nosnippet: true,
   },
 };
 
@@ -34,13 +41,15 @@ export default function LegalPage() {
           </p>
           <ul className="list-disc pl-5 mt-2 space-y-1">
             <li><strong>Titular / Denominación social:</strong> {legalOwner}</li>
-            <li><strong>NIF / CIF:</strong> {legalNif}</li>
-            <li><strong>Domicilio social y fiscal:</strong> {legalAddress}</li>
             <li><strong>Correo electrónico de contacto, soporte y ejercicio de derechos:</strong> {legalEmail}</li>
-            <li><strong>Datos registrales:</strong> {legalRegistry}</li>
             <li><strong>Sitio Web Oficial:</strong> {domain}</li>
             <li><strong>Actividad:</strong> Directorio, metabuscador de ofertas tecnológicas y herramientas de orientación laboral para programadores en España.</li>
           </ul>
+          <ProtectedLegalDisclosure
+            encodedNif={encodeLegalValue(legalNif)}
+            encodedAddress={encodeLegalValue(legalAddress)}
+            registry={legalRegistry}
+          />
         </section>
 
         <section>

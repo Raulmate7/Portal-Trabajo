@@ -675,6 +675,44 @@ class TestSecurityLegalAgents(unittest.TestCase):
         self.assertEqual(db.updated_event_params, [(295,)])
         mock_clean.assert_called_once_with(db, [294, 295])
 
+    def test_lssi_monetization_compliance_alerts_when_monetized_without_legal_identity(self):
+        from unittest.mock import patch
+        from agents.base import AgentContext
+        from agents.legal_privacy import LegalPrivacyAgent
+
+        agent = LegalPrivacyAgent()
+        ctx = AgentContext(conn=None, run_id=1, agent_key="legal_privacy", trigger_type="schedule", config={})
+
+        # 1) Pre-monetización sin env de pagos/anuncios ni NIF -> 0 hallazgos
+        with patch.object(LegalPrivacyAgent, "_load_merged_legal_env", return_value={}):
+            findings_pre, checked = agent._check_lssi_monetization_compliance(ctx)
+        self.assertEqual(findings_pre, [])
+        self.assertIn("lssi_art10_missing", checked)
+
+        # 2) Monetización activa (AdSense) sin NIF/domicilio -> alerta high lssi_art10_missing
+        with patch.object(
+            LegalPrivacyAgent,
+            "_load_merged_legal_env",
+            return_value={"NEXT_PUBLIC_ADSENSE_CLIENT_ID": "ca-pub-1234567890123456"},
+        ):
+            findings_miss, _ = agent._check_lssi_monetization_compliance(ctx)
+        self.assertEqual(len(findings_miss), 1)
+        self.assertEqual(findings_miss[0].check_id, "lssi_art10_missing")
+        self.assertEqual(findings_miss[0].severity, "high")
+
+        # 3) Monetización activa + NIF y domicilio reales -> 0 hallazgos
+        with patch.object(
+            LegalPrivacyAgent,
+            "_load_merged_legal_env",
+            return_value={
+                "NEXT_PUBLIC_ADSENSE_CLIENT_ID": "ca-pub-1234567890123456",
+                "NEXT_PUBLIC_LEGAL_NIF": "99999999X",
+                "NEXT_PUBLIC_LEGAL_ADDRESS": "Calle Ejemplo 99, Localidad, España",
+            },
+        ):
+            findings_ok, _ = agent._check_lssi_monetization_compliance(ctx)
+        self.assertEqual(findings_ok, [])
+
 
 if __name__ == "__main__":
     unittest.main()
