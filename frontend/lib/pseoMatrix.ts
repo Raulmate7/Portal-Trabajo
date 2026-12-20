@@ -51,6 +51,39 @@ export interface MatrixQueryResult {
   isIndexable: boolean;
 }
 
+export async function countPseoMatrix(
+  slug: string,
+  mode: 'junior' | 'freelance'
+): Promise<number> {
+  const cleanSlug = slug.toLowerCase().trim();
+  const role = PSEO_ROLES[cleanSlug];
+  if (!role) return 0;
+
+  let client: any = null;
+  try {
+    client = await pool.connect();
+    const params: any[] = [];
+    const termConds = role.searchTerms.map((term) => {
+      params.push(`%${term}%`);
+      const p1 = `$${params.length}`;
+      params.push(`%${term}%`);
+      const p2 = `$${params.length}`;
+      return `(title ILIKE ${p1} OR description_snippet ILIKE ${p2})`;
+    });
+    const modeClause =
+      mode === 'junior'
+        ? ` AND (title ILIKE '%junior%' OR title ILIKE '%jr%' OR title ILIKE '%trainee%' OR title ILIKE '%beca%' OR title ILIKE '%prácticas%' OR description_snippet ILIKE '%sin experiencia%' OR seniority_level = 'junior')`
+        : ` AND (title ILIKE '%freelance%' OR title ILIKE '%contractor%' OR title ILIKE '%autónomo%' OR description_snippet ILIKE '%freelance%' OR description_snippet ILIKE '%contractor%')`;
+    const sql = `SELECT COUNT(*) AS cnt FROM jobs WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected')) AND (${termConds.join(' OR ')})${modeClause}`;
+    const res = await client.query(sql, params);
+    return Number(res.rows?.[0]?.cnt || 0);
+  } catch {
+    return 0;
+  } finally {
+    client?.release();
+  }
+}
+
 export async function queryPseoMatrix(
   slug: string,
   mode: 'junior' | 'freelance' | 'remote_companies' | 'salary_guide'

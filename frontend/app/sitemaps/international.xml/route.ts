@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { BASE_URL } from '@/lib/constants';
 import { STRUCTURAL_FALLBACK_DATE } from '@/lib/sitemaps';
-import { KNOWN_SECTOR_SLUGS } from '@/lib/sectorParser';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
+import { buildSectorJobsWhereClause, KNOWN_SECTOR_SLUGS, parseSectorSlug } from '@/lib/sectorParser';
 
 export const revalidate = 3600;
 
@@ -22,7 +23,16 @@ export async function GET() {
     );
     for (const row of res.rows || []) {
       const s = String(row.slug || '').trim().toLowerCase();
-      if (s && KNOWN_SECTOR_SLUGS.has(s)) sectorSlugs.add(s);
+      if (!s || !KNOWN_SECTOR_SLUGS.has(s)) continue;
+      const { clauses, params } = buildSectorJobsWhereClause(parseSectorSlug(s), 1);
+      const extraWhere = clauses.length > 0 ? ` AND ${clauses.join(' AND ')}` : '';
+      const cntRes = await client.query(
+        `SELECT COUNT(*) AS cnt FROM jobs WHERE ${ACTIVE_MODERATED_JOB_SQL}${extraWhere}`,
+        params
+      ).catch(() => ({ rows: [{ cnt: 0 }] }));
+      if (Number(cntRes.rows?.[0]?.cnt || 0) >= 5) {
+        sectorSlugs.add(s);
+      }
       if (row.updated_at) {
         const d = new Date(row.updated_at);
         if (!isNaN(d.getTime())) lastmodIso = d.toISOString();

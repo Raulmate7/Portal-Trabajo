@@ -1,7 +1,8 @@
 import pool from '@/lib/db';
 import { BASE_URL, buildUrlSetXml, SitemapUrlEntry, STRUCTURAL_FALLBACK_DATE, xmlResponse } from '@/lib/sitemaps';
-import { PSEO_ROLES } from '@/lib/pseoMatrix';
-import { KNOWN_SECTOR_SLUGS, parseSectorSlug } from '@/lib/sectorParser';
+import { countPseoMatrix, PSEO_ROLES } from '@/lib/pseoMatrix';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
+import { buildSectorJobsWhereClause, KNOWN_SECTOR_SLUGS, parseSectorSlug } from '@/lib/sectorParser';
 
 export const revalidate = 3600;
 
@@ -48,6 +49,17 @@ export async function GET() {
       if (!KNOWN_SECTOR_SLUGS.has(parsed.tec)) continue;
 
       const isBaseTech = !r.city_slug;
+
+      // Alinear umbral de /trabajos/:slug con la consulta exacta que usa trabajos/[sector]/page.tsx
+      const { clauses, params } = buildSectorJobsWhereClause(parsed, 1);
+      const extraWhere = clauses.length > 0 ? ` AND ${clauses.join(' AND ')}` : '';
+      const liveSectorRes = await client.query(
+        `SELECT COUNT(*) AS cnt FROM jobs WHERE ${ACTIVE_MODERATED_JOB_SQL}${extraWhere}`,
+        params
+      ).catch(() => ({ rows: [{ cnt: 0 }] }));
+      const liveSectorCount = Number(liveSectorRes.rows?.[0]?.cnt || 0);
+      if (liveSectorCount < 5) continue;
+
       const sectorUrl = `${BASE_URL}/trabajos/${slug}`;
       if (!seen.has(sectorUrl)) {
         seen.add(sectorUrl);
@@ -92,7 +104,7 @@ export async function GET() {
             });
           }
         }
-        if (juniorEligible.has(slug)) {
+        if (juniorEligible.has(slug) && (await countPseoMatrix(slug, 'junior')) >= 5) {
           const juniorUrl = `${BASE_URL}/primer-empleo-it/${slug}`;
           if (!seen.has(juniorUrl)) {
             seen.add(juniorUrl);
@@ -104,7 +116,7 @@ export async function GET() {
             });
           }
         }
-        if (freelanceEligible.has(slug)) {
+        if (freelanceEligible.has(slug) && (await countPseoMatrix(slug, 'freelance')) >= 5) {
           const freelanceUrl = `${BASE_URL}/trabajo-freelance-it/${slug}`;
           if (!seen.has(freelanceUrl)) {
             seen.add(freelanceUrl);
