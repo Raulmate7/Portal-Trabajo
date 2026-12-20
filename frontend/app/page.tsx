@@ -13,6 +13,7 @@ import { getJobs, getFeaturedJobs, getJobsCount, getFilteredJobsCount, getJobOfT
 import LoadMoreJobs from "@/components/LoadMoreJobs";
 import { RecentlyViewedList } from "@/components/RecentlyViewed";
 import { JobOfTheDayWidget, TrendingTechWidget, ReferralWidget } from "@/components/Widgets";
+import HeroAmbientBackdrop from "@/components/HeroAmbientBackdrop";
 import AmazonBooksWidget from "@/components/AmazonBooksWidget";
 import { getLatestBlogPosts } from "@/lib/blog";
 import { formatSalaryEur } from "@/lib/salary";
@@ -336,8 +337,9 @@ export default async function Home({ searchParams }: Props) {
 
       {!hasSearchOrPage ? (
         /* PANTALLA 1 — HERO SPLIT 100svh (Modo Persuade, suelo --bg-canvas) */
-        <section className="min-h-[100svh] bg-[var(--bg-canvas)] pt-[calc(var(--nav)+32px)] pb-[var(--padb)] flex items-center">
-          <div className="wrap">
+        <section className="relative overflow-hidden min-h-[100svh] bg-[var(--bg-canvas)] pt-[calc(var(--nav)+32px)] pb-[var(--padb)] flex items-center">
+          <HeroAmbientBackdrop triggerInputId="hero-quick-search" />
+          <div className="wrap relative z-10">
             <div className="grid-12 items-center">
               {/* Col 1–5: Tesis tipográfica (60-80 palabras fuera del app-frame) */}
               <div className="lg:col-span-5 flex flex-col items-start gap-6" data-enter="lead">

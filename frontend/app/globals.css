@@ -558,3 +558,220 @@ button, [role="button"], .chip, .tab {
     transform: none !important;
   }
 }
+
+/* Ephemeral Hero Ambient Backdrop (Aurora sutil + pulsos vectoriales)
+   Por defecto invisible; opt-in exclusivo bajo prefers-reduced-motion: no-preference */
+.hero-ambient-layer {
+  opacity: 0;
+  contain: layout style paint;
+}
+
+.hero-ambient-stage {
+  opacity: 0;
+}
+
+.hero-ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+}
+
+/* Concentrado detrás del bloque derecho (app-frame) para preservar contraste editorial izquierdo */
+.hero-ambient-orb-cobalt {
+  top: 8%;
+  right: -6%;
+  width: min(62vw, 720px);
+  height: min(62vw, 720px);
+  background: radial-gradient(
+    circle at center,
+    color-mix(in srgb, var(--p-accent) 16%, transparent) 0%,
+    color-mix(in srgb, var(--p-accent) 7%, transparent) 38%,
+    transparent 70%
+  );
+}
+
+.hero-ambient-orb-emerald {
+  bottom: -10%;
+  right: 8%;
+  width: min(54vw, 620px);
+  height: min(54vw, 620px);
+  background: radial-gradient(
+    circle at center,
+    color-mix(in srgb, var(--status-emerald) 15%, transparent) 0%,
+    color-mix(in srgb, var(--status-emerald) 6%, transparent) 40%,
+    transparent 72%
+  );
+}
+
+.dark .hero-ambient-orb-cobalt {
+  background: radial-gradient(
+    circle at center,
+    color-mix(in srgb, var(--p-accent) 20%, transparent) 0%,
+    color-mix(in srgb, var(--p-accent) 8%, transparent) 40%,
+    transparent 72%
+  );
+}
+
+.dark .hero-ambient-orb-emerald {
+  background: radial-gradient(
+    circle at center,
+    color-mix(in srgb, var(--status-emerald) 18%, transparent) 0%,
+    color-mix(in srgb, var(--status-emerald) 7%, transparent) 42%,
+    transparent 72%
+  );
+}
+
+.hero-ambient-track {
+  opacity: 0.09;
+}
+
+.dark .hero-ambient-track {
+  opacity: 0.14;
+}
+
+.hero-ambient-pulse {
+  stroke-dasharray: 18 120;
+  stroke-dashoffset: 118;
+  opacity: 0;
+}
+
+.hero-ambient-pulse-halo {
+  opacity: 0;
+}
+
+@media (max-width: 1023px) {
+  .hero-ambient-orb-cobalt {
+    top: 38%;
+    right: -18%;
+    width: 440px;
+    height: 440px;
+    opacity: 0.75;
+  }
+
+  .hero-ambient-orb-emerald {
+    bottom: -14%;
+    right: 4%;
+    width: 380px;
+    height: 380px;
+    opacity: 0.75;
+  }
+
+  .hero-ambient-svg {
+    opacity: 0.65;
+  }
+}
+
+@keyframes hero-ambient-envelope {
+  0% {
+    opacity: 0;
+  }
+  16% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes hero-orb-drift-a {
+  0% {
+    transform: translate3d(18px, 10px, 0) scale(0.95);
+  }
+  50% {
+    transform: translate3d(-20px, -12px, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(-6px, 8px, 0) scale(0.98);
+  }
+}
+
+@keyframes hero-orb-drift-b {
+  0% {
+    transform: translate3d(-14px, 14px, 0) scale(0.96);
+  }
+  50% {
+    transform: translate3d(18px, -16px, 0) scale(1.05);
+  }
+  100% {
+    transform: translate3d(6px, -4px, 0) scale(0.97);
+  }
+}
+
+@keyframes hero-vector-pulse {
+  0% {
+    stroke-dashoffset: 118;
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.85;
+  }
+  78% {
+    opacity: 0.85;
+  }
+  100% {
+    stroke-dashoffset: -22;
+    opacity: 0;
+  }
+}
+
+@keyframes hero-vector-pulse-halo {
+  0% {
+    stroke-dashoffset: 118;
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.24;
+  }
+  78% {
+    opacity: 0.24;
+  }
+  100% {
+    stroke-dashoffset: -22;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-ambient-layer[data-active="true"] {
+    opacity: 1;
+  }
+
+  .hero-ambient-layer[data-active="true"] .hero-ambient-stage {
+    animation: hero-ambient-envelope 6200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .hero-ambient-layer[data-active="true"] .hero-ambient-orb-cobalt {
+    animation: hero-orb-drift-a 6200ms ease-in-out forwards;
+  }
+
+  .hero-ambient-layer[data-active="true"] .hero-ambient-orb-emerald {
+    animation: hero-orb-drift-b 6200ms ease-in-out forwards;
+  }
+
+  .hero-ambient-layer[data-active="true"] .hero-ambient-pulse-1 {
+    animation: hero-vector-pulse 4100ms cubic-bezier(0.4, 0, 0.2, 1) 450ms forwards;
+  }
+
+  .hero-ambient-layer[data-active="true"] .hero-ambient-pulse-2 {
+    animation: hero-vector-pulse 4300ms cubic-bezier(0.4, 0, 0.2, 1) 950ms forwards;
+  }
+
+  .hero-ambient-layer[data-active="true"] .hero-ambient-pulse-3 {
+    animation: hero-vector-pulse 3900ms cubic-bezier(0.4, 0, 0.2, 1) 1450ms forwards;
+  }
+
+  .hero-ambient-layer[data-active="true"] .hero-ambient-pulse-halo.hero-ambient-pulse-1 {
+    animation: hero-vector-pulse-halo 4100ms cubic-bezier(0.4, 0, 0.2, 1) 450ms forwards;
+  }
+
+  .hero-ambient-layer[data-active="true"] .hero-ambient-pulse-halo.hero-ambient-pulse-2 {
+    animation: hero-vector-pulse-halo 4300ms cubic-bezier(0.4, 0, 0.2, 1) 950ms forwards;
+  }
+
+  .hero-ambient-layer[data-active="true"] .hero-ambient-pulse-halo.hero-ambient-pulse-3 {
+    animation: hero-vector-pulse-halo 3900ms cubic-bezier(0.4, 0, 0.2, 1) 1450ms forwards;
+  }
+}
