@@ -378,16 +378,33 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL(`${pathname.toLowerCase()}${search}`, base), 301);
   }
 
-  // SEO-057: Consolidar /trabajos/:sector?lang=en -> /en/trabajos/:sector con 301
-  if (
-    /^\/trabajos\/[^/]+$/i.test(pathname) &&
-    request.nextUrl.searchParams.get('lang') === 'en'
-  ) {
+  // SEO-057: Consolidar rutas con versión /en/ real (?lang=en -> /en/...) con 301
+  if (request.nextUrl.searchParams.get('lang') === 'en') {
     const cleanParams = new URLSearchParams(request.nextUrl.searchParams);
     cleanParams.delete('lang');
     const qs = cleanParams.toString();
     const base = process.env.NODE_ENV === 'production' ? CANONICAL_PROD_BASE : request.nextUrl.origin;
-    return NextResponse.redirect(new URL(`/en${pathname.toLowerCase()}${qs ? `?${qs}` : ''}`, base), 301);
+
+    if (pathname === '/') {
+      return NextResponse.redirect(new URL(`/en${qs ? `?${qs}` : ''}`, base), 301);
+    }
+    if (/^\/trabajo-remoto\/?$/i.test(pathname)) {
+      return NextResponse.redirect(new URL(`/en/trabajo-remoto${qs ? `?${qs}` : ''}`, base), 301);
+    }
+    if (/^\/trabajos\/[^/]+$/i.test(pathname)) {
+      return NextResponse.redirect(new URL(`/en${pathname.toLowerCase()}${qs ? `?${qs}` : ''}`, base), 301);
+    }
+  }
+
+  // SEO-058: Consolidar /cuanto-gana/:rol -> /cuanto-gana-un-:rol-en-espana con 301
+  // (Se ejecuta en middleware sobre la URL original para no entrar en bucle con el rewrite de next.config.ts)
+  const cuantoGanaMatch = pathname.match(/^\/cuanto-gana\/([a-z0-9-]+)\/?$/i);
+  if (cuantoGanaMatch) {
+    const base = process.env.NODE_ENV === 'production' ? CANONICAL_PROD_BASE : request.nextUrl.origin;
+    return NextResponse.redirect(
+      new URL(`/cuanto-gana-un-${cuantoGanaMatch[1].toLowerCase()}-en-espana${search}`, base),
+      301
+    );
   }
 
   // 3. Control centralizado y criptográfico de acceso para rutas administrativas (SEC-018 / ADM-013)

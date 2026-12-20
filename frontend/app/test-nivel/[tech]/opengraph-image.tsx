@@ -61,10 +61,25 @@ export default async function Image({
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 36, borderTop: '1px solid rgba(148,163,184,0.25)', paddingTop: 24, fontSize: 22, color: '#93c5fd' }}>
-          <span>✓ {count} preguntas técnicas</span>
-          <span>✓ Dificultad ponderada 1x–3x</span>
-          <span>✓ Ofertas adaptadas a tu nivel</span>
+        <div style={{ display: 'flex', gap: 36, borderTop: '1px solid rgba(148,163,184,0.25)', paddingTop: 24, fontSize: 22, color: '#93c5fd', alignItems: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M5 13l4 4L19 7" stroke="#93c5fd" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>{count} preguntas técnicas</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M5 13l4 4L19 7" stroke="#93c5fd" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>Dificultad ponderada 1x–3x</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M5 13l4 4L19 7" stroke="#93c5fd" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>Ofertas adaptadas a tu nivel</span>
+          </div>
         </div>
       </div>
     ),

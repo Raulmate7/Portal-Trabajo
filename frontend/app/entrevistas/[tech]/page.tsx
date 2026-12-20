@@ -27,11 +27,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const item = getExpandedInterviewTech(tech);
   if (!item) return { title: 'Preguntas de entrevista no encontradas' };
 
-  const title = `${item.questions.length}+ Preguntas de Entrevista ${item.name} [2026] con Respuestas`;
-  const description = `Las ${item.questions.length} preguntas más frecuentes en entrevistas técnicas de ${item.name} en España. Respuestas detalladas para junior, mid y senior. Prepárate hoy.`;
+  const hasQuiz = Boolean(getQuiz(tech) || getQuiz(item.jobsSlug));
+  const title = hasQuiz
+    ? `${item.questions.length} Preguntas de Entrevista ${item.name} [2026] + Test`
+    : `${item.questions.length} Preguntas de Entrevista ${item.name} [2026]`;
+  const description = `Domina las ${item.questions.length} preguntas clave de ${item.name} (Junior, Mid y Senior) con respuestas prácticas${hasQuiz ? ', modo autoevaluación' : ''}, salario en España y ofertas activas.`;
 
   return {
-    title,
+    title: { absolute: title.length <= 48 ? `${title} | Portal Trabajo IT` : title },
     description,
     alternates: {
       canonical: `${BASE_URL}/entrevistas/${tech}`,
@@ -111,7 +114,7 @@ export default async function InterviewTechPage({ params }: Props) {
     description: item.description,
     url: `${BASE_URL}/entrevistas/${tech}`,
     datePublished: '2026-07-09',
-    dateModified: new Date().toISOString().split('T')[0],
+    dateModified: '2026-12-20',
     author: { '@type': 'Organization', name: 'Portal Trabajo IT', url: BASE_URL },
     publisher: { '@type': 'Organization', name: 'Portal Trabajo IT', logo: { '@type': 'ImageObject', url: `${BASE_URL}/logo.png` } }
   };
@@ -176,6 +179,33 @@ export default async function InterviewTechPage({ params }: Props) {
           {/* Questions list */}
           {item.questions.map((q: InterviewQuestion, idx: number) => (
             <div key={q.id} id={`q-wrap-${q.id}`} className="w-full">
+              {idx === 3 && (
+                <div className="my-5 ledger-card p-5 bg-[var(--bg-surface)] border-[var(--border-accent)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div className="space-y-1">
+                    <p className="font-mono text-[12px] uppercase tracking-wider text-[var(--accent-primary)] m-0">
+                      Siguiente paso en España
+                    </p>
+                    <p className="text-[15px] font-medium text-[var(--text-primary)] m-0">
+                      Consulta vacantes activas y salarios reales de {item.name}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 shrink-0">
+                    <Link href={`/trabajos/${item.jobsSlug}`} className="btn-primary text-[13px] min-h-[40px] px-4 inline-flex items-center">
+                      Ofertas {item.name} →
+                    </Link>
+                    {item.salariesSlug && (
+                      <Link href={`/salarios/${item.salariesSlug}`} className="btn-secondary text-[13px] min-h-[40px] px-4 inline-flex items-center">
+                        Salario España
+                      </Link>
+                    )}
+                    {matchingQuiz && (
+                      <Link href={`/test-nivel/${matchingQuiz.slug}`} className="btn-secondary text-[13px] min-h-[40px] px-4 inline-flex items-center">
+                        Test 5 min
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              )}
               {idx > 0 && idx % 4 === 0 && (
                 <div className="my-4">
                   <AdBanner variant="inline" />

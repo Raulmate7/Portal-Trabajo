@@ -40,7 +40,12 @@ def index_new_jobs(indexnow_only: bool = False):
               AND COALESCE(url_source, '') NOT LIKE '%%himalayas.app%%'
               AND google_indexed_at IS NULL
               AND created_at > %s
-            ORDER BY is_featured DESC, (company_email IS NOT NULL) DESC, (salary_min IS NOT NULL) DESC, created_at DESC
+            ORDER BY is_featured DESC,
+                     (company_email IS NOT NULL) DESC,
+                     (LOWER(COALESCE(location, '')) REGEXP 'espa[nñ]a|spain|madrid|barcelona|valencia|sevilla|m[aá]laga|bilbao|zaragoza|alicante|murcia|vigo|coru[nñ]a|granada|valladolid') DESC,
+                     (salary_min IS NOT NULL AND UPPER(COALESCE(salary_currency, 'EUR')) = 'EUR') DESC,
+                     (salary_min IS NOT NULL) DESC,
+                     created_at DESC
             LIMIT 180
         """, (forty_eight_hours_ago,))
         jobs = cur.fetchall()

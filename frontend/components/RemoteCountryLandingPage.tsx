@@ -112,7 +112,7 @@ export async function generateRemoteCountryMetadata(
     : `Encuentra ofertas de empleo 100% remoto para trabajar en empresas de ${countryName}. Trabaja desde España para el extranjero. ${stats.total} vacantes.`;
 
   const basePath = `${BASE_URL}/trabajo-remoto-${countryKey}`;
-  const canonicalUrl = isEnglish ? `${basePath}?lang=en` : basePath;
+  const canonicalUrl = basePath;
 
   const metadata: Metadata = {
     title,
@@ -125,7 +125,6 @@ export async function generateRemoteCountryMetadata(
       canonical: canonicalUrl,
       languages: {
         'es-ES': basePath,
-        'en': `${basePath}?lang=en`,
         'x-default': basePath,
       }
     },

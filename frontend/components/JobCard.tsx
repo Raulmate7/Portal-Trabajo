@@ -322,7 +322,7 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
           {detectedTechs.map((t) => (
             <Link
               key={t.query}
-              href={`/?q=${encodeURIComponent(t.label)}${isEnglish ? '&lang=en' : ''}`}
+              href={isEnglish ? `/en/trabajos/${t.query}` : `/trabajos/${t.query}`}
               className="text-[13px] font-mono font-medium min-h-[44px] inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-accent)] transition-colors"
             >
               {t.label}
@@ -330,7 +330,7 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
           ))}
           {salaryTech && (
             <Link
-              href={`/salarios/${salaryTech}${queryParam}`}
+              href={`/salarios/${salaryTech}`}
               className="text-[13px] font-mono text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors inline-flex items-center gap-1 ml-1"
             >
               {isEnglish ? 'Salaries' : 'Salarios'}

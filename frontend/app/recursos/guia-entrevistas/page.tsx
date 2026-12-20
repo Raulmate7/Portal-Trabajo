@@ -25,7 +25,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     ? 'Comprehensive roadmap to prepare for live coding, system design, and behavioral tech interviews in Spain.'
     : 'Guía completa con trucos, fases de reclutamiento y simulacros para superar con éxito entrevistas de programación y sistemas en España.';
 
-  const canonicalUrl = `${BASE_URL}/recursos/guia-entrevistas${isEnglish ? '?lang=en' : ''}`;
+  const canonicalUrl = `${BASE_URL}/recursos/guia-entrevistas`;
 
   return {
     title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
@@ -34,7 +34,6 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       canonical: canonicalUrl,
       languages: {
         'es-ES': `${BASE_URL}/recursos/guia-entrevistas`,
-        'en': `${BASE_URL}/recursos/guia-entrevistas?lang=en`,
         'x-default': `${BASE_URL}/recursos/guia-entrevistas`,
       }
     }

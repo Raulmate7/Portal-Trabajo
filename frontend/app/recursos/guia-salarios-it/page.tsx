@@ -26,7 +26,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     ? 'Complete salary guide for software developers in Spain. Average compensation by role, experience level (Junior, Mid, Senior), and remote vs on-site.'
     : 'Guía salarial completa para desarrolladores de software en España. Retribuciones medias por rol, nivel de experiencia (Junior, Mid, Senior) y modalidad de trabajo.';
 
-  const canonicalUrl = `${BASE_URL}/recursos/guia-salarios-it${isEnglish ? '?lang=en' : ''}`;
+  const canonicalUrl = `${BASE_URL}/recursos/guia-salarios-it`;
 
   return {
     title,
@@ -35,7 +35,6 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       canonical: canonicalUrl,
       languages: {
         'es-ES': `${BASE_URL}/recursos/guia-salarios-it`,
-        'en': `${BASE_URL}/recursos/guia-salarios-it?lang=en`,
         'x-default': `${BASE_URL}/recursos/guia-salarios-it`,
       }
     }

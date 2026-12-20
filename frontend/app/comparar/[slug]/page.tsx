@@ -1,5 +1,7 @@
+import { cache } from 'react';
 import pool from '@/lib/db';
 import AdBanner from '@/components/AdBanner';
+import Breadcrumbs from '@/components/Breadcrumbs';
 import Link from 'next/link';
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
@@ -8,7 +10,7 @@ import { COMPARE_LABELS as labelMap, COMPARE_CITY_KEYS as CITY_KEYS, ALL_COMPARE
 import { KNOWN_SECTOR_SLUGS } from '@/lib/sectorParser';
 import { computeSalaryStatsSummary } from '@/lib/salary';
 import { execLocalRedisCommands } from '@/lib/rate-limit';
-import { SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
+import { SPAIN_NATIONAL_SALARY_FILTER, TECH_DETAILS } from '@/lib/salarios';
 
 export const revalidate = 86400; // Cache 24h (ISR)
 
@@ -32,18 +34,27 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const tech1 = labelMap[parts[0]] || (parts[0].charAt(0).toUpperCase() + parts[0].slice(1));
   const tech2 = labelMap[parts[1]] || (parts[1].charAt(0).toUpperCase() + parts[1].slice(1));
+  const [s1, s2] = await Promise.all([getTechStats(parts[0]), getTechStats(parts[1])]);
+  const year = new Date().getFullYear();
 
   const ogImageUrl = `${BASE_URL}/comparar/${slug}/opengraph-image`;
+  const salBit = s1.averageSalary && s2.averageSalary
+    ? `${Math.round(s1.averageSalary / 1000)}k vs ${Math.round(s2.averageSalary / 1000)}k€`
+    : 'Salarios y Empleo';
+  const title = `${tech1} vs ${tech2} [${year}]: ${salBit}`;
+  const description = s1.averageSalary && s2.averageSalary
+    ? `${tech1} (${s1.averageSalary.toLocaleString('es-ES')}€, ${s1.count} vacantes, ${s1.remotePct}% remoto) vs ${tech2} (${s2.averageSalary.toLocaleString('es-ES')}€, ${s2.count} vacantes, ${s2.remotePct}% remoto) en España.`
+    : `Comparativa ${tech1} vs ${tech2} en España (${year}): ${s1.count} vs ${s2.count} vacantes activas, teletrabajo (${s1.remotePct}% vs ${s2.remotePct}%) y salarios.`;
 
   return {
-    title: `Comparativa ${tech1} vs ${tech2} [2026] | ¿Cuál elegir para trabajar?`,
-    description: `Comparamos ${tech1} vs ${tech2} en el mercado laboral tecnológico de España. Analizamos salarios medios, ofertas activas, porcentaje de teletrabajo y empresas destacadas.`,
+    title: { absolute: title.length <= 46 ? `${title} | Portal Trabajo IT` : title },
+    description,
     alternates: {
       canonical: `${BASE_URL}/comparar/${slug}`,
     },
     openGraph: {
-      title: `Comparativa ${tech1} vs ${tech2} [2026] | ¿Cuál tiene mejor sueldo?`,
-      description: `Comparamos ${tech1} vs ${tech2} en el mercado laboral de España: salarios medios, ofertas de empleo, empresas y teletrabajo.`,
+      title,
+      description,
       url: `${BASE_URL}/comparar/${slug}`,
       images: [
         {
@@ -56,8 +67,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     },
     twitter: {
       card: 'summary_large_image',
-      title: `Comparativa ${tech1} vs ${tech2} [2026] | Salarios y Empleo`,
-      description: `Comparamos sueldos y vacantes de ${tech1} vs ${tech2} en España.`,
+      title,
+      description,
       images: [ogImageUrl],
     }
   };
@@ -94,7 +105,7 @@ function buildCompareEntityFilter(techKey: string, techName: string, isCity: boo
   };
 }
 
-async function getTechStats(techKey: string) {
+const getTechStats = cache(async (techKey: string) => {
   const cleanKey = techKey.toLowerCase().trim();
   const techName = labelMap[cleanKey] || cleanKey;
   const isCity = CITY_KEYS.has(cleanKey);
@@ -243,7 +254,7 @@ async function getTechStats(techKey: string) {
   } finally {
     client.release();
   }
-}
+});
 
 export default async function ComparisonPage({ params }: Props) {
   const { slug } = await params;
@@ -268,11 +279,11 @@ export default async function ComparisonPage({ params }: Props) {
   const remoteWinner = stats1.remotePct > stats2.remotePct ? name1 : name2;
 
   const getJobsHref = (key: string) => {
-    if (key === 'remoto') return '/trabajos/informatica-tecnologia-remoto';
-    if (CITY_KEYS.has(key)) return `/trabajos/informatica-tecnologia-en-${key}`;
+    if (key === 'remoto') return '/trabajo-remoto';
+    if (CITY_KEYS.has(key)) return `/trabajo-${key}`;
     if (key === 'net') return '/trabajos/csharp';
     if (KNOWN_SECTOR_SLUGS.has(key)) return `/trabajos/${key}`;
-    return `/?q=${encodeURIComponent(labelMap[key] || key)}`;
+    return '/trabajos/informatica-tecnologia';
   };
 
   const faqSchema = {
@@ -318,6 +329,11 @@ export default async function ComparisonPage({ params }: Props) {
       {/* Cabecera Split 6/6 */}
       <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
         <div className="wrap space-y-6">
+          <Breadcrumbs items={[
+            { label: 'Inicio', href: '/' },
+            { label: 'Comparativas', href: '/comparar' },
+            { label: `${name1} vs ${name2}` },
+          ]} />
           <div className="space-y-2 max-w-3xl">
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
               COMPARATIVA TÉCNICA · ESPAÑA 2026
@@ -583,6 +599,24 @@ export default async function ComparisonPage({ params }: Props) {
               <Link href={getJobsHref(techKey2)} className="btn-secondary w-full text-[14px]">
                 Ofertas de {name2} →
               </Link>
+              {(() => {
+                const salKey1 = techKey1 === 'net' ? 'csharp' : techKey1;
+                const salKey2 = techKey2 === 'net' ? 'csharp' : techKey2;
+                return (
+                  <>
+                    {TECH_DETAILS[salKey1] && (
+                      <Link href={`/salarios/${salKey1}`} className="block link-arrow text-[13px] pt-1">
+                        Salario de {name1} en España →
+                      </Link>
+                    )}
+                    {TECH_DETAILS[salKey2] && (
+                      <Link href={`/salarios/${salKey2}`} className="block link-arrow text-[13px]">
+                        Salario de {name2} en España →
+                      </Link>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
 

@@ -96,18 +96,10 @@ def _candidate_site_urls(configured_site: str) -> list[str]:
     return candidates
 
 
-def fetch_gsc_editorial_metrics(days: int = 28) -> Optional[dict[str, GscPageMetric]]:
-    """Consulta impresiones, clics y posición media en GSC de los últimos `days` días.
-
-    Si la propiedad configurada devuelve 403/404 o vacío, prueba automáticamente el formato alternativo
-    (`sc-domain:` vs URL-prefix). Devuelve None si las credenciales aún no están configuradas.
-    """
+def _get_access_token_and_candidates() -> Optional[tuple[str, list[str]]]:
     creds = _load_service_account_info()
     if not creds or not creds.get("client_email") or not creds.get("private_key"):
         return None
-
-    end_dt = date.today()
-    start_dt = end_dt - timedelta(days=max(1, days))
 
     cred_fp = hashlib.sha256(
         f"{creds.get('client_email', '')}:{creds.get('private_key', '')}".encode("utf-8")
@@ -129,36 +121,31 @@ def fetch_gsc_editorial_metrics(days: int = 28) -> Optional[dict[str, GscPageMet
         access_token = token_resp.json()["access_token"]
         _TOKEN_CACHE[cred_fp] = (access_token, time.time() + 3000)
 
+    candidates = _candidate_site_urls(os.getenv("GSC_SITE_URL", "https://portalempleoit.com/"))
+    return access_token, candidates
+
+
+def _query_gsc_with_fallback(payload_base: dict[str, Any], *, max_pages: int = 1, row_limit: int = 2000) -> Optional[list[dict[str, Any]]]:
+    auth = _get_access_token_and_candidates()
+    if auth is None:
+        return None
+    access_token, candidates = auth
+
     rows: list[dict[str, Any]] = []
     any_success = False
     last_error: Optional[Exception] = None
-    row_limit = 2000
 
-    for candidate in _candidate_site_urls(os.getenv("GSC_SITE_URL", "https://portalempleoit.com/")):
+    for candidate in candidates:
         encoded_site = quote(candidate, safe="")
         query_url = f"https://www.googleapis.com/webmasters/v3/sites/{encoded_site}/searchAnalytics/query"
         candidate_rows: list[dict[str, Any]] = []
         candidate_failed = False
 
-        for page_idx in range(5):
+        for page_idx in range(max_pages):
             payload = {
-                "startDate": start_dt.isoformat(),
-                "endDate": end_dt.isoformat(),
-                "dimensions": ["page"],
+                **payload_base,
                 "rowLimit": row_limit,
                 "startRow": page_idx * row_limit,
-                "dimensionFilterGroups": [
-                    {
-                        "groupType": "and",
-                        "filters": [
-                            {
-                                "dimension": "page",
-                                "operator": "includingRegex",
-                                "expression": "/(blog|noticias)/[^/?#]+",
-                            }
-                        ],
-                    }
-                ],
             }
             gsc_resp = httpx.post(
                 query_url,
@@ -186,6 +173,130 @@ def fetch_gsc_editorial_metrics(days: int = 28) -> Optional[dict[str, GscPageMet
 
     if not any_success and last_error is not None:
         raise last_error
+    return rows
+
+
+def fetch_gsc_site_daily_trend(days: int = 14) -> Optional[list[dict[str, Any]]]:
+    """Devuelve serie diaria agregada (sin PII) de impresiones/clics/posición del sitio."""
+    end_dt = date.today() - timedelta(days=2)  # Solo días cerrados en GSC
+    start_dt = end_dt - timedelta(days=max(1, days - 1))
+    rows = _query_gsc_with_fallback(
+        {
+            "startDate": start_dt.isoformat(),
+            "endDate": end_dt.isoformat(),
+            "dimensions": ["date"],
+        },
+        max_pages=1,
+        row_limit=100,
+    )
+    if rows is None:
+        return None
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        keys = row.get("keys") or []
+        if not keys:
+            continue
+        out.append(
+            {
+                "date": str(keys[0]),
+                "impressions": int(round(float(row.get("impressions") or 0))),
+                "clicks": int(round(float(row.get("clicks") or 0))),
+                "position": round(float(row.get("position") or 0.0), 2),
+            }
+        )
+    out.sort(key=lambda item: item["date"])
+    return out
+
+
+def fetch_gsc_spain_opportunities(
+    days: int = 28,
+    min_impressions: int = 50,
+    min_pos: float = 4.0,
+    max_pos: float = 30.0,
+) -> Optional[list[dict[str, Any]]]:
+    """Devuelve URLs en España (país 'esp') con impresiones altas y posición 4–30 (sin PII)."""
+    end_dt = date.today() - timedelta(days=2)
+    start_dt = end_dt - timedelta(days=max(1, days))
+    rows = _query_gsc_with_fallback(
+        {
+            "startDate": start_dt.isoformat(),
+            "endDate": end_dt.isoformat(),
+            "dimensions": ["page"],
+            "dimensionFilterGroups": [
+                {
+                    "groupType": "and",
+                    "filters": [
+                        {
+                            "dimension": "country",
+                            "operator": "equals",
+                            "expression": "esp",
+                        }
+                    ],
+                }
+            ],
+        },
+        max_pages=2,
+        row_limit=1000,
+    )
+    if rows is None:
+        return None
+
+    opps: list[dict[str, Any]] = []
+    for row in rows:
+        keys = row.get("keys") or []
+        if not keys:
+            continue
+        impressions = int(round(float(row.get("impressions") or 0)))
+        clicks = int(round(float(row.get("clicks") or 0)))
+        pos = round(float(row.get("position") or 0.0), 2)
+        if impressions >= min_impressions and min_pos <= pos <= max_pos:
+            parsed = urlparse(str(keys[0]))
+            path = parsed.path or "/"
+            opps.append(
+                {
+                    "path": path,
+                    "impressions": impressions,
+                    "clicks": clicks,
+                    "ctr_pct": round((clicks / impressions) * 100.0, 2) if impressions else 0.0,
+                    "position": pos,
+                }
+            )
+    opps.sort(key=lambda item: item["impressions"], reverse=True)
+    return opps[:50]
+
+
+def fetch_gsc_editorial_metrics(days: int = 28) -> Optional[dict[str, GscPageMetric]]:
+    """Consulta impresiones, clics y posición media en GSC de los últimos `days` días.
+
+    Si la propiedad configurada devuelve 403/404 o vacío, prueba automáticamente el formato alternativo
+    (`sc-domain:` vs URL-prefix). Devuelve None si las credenciales aún no están configuradas.
+    """
+    end_dt = date.today()
+    start_dt = end_dt - timedelta(days=max(1, days))
+
+    rows = _query_gsc_with_fallback(
+        {
+            "startDate": start_dt.isoformat(),
+            "endDate": end_dt.isoformat(),
+            "dimensions": ["page"],
+            "dimensionFilterGroups": [
+                {
+                    "groupType": "and",
+                    "filters": [
+                        {
+                            "dimension": "page",
+                            "operator": "includingRegex",
+                            "expression": "/(blog|noticias)/[^/?#]+",
+                        }
+                    ],
+                }
+            ],
+        },
+        max_pages=5,
+        row_limit=2000,
+    )
+    if rows is None:
+        return None
 
     metrics_by_slug: dict[str, GscPageMetric] = {}
     for row in rows:

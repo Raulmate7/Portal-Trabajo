@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import pool from '@/lib/db';
 import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
@@ -9,32 +10,42 @@ import { SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
 
 export const revalidate = 3600; // Cache 1 hora
 
-export const metadata: Metadata = {
-  title: 'Salarios IT por Nivel de Experiencia [2026] | Junior, Mid y Senior en España',
-  description: 'Descubre los sueldos de programación e informática en España según años de experiencia: Junior (0-2 años), Mid-Level (2-5 años), Senior (5-8 años) y Tech Lead (8+ años).',
-  alternates: {
-    canonical: `${BASE_URL}/salarios/por-nivel`,
-  },
-  openGraph: {
-    title: 'Salarios IT por Nivel de Experiencia [2026]',
-    description: 'Tablas de retribución bruta anual en España clasificadas por senioridad y años de experiencia laboral en tecnología.',
-    url: `${BASE_URL}/salarios/por-nivel`,
-    images: [
-      {
-        url: `${BASE_URL}/og-image.png`,
-        width: 1200,
-        height: 630,
-        alt: 'Salarios IT por Nivel de Experiencia',
-      },
-    ],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Salarios IT por Nivel de Experiencia en España [2026]',
-    description: 'Sueldos de desarrolladores Junior, Mid, Senior y Tech Leads.',
-    images: [`${BASE_URL}/og-image.png`],
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const year = new Date().getFullYear();
+  const stats = await getSalaryByLevelStats();
+  const jrK = `${Math.round(stats.juniorAvg / 1000)}k€`;
+  const srK = `${Math.round(stats.seniorAvg / 1000)}k€`;
+  const title = `Salarios IT por Nivel España [${year}]: ${jrK}–${srK}`;
+  const description = stats.totalAnalyzed > 0
+    ? `Sueldos reales de programadores en España (${year}) según ${stats.totalAnalyzed} vacantes: Junior ${stats.juniorAvg.toLocaleString('es-ES')}€, Mid ${stats.midAvg.toLocaleString('es-ES')}€, Senior ${stats.seniorAvg.toLocaleString('es-ES')}€ y Lead ${stats.leadAvg.toLocaleString('es-ES')}€.`
+    : `Rangos salariales de programación en España (${year}): Junior (${jrK}), Mid (${Math.round(stats.midAvg / 1000)}k€), Senior (${srK}) y Tech Lead.`;
+  return {
+    title: { absolute: `${title} | Portal Trabajo IT` },
+    description,
+    alternates: {
+      canonical: `${BASE_URL}/salarios/por-nivel`,
+    },
+    openGraph: {
+      title,
+      description,
+      url: `${BASE_URL}/salarios/por-nivel`,
+      images: [
+        {
+          url: `${BASE_URL}/og-image.png`,
+          width: 1200,
+          height: 630,
+          alt: 'Salarios IT por Nivel de Experiencia',
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: [`${BASE_URL}/og-image.png`],
+    },
+  };
+}
 
 interface LevelSummary {
   median: number;
@@ -43,7 +54,7 @@ interface LevelSummary {
   count: number;
 }
 
-async function getSalaryByLevelStats() {
+const getSalaryByLevelStats = cache(async () => {
   const fallback = (med: number): LevelSummary => ({
     median: med,
     p25: Math.round(med * 0.8),
@@ -134,7 +145,7 @@ async function getSalaryByLevelStats() {
   } finally {
     client.release();
   }
-}
+});
 
 export default async function SalariosPorNivelPage() {
   const stats = await getSalaryByLevelStats();

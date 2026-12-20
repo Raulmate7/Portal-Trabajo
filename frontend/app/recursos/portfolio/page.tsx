@@ -25,7 +25,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     ? 'Learn how to build a technical portfolio and optimize your GitHub profile to attract tech companies.'
     : 'Guía práctica para construir un portafolio web de desarrollo y optimizar tu cuenta de GitHub para destacar ante recruiters.';
 
-  const canonicalUrl = `${BASE_URL}/recursos/portfolio${isEnglish ? '?lang=en' : ''}`;
+  const canonicalUrl = `${BASE_URL}/recursos/portfolio`;
 
   return {
     title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
@@ -34,7 +34,6 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       canonical: canonicalUrl,
       languages: {
         'es-ES': `${BASE_URL}/recursos/portfolio`,
-        'en': `${BASE_URL}/recursos/portfolio?lang=en`,
         'x-default': `${BASE_URL}/recursos/portfolio`,
       }
     }

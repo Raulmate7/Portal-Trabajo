@@ -281,8 +281,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     ? `Find active ${categoryPretty} vacancies at ${companyName}. Browse ${totalJobs} opportunities, check salary estimates and remote options for ${companyName} ${categoryPretty} team.${isPaged ? ` (Page ${page})` : ''}`
     : `Encuentra ofertas activas de ${categoryPretty} en ${companyName}. Revisa ${totalJobs} vacantes de tecnología, estimaciones salariales y teletrabajo para ${companyName}.${isPaged ? ` (Página ${page})` : ''}`;
 
-  const queryParam = isEnglish ? '?lang=en' : '';
-  
+  const canonicalUrl = `${BASE_URL}/empresas/${slug}/${categoria}`;
+
   return {
     title: isEnglish ? { absolute: `${titleSeo} | IT Job Portal` } : titleSeo,
     description: description,
@@ -291,19 +291,18 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       follow: true,
     },
     alternates: {
-      canonical: `${BASE_URL}/empresas/${slug}/${categoria}${queryParam}`,
+      canonical: canonicalUrl,
       ...(totalJobs > 0 ? {
         languages: {
-          'es-ES': `${BASE_URL}/empresas/${slug}/${categoria}`,
-          'en': `${BASE_URL}/empresas/${slug}/${categoria}?lang=en`,
-          'x-default': `${BASE_URL}/empresas/${slug}/${categoria}`,
+          'es-ES': canonicalUrl,
+          'x-default': canonicalUrl,
         },
       } : {}),
     },
     openGraph: {
       title: isEnglish ? `${categoryPretty} Openings at ${companyName}` : `${categoryPretty} en ${companyName} - Vacantes Recientes`,
       description: description,
-      url: `${BASE_URL}/empresas/${slug}/${categoria}${queryParam}`,
+      url: canonicalUrl,
       images: [
         {
           url: `${BASE_URL}/empresas/${slug}/opengraph-image`,

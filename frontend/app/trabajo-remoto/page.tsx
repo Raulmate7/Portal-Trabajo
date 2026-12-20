@@ -112,13 +112,17 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const hasNextPage = page * 30 < stats.total;
   const canonicalBase = isEnglish ? `${BASE_URL}/en/trabajo-remoto` : `${BASE_URL}/trabajo-remoto`;
 
+  const countLabel = stats.total > 0 ? `${stats.total} ` : '';
+  const avgLabelEs = stats.avgSalary ? ` · Media ${Math.round(stats.avgSalary / 1000)}k€` : '';
+  const avgLabelEn = stats.avgSalary ? ` · Avg ${Math.round(stats.avgSalary / 1000)}k€` : '';
+
   const metadata: Metadata = {
     title: isEnglish
-      ? { absolute: `Remote IT & Software Jobs in Spain${isPaged ? ` - Page ${page}` : ''} [${currentYear}] | IT Job Portal` }
-      : `Trabajo Remoto IT y Programación en España${isPaged ? ` - Página ${page}` : ''} [${currentYear}]`,
+      ? { absolute: `${countLabel}Remote IT Jobs Spain [${currentYear}]${avgLabelEn}${isPaged ? ` - P${page}` : ''}` }
+      : { absolute: `${countLabel}Empleos Remotos IT España [${currentYear}]${avgLabelEs}${isPaged ? ` - P${page}` : ''}` },
     description: isEnglish
-      ? `Find 100% remote software developer and engineering jobs compatible with Spain (React, Python, Java, DevOps).${isPaged ? ` (Page ${page})` : ''}`
-      : `Encuentra las mejores ofertas de empleo 100% remoto para desarrolladores y profesionales tech. Trabaja desde casa en React, Python, Java, DevOps y más.${isPaged ? ` (Página ${page})` : ''}`,
+      ? `Apply to ${countLabel}100% remote developer and DevOps jobs open to Spain${stats.avgSalary ? ` (avg ${stats.avgSalary.toLocaleString('es-ES')}€/yr)` : ''}. Updated daily.${isPaged ? ` (Page ${page})` : ''}`
+      : `Aplica a ${countLabel}ofertas de programación 100% remoto desde España${stats.avgSalary ? ` (media ${stats.avgSalary.toLocaleString('es-ES')}€/año)` : ''}. React, Python, Java y DevOps.${isPaged ? ` (Página ${page})` : ''}`,
     alternates: {
       canonical: canonicalBase,
       ...(isPaged
@@ -234,7 +238,9 @@ export default async function RemoteLandingPage({ searchParams }: Props) {
             {isEnglish ? '100% Remote Work' : 'Modalidad Teletrabajo'}
           </span>
           <h1 className="text-3xl sm:text-4xl font-medium tracking-tight text-[var(--text-primary)] mb-3 leading-tight">
-            {isEnglish ? 'Remote IT & Software Engineering Jobs' : 'Trabajo Remoto IT para Programadores y Techs'}
+            {isEnglish
+              ? `${stats.total > 0 ? `${stats.total} ` : ''}Remote IT & Software Jobs (Spain)`
+              : `${stats.total > 0 ? `${stats.total} ` : ''}Ofertas de Trabajo Remoto IT en España`}
           </h1>
           <p className="text-[15px] text-[var(--text-secondary)] max-w-3xl leading-relaxed mb-8">
             {isEnglish

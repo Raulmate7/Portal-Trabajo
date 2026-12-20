@@ -10,8 +10,9 @@ from typing import Any
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
 from agents.db import build_agent_database_url, record_agent_event
-from agents.gsc_client import fetch_gsc_editorial_metrics
+from agents.gsc_client import fetch_gsc_editorial_metrics, fetch_gsc_spain_opportunities
 from agents.scout import trigger_internal_revalidate
+from logic.runtime_paths import get_runtime_dir
 
 
 MILESTONES = (500, 1500, 5000)
@@ -49,6 +50,8 @@ class BlogPrunerAgent(BaseAgentRunner):
 
         # 1. Sincronizar Google Search Console (últimos 28 días) si hay credenciales configuradas
         gsc_metrics = None
+        spain_opps_slugs: set[str] = set()
+        spain_opps_count = 0
         try:
             gsc_metrics = fetch_gsc_editorial_metrics(days=28)
         except Exception as exc:
@@ -61,6 +64,34 @@ class BlogPrunerAgent(BaseAgentRunner):
                 run_id=context.run_id,
                 telegram_delivery="queued_window",
             )
+
+        # 1b. Sincronizar oportunidades España (pos 4–30) y guardar snapshot sin PII en runtime dir
+        try:
+            spain_opps = fetch_gsc_spain_opportunities(days=28, min_impressions=50, min_pos=4.0, max_pos=30.0)
+            if spain_opps is not None:
+                spain_opps_count = len(spain_opps)
+                seo_dir = get_runtime_dir("seo")
+                out_path = os.path.join(seo_dir, "gsc_spain_opportunities.json")
+                tmp_path = f"{out_path}.tmp"
+                with open(tmp_path, "w", encoding="utf-8") as fh:
+                    json.dump(
+                        {
+                            "updated_at": datetime.utcnow().isoformat() + "Z",
+                            "country": "esp",
+                            "items": spain_opps,
+                        },
+                        fh,
+                        ensure_ascii=False,
+                    )
+                os.replace(tmp_path, out_path)
+                for item in spain_opps:
+                    p = str(item.get("path") or "")
+                    if p.startswith("/blog/") or p.startswith("/noticias/"):
+                        parts = [seg for seg in p.strip("/").split("/") if seg]
+                        if len(parts) >= 2:
+                            spain_opps_slugs.add(parts[1].lower())
+        except Exception:
+            pass
 
         if gsc_metrics:
             gsc_synced = True
@@ -153,7 +184,8 @@ class BlogPrunerAgent(BaseAgentRunner):
             # Regla de oro Etapa 1: si tiene impresiones en Google, JAMÁS se borra
             if imp > 0:
                 ctr = (clk / imp) * 100.0
-                if imp >= 100 and ((pos is not None and 11.0 <= pos <= 40.0) or ctr < 1.5):
+                is_spain_opp = s_slug.lower() in spain_opps_slugs
+                if is_spain_opp or (imp >= 100 and ((pos is not None and 11.0 <= pos <= 40.0) or ctr < 1.5)):
                     # M08-029: Cooldown de 35 días y máximo 3 reescrituras automáticas por artículo
                     if refresh_count >= 3:
                         continue
@@ -304,6 +336,7 @@ class BlogPrunerAgent(BaseAgentRunner):
                 "refreshes_requested": refreshed_requested,
                 "pruned_410": pruned_410,
                 "merged_301": merged_301,
+                "spain_opportunities": spain_opps_count,
                 "revalidated": revalidated,
             },
         )

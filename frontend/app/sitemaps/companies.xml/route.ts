@@ -56,6 +56,7 @@ export async function GET() {
     }
 
     const companyEntries = Array.from(companyMap.entries())
+      .filter(([, info]) => info.totalCount >= 2)
       .sort((a, b) => b[1].totalCount - a[1].totalCount)
       .map(([cSlug, info]) => ({
         url: `${BASE_URL}/empresas/${cSlug}`,

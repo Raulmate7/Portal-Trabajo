@@ -107,7 +107,7 @@ export default function FeaturedJobCard({ job, lang }: { job: JobSummary; lang?:
               {detectedTechs.map((t) => (
                 <Link
                   key={t.query}
-                  href={`/?q=${encodeURIComponent(t.label)}${isEnglish ? '&lang=en' : ''}`}
+                  href={isEnglish ? `/en/trabajos/${t.query}` : `/trabajos/${t.query}`}
                   className="text-[12px] font-mono px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] border border-[var(--border-subtle)] transition-colors"
                 >
                   {t.label}

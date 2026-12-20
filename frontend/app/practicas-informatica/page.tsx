@@ -39,8 +39,26 @@ const BASE_METADATA: Metadata = {
 
 export async function generateMetadata(): Promise<Metadata> {
   const jobs = await getInternshipJobs();
+  const year = new Date().getFullYear();
+  const countPrefix = jobs.length > 0 ? `${jobs.length} ` : '';
+  const title = `${countPrefix}Prácticas y Becas Informática en España [${year}]`;
+  const description = jobs.length > 0
+    ? `Postúlate a ${jobs.length} prácticas remuneradas, becas y empleos Junior/Trainee IT en España (${year}). Remoto, híbrido y sin experiencia previa.`
+    : `Ofertas de prácticas remuneradas, becas y posiciones Junior/Trainee de programación en España (${year}).`;
   return {
     ...BASE_METADATA,
+    title: { absolute: `${title} | Portal Trabajo IT` },
+    description,
+    openGraph: {
+      ...BASE_METADATA.openGraph,
+      title,
+      description,
+    },
+    twitter: {
+      ...BASE_METADATA.twitter,
+      title,
+      description,
+    },
     robots: {
       index: jobs.length >= 3,
       follow: true,
@@ -132,7 +150,7 @@ export default async function PracticasInformaticaPage() {
 
       <div className="mb-8">
         <h1 className="text-3xl font-extrabold text-gray-900 leading-tight">
-          Prácticas y Becas de Informática y Programación
+          {jobs.length > 0 ? `${jobs.length} ` : ''}Prácticas y Becas de Informática en España [{new Date().getFullYear()}]
         </h1>
         <p className="text-sm text-gray-500 mt-2 max-w-2xl">
           Encuentra tu primera oportunidad profesional en el sector tecnológico. Becas, prácticas y puestos trainee para estudiantes y graduados sin experiencia.

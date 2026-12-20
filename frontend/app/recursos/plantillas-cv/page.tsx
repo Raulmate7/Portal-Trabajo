@@ -25,7 +25,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     ? 'Download free professional developer resume templates designed specifically to pass automatic recruiter ATS scanners.'
     : 'Descarga gratis plantillas profesionales de currículum para programadores e ingenieros de software, diseñadas para pasar filtros ATS.';
 
-  const canonicalUrl = `${BASE_URL}/recursos/plantillas-cv${isEnglish ? '?lang=en' : ''}`;
+  const canonicalUrl = `${BASE_URL}/recursos/plantillas-cv`;
 
   return {
     title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
@@ -34,7 +34,6 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       canonical: canonicalUrl,
       languages: {
         'es-ES': `${BASE_URL}/recursos/plantillas-cv`,
-        'en': `${BASE_URL}/recursos/plantillas-cv?lang=en`,
         'x-default': `${BASE_URL}/recursos/plantillas-cv`,
       }
     }

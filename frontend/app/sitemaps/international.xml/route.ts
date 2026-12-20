@@ -14,7 +14,7 @@ export async function GET() {
     const res = await client.query(
       `SELECT slug, MAX(updated_at) AS updated_at
        FROM seo_category_metrics
-       WHERE route_type = 'jobs_sector' AND active_count >= 5
+       WHERE route_type = 'jobs_sector' AND city_slug IS NULL AND active_count >= 5
        GROUP BY slug
        ORDER BY MAX(active_count) DESC
        LIMIT 350`
@@ -38,8 +38,6 @@ export async function GET() {
   const staticRoutes = [
     { url: `${BASE_URL}/en`, priority: '0.9', freq: 'hourly' },
     { url: `${BASE_URL}/en/trabajo-remoto`, priority: '0.85', freq: 'hourly' },
-    { url: `${BASE_URL}/ca/trabajo-barcelona`, priority: '0.8', freq: 'daily' },
-    { url: `${BASE_URL}/eu/trabajo-bilbao`, priority: '0.8', freq: 'daily' },
   ];
 
   const dynamicEntries = Array.from(sectorSlugs).map(

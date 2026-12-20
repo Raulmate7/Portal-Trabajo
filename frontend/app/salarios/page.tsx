@@ -24,15 +24,26 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   if (pct) ogQs.set('pct', pct);
   const ogImageUrl = hasFilter ? `${BASE_URL}/api/og/salarios?${ogQs.toString()}` : `${BASE_URL}/salarios/opengraph-image`;
 
+  const year = new Date().getFullYear();
+  const baseStats = !hasFilter ? await calculateSalaryStats('', '', '') : null;
+  const avgK = baseStats?.average ? `${Math.round(baseStats.average / 1000)}k€` : null;
+  const sampleCnt = baseStats?.count || 0;
+  const title = avgK
+    ? `Salarios IT España [${year}]: Media ${avgK} · Calculadora`
+    : `Calculadora de Salarios IT en España [${year}]`;
+  const description = baseStats && baseStats.average && sampleCnt > 0
+    ? `¿Cuánto gana un programador en España (${year})? Media real: ${baseStats.average.toLocaleString('es-ES')}€/año (P25 ${Math.round((baseStats.p25 || 0) / 1000)}k–P75 ${Math.round((baseStats.p75 || 0) / 1000)}k€) en ${sampleCnt} ofertas verificadas.`
+    : `Descubre cuánto cobra un desarrollador en España (${year}). Salarios reales de React, Python, Java, Node.js, AWS y DevOps por ciudad y senioridad.`;
+
   return {
-    title: 'Calculadora de Salarios IT en España [2026]',
-    description: 'Descubre cuánto cobra un desarrollador o profesional de tecnología en España. Salarios reales de React, Python, Java, Node.js, DevOps y más por ciudad y experiencia.',
+    title: { absolute: title },
+    description,
     alternates: {
       canonical: `${BASE_URL}/salarios`,
     },
     openGraph: {
-      title: 'Calculadora de Salarios IT — ¿Cuánto cobran los programadores en España?',
-      description: 'Datos reales de salarios tech en España: React, Python, Java, Cloud y más. Filtra por tecnología, ciudad y experiencia.',
+      title,
+      description,
       url: `${BASE_URL}/salarios`,
       images: [
         {
@@ -45,8 +56,8 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     },
     twitter: {
       card: 'summary_large_image',
-      title: 'Calculadora de Salarios IT en España [2026]',
-      description: 'Descubre cuánto cobra un programador en España.',
+      title,
+      description,
       images: [ogImageUrl],
     },
   };

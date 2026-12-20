@@ -411,22 +411,21 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
     ? `${reviewSeoText}Find ${totalJobs} active tech jobs at ${companyName}.${techText} Software developer jobs, salaries, and remote work.${isPaged ? ` (Page ${page})` : ''}`
     : `${reviewSeoText}Encuentra ${totalJobs} ofertas de trabajo activas en ${companyName}.${techText} Vacantes de desarrollo de software, salarios y teletrabajo.${isPaged ? ` (Página ${page})` : ''}`;
 
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const canonicalUrl = `${BASE_URL}/empresas/${slug}`;
   const metadata: Metadata = {
     title: isEnglish ? { absolute: `${titleSeo} | IT Job Portal` } : titleSeo,
     description: description,
     alternates: {
-      canonical: `${BASE_URL}/empresas/${slug}${queryParam}`,
+      canonical: canonicalUrl,
       languages: {
-        'es-ES': `${BASE_URL}/empresas/${slug}`,
-        'en': `${BASE_URL}/empresas/${slug}?lang=en`,
-        'x-default': `${BASE_URL}/empresas/${slug}`,
+        'es-ES': canonicalUrl,
+        'x-default': canonicalUrl,
       }
     },
     openGraph: {
       title: isEnglish ? `Reviews and Job Offers at ${companyName} - Recent Openings` : `Opiniones y Ofertas de Empleo en ${companyName} - Vacantes Recientes${isPaged ? ` (Página ${page})` : ''}`,
       description: description,
-      url: `${BASE_URL}/empresas/${slug}${queryParam}`,
+      url: canonicalUrl,
       images: [
         {
           url: `${BASE_URL}/empresas/${slug}/opengraph-image`,
@@ -444,7 +443,8 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
     },
   };
 
-  if (isPaged || hasFilter) {
+  // No indexar paginación, filtros ni fichas efímeras de 1 sola oferta sin reseñas
+  if (isPaged || hasFilter || (totalJobs < 2 && realReviewsCount === 0)) {
     metadata.robots = { index: false, follow: true };
   }
 

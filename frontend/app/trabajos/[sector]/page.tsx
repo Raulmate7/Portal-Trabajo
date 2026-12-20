@@ -248,37 +248,43 @@ export async function generateMetadata({ params, searchParams }: { params: Param
   const mesCapitalizado = mes.charAt(0).toUpperCase() + mes.slice(1);
 
   const stats = calculateStats(jobs);
+  const remotePct = jobs.length > 0
+    ? Math.round(
+        (jobs.filter((j: any) => /remoto|remote|teletrabajo/i.test(`${j.location || ''} ${j.work_mode || ''}`)).length /
+          jobs.length) *
+          100
+      )
+    : 0;
+  const avgK = stats.averageSalary ? `${Math.round(stats.averageSalary / 1000)}k€` : null;
+  const cityLabel = ciudad ? ciudad.charAt(0).toUpperCase() + ciudad.slice(1) : null;
 
   if (isEnglish) {
     const totalText = totalCount > 0 ? `${totalCount} ` : '';
-    tituloBase = `${totalText}${categoriaBonita}${modLabelEn}${expLabel}${contractLabel}${salaryLabel} Jobs in Spain [${mesCapitalizado} ${anio}]`;
-    descBase = `Apply to ${totalCount > 0 ? `${totalCount} ` : ''}active ${categoriaBonita}${modLabelEn}${expLabel ? ` (${expLabel.trim()})` : ''}${contractLabel ? ` (${contractLabel.trim()})` : ''}${salaryLabel} vacancies. Updated today.`;
-    if (ciudad) {
-      const ciudadBonita = ciudad.charAt(0).toUpperCase() + ciudad.slice(1);
-      tituloBase = `${totalText}${categoriaBonita}${modLabelEn}${expLabel}${contractLabel}${salaryLabel} Jobs in ${ciudadBonita} [${mesCapitalizado} ${anio}]`;
-      descBase += ` in ${ciudadBonita}.`;
-    }
+    const locEn = cityLabel || 'Spain';
+    tituloBase = `${totalText}${categoriaBonita}${modLabelEn}${expLabel} Jobs in ${locEn} [${anio}]`;
+    if (avgK && tituloBase.length <= 50) tituloBase += ` · ${avgK}`;
+    descBase = `Apply to ${totalText}active ${categoriaBonita}${modLabelEn}${expLabel ? ` (${expLabel.trim()})` : ''}${contractLabel ? ` (${contractLabel.trim()})` : ''}${salaryLabel} jobs in ${locEn}.`;
     if (stats.averageSalary) {
-      descBase += ` Estimated average salary: ${stats.averageSalary.toLocaleString('es-ES')}€/year.`;
+      descBase += ` Avg salary: ${stats.averageSalary.toLocaleString('es-ES')}€/yr.`;
     }
+    if (remotePct > 0) descBase += ` ${remotePct}% remote.`;
+    descBase += ' Updated today.';
   } else {
     const totalText = totalCount > 0 ? `${totalCount} ` : '';
-    tituloBase = `${totalText}Ofertas de Trabajo${modLabel}${expLabel}${contractLabel} de ${categoriaBonita}${salaryLabel}`;
-    descBase = `Encuentra ${totalCount > 0 ? `${totalCount} ` : ''}ofertas de trabajo${modLabel}${expLabel ? ` para ${expLabel.trim()}` : ''}${contractLabel ? ` con ${contractLabel.trim()}` : ''} de ${categoriaBonita}${salaryLabel} actualizadas hoy.`;
-    if (ciudad) {
-      const ciudadBonita = ciudad.charAt(0).toUpperCase() + ciudad.slice(1);
-      tituloBase += ` en ${ciudadBonita}`;
-      descBase += ` en ${ciudadBonita}.`;
-    }
+    const locEs = cityLabel || 'España';
+    tituloBase = `${totalText}Empleos ${categoriaBonita}${modLabel}${expLabel} en ${locEs} [${anio}]`;
+    if (avgK && tituloBase.length <= 50) tituloBase += ` · ${avgK}`;
+    descBase = `Aplica a ${totalText}ofertas de ${categoriaBonita}${modLabel}${expLabel ? ` (${expLabel.trim()})` : ''}${contractLabel ? ` con ${contractLabel.trim()}` : ''}${salaryLabel} en ${locEs}.`;
     if (stats.averageSalary) {
-      descBase += ` Salario medio estimado: ${stats.averageSalary.toLocaleString('es-ES')}€/año.`;
+      descBase += ` Media: ${stats.averageSalary.toLocaleString('es-ES')}€/año.`;
     }
-    tituloBase += ` [${mesCapitalizado} ${anio}]`;
+    if (remotePct > 0) descBase += ` ${remotePct}% remoto.`;
+    descBase += ' Actualizado hoy.';
   }
 
   let tituloSeo = tituloBase;
   if (isPaged) {
-    tituloSeo += isEnglish ? ` - Page ${validPage}` : ` - Página ${validPage}`;
+    tituloSeo += isEnglish ? ` - P${validPage}` : ` - Pág. ${validPage}`;
   }
   
   const rssParams = new URLSearchParams();
@@ -318,7 +324,11 @@ export async function generateMetadata({ params, searchParams }: { params: Param
   const effectiveCanonical = isPaged ? `${canonicalUrl}?page=${validPage}` : canonicalUrl;
 
   return {
-    title: isEnglish ? { absolute: `${tituloSeo} | IT Job Portal` } : tituloSeo,
+    title: isEnglish
+      ? { absolute: tituloSeo.length <= 48 ? `${tituloSeo} | IT Job Portal` : tituloSeo }
+      : tituloSeo.length <= 44
+        ? tituloSeo
+        : { absolute: tituloSeo },
     description: isEnglish
       ? `${descBase} ${isPaged ? ` (Page ${validPage})` : ''}`
       : `${descBase} ${isPaged ? ` (Página ${validPage})` : ''}`,

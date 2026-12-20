@@ -25,6 +25,7 @@ from agents.llm_router import (
     wrap_untrusted_input,
 )
 from agents.quality_gate import CONTENT_MIN_WORDS
+from logic.runtime_paths import get_runtime_dir
 from logic.ssrf import is_safe_public_url, safe_http_get
 from logic.slug import slugify
 
@@ -66,6 +67,30 @@ def _fetch_rss_headlines(max_items: int = 6) -> list[dict[str, str]]:
         except Exception:
             continue
     return items[:max_items]
+
+
+def _load_spain_gsc_opportunities(max_items: int = 10) -> list[dict]:
+    """Lee el snapshot sin PII de oportunidades GSC en España (pos 4–30) desde runtime dir."""
+    try:
+        path = os.path.join(get_runtime_dir("seo"), "gsc_spain_opportunities.json")
+        if not os.path.isfile(path):
+            return []
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        items = raw.get("items") or []
+        out: list[dict] = []
+        for item in items[:max_items]:
+            if not isinstance(item, dict) or not item.get("path"):
+                continue
+            out.append(
+                {
+                    "path": str(item["path"])[:160],
+                    "impressions": int(item.get("impressions") or 0),
+                    "position": float(item.get("position") or 0.0),
+                }
+            )
+        return out
+    except Exception:
+        return []
 
 
 def _gather_live_mysql_facts(conn) -> dict:
@@ -158,6 +183,9 @@ class SeoWriterAgent(BaseAgentRunner):
         facts = _gather_live_mysql_facts(conn)
         rss_items = _fetch_rss_headlines()
         facts["rss_signals"] = rss_items
+        spain_opps = _load_spain_gsc_opportunities(max_items=10)
+        if spain_opps:
+            facts["spain_gsc_opportunities"] = spain_opps
 
         system_inst = (
             "Eres el redactor técnico senior de Portal Trabajo IT (España). "

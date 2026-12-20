@@ -94,12 +94,24 @@ _FREELANCE_RE = re.compile(
 )
 
 
+def _get_db_now(cur) -> datetime:
+    """Obtiene la hora actual de la sesión MySQL para evitar desfases UTC vs local."""
+    try:
+        cur.execute("SELECT NOW()")
+        row = cur.fetchone()
+        if row and isinstance(row[0], datetime):
+            return row[0].replace(tzinfo=None)
+    except Exception:
+        pass
+    return datetime.now()
+
+
 def build_metrics():
     print("📊 [SEO Metrics] Calculando métricas pSEO desde MySQL...")
     conn = get_db_connection()
     cur = conn.cursor()
 
-    run_started_at = datetime.now()
+    run_started_at = _get_db_now(cur)
     cutoff_180d = run_started_at - timedelta(days=180)
     cutoff_72h = run_started_at - timedelta(hours=72)
 
@@ -308,14 +320,16 @@ def build_metrics():
                 onsite_pct = VALUES(onsite_pct),
                 top_companies_json = VALUES(top_companies_json),
                 related_skills_json = VALUES(related_skills_json),
-                last_job_created_at = VALUES(last_job_created_at)
+                last_job_created_at = VALUES(last_job_created_at),
+                updated_at = NOW()
         """, upsert_rows)
 
-    # Limpiar contadores obsoletos de slugs que ya no tienen vacantes recientes (M09-010)
-    cur.execute(
-        "UPDATE seo_category_metrics SET active_count = 0, new_72h_count = 0 WHERE updated_at < %s",
-        (run_started_at,),
-    )
+        # Limpiar contadores obsoletos de slugs que ya no tienen vacantes recientes (M09-010)
+        # Usa run_started_at obtenido de MySQL (SELECT NOW()) para evitar desfase UTC vs hora local.
+        cur.execute(
+            "UPDATE seo_category_metrics SET active_count = 0, new_72h_count = 0 WHERE updated_at < %s",
+            (run_started_at,),
+        )
 
     conn.commit()
     cur.close()

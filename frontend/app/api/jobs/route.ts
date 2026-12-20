@@ -90,7 +90,7 @@ export async function GET(request: NextRequest) {
           conds.push(`(${subConds.join(op === 'AND' ? ' AND ' : ' OR ')})`);
         }
       }
-      const countSql = `SELECT COUNT(*)::int AS count FROM jobs WHERE ${conds.join(' AND ')}`;
+      const countSql = `SELECT COUNT(*) AS count FROM jobs WHERE ${conds.join(' AND ')}`;
       const res = await client.query(countSql, params);
       const count = Number(res.rows?.[0]?.count || 0);
       const payload = { count, windowDays: 7, operator: op, remoteOnly };

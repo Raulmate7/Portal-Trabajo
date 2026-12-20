@@ -179,6 +179,51 @@ def validate_job_schema_from_db(conn) -> dict:
     return result
 
 
+def evaluate_gsc_impressions_drop(trend: list[dict] | None, *, drop_threshold: float = 0.40, min_baseline: float = 50.0) -> str | None:
+    """Detecta caídas bruscas de impresiones (>40%) comparando últimos 3 días cerrados vs 7 previos."""
+    if not trend or len(trend) < 10:
+        return None
+    recent = trend[-3:]
+    baseline = trend[-10:-3]
+    recent_avg = sum(float(d.get("impressions") or 0) for d in recent) / len(recent)
+    base_avg = sum(float(d.get("impressions") or 0) for d in baseline) / len(baseline)
+    if base_avg < min_baseline:
+        return None
+    drop_ratio = (base_avg - recent_avg) / base_avg
+    if drop_ratio >= drop_threshold:
+        return (
+            f"Caída brusca de impresiones GSC: -{drop_ratio * 100:.0f}% "
+            f"(media últimos 3d {recent_avg:.0f}/día vs 7d previos {base_avg:.0f}/día)"
+        )
+    return None
+
+
+def check_nginx_googlebot_errors(log_path: str = "/var/log/nginx/access.log") -> dict:
+    """Cuenta códigos 5xx/429/404 para Googlebot en el access.log actual sin almacenar IPs ni PII."""
+    counts = {"5xx": 0, "429": 0, "404": 0}
+    if not os.path.isfile(log_path) or not os.access(log_path, os.R_OK):
+        return counts
+    status_re = re.compile(r'"[A-Z]+ [^"]+ HTTP/[^"]+" (\d{3})\b')
+    try:
+        with open(log_path, "r", encoding="utf-8", errors="ignore") as fh:
+            for line in fh:
+                if "Googlebot" not in line and "Google-InspectionTool" not in line:
+                    continue
+                m = status_re.search(line)
+                if not m:
+                    continue
+                code = int(m.group(1))
+                if code >= 500:
+                    counts["5xx"] += 1
+                elif code == 429:
+                    counts["429"] += 1
+                elif code == 404:
+                    counts["404"] += 1
+    except OSError:
+        return counts
+    return counts
+
+
 def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int]:
     """Auditoría diaria de indexación, schemas JSON-LD y paridad BD vs sitemaps XML."""
     print("🔍 [GSC Monitor] Iniciando auditoría de indexación y salud de sitemaps...")
@@ -191,6 +236,7 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
     recent_jobs = 0
     total_active = 0
     total_subscribers = 0
+    seo_active_segments = -1
     job_schema_report = {}
 
     if db_url:
@@ -206,6 +252,13 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
             # 2. Auditar ofertas totales activas
             cur.execute("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE")
             total_active = cur.fetchone()[0]
+
+            # 2b. Auditar seo_category_metrics con segmentos activos > 0 (previene regresión UTC vs local)
+            try:
+                cur.execute("SELECT COUNT(*) FROM seo_category_metrics WHERE route_type = 'jobs_sector' AND active_count > 0")
+                seo_active_segments = int((cur.fetchone() or [0])[0] or 0)
+            except Exception:
+                seo_active_segments = -1
 
             # 3. Auditar suscriptores activos
             cur.execute("SELECT COUNT(*) FROM subscribers")
@@ -307,6 +360,32 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
             print(f"   ⚠️  ALERTA: {msg}.")
             warnings_detail.append(msg)
             warn_count += 1
+
+    # ─── Auditoría de seo_category_metrics, tendencia GSC y errores Googlebot ────
+    if total_active > 0 and seo_active_segments == 0:
+        msg = "seo_category_metrics tiene 0 segmentos jobs_sector con active_count > 0 (revisar build_seo_metrics.py)"
+        print(f"   ⚠️  ALERTA: {msg}")
+        warnings_detail.append(msg)
+        warn_count += 1
+
+    try:
+        from agents.gsc_client import fetch_gsc_site_daily_trend
+
+        trend = fetch_gsc_site_daily_trend(days=14)
+        drop_msg = evaluate_gsc_impressions_drop(trend)
+        if drop_msg:
+            print(f"   ⚠️  ALERTA: {drop_msg}")
+            warnings_detail.append(drop_msg)
+            warn_count += 1
+    except Exception as gsc_err:
+        print(f"   ⚠️  [GSC Trend] omitido: {gsc_err}")
+
+    gb_errs = check_nginx_googlebot_errors()
+    if gb_errs["5xx"] >= 10 or gb_errs["429"] >= 20 or gb_errs["404"] >= 50:
+        msg = f"Googlebot HTTP errores hoy: 5xx={gb_errs['5xx']}, 429={gb_errs['429']}, 404={gb_errs['404']}"
+        print(f"   ⚠️  ALERTA: {msg}")
+        warnings_detail.append(msg)
+        warn_count += 1
 
     if warn_count == 0 and error_count == 0:
         print("\n✅ Diagnóstico: Todos los schemas están presentes. Sitemaps respondiendo 200 OK.")

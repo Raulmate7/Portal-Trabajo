@@ -25,13 +25,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!data) return { title: 'Página no encontrada' };
 
   const year = new Date().getFullYear();
-  const avgTxt = data.avgSalary ? `${data.avgSalary.toLocaleString('es-ES')}€/año` : '42.000€/año';
-  const title = `¿Cuánto gana un ${data.role.roleTitle} en España? [${year}]: Media ${avgTxt}`;
-  const description = `Guía salarial ${year} para ${data.role.roleTitle} en España. Sueldo medio real: ${avgTxt}${data.p25 && data.p75 ? ` (Junior P25: ${data.p25.toLocaleString('es-ES')}€ · Senior P75: ${data.p75.toLocaleString('es-ES')}€)` : ''}. ${data.totalCount} vacantes activas.`;
+  const avgTxt = data.avgSalary ? `${data.avgSalary.toLocaleString('es-ES')}€/año` : null;
+  const title = avgTxt
+    ? `Cuánto gana un ${data.role.roleTitle} [${year}]: ${Math.round((data.avgSalary || 0) / 1000)}k€`
+    : `Cuánto gana un ${data.role.roleTitle} en España [${year}]`;
+  const description = avgTxt
+    ? `Guía salarial ${year} para ${data.role.roleTitle} en España. Media real: ${avgTxt}${data.p25 && data.p75 ? ` (P25 ${Math.round(data.p25 / 1000)}k–P75 ${Math.round(data.p75 / 1000)}k€)` : ''}. ${data.totalCount} vacantes activas.`
+    : `Guía salarial ${year} para ${data.role.roleTitle} en España. Consulta rangos brutos y netos y ${data.totalCount} vacantes activas.`;
   const canonicalUrl = `${BASE_URL}/cuanto-gana-un-${data.slug}-en-espana`;
 
   return {
-    title,
+    title: { absolute: `${title} | Portal Trabajo IT` },
     description,
     alternates: { canonical: canonicalUrl },
     robots: { index: data.isIndexable, follow: true },

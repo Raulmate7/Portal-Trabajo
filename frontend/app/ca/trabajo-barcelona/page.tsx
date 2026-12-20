@@ -30,7 +30,6 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
             languages: {
               'es-ES': `${BASE_URL}/trabajo-barcelona`,
               ca: `${BASE_URL}/ca/trabajo-barcelona`,
-              en: `${BASE_URL}/trabajo-barcelona?lang=en`,
               'x-default': `${BASE_URL}/trabajo-barcelona`,
             },
           }),

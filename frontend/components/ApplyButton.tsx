@@ -196,7 +196,7 @@ export default function ApplyButton({
         <a
           href={fastTargetHref}
           target="_blank"
-          rel="noopener noreferrer"
+          rel="nofollow noopener noreferrer"
           onClick={handleTrackDirectClick}
           className="btn-primary w-full min-h-[48px] text-[15px] inline-flex items-center justify-center text-center"
         >
@@ -263,7 +263,7 @@ export default function ApplyButton({
                 <a
                   href={targetHref}
                   target="_blank"
-                  rel="noopener noreferrer"
+                  rel="nofollow noopener noreferrer"
                   onClick={handleCloseModal}
                   className="btn-primary w-full min-h-[48px] text-[15px] inline-flex items-center justify-center text-center"
                 >

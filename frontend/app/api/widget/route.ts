@@ -6,12 +6,13 @@ import { getTechSalaryTitleFilter } from '@/lib/salarios';
 import { extractAnnualSalaryEur } from '@/lib/salary';
 import { escapeLikePattern } from '@/lib/sqlUtils';
 import { execLocalRedisCommands, getClientIp, vacantesWidgetLimiter } from '@/lib/rate-limit';
+import { getJobSlug } from '@/lib/slug';
 import { resolveWidgetCity, resolveWidgetTech } from '@/lib/widgetCatalog';
 
 export const dynamic = 'force-dynamic';
 
 interface WidgetJobRow {
-  id: number;
+  id: string | number;
   slug: string | null;
   title: string;
   company: string;
@@ -97,9 +98,9 @@ async function fetchWidgetData(techSlug: string, citySlug: string): Promise<Widg
   }
 
   const whereClause = `WHERE ${conditions.join(' AND ')}`;
-  const countSql = `SELECT COUNT(*)::int AS total FROM jobs ${whereClause}`;
+  const countSql = `SELECT COUNT(*) AS total FROM jobs ${whereClause}`;
   const jobsSql =
-    `SELECT id, slug, COALESCE(NULLIF(TRIM(title_es), ''), title) AS title, company, location, salary, salary_min, salary_max, salary_currency, is_remote
+    `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, is_remote
      FROM jobs
      ${whereClause}
      ORDER BY is_featured DESC, created_at DESC
@@ -119,11 +120,19 @@ async function fetchWidgetData(techSlug: string, citySlug: string): Promise<Widg
         salary_max: row.salary_max,
         salary_currency: row.salary_currency,
       });
-      const jobPath = `/job/${encodeURIComponent(String(row.slug || row.id))}`;
-      return {
-        id: Number(row.id),
-        slug: row.slug ? String(row.slug) : null,
+      const displayTitle = String((row.title_es && String(row.title_es).trim()) || row.title || 'Oferta IT');
+      const computedSlug = getJobSlug({
+        id: row.id,
         title: String(row.title || 'Oferta IT'),
+        title_es: row.title_es ? String(row.title_es) : null,
+        company: row.company ? String(row.company) : null,
+        location: row.location ? String(row.location) : null,
+      });
+      const jobPath = `/job/${encodeURIComponent(computedSlug)}`;
+      return {
+        id: typeof row.id === 'number' ? row.id : String(row.id),
+        slug: computedSlug,
+        title: displayTitle,
         company: String(row.company || 'Empresa IT'),
         location: String(row.location || (row.is_remote ? 'Remoto' : 'España')),
         salaryText: annualEur ? `${annualEur.toLocaleString('es-ES')}€` : null,

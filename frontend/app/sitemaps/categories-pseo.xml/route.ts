@@ -40,23 +40,7 @@ export async function GET() {
       }
 
       if (isBaseTech) {
-        const enSectorUrl = `${BASE_URL}/en/trabajos/${r.slug}`;
-        if (!seen.has(enSectorUrl)) {
-          seen.add(enSectorUrl);
-          entries.push({
-            url: enSectorUrl,
-            lastModified: r.last_job_created_at || STRUCTURAL_FALLBACK_DATE,
-            changeFrequency: 'daily',
-            priority: 0.8,
-            alternates: {
-              'es-ES': sectorUrl,
-              'en': enSectorUrl,
-              'x-default': sectorUrl,
-            },
-          });
-        }
-
-        const empUrl = `${BASE_URL}/empleadores/${r.slug}`;
+        const empUrl = `${BASE_URL}/trabajos/${r.slug}/empresas`;
         if (!seen.has(empUrl)) {
           seen.add(empUrl);
           entries.push({

@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import pool from '@/lib/db';
 import Link from 'next/link';
 import { Metadata } from 'next';
@@ -12,15 +13,23 @@ export const revalidate = 3600; // ISR cada 1 hora
 
 export async function generateMetadata(): Promise<Metadata> {
   const currentYear = new Date().getFullYear();
+  const companies = await getRemoteCompanies();
+  const totalRemoteOffers = companies.reduce((acc, c) => acc + c.remoteCount, 0);
+  const title = companies.length > 0
+    ? `${companies.length} Empresas Remotas IT en España [${currentYear}]`
+    : `Empresas Remotas IT en España [${currentYear}]`;
+  const description = totalRemoteOffers > 0
+    ? `Ranking ${currentYear} de ${companies.length} empresas con ${totalRemoteOffers} vacantes 100% remoto en España. Consulta salarios medios reales, stacks y aplica hoy.`
+    : 'Descubre las empresas tecnológicas que ofrecen vacantes 100% remoto en España con salarios medios reales, stacks técnicos y ofertas activas.';
   return {
-    title: `Empresas que Contratan en Remoto [${currentYear}] | Ranking Teletrabajo IT`,
-    description: 'Descubre las empresas tecnológicas que ofrecen más vacantes 100% remoto y teletrabajo en España. Ranking con salarios medios, stacks técnicos y ofertas activas.',
+    title: { absolute: `${title} | Portal Trabajo IT` },
+    description,
     alternates: {
       canonical: `${BASE_URL}/empresas-remotas`,
     },
     openGraph: {
-      title: `Empresas que Contratan en Remoto [${currentYear}] | Ranking Teletrabajo IT`,
-      description: 'Ranking actualizado de empresas IT que contratan programadores en remoto con salarios medios y vacantes activas en España.',
+      title,
+      description,
       url: `${BASE_URL}/empresas-remotas`,
       images: [
         {
@@ -33,8 +42,8 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     twitter: {
       card: 'summary_large_image',
-      title: 'Empresas que Contratan en Remoto | Ranking Teletrabajo IT',
-      description: 'Ranking de empresas que contratan programadores en remoto con mejores sueldos.',
+      title,
+      description,
       images: [`${BASE_URL}/og-image.png`],
     },
   };
@@ -48,7 +57,7 @@ interface RemoteCompany {
   topTechs: string[];
 }
 
-async function getRemoteCompanies(): Promise<RemoteCompany[]> {
+const getRemoteCompanies = cache(async (): Promise<RemoteCompany[]> => {
   const client = await pool.connect();
   try {
     const res = await client.query(`
@@ -109,7 +118,7 @@ async function getRemoteCompanies(): Promise<RemoteCompany[]> {
   } finally {
     client.release();
   }
-}
+});
 
 export default async function RemoteCompaniesPage() {
   const companies = await getRemoteCompanies();
@@ -178,7 +187,7 @@ export default async function RemoteCompaniesPage() {
               100% TELETRABAJO &amp; REMOTO
             </span>
             <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
-              Empresas que contratan en remoto
+              {companies.length > 0 ? `${companies.length} ` : ''}Empresas que contratan en remoto en España
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
               Directorio con las organizaciones tecnológicas que ofrecen puestos 100% remotos en España.

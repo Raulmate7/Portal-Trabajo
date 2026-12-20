@@ -25,23 +25,22 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     ? `Find the best IT and software development job offers in ${CITY_NAME}. Apply to active openings for React, Java, Python, DevOps, and more.${isPaged ? ` (Page ${page})` : ''}`
     : `Encuentra las mejores ofertas de empleo informático y desarrollo de software en ${CITY_NAME} y alrededores. Trabaja en React, Java, Python, DevOps y más.${isPaged ? ` (Página ${page})` : ''}`;
 
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const canonicalUrl = `${BASE_URL}/trabajo-${CITY_SLUG}`;
   const metadata: Metadata = {
     title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     alternates: {
-      canonical: `${BASE_URL}/trabajo-${CITY_SLUG}${queryParam}`,
+      canonical: canonicalUrl,
       languages: {
-        'es-ES': `${BASE_URL}/trabajo-${CITY_SLUG}`,
+        'es-ES': canonicalUrl,
         'ca': `${BASE_URL}/ca/trabajo-barcelona`,
-        'en': `${BASE_URL}/trabajo-${CITY_SLUG}?lang=en`,
-        'x-default': `${BASE_URL}/trabajo-${CITY_SLUG}`,
+        'x-default': canonicalUrl,
       }
     },
     openGraph: {
       title: isEnglish ? `IT Jobs in ${CITY_NAME} — Tech Hub` : `Empleo IT en ${CITY_NAME} — Ofertas Activas`,
       description,
-      url: `${BASE_URL}/trabajo-${CITY_SLUG}${queryParam}`,
+      url: canonicalUrl,
       images: [
         {
           url: `${BASE_URL}/og-image.png`,

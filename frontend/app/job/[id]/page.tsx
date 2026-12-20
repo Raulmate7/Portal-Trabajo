@@ -334,9 +334,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
             : `💼 Oferta verificada de ${displayTitle} en ${job.company} (${cleanCity}). Modalidad: ${modality}. ${snippetClean}... Consulta requisitos e inscríbete.`);
 
     const correctSlug = getJobSlug(job);
-    const canonicalUrl = isEnglish 
-      ? `${BASE_URL}/job/${correctSlug}?lang=en` 
-      : `${BASE_URL}/job/${correctSlug}`;
+    const canonicalUrl = `${BASE_URL}/job/${correctSlug}`;
 
     return {
       title: isEnglish ? { absolute: `${titulo} | IT Job Portal` } : titulo,
@@ -344,9 +342,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       alternates: {
         canonical: canonicalUrl,
         languages: {
-          'es-ES': `${BASE_URL}/job/${correctSlug}`,
-          'en': `${BASE_URL}/job/${correctSlug}?lang=en`,
-          'x-default': `${BASE_URL}/job/${correctSlug}`,
+          'es-ES': canonicalUrl,
+          'x-default': canonicalUrl,
         },
         types: {
           'application/rss+xml': `${BASE_URL}/feed.xml`,

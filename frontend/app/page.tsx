@@ -102,7 +102,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
         },
       };
     } else {
-      canonicalUrl = isEnglish ? `${BASE_URL}/?lang=en` : `${BASE_URL}/`;
+      canonicalUrl = isEnglish ? `${BASE_URL}/en` : `${BASE_URL}/`;
       metadata.alternates = {
         canonical: canonicalUrl,
         languages: {

@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { GLOSSARY_TERMS } from '@/lib/glosario';
 import { ALL_COMPARE_SLUGS } from '@/lib/comparar';
 import Link from 'next/link';
@@ -20,7 +21,7 @@ type Props = {
   params: Promise<{ term: string }>;
 };
 
-async function getGlossaryTechData(tech: string, displayTerm?: string, salariesSlug?: string) {
+const getGlossaryTechData = cache(async (tech: string, displayTerm?: string, salariesSlug?: string) => {
   const cleanTech = tech.toLowerCase().trim();
   const cacheKey = `glossary:tech:v1:${cleanTech}`;
   const cached = await cacheGetJson<{
@@ -98,7 +99,7 @@ async function getGlossaryTechData(tech: string, displayTerm?: string, salariesS
   } finally {
     client.release();
   }
-}
+});
 
 export async function generateStaticParams() {
   return GLOSSARY_TERMS.map((t) => ({
@@ -114,15 +115,26 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     return { title: 'Término no encontrado' };
   }
 
+  const techData = item.linkedJobsSlug
+    ? await getGlossaryTechData(item.linkedJobsSlug, item.term.split(' (')[0], item.linkedSalariesSlug)
+    : { averageSalary: null, jobs: [], lastUpdatedDate: null };
+  const shortTerm = item.term.split(' (')[0];
+  const year = new Date().getFullYear();
+  const salaryBit = techData.averageSalary ? ` · Salario ${Math.round(techData.averageSalary / 1000)}k€` : '';
+  const title = `Qué es ${shortTerm} [${year}]: Definición y Usos${salaryBit}`;
+  const description = techData.averageSalary
+    ? `${item.definition.slice(0, 115).trim()}… Media en España: ${techData.averageSalary.toLocaleString('es-ES')}€/año${techData.jobs.length > 0 ? ` · ${techData.jobs.length}+ ofertas activas` : ''}.`
+    : `${item.definition.slice(0, 130).trim()}… Descubre su demanda laboral y salarios en España.`;
+
   return {
-    title: `Qué es ${item.term}: Definición, Usos y Salarios | Glosario IT`,
-    description: `${item.definition.slice(0, 150)}... Descubre qué significa este término y su relevancia en el mercado laboral informático.`,
+    title: { absolute: title.length <= 46 ? `${title} | Portal Trabajo IT` : title },
+    description,
     alternates: {
       canonical: `${BASE_URL}/glosario/${term}`,
     },
     openGraph: {
-      title: `¿Qué es ${item.term}? | Diccionario para Programadores`,
-      description: item.definition,
+      title,
+      description,
       url: `${BASE_URL}/glosario/${term}`,
     }
   };
@@ -205,6 +217,22 @@ export default async function GlossaryDetailPage({ params }: Props) {
             <p className="measure text-[var(--text-primary)] leading-[1.7] text-[16px] md:text-[17px]">
               {item.definition}
             </p>
+            {(item.linkedJobsSlug || item.linkedSalariesSlug) && (
+              <div className="pt-4 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2.5">
+                {item.linkedJobsSlug && (
+                  <Link href={`/trabajos/${item.linkedJobsSlug}`} className="btn-primary text-[13px] min-h-[40px] px-4 inline-flex items-center">
+                    Ofertas de {item.term.split(' (')[0]} →
+                  </Link>
+                )}
+                {item.linkedSalariesSlug && (
+                  <Link href={`/salarios/${item.linkedSalariesSlug}`} className="btn-secondary text-[13px] min-h-[40px] px-4 inline-flex items-center">
+                    {techData.averageSalary
+                      ? `Salario medio: ${techData.averageSalary.toLocaleString('es-ES')}€`
+                      : `Salarios de ${item.term.split(' (')[0]}`}
+                  </Link>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Relevancia en el mercado laboral */}

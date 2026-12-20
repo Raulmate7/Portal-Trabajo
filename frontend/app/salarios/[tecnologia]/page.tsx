@@ -103,17 +103,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const hasStats = Boolean(stats && stats.average && stats.count > 0);
 
   const title = hasStats && stats?.average
-    ? `Sueldo ${techInfo.label} en España [${year}]: Media de ${stats.average.toLocaleString('es-ES')}€/año`
-    : `Sueldo de Programador ${techInfo.label} en España [${year}]`;
+    ? `Sueldo ${techInfo.label} España ${year}: ${stats.average.toLocaleString('es-ES')}€`
+    : `Sueldo ${techInfo.label} en España [${year}]`;
 
   const description = hasStats && stats?.average
-    ? `¿Cuánto cobra un programador ${techInfo.label} en España? Media real: ${stats.average.toLocaleString('es-ES')}€/año. Junior (P25): ${formatEur(stats.p25)} · Senior (P75): ${formatEur(stats.p75)}. Basado en ${stats.count} ofertas.`
-    : `¿Cuánto gana un desarrollador ${techInfo.label} en España? Descubre el salario medio, rangos para Junior/Senior y vacantes activas.`;
+    ? `¿Cuánto cobra un dev ${techInfo.label} en España? Media real: ${stats.average.toLocaleString('es-ES')}€/año (P25 ${formatEur(stats.p25)} · P75 ${formatEur(stats.p75)}) en ${stats.count} ofertas verificadas.`
+    : `¿Cuánto gana un desarrollador ${techInfo.label} en España? Consulta rangos salariales Junior/Senior y vacantes activas.`;
 
   const ogImageUrl = `${BASE_URL}/salarios/${techSlug}/opengraph-image`;
 
   return {
-    title,
+    title: { absolute: `${title} | Portal Trabajo IT` },
     description,
     robots: {
       index: Boolean(stats && stats.count >= 5),

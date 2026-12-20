@@ -141,11 +141,11 @@ export function buildJobPostingJsonLd(params: {
       : (sourceLabel && sourceLabel !== 'Internet' ? sourceLabel : 'Portal Trabajo IT'));
   const companySlug = slugify(hiringOrgName);
 
-  const orgLogo = companyRecord?.logo_url
-    ? companyRecord.logo_url
-    : companyRecord?.domain
-      ? `${BASE_URL}/api/company-logo?domain=${encodeURIComponent(companyRecord.domain)}`
-      : `${BASE_URL}/logo.png`;
+  // Google Jobs no admite SVG en hiringOrganization.logo: usar solo URLs raster HTTPS o fallback PNG
+  const rawLogoUrl = companyRecord?.logo_url ? String(companyRecord.logo_url).trim() : '';
+  const isValidRasterLogo =
+    rawLogoUrl.startsWith('https://') && !/\.svg(?:[?#]|$)/i.test(rawLogoUrl);
+  const orgLogo = isValidRasterLogo ? rawLogoUrl : `${BASE_URL}/logo.png`;
 
   const orgSameAs = companyRecord?.domain
     ? [`https://${companyRecord.domain}`, `${BASE_URL}/empresas/${companySlug}`]
@@ -241,14 +241,6 @@ export function buildJobPostingJsonLd(params: {
         addressLocality: geoMatch?.locality || cleanedLocality || 'España',
         addressRegion: geoMatch?.region || 'España',
         ...(geoMatch?.postalCode ? { postalCode: geoMatch.postalCode } : {}),
-        addressCountry: countryCode || 'ES',
-      },
-    };
-  } else {
-    schema.jobLocation = {
-      '@type': 'Place',
-      address: {
-        '@type': 'PostalAddress',
         addressCountry: countryCode || 'ES',
       },
     };

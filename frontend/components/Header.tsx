@@ -325,7 +325,8 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
     closeTimerRef.current = setTimeout(() => setMegaOpen(false), 120);
   };
 
-  const queryParam = paramLang === 'en' ? '?lang=en' : '';
+  const queryParam = '';
+  const enPrefix = paramLang === 'en' ? '/en' : '';
   const isHome = pathname === '/' || pathname === '/en';
   const currentSearchStr = searchParams?.toString() || '';
   const currentRelUrl = currentSearchStr ? `${pathname}?${currentSearchStr}` : pathname;
@@ -337,27 +338,27 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
   const navLinks = [
     {
       label: isEnglish ? 'Jobs' : 'Empleos',
-      href: `/trabajos/informatica-tecnologia${queryParam}`,
+      href: `${enPrefix}/trabajos/informatica-tecnologia`,
       match: ['/trabajos', '/trabajo-', '/trabajo/'],
     },
     {
       label: isEnglish ? 'Remote' : 'Remoto',
-      href: `/trabajo-remoto${queryParam}`,
+      href: `${enPrefix}/trabajo-remoto`,
       match: ['/trabajo-remoto', '/empresas-remotas'],
     },
     {
       label: isEnglish ? 'Salaries' : 'Salarios',
-      href: `/salarios${queryParam}`,
+      href: '/salarios',
       match: ['/salarios', '/cuanto-gana'],
     },
     {
       label: isEnglish ? 'Companies' : 'Empresas',
-      href: `/empresas${queryParam}`,
+      href: '/empresas',
       match: ['/empresas', '/ranking-empresas-it'],
     },
     {
       label: isEnglish ? 'Resources' : 'Recursos',
-      href: `/recursos${queryParam}`,
+      href: '/recursos',
       match: [
         '/recursos',
         '/comparar',
@@ -380,28 +381,28 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
     {
       heading: isEnglish ? 'Market Intelligence' : 'Inteligencia de Mercado',
       links: [
-        { label: isEnglish ? 'Tech Comparison' : 'Comparador de Tecnologías', href: `/comparar${queryParam}` },
-        { label: isEnglish ? 'IT Employment Map' : 'Mapa de Empleo IT', href: `/mapa-empleo${queryParam}` },
-        { label: isEnglish ? '2026 Market Report' : 'Informe Mercado IT 2026', href: `/informe-mercado-it${queryParam}` },
-        { label: isEnglish ? 'Tech Trends' : 'Tendencias Tech', href: `/tendencias${queryParam}` },
+        { label: isEnglish ? 'Tech Comparison' : 'Comparador de Tecnologías', href: '/comparar' },
+        { label: isEnglish ? 'IT Employment Map' : 'Mapa de Empleo IT', href: '/mapa-empleo' },
+        { label: isEnglish ? '2026 Market Report' : 'Informe Mercado IT 2026', href: '/informe-mercado-it' },
+        { label: isEnglish ? 'Tech Trends' : 'Tendencias Tech', href: '/tendencias' },
       ],
     },
     {
       heading: isEnglish ? 'Technical Prep' : 'Preparación Técnica',
       links: [
-        { label: isEnglish ? 'Interview Questions' : 'Preguntas de Entrevista', href: `/entrevistas${queryParam}` },
-        { label: isEnglish ? 'Skill Level Test' : 'Test de Nivel', href: `/test-nivel${queryParam}` },
-        { label: isEnglish ? 'Career Guides' : 'Guías de Carrera', href: `/convertirse-en${queryParam}` },
-        { label: isEnglish ? 'Certifications' : 'Certificaciones IT', href: `/certificaciones${queryParam}` },
-        { label: isEnglish ? 'IT Glossary' : 'Glosario IT', href: `/glosario${queryParam}` },
+        { label: isEnglish ? 'Interview Questions' : 'Preguntas de Entrevista', href: '/entrevistas' },
+        { label: isEnglish ? 'Skill Level Test' : 'Test de Nivel', href: '/test-nivel' },
+        { label: isEnglish ? 'Career Guides' : 'Guías de Carrera', href: '/convertirse-en' },
+        { label: isEnglish ? 'Certifications' : 'Certificaciones IT', href: '/certificaciones' },
+        { label: isEnglish ? 'IT Glossary' : 'Glosario IT', href: '/glosario' },
       ],
     },
     {
       heading: isEnglish ? 'Editorial & Alerts' : 'Actualidad',
       links: [
-        { label: isEnglish ? 'Engineering Blog' : 'Blog de Ingeniería', href: `/blog${queryParam}` },
-        { label: isEnglish ? 'Tech News' : 'Noticias Tech', href: `/noticias${queryParam}` },
-        { label: isEnglish ? 'Weekly Newsletter' : 'Boletín Semanal', href: `/newsletter${queryParam}` },
+        { label: isEnglish ? 'Engineering Blog' : 'Blog de Ingeniería', href: '/blog' },
+        { label: isEnglish ? 'Tech News' : 'Noticias Tech', href: '/noticias' },
+        { label: isEnglish ? 'Weekly Newsletter' : 'Boletín Semanal', href: '/newsletter' },
       ],
     },
   ];
@@ -434,7 +435,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
 
         {/* Left: Geometric Stack Mark + Wordmark */}
         <Link
-          href={`/${queryParam}`}
+          href={paramLang === 'en' ? '/en' : '/'}
           className="flex items-center gap-2 min-w-0 shrink min-h-[44px] pr-1 sm:pr-2 text-[var(--text-primary)] no-underline"
         >
           <svg

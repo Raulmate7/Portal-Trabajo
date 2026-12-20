@@ -524,7 +524,8 @@ test('Lote 1E (M06-001/002/017/018/019/031): sitemaps, canibalización, moderaci
   assert.match(editorialXmlSrc, /NEWSLETTER_EDITIONS/);
   assert.match(pseoXmlSrc, /\/primer-empleo-it\//);
   assert.match(pseoXmlSrc, /\/trabajo-freelance-it\//);
-  assert.match(pseoXmlSrc, /\/empleadores\//);
+  assert.match(pseoXmlSrc, /\/trabajos\/\$\{r\.slug\}\/empresas/);
+  assert.doesNotMatch(pseoXmlSrc, /\/empleadores\//);
   assert.match(newsXmlSrc, /post_type = 'news'/);
   assert.match(newsXmlSrc, /revalidate = 1800/);
   assert.match(sitemapIdxSrc, /recentNewsCount > 0/);
@@ -549,6 +550,6 @@ test('Lote 1E (M06-001/002/017/018/019/031): sitemaps, canibalización, moderaci
     'app/recursos/portfolio/page.tsx',
   ]) {
     const src = fs.readFileSync(path.join(FE_DIR, rel), 'utf8');
-    assert.match(src, /isEnglish \? '\?lang=en' : ''/, `canonical dinámico ?lang=en faltante en ${rel}`);
+    assert.doesNotMatch(src, /canonicalUrl\s*=\s*`[^`]*\?lang=en/, `canonical duplicado ?lang=en presente en ${rel}`);
   }
 });

@@ -173,7 +173,7 @@ def deactivate_expired_jobs():
         # A.5. Detector activo de enlaces muertos (dead-link checker, M09-002) sin ORDER BY RAND()
         try:
             cur.execute("""
-                SELECT id, url_source
+                SELECT id, url_source, title, title_es, company, location
                 FROM jobs
                 WHERE is_active = 1
                   AND url_source IS NOT NULL
@@ -186,7 +186,10 @@ def deactivate_expired_jobs():
             dead_ids = []
             alive_ids = []
             checked_ids = []
-            for job_id, src_url in sample_rows:
+            dead_meta = {}
+            for row_dl in sample_rows:
+                job_id, src_url = row_dl[0], row_dl[1]
+                dead_meta[job_id] = row_dl[2:] if len(row_dl) >= 6 else ("", None, None, None)
                 checked_ids.append(job_id)
                 try:
                     resp = safe_http_head(src_url, headers={"User-Agent": DEFAULT_USER_AGENT}, timeout=(4, 6))
@@ -217,12 +220,18 @@ def deactivate_expired_jobs():
             if other_checked:
                 ph_chk = ",".join(["%s"] * len(other_checked))
                 cur.execute(f"UPDATE jobs SET last_link_check_at = NOW() WHERE id IN ({ph_chk})", tuple(other_checked))
+            deactivated_dl_urls = []
             if dead_ids:
                 placeholders = ",".join(["%s"] * len(dead_ids))
                 cur.execute(
                     f"UPDATE jobs SET link_fail_count = COALESCE(link_fail_count, 0) + 1, last_link_check_at = NOW() WHERE id IN ({placeholders})",
                     tuple(dead_ids),
                 )
+                cur.execute(
+                    f"SELECT id FROM jobs WHERE id IN ({placeholders}) AND is_active = 1 AND link_fail_count >= 2",
+                    tuple(dead_ids),
+                )
+                to_deactivate_dl = [r[0] for r in cur.fetchall()]
                 cur.execute(
                     f"UPDATE jobs SET is_active = 0, expired_at = COALESCE(expired_at, NOW()), archived_reason = COALESCE(archived_reason, 'dead_link_404') WHERE id IN ({placeholders}) AND link_fail_count >= 2",
                     tuple(dead_ids),
@@ -231,7 +240,26 @@ def deactivate_expired_jobs():
                 total_mutated += deactivated_dl
                 if deactivated_dl:
                     print(f"🔗 Dead-link checker: desactivadas {deactivated_dl} ofertas tras 2x 404/410 en origen.")
+                    for jid in to_deactivate_dl:
+                        d_title, d_title_es, d_company, d_location = dead_meta.get(jid, ("", None, None, None))
+                        d_slug = get_job_slug(jid, d_title, location=d_location, company=d_company, title_es=d_title_es)
+                        d_url = f"{frontend_url}/job/{d_slug}"
+                        deactivated_dl_urls.append(d_url)
+                        if can_notify_indexing and indexing_budget > 0:
+                            indexing_budget -= 1
+                            try:
+                                requests.post(
+                                    f"{frontend_url}/api/index-job",
+                                    json={"url": d_url, "type": "URL_DELETED"},
+                                    headers=headers,
+                                    timeout=6,
+                                )
+                            except Exception:
+                                pass
             conn.commit()
+            if deactivated_dl_urls:
+                from logic.indexnow import submit_urls_to_indexnow
+                submit_urls_to_indexnow(deactivated_dl_urls, frontend_url, timeout=10)
         except Exception as dl_err:
             print(f"⚠️ Dead-link checker omitido: {dl_err}")
 
@@ -358,6 +386,24 @@ def deactivate_expired_jobs():
                     break
             total_mutated += deleted_unsaved
             print(f"🗑️ Purga BD: Se eliminaron {deleted_unsaved} ofertas inactivas con más de 30 días de recirculación.")
+
+        # C. Exportar lista compacta de IDs tombstone 410 (sin PII) en PORTAL_RUNTIME_DIR
+        # para servir HTTP 410 real desde Nginx sin latencia ni queries en ofertas activas.
+        try:
+            from logic.runtime_paths import get_runtime_dir
+
+            cur.execute("SELECT job_id FROM expired_jobs_tombstones WHERE action = '410' ORDER BY expired_at DESC LIMIT 20000")
+            gone_ids = [str(r[0]).strip() for r in cur.fetchall() if r and re.fullmatch(r"[0-9a-zA-Z-]{1,64}", str(r[0]).strip())]
+            seo_runtime = get_runtime_dir("seo")
+            map_path = os.path.join(seo_runtime, "gone_jobs.map")
+            tmp_path = f"{map_path}.tmp"
+            with open(tmp_path, "w", encoding="utf-8") as fh:
+                for gid in gone_ids:
+                    fh.write(f"{gid} 1;\n")
+            os.replace(tmp_path, map_path)
+            print(f"🗺️  Exportados {len(gone_ids)} IDs 410 en {map_path}.")
+        except Exception as map_err:
+            print(f"⚠️ Exportación gone_jobs.map omitida: {map_err}")
     except Exception as e:
         print(f"❌ Error purgando ofertas antiguas de la base de datos: {e}")
         conn.rollback()
