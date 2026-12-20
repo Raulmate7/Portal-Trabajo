@@ -353,13 +353,23 @@ export function buildJobPostingJsonLd(params: {
   }
 
   const descLower = (rawDesc || '').toLowerCase();
-  const explicitEduMentioned = /\b(grado\s+universitario|ingenier[ií]a|fp\s+superior|formaci[oó]n\s+profesional|t[ií]tulo\s+universitario|bachelor|master'?s?\s+degree|computer\s+science\s+degree)\b/i.test(
-    `${titleLower} ${descLower}`
+  const eduText = `${titleLower} ${descLower}`;
+  const explicitEduMentioned = /\b(grado\s+universitario|ingenier[ií]a|fp\s+superior|formaci[oó]n\s+profesional|t[ií]tulo\s+universitario|bachelor|master'?s?\s+degree|m[aá]ster|computer\s+science\s+degree)\b/i.test(
+    eduText
   );
   if (explicitEduMentioned) {
+    const hasBachelorOrEng = /\b(grado\s+universitario|ingenier[ií]a|t[ií]tulo\s+universitario|bachelor|computer\s+science\s+degree)\b/i.test(eduText);
+    const hasMaster = /\b(master'?s?\s+degree|m[aá]ster)\b/i.test(eduText);
+    const hasFp = /\b(fp\s+superior|formaci[oó]n\s+profesional)\b/i.test(eduText);
+    // Google Jobs exige enum estándar de schema.org en inglés (no texto libre en español)
+    const credentialCategory = hasFp && !hasBachelorOrEng && !hasMaster
+      ? 'associate degree'
+      : hasMaster && !hasBachelorOrEng
+        ? 'postgraduate degree'
+        : 'bachelor degree';
     schema.educationRequirements = {
       '@type': 'EducationalOccupationalCredential',
-      credentialCategory: isEnglish ? 'bachelor degree' : 'grado universitario o FP Superior',
+      credentialCategory,
     };
   }
 

@@ -1,27 +1,54 @@
 import pool from '@/lib/db';
 import { BASE_URL, buildUrlSetXml, SitemapUrlEntry, STRUCTURAL_FALLBACK_DATE, xmlResponse } from '@/lib/sitemaps';
 import { PSEO_ROLES } from '@/lib/pseoMatrix';
+import { KNOWN_SECTOR_SLUGS, parseSectorSlug } from '@/lib/sectorParser';
 
 export const revalidate = 3600;
 
 export async function GET() {
   const client = await pool.connect();
   try {
-    const res = await client.query(`
-      SELECT slug, city_slug, active_count, remote_pct, last_job_created_at
-      FROM seo_category_metrics
-      WHERE route_type = 'jobs_sector' AND active_count >= 5
-      ORDER BY active_count DESC
-      LIMIT 7500
-    `).catch(() => ({ rows: [] as any[] }));
+    const [sectorRes, juniorRes, freelanceRes, salaryRes] = await Promise.all([
+      client.query(`
+        SELECT slug, city_slug, active_count, remote_pct, last_job_created_at
+        FROM seo_category_metrics
+        WHERE route_type = 'jobs_sector' AND active_count >= 5
+        ORDER BY active_count DESC
+        LIMIT 7500
+      `).catch(() => ({ rows: [] as any[] })),
+      client.query(`
+        SELECT tech_slug
+        FROM seo_category_metrics
+        WHERE route_type = 'junior_tech' AND active_count >= 5 AND tech_slug IS NOT NULL
+      `).catch(() => ({ rows: [] as any[] })),
+      client.query(`
+        SELECT tech_slug
+        FROM seo_category_metrics
+        WHERE route_type = 'freelance_tech' AND active_count >= 5 AND tech_slug IS NOT NULL
+      `).catch(() => ({ rows: [] as any[] })),
+      client.query(`
+        SELECT tech_slug
+        FROM seo_category_metrics
+        WHERE route_type = 'salary' AND city_slug IS NULL AND seniority_slug IS NULL AND salary_sample_count >= 5 AND tech_slug IS NOT NULL
+      `).catch(() => ({ rows: [] as any[] })),
+    ]);
 
-    const rows = res.rows || [];
+    const juniorEligible = new Set<string>((juniorRes.rows || []).map((r: any) => String(r.tech_slug || '').toLowerCase()));
+    const freelanceEligible = new Set<string>((freelanceRes.rows || []).map((r: any) => String(r.tech_slug || '').toLowerCase()));
+    const salaryEligible = new Set<string>((salaryRes.rows || []).map((r: any) => String(r.tech_slug || '').toLowerCase()));
+
+    const rows = sectorRes.rows || [];
     const entries: SitemapUrlEntry[] = [];
     const seen = new Set<string>();
 
     for (const r of rows) {
+      const slug = String(r.slug || '').toLowerCase().trim();
+      if (!slug) continue;
+      const parsed = parseSectorSlug(slug);
+      if (!KNOWN_SECTOR_SLUGS.has(parsed.tec)) continue;
+
       const isBaseTech = !r.city_slug;
-      const sectorUrl = `${BASE_URL}/trabajos/${r.slug}`;
+      const sectorUrl = `${BASE_URL}/trabajos/${slug}`;
       if (!seen.has(sectorUrl)) {
         seen.add(sectorUrl);
         entries.push({
@@ -32,7 +59,7 @@ export async function GET() {
           ...(isBaseTech ? {
             alternates: {
               'es-ES': sectorUrl,
-              'en': `${BASE_URL}/en/trabajos/${r.slug}`,
+              'en': `${BASE_URL}/en/trabajos/${slug}`,
               'x-default': sectorUrl,
             },
           } : {}),
@@ -52,23 +79,37 @@ export async function GET() {
         }
       }
 
-      if (isBaseTech && PSEO_ROLES[r.slug]) {
-        const guiaUrl = `${BASE_URL}/cuanto-gana-un-${r.slug}-en-espana`;
-        if (!seen.has(guiaUrl)) {
-          seen.add(guiaUrl);
-          entries.push({
-            url: guiaUrl,
-            lastModified: r.last_job_created_at || STRUCTURAL_FALLBACK_DATE,
-            changeFrequency: 'weekly',
-            priority: 0.78,
-          });
-        }
-        for (const extraPath of [`/primer-empleo-it/${r.slug}`, `/trabajo-freelance-it/${r.slug}`]) {
-          const verticalUrl = `${BASE_URL}${extraPath}`;
-          if (!seen.has(verticalUrl)) {
-            seen.add(verticalUrl);
+      if (isBaseTech && PSEO_ROLES[slug]) {
+        if (salaryEligible.has(slug)) {
+          const guiaUrl = `${BASE_URL}/cuanto-gana-un-${slug}-en-espana`;
+          if (!seen.has(guiaUrl)) {
+            seen.add(guiaUrl);
             entries.push({
-              url: verticalUrl,
+              url: guiaUrl,
+              lastModified: r.last_job_created_at || STRUCTURAL_FALLBACK_DATE,
+              changeFrequency: 'weekly',
+              priority: 0.78,
+            });
+          }
+        }
+        if (juniorEligible.has(slug)) {
+          const juniorUrl = `${BASE_URL}/primer-empleo-it/${slug}`;
+          if (!seen.has(juniorUrl)) {
+            seen.add(juniorUrl);
+            entries.push({
+              url: juniorUrl,
+              lastModified: r.last_job_created_at || STRUCTURAL_FALLBACK_DATE,
+              changeFrequency: 'weekly',
+              priority: 0.74,
+            });
+          }
+        }
+        if (freelanceEligible.has(slug)) {
+          const freelanceUrl = `${BASE_URL}/trabajo-freelance-it/${slug}`;
+          if (!seen.has(freelanceUrl)) {
+            seen.add(freelanceUrl);
+            entries.push({
+              url: freelanceUrl,
               lastModified: r.last_job_created_at || STRUCTURAL_FALLBACK_DATE,
               changeFrequency: 'weekly',
               priority: 0.74,
@@ -76,7 +117,7 @@ export async function GET() {
           }
         }
         if (Math.floor((Number(r.active_count || 0) * Number(r.remote_pct || 0)) / 100) >= 6) {
-          const remUrl = `${BASE_URL}/empresas-remotas/${r.slug}`;
+          const remUrl = `${BASE_URL}/empresas-remotas/${slug}`;
           if (!seen.has(remUrl)) {
             seen.add(remUrl);
             entries.push({

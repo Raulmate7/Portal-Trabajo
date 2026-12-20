@@ -1,5 +1,5 @@
 import pool from '@/lib/db';
-import { TECH_DETAILS } from '@/lib/salarios';
+import { getTechSalaryTitleFilter, SPAIN_NATIONAL_SALARY_FILTER, TECH_DETAILS } from '@/lib/salarios';
 import { BASE_URL, buildUrlSetXml, STRUCTURAL_FALLBACK_DATE, xmlResponse } from '@/lib/sitemaps';
 
 export const revalidate = 7200;
@@ -38,8 +38,28 @@ export async function GET() {
 
     const seen = new Set(entries.map((e) => e.url));
     for (const row of res.rows || []) {
-      if (!row.tech_slug || !TECH_DETAILS[row.tech_slug]) continue;
-      let path = `/salarios/${row.tech_slug}`;
+      const techSlug = String(row.tech_slug || '').toLowerCase().trim();
+      const techInfo = TECH_DETAILS[techSlug];
+      if (!techSlug || !techInfo) continue;
+
+      // Verificar umbral real España/EUR activo para páginas base de tecnología (evita noindex en sitemap)
+      if (!row.city_slug && !row.seniority_slug) {
+        const titleFilter = getTechSalaryTitleFilter(techSlug, techInfo.label, 1);
+        const liveRes = await client.query(
+          `SELECT COUNT(*) AS cnt
+           FROM jobs
+           WHERE is_active = TRUE
+             AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+             AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
+             AND ${titleFilter.clause}
+             ${SPAIN_NATIONAL_SALARY_FILTER}`,
+          titleFilter.params
+        ).catch(() => ({ rows: [{ cnt: 0 }] }));
+        const liveCount = Number(liveRes.rows?.[0]?.cnt || 0);
+        if (liveCount < 5) continue;
+      }
+
+      let path = `/salarios/${techSlug}`;
       if (row.city_slug) path += `/${row.city_slug}`;
       if (row.seniority_slug && ['junior', 'mid', 'senior'].includes(row.seniority_slug)) {
         path += `/${row.seniority_slug}`;

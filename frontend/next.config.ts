@@ -141,7 +141,7 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
-        source: '/trabajo-:ciudad/:tech',
+        source: '/trabajo-:ciudad(madrid|barcelona|valencia|malaga|sevilla|bilbao|zaragoza|alicante|murcia|vigo|coruna|granada|valladolid|santander|pamplona|palma|gijon|oviedo|san-sebastian|donostia|las-palmas|cordoba|cadiz|almeria|jaen|leon|castellon)/:tech',
         destination: '/trabajos/:tech-en-:ciudad',
         permanent: true,
       },

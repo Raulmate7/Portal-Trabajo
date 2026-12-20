@@ -7,6 +7,7 @@ import { INTERVIEW_TECHS } from '@/lib/entrevistas';
 import { ALL_COMPARE_SLUGS } from '@/lib/comparar';
 import { BASE_URL, buildUrlSetXml, SitemapUrlEntry, STRUCTURAL_FALLBACK_DATE, xmlResponse } from '@/lib/sitemaps';
 import { NEWSLETTER_EDITIONS } from '@/lib/newsletter-archive';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
 
 export const revalidate = 14400; // 4h
 
@@ -38,14 +39,6 @@ const STATIC_EDITORIAL_PATHS = [
   '/recursos/frontend',
   '/recursos/backend',
   '/recursos/data',
-  '/trabajo-remoto-usa',
-  '/trabajo-remoto-uk',
-  '/trabajo-remoto-alemania',
-  '/trabajo-remoto-europa',
-  '/trabajo-remoto-mexico',
-  '/trabajo-remoto-argentina',
-  '/trabajo-remoto-colombia',
-  '/trabajo-remoto-latinoamerica',
   '/trabajos/empresas-internacionales',
   '/trabajos/ingles-requerido',
   '/orientacion-profesional',
@@ -68,6 +61,17 @@ const STATIC_EDITORIAL_PATHS = [
   '/newsletter/archivo',
   '/herramientas/widget-empleo',
   '/api-docs',
+];
+
+const REMOTE_COUNTRY_CHECKS: Array<{ path: string; filter: string; params: string[] }> = [
+  { path: '/trabajo-remoto-usa', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3 OR location ILIKE $4', params: ['%usa%', '%united states%', '%eeuu%', '%ee.uu.%'] },
+  { path: '/trabajo-remoto-uk', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3 OR location ILIKE $4', params: ['%uk%', '%united kingdom%', '%reino unido%', '%london%'] },
+  { path: '/trabajo-remoto-alemania', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3', params: ['%germany%', '%alemania%', '%berlin%'] },
+  { path: '/trabajo-remoto-europa', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3', params: ['%europe%', '%europa%', '%eu%'] },
+  { path: '/trabajo-remoto-mexico', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3', params: ['%mexico%', '%méxico%', '%cdmx%'] },
+  { path: '/trabajo-remoto-argentina', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3', params: ['%argentina%', '%buenos aires%', '%latam%'] },
+  { path: '/trabajo-remoto-colombia', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3', params: ['%colombia%', '%bogota%', '%bogotá%'] },
+  { path: '/trabajo-remoto-latinoamerica', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3 OR location ILIKE $4 OR location ILIKE $5', params: ['%latam%', '%latinoamerica%', '%latinoamérica%', '%south america%', '%latin america%'] },
 ];
 
 const ALL_COMPARATIVAS = ALL_COMPARE_SLUGS;
@@ -145,9 +149,33 @@ export async function GET() {
     }
   }
 
-  // Asegurar noticias en BD si las hay fuera de getBlogPosts (excluyendo tombstones)
+  // Incluir landings remotas por país solo si cumplen el umbral de indexación (>=5 ofertas activas)
   const client = await pool.connect();
   try {
+    for (const country of REMOTE_COUNTRY_CHECKS) {
+      const cntRes = await client.query(
+        `SELECT COUNT(*) AS count
+         FROM jobs
+         WHERE ${ACTIVE_MODERATED_JOB_SQL}
+           AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%anywhere%' OR location ILIKE '%worldwide%')
+           AND (${country.filter})`,
+        country.params
+      ).catch(() => ({ rows: [{ count: 0 }] }));
+      if (Number(cntRes.rows?.[0]?.count || 0) >= 5) {
+        const url = `${BASE_URL}${country.path}`;
+        if (!seen.has(url)) {
+          seen.add(url);
+          entries.push({
+            url,
+            lastModified: STRUCTURAL_FALLBACK_DATE,
+            changeFrequency: 'weekly',
+            priority: 0.8,
+          });
+        }
+      }
+    }
+
+    // Asegurar noticias en BD si las hay fuera de getBlogPosts (excluyendo tombstones)
     const newsRes = await client.query(
       `SELECT bp.slug, bp.date
        FROM blog_posts bp

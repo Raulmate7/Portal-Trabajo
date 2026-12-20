@@ -81,8 +81,6 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     ? `Discover the top ${totalCompanies} companies hiring for ${categoriaBonita} positions${locLabel}. Check salaries, active openings and company details.`
     : `Descubre las mejores ${totalCompanies} empresas que buscan profesionales de ${categoriaBonita}${locLabel}. Consulta ofertas de empleo, salarios y perfiles.`;
 
-  const queryParam = isEnglish ? '?lang=en' : '';
-
   return {
     title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
@@ -91,14 +89,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       follow: true,
     },
     alternates: {
-      canonical: `${BASE_URL}/trabajos/${sectorSlug}/empresas${queryParam}`,
-      ...(totalCompanies > 0 ? {
-        languages: {
-          'es-ES': `${BASE_URL}/trabajos/${sectorSlug}/empresas`,
-          'en': `${BASE_URL}/trabajos/${sectorSlug}/empresas?lang=en`,
-          'x-default': `${BASE_URL}/trabajos/${sectorSlug}/empresas`,
-        },
-      } : {}),
+      canonical: `${BASE_URL}/trabajos/${sectorSlug}/empresas`,
     },
   };
 }
@@ -117,8 +108,8 @@ export default async function SectorCompaniesPage({ params, searchParams }: Prop
   const locLabel = ciudad ? (ciudad.toLowerCase() === 'remoto' ? (isEnglish ? 'Remote' : 'en Remoto') : (isEnglish ? `in ${ciudad}` : `en ${ciudad}`)) : (isEnglish ? 'in Spain' : 'en España');
 
   const breadcrumbItems = [
-    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
-    { label: isEnglish ? 'Jobs' : 'Ofertas', href: isEnglish ? `/trabajos/${sectorSlug}?lang=en` : `/trabajos/${sectorSlug}` },
+    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
+    { label: isEnglish ? 'Jobs' : 'Ofertas', href: isEnglish ? `/en/trabajos/${sectorSlug}` : `/trabajos/${sectorSlug}` },
     { label: isEnglish ? 'Companies' : 'Empresas' }
   ];
 
@@ -155,7 +146,7 @@ export default async function SectorCompaniesPage({ params, searchParams }: Prop
               : `Ranking de las principales empresas con vacantes activas de ${categoriaBonita} ordenadas por volumen.`}
           </p>
         </div>
-        <Link href={`/trabajos/${sectorSlug}${isEnglish ? '?lang=en' : ''}`} className="link-arrow text-[var(--accent-primary)] text-[14px] whitespace-nowrap">
+        <Link href={isEnglish ? `/en/trabajos/${sectorSlug}` : `/trabajos/${sectorSlug}`} className="link-arrow text-[var(--accent-primary)] text-[14px] whitespace-nowrap">
           {isEnglish ? '← View active jobs list' : '← Ver listado de ofertas'}
         </Link>
       </div>
@@ -187,7 +178,7 @@ export default async function SectorCompaniesPage({ params, searchParams }: Prop
                           {index + 1}
                         </span>
                         <Link
-                          href={`/empresas/${companySlug}${isEnglish ? '?lang=en' : ''}`}
+                          href={`/empresas/${companySlug}`}
                           className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline text-[15px]"
                         >
                           {companyRow.company}
@@ -199,7 +190,7 @@ export default async function SectorCompaniesPage({ params, searchParams }: Prop
                           {companyRow.average_salary ? `${companyRow.average_salary.toLocaleString('es-ES')}€` : 'N/D'}
                         </span>
                         <Link
-                          href={`/empresas/${companySlug}${isEnglish ? '?lang=en' : ''}`}
+                          href={`/empresas/${companySlug}`}
                           className="btn-primary min-h-[44px] inline-flex items-center px-3.5 py-1.5 text-[13px] shrink-0"
                         >
                           {companyRow.count} {isEnglish ? 'Jobs' : 'Ofertas'}

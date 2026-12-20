@@ -74,6 +74,26 @@ export const SECTOR_DISPLAY_NAME_MAP: Record<string, string> = {
   gcp: 'Google Cloud',
   jenkins: 'Jenkins',
   ansible: 'Ansible',
+  nuxt: 'Nuxt',
+  svelte: 'Svelte',
+  tailwind: 'Tailwind CSS',
+  'react-native': 'React Native',
+  android: 'Android',
+  elasticsearch: 'Elasticsearch',
+  rabbitmq: 'RabbitMQ',
+  flask: 'Flask',
+  nestjs: 'NestJS',
+  express: 'Express.js',
+  hadoop: 'Hadoop',
+  pandas: 'Pandas',
+  pytorch: 'PyTorch',
+  tensorflow: 'TensorFlow',
+  mlops: 'MLOps',
+  llm: 'LLM / GenAI',
+  nlp: 'NLP',
+  'power-bi': 'Power BI',
+  tableau: 'Tableau',
+  git: 'Git',
 };
 
 export const SECTOR_DISPLAY_NAME_MAP_EN: Record<string, string> = {
@@ -261,6 +281,9 @@ const BOUNDARY_TECH_PATTERNS: Record<string, { regex: string; skillLabel?: strin
   ia: { regex: '(^|[^a-z0-9])(ia|ai|inteligencia artificial|artificial intelligence)([^a-z0-9]|$)' },
   qa: { regex: '(^|[^a-z0-9])(qa|tester|test engineer|calidad)([^a-z0-9]|$)' },
   ux: { regex: '(^|[^a-z0-9])(ux|ui/ux)([^a-z0-9]|$)' },
+  linux: { regex: '(^|[^a-z0-9])linux([^a-z0-9]|$)', skillLabel: 'linux' },
+  llm: { regex: '(^|[^a-z0-9])(llm|genai|rag)([^a-z0-9]|$)', skillLabel: 'llm' },
+  android: { regex: '(^|[^a-z0-9])android([^a-z0-9]|$)', skillLabel: 'android' },
 };
 
 export function buildSectorJobsWhereClause(
@@ -281,14 +304,26 @@ export function buildSectorJobsWhereClause(
       clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1} OR title ILIKE $${p + 2})`);
       params.push('%nextjs%', '%next.js%', '%next-js%');
       p += 3;
+    } else if (tec === 'spring-boot') {
+      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1} OR JSON_CONTAINS(COALESCE(skills_json, JSON_ARRAY()), $${p + 2}))`);
+      params.push('%spring boot%', '%spring-boot%', JSON.stringify('spring-boot'));
+      p += 3;
+    } else if (tec === 'react-native') {
+      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1} OR JSON_CONTAINS(COALESCE(skills_json, JSON_ARRAY()), $${p + 2}))`);
+      params.push('%react native%', '%react-native%', JSON.stringify('react-native'));
+      p += 3;
+    } else if (tec === 'power-bi') {
+      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1} OR JSON_CONTAINS(COALESCE(skills_json, JSON_ARRAY()), $${p + 2}))`);
+      params.push('%power bi%', '%power-bi%', JSON.stringify('power-bi'));
+      p += 3;
     } else if (tec === 'csharp' || tec === 'dotnet') {
       clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1} OR title ILIKE $${p + 2} OR title ILIKE $${p + 3})`);
       params.push('%c#%', '%c-sharp%', '%csharp%', '%.net%');
       p += 4;
     } else if (tec === 'cybersecurity' || tec === 'ciberseguridad') {
-      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1} OR title ILIKE $${p + 2})`);
-      params.push('%cybersecurity%', '%ciberseguridad%', '%seguridad%');
-      p += 3;
+      clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1} OR title ILIKE $${p + 2} OR JSON_CONTAINS(COALESCE(skills_json, JSON_ARRAY()), $${p + 3}))`);
+      params.push('%cybersecurity%', '%ciberseguridad%', '%seguridad%', JSON.stringify('cybersecurity'));
+      p += 4;
     } else if (tec === 'desarrollador-fullstack' || tec === 'fullstack') {
       clauses.push(`(title ILIKE $${p} OR title ILIKE $${p + 1})`);
       params.push('%fullstack%', '%full stack%');
