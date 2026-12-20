@@ -10,12 +10,52 @@ export const metadata: Metadata = {
   },
 };
 
+const digitalShippingDetails = {
+  '@type': 'OfferShippingDetails',
+  shippingRate: {
+    '@type': 'MonetaryAmount',
+    value: '0.00',
+    currency: 'EUR',
+  },
+  shippingDestination: {
+    '@type': 'DefinedRegion',
+    addressCountry: 'ES',
+  },
+  deliveryTime: {
+    '@type': 'ShippingDeliveryTime',
+    handlingTime: {
+      '@type': 'QuantitativeValue',
+      minValue: 0,
+      maxValue: 0,
+      unitCode: 'DAY',
+    },
+    transitTime: {
+      '@type': 'QuantitativeValue',
+      minValue: 0,
+      maxValue: 0,
+      unitCode: 'DAY',
+    },
+  },
+};
+
+const digitalReturnPolicy = {
+  '@type': 'MerchantReturnPolicy',
+  applicableCountry: 'ES',
+  returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
+};
+
 const reportJsonLd = {
   '@context': 'https://schema.org',
   '@type': 'Product',
   name: 'Informe del Mercado Laboral IT en España',
   description:
     'Dossier estadístico con percentiles salariales, tecnologías demandadas y evolución del mercado tecnológico español.',
+  image: [`${BASE_URL}/og-image.png`],
+  sku: 'INFORME-IT-2026',
+  brand: {
+    '@type': 'Brand',
+    name: 'Portal Trabajo IT',
+  },
   url: `${BASE_URL}/informe-mercado-it`,
   offers: [
     {
@@ -25,6 +65,8 @@ const reportJsonLd = {
       priceCurrency: 'EUR',
       availability: 'https://schema.org/InStock',
       url: `${BASE_URL}/informe-mercado-it`,
+      shippingDetails: digitalShippingDetails,
+      hasMerchantReturnPolicy: digitalReturnPolicy,
     },
     {
       '@type': 'Offer',
@@ -33,6 +75,8 @@ const reportJsonLd = {
       priceCurrency: 'EUR',
       availability: 'https://schema.org/InStock',
       url: `${BASE_URL}/informe-mercado-it`,
+      shippingDetails: digitalShippingDetails,
+      hasMerchantReturnPolicy: digitalReturnPolicy,
     },
     {
       '@type': 'Offer',
@@ -41,6 +85,8 @@ const reportJsonLd = {
       priceCurrency: 'EUR',
       availability: 'https://schema.org/InStock',
       url: `${BASE_URL}/informe-mercado-it?plan=enterprise`,
+      shippingDetails: digitalShippingDetails,
+      hasMerchantReturnPolicy: digitalReturnPolicy,
     },
   ],
 };

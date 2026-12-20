@@ -185,7 +185,7 @@ export default function ReferidosPage() {
           {neutralNotice && (
             <div className="mt-6 p-4 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-left text-[13px] text-[var(--text-secondary)] space-y-2">
               <p>{neutralNotice}</p>
-              <Link href={buildAuthHref('/login', { next: '/referidos' })} className="inline-block text-[var(--accent-primary)] underline font-medium">
+              <Link href={buildAuthHref('/login', { next: '/referidos' })} rel="nofollow" className="inline-block text-[var(--accent-primary)] underline font-medium">
                 Iniciar sesión y volver a Referidos →
               </Link>
             </div>
@@ -217,7 +217,7 @@ export default function ReferidosPage() {
                     <div className="p-4 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-left text-[13px] text-[var(--text-secondary)]">
                       <p>
                         Por seguridad y privacidad, para ver tu enlace y recuento de referidos,{' '}
-                        <Link href={buildAuthHref('/login', { next: '/referidos' })} className="text-[var(--accent-primary)] underline font-medium">
+                        <Link href={buildAuthHref('/login', { next: '/referidos' })} rel="nofollow" className="text-[var(--accent-primary)] underline font-medium">
                           inicia sesión en tu Área Personal
                         </Link>.
                       </p>
@@ -260,7 +260,7 @@ export default function ReferidosPage() {
                 <div className="p-4 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-left text-[13px] text-[var(--text-secondary)]">
                   <p>
                     Para generar tu enlace personalizado y ver tus referidos por seguridad,{' '}
-                    <Link href={buildAuthHref('/login', { next: '/referidos' })} className="text-[var(--accent-primary)] underline font-medium">
+                    <Link href={buildAuthHref('/login', { next: '/referidos' })} rel="nofollow" className="text-[var(--accent-primary)] underline font-medium">
                       inicia sesión en tu Área Personal
                     </Link>.
                   </p>

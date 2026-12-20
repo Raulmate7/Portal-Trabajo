@@ -79,6 +79,7 @@ export default async function BlogPage({
         <a 
           href="/feed.xml" 
           target="_blank" 
+          rel="nofollow noopener noreferrer"
           className="btn-secondary min-h-[44px] inline-flex items-center gap-2 px-4 text-[13px] font-medium self-start md:self-center shrink-0 cursor-pointer"
         >
           Suscribirse por RSS

@@ -739,6 +739,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
           ) : (
             <Link
               href={loginHref}
+              rel="nofollow"
               className="inline-flex items-center min-h-[44px] px-3 text-[15px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap"
             >
               {isEnglish ? 'Sign in' : 'Acceder'}
@@ -1045,6 +1046,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
               ) : (
                 <Link
                   href={loginHref}
+                  rel="nofollow"
                   onClick={() => setIsOpen(false)}
                   className="btn-secondary w-full"
                 >

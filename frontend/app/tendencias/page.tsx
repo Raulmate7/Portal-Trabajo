@@ -367,6 +367,8 @@ export default async function TrendsPage() {
     'name': 'Estadísticas del Mercado Laboral IT en España 2026',
     'description': `Análisis cuantitativo de ${totalJobs} ofertas de empleo activas en España. Tasa de teletrabajo del ${remotePct}%, salarios por tecnología y concentración geográfica.`,
     'url': `${BASE_URL}/tendencias`,
+    'license': 'https://creativecommons.org/licenses/by/4.0/',
+    'isAccessibleForFree': true,
     'keywords': ['empleo it españa', 'salarios desarrolladores', 'teletrabajo programacion', 'demanda laboral tech'],
     'creator': {
       '@type': 'Organization',

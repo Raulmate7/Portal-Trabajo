@@ -28,6 +28,9 @@ export default async function MapaEmpleoPage() {
     '@type': 'Dataset',
     'name': 'Distribución Geográfica del Empleo IT en España 2026',
     'description': 'Datos agregados sobre vacantes activas e ingresos promedio de programadores y técnicos por comunidad autónoma en España.',
+    'url': `${BASE_URL}/mapa-empleo`,
+    'license': 'https://creativecommons.org/licenses/by/4.0/',
+    'isAccessibleForFree': true,
     'creator': {
       '@type': 'Organization',
       'name': 'Portal Trabajo IT'

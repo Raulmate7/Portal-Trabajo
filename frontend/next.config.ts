@@ -181,6 +181,16 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        source: '/en/glosario/:term',
+        destination: '/glosario/:term',
+        permanent: true,
+      },
+      {
+        source: '/en/entrevistas/:tech',
+        destination: '/entrevistas/:tech',
+        permanent: true,
+      },
+      {
         source: '/guardados',
         destination: '/ofertas-guardadas',
         permanent: true,

@@ -209,7 +209,7 @@ export default async function Footer() {
               <a
                 href="/feed.xml"
                 target="_blank"
-                rel="noopener noreferrer"
+                rel="nofollow noopener noreferrer"
                 className="text-[var(--p-inv-ink)] hover:text-[var(--p-inv-accent)] transition-colors inline-flex items-center min-h-[44px]"
                 id="rss-footer-link"
               >

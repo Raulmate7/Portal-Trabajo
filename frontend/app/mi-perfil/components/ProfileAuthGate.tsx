@@ -44,12 +44,14 @@ export default function ProfileAuthGate({
         <div className="grid grid-cols-2 gap-3 pt-1">
           <Link
             href={buildAuthHref('/login', { lang, next: `/mi-perfil${queryParam}` })}
+            rel="nofollow"
             className="ui-btn-press min-h-[44px] flex items-center justify-center py-2.5 px-4 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white font-medium text-sm transition-colors"
           >
             {isEnglish ? 'Sign in' : 'Iniciar sesión'}
           </Link>
           <Link
             href={buildAuthHref('/registro', { lang, next: `/mi-perfil${queryParam}` })}
+            rel="nofollow"
             className="ui-btn-press min-h-[44px] flex items-center justify-center py-2.5 px-4 rounded-lg bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-medium text-sm transition-colors"
           >
             {isEnglish ? 'Create account' : 'Crear cuenta'}

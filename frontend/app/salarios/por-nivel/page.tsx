@@ -156,6 +156,8 @@ export default async function SalariosPorNivelPage() {
     name: 'Estadísticas de Salarios IT por Senioridad en España 2026',
     description: 'Análisis retributivo en España categorizado por niveles de experiencia (Junior, Mid, Senior, Lead).',
     url: `${BASE_URL}/salarios/por-nivel`,
+    license: 'https://creativecommons.org/licenses/by/4.0/',
+    isAccessibleForFree: true,
     creator: {
       '@type': 'Organization',
       name: 'Portal Trabajo IT',
