@@ -56,8 +56,8 @@ export default async function Image({
             {(quiz?.slug || tech).toUpperCase()}
           </span>
           <div style={{ fontSize: 54, fontWeight: 700, lineHeight: 1.1 }}>{title}</div>
-          <div style={{ fontSize: 26, color: '#cbd5e1', maxWidth: '900px' }}>
-            Mide tu nivel Junior, Mid o Senior con dificultad ponderada en {mins} minutos.
+          <div style={{ display: 'flex', fontSize: 26, color: '#cbd5e1', maxWidth: '900px' }}>
+            {`Mide tu nivel Junior, Mid o Senior con dificultad ponderada en ${mins} minutos.`}
           </div>
         </div>
 
@@ -66,7 +66,7 @@ export default async function Image({
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <path d="M5 13l4 4L19 7" stroke="#93c5fd" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            <span>{count} preguntas técnicas</span>
+            <span>{`${count} preguntas técnicas`}</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">

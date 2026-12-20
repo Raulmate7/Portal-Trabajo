@@ -12,6 +12,8 @@ test('Lote 1 SEO: /api/widget y /api/jobs sin sintaxis PostgreSQL ::int ni colum
 
   assert.doesNotMatch(widgetSrc, /::int\b/i);
   assert.doesNotMatch(widgetSrc, /SELECT\s+id,\s*slug,/i);
+  assert.doesNotMatch(widgetSrc, /\bis_remote\b/);
+  assert.match(widgetSrc, /work_mode/);
   assert.match(widgetSrc, /getJobSlug\(/);
   assert.doesNotMatch(jobsApiSrc, /::int\b/i);
 });
@@ -21,6 +23,7 @@ test('Lote 1 SEO: test-nivel opengraph-image sin glifo Unicode ✓ que provoca 5
 
   assert.doesNotMatch(ogSrc, /✓/);
   assert.match(ogSrc, /<svg/);
+  assert.match(ogSrc, /display:\s*'flex', fontSize:\s*26/);
 });
 
 test('Lote 1 SEO: sitemap-images.xml no enumera rutas dinámicas /opengraph-image', () => {

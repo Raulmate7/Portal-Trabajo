@@ -86,7 +86,7 @@ async function fetchWidgetData(techSlug: string, citySlug: string): Promise<Widg
 
   if (cityOpt) {
     if (cityOpt.slug === 'remoto') {
-      conditions.push(`(is_remote = true OR location ILIKE $${paramIdx} ESCAPE '\\\\')`);
+      conditions.push(`(work_mode = 'remote' OR location ILIKE $${paramIdx} ESCAPE '\\\\')`);
       params.push('%remoto%');
       paramIdx += 1;
     } else {
@@ -100,7 +100,7 @@ async function fetchWidgetData(techSlug: string, citySlug: string): Promise<Widg
   const whereClause = `WHERE ${conditions.join(' AND ')}`;
   const countSql = `SELECT COUNT(*) AS total FROM jobs ${whereClause}`;
   const jobsSql =
-    `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, is_remote
+    `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, work_mode
      FROM jobs
      ${whereClause}
      ORDER BY is_featured DESC, created_at DESC
@@ -129,14 +129,17 @@ async function fetchWidgetData(techSlug: string, citySlug: string): Promise<Widg
         location: row.location ? String(row.location) : null,
       });
       const jobPath = `/job/${encodeURIComponent(computedSlug)}`;
+      const isRemote =
+        row.work_mode === 'remote' ||
+        /remoto|remote|teletrabajo/i.test(String(row.location || ''));
       return {
         id: typeof row.id === 'number' ? row.id : String(row.id),
         slug: computedSlug,
         title: displayTitle,
         company: String(row.company || 'Empresa IT'),
-        location: String(row.location || (row.is_remote ? 'Remoto' : 'España')),
+        location: String(row.location || (isRemote ? 'Remoto' : 'España')),
         salaryText: annualEur ? `${annualEur.toLocaleString('es-ES')}€` : null,
-        isRemote: Boolean(row.is_remote),
+        isRemote,
         url: `${BASE_URL}${jobPath}?utm_source=widget&utm_medium=iframe`,
       };
     });
