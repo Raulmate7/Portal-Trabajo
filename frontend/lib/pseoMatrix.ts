@@ -59,8 +59,9 @@ export async function queryPseoMatrix(
   const role = PSEO_ROLES[cleanSlug];
   if (!role) return null;
 
-  const client = await pool.connect();
+  let client: any = null;
   try {
+    client = await pool.connect();
     const params: any[] = [];
     const termConds = role.searchTerms.map((term) => {
       params.push(`%${term}%`);
@@ -154,7 +155,22 @@ export async function queryPseoMatrix(
       insights,
       isIndexable,
     };
+  } catch (error) {
+    console.error(`Error in queryPseoMatrix for ${cleanSlug} (${mode}):`, error);
+    return {
+      role,
+      slug: cleanSlug,
+      jobs: [],
+      totalCount: 0,
+      avgSalary: null,
+      p25: null,
+      p75: null,
+      remotePct: 0,
+      topCompanies: [],
+      insights: null,
+      isIndexable: false,
+    };
   } finally {
-    client.release();
+    client?.release();
   }
 }
