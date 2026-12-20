@@ -25,6 +25,9 @@ frontend/tsconfig.tsbuildinfo
 !frontend/package.json
 !frontend/tsconfig.json
 !frontend/public/manifest.json
+!frontend/.impeccable/design.json
+!frontend/app/api-docs/openapi.json/
+!frontend/app/api-docs/openapi.json/route.ts
 !docs/legal/*.json
 
 # SQL y dumps sensibles (permitir solo scripts de migración del backend)

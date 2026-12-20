@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-20T21:30:00Z",
+  "title": "Design System: Portal Trabajo IT",
+  "extensions": {
+    "colorMeta": {
+      "cobalt-blueprint": {
+        "role": "primary",
+        "displayName": "Cobalt Blueprint",
+        "canonical": "oklch(48% 0.24 264)",
+        "tonalRamp": ["#0b1047", "#111973", "#1722b8", "#1f2de6", "#4d59ec", "#858ef3", "#c3c7fa", "#e6e8fc"]
+      },
+      "cool-paper": {
+        "role": "neutral",
+        "displayName": "Cool Paper",
+        "canonical": "oklch(95% 0.004 240)",
+        "tonalRamp": ["#202328", "#383e4a", "#555c69", "#8b95a7", "#c1c7d0", "#e2e5ea", "#eef0f3", "#ffffff"]
+      },
+      "carbon-ink": {
+        "role": "neutral",
+        "displayName": "Carbon Ink",
+        "canonical": "oklch(16% 0.005 240)",
+        "tonalRamp": ["#0b0c0e", "#15181e", "#262b34", "#383e4a", "#555c69", "#7b8391", "#b4bece", "#e9edf3"]
+      },
+      "pine-salary": {
+        "role": "secondary",
+        "displayName": "Pine Salary",
+        "canonical": "oklch(50% 0.14 155)",
+        "tonalRamp": ["#06331c", "#0a5730", "#0f7d45", "#189d5a", "#34d399", "#6ee7b7", "#a7f3d0", "#e3f3ea"]
+      },
+      "ochre-featured": {
+        "role": "secondary",
+        "displayName": "Ochre Featured",
+        "canonical": "oklch(52% 0.12 65)",
+        "tonalRamp": ["#422405", "#6e3f0b", "#9a5b13", "#c9791c", "#f59e0b", "#fbbf24", "#fde68a", "#f9efe2"]
+      },
+      "signal-crimson": {
+        "role": "secondary",
+        "displayName": "Signal Crimson",
+        "canonical": "oklch(48% 0.19 25)",
+        "tonalRamp": ["#540b0b", "#8f1313", "#c81e1e", "#e03b3b", "#f87171", "#fca5a5", "#fecaca", "#fbe9e9"]
+      },
+      "night-canvas": {
+        "role": "neutral",
+        "displayName": "Night Canvas",
+        "canonical": "oklch(16% 0.015 255)",
+        "tonalRamp": ["#05070a", "#0a0d14", "#131824", "#1a2130", "#252f45", "#3b4966", "#8b95a7", "#e9edf3"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Persuade hero headlines only (max 3 lines, 45ch)." },
+      "headline": { "displayName": "Headline", "purpose": "Section openers and Operate/Read page h1." },
+      "title": { "displayName": "Title", "purpose": "Job card headings, article cards, and lead lines." },
+      "body": { "displayName": "Body", "purpose": "Readable descriptions, prose (65ch), and form values (16px floor)." },
+      "label": { "displayName": "Label Mono", "purpose": "Tabular salaries, counts, stack tags, and table headers (13px floor)." }
+    },
+    "shadows": [
+      { "name": "rest", "value": "none", "purpose": "Default flat elevation separated by 1px carbon hairlines." },
+      { "name": "interactive-lift", "value": "0 4px 12px -2px rgba(11, 12, 14, 0.08), 0 1px 2px 0 rgba(11, 12, 14, 0.04)", "purpose": "Pointer-fine hover elevation on linked cards." },
+      { "name": "overlay-popover", "value": "0 12px 32px -4px rgba(11, 12, 14, 0.16), 0 2px 6px -1px rgba(11, 12, 14, 0.08)", "purpose": "Anchored autocomplete lists, user menu popovers, and mega panels." }
+    ],
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(0.23, 1, 0.32, 1)", "purpose": "Primary UI entrances, exits, press feedback, and hover lift." },
+      { "name": "ease-spring", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Gesture-like settles and interactive card shifts." },
+      { "name": "ease-in-out", "value": "cubic-bezier(0.77, 0, 0.175, 1)", "purpose": "On-screen morphs and layout transitions." },
+      { "name": "ease-drawer", "value": "cubic-bezier(0.32, 0.72, 0, 1)", "purpose": "Mobile full-screen navigation sheet and filter drawers." }
+    ],
+    "breakpoints": [
+      { "name": "xs", "value": "320px" },
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "tablet-portrait", "value": "820px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" },
+      { "name": "2xl", "value": "1440px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Single filled cobalt action button per screen (44px min height, weight 500).",
+      "html": "<button class=\"btn-primary\" type=\"button\">Explorar vacantes →</button>",
+      "css": ".btn-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 24px; border-radius: var(--r-btn, 6px); background: var(--p-action, #1f2de6); color: var(--p-action-ink, #ffffff); border: 1px solid transparent; font-family: var(--font-geist-sans, system-ui, sans-serif); font-size: 16px; font-weight: 500; cursor: pointer; transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease; } .btn-primary:hover { background: var(--accent-hover, #1722b8); } .btn-primary:active { transform: scale(0.97); } .btn-primary:focus-visible { outline: 2px solid var(--p-action, #1f2de6); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "High-contrast outlined button for secondary actions.",
+      "html": "<button class=\"btn-secondary\" type=\"button\">Publicar oferta</button>",
+      "css": ".btn-secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 24px; border-radius: var(--r-btn, 6px); background: var(--bg-surface, #ffffff); color: var(--text-primary, #0b0c0e); border: 1px solid var(--border-strong, rgba(11,12,14,0.24)); font-family: var(--font-geist-sans, system-ui, sans-serif); font-size: 16px; font-weight: 500; cursor: pointer; transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease, border-color 140ms ease; } .btn-secondary:hover { background: var(--bg-subtle, #e2e5ea); border-color: var(--text-primary, #0b0c0e); } .btn-secondary:active { transform: scale(0.97); } .btn-secondary:focus-visible { outline: 2px solid var(--p-action, #1f2de6); outline-offset: 2px; }"
+    },
+    {
+      "name": "Ledger Job Card",
+      "kind": "card",
+      "refersTo": "card-ledger",
+      "description": "Flat 8px job row card (.ledger-card) with tabular salary pill, max 2 boxes deep.",
+      "html": "<article class=\"ledger-card p-5 sm:p-6\"><div class=\"flex items-start gap-3.5\"><div class=\"w-10 h-10 rounded-[var(--r-md)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-center font-mono text-[13px] font-medium\">CB</div><div class=\"min-w-0 flex-1\"><h3 class=\"text-[17px] font-medium leading-[1.35] text-[var(--text-primary)]\">Senior Go Engineer</h3><p class=\"text-[14px] text-[var(--text-secondary)]\">Cabify · Remoto · hace 2h</p></div></div><div class=\"flex flex-wrap gap-2 mt-3\"><span class=\"font-mono tabular-nums text-[13px] font-medium px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)]\">65.000€ – 80.000€ / año</span><span class=\"font-mono text-[13px] px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]\">Go</span></div></article>",
+      "css": ".ledger-card { background: var(--bg-surface, #ffffff); border: 1px solid var(--border-subtle, rgba(11,12,14,0.12)); border-radius: var(--r-lg, 8px); box-shadow: var(--shadow-card, none); transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1), border-color 180ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 180ms cubic-bezier(0.23, 1, 0.32, 1); }"
+    },
+    {
+      "name": "UI Surface Card",
+      "kind": "card",
+      "refersTo": "card-ui",
+      "description": "Interactive panel (.ui-card) used across dashboards and preference modules.",
+      "html": "<section class=\"ui-card ui-card-interactive p-6\"><h2 class=\"text-[18px] font-medium text-[var(--text-primary)]\">Panel técnico</h2></section>",
+      "css": ".ui-card { background: var(--bg-surface, #ffffff); border: 1px solid var(--border-subtle, rgba(11,12,14,0.12)); border-radius: var(--r-lg, 8px); }"
+    },
+    {
+      "name": "Theme Switcher",
+      "kind": "control",
+      "refersTo": "header-controls",
+      "description": "44px accessible theme toggle (Claro / Oscuro / Sistema) with inverse band variant in Footer.",
+      "html": "<div role=\"group\" aria-label=\"Tema visual\"><button type=\"button\" class=\"min-h-[44px] px-3\">Claro</button><button type=\"button\" class=\"min-h-[44px] px-3\">Oscuro</button></div>",
+      "css": "Uses ThemeSwitcher.tsx tokens (--bg-subtle, --text-primary, --border-subtle)."
+    },
+    {
+      "name": "Accessible Modal",
+      "kind": "dialog",
+      "refersTo": "overlay-modal",
+      "description": "Focus-trapped dialog (role=\"dialog\" aria-modal=\"true\") with Escape key close and focus restoration.",
+      "html": "<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"modal-title\" class=\"ledger-card p-6\"><h2 id=\"modal-title\">Confirmación</h2></div>",
+      "css": "Uses shadow-[var(--shadow-overlay)] and border-[var(--border-strong)]."
+    },
+    {
+      "name": "Salary Percentile Ledger Bar",
+      "kind": "custom",
+      "refersTo": "card-ledger",
+      "description": "Signature compensation band widget displaying P25-P75 interquartile range and P50 median.",
+      "html": "<div class=\"flex flex-col gap-2\"><div class=\"relative h-2 bg-[var(--bg-subtle)] rounded-[var(--r-sm)] overflow-hidden\"></div></div>",
+      "css": "Implemented in components/SalaryPercentileBar.tsx using --status-emerald and --text-primary."
+    },
+    {
+      "name": "Text Input Field",
+      "kind": "input",
+      "refersTo": "button-secondary",
+      "description": "48px tall accessible input with visible 14px label above and 16px input font to prevent iOS zoom.",
+      "html": "<div class=\"flex flex-col gap-1.5\"><label class=\"text-[14px] font-medium text-[var(--text-primary)]\" for=\"ds-email\">Correo de contacto</label><input id=\"ds-email\" class=\"min-h-[48px] px-4 rounded-[var(--r-md)] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[16px]\" type=\"email\" placeholder=\"equipo@empresa.es\" /></div>",
+      "css": "min-height: 48px; border-radius: var(--r-md, 6px); font-size: 16px;"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Engineering Compensation & Career Ledger",
+    "overview": "Portal Trabajo IT replaces the generic indigo/violet SaaS template look with the authority of a precision technical publication and real-time compensation ledger. Every screen is built on cool architectural paper (#eef0f3) and crisp white data sheets (#ffffff), structured by 1px hairline rules (rgba(11, 12, 14, 0.12)) and tabular monospace figures.",
+    "keyCharacteristics": [
+      "92% Neutral Architectural Canvas: Cool paper grounds, white ledger sheets, and near-black carbon ink (#0b0c0e) let real company icons, salary badges, and data distributions carry the visual signal.",
+      "Zero Violet/Lavender: The entire 270°–330° OKLCH hue range is permanently banned. Cobalt Blueprint (#1f2de6) is the sole action accent.",
+      "Size & Tracking over Boldness: Headlines never use weights 700, 800, or 900. Weight 500 with tight negative tracking (-0.035em to -0.045em) creates sharp editorial authority.",
+      "Tabular Monospace Data: Every salary, count, percentile, date, and technology tag is set in Geist Mono with tabular-nums."
+    ],
+    "rules": [
+      { "name": "The One Accent Rule", "body": "Cobalt Blueprint (#1f2de6) occupies under 3% of any viewport outside an intentional inverted brand band. Never tint card backgrounds or section gradients with the accent color.", "section": "colors" },
+      { "name": "The No-Violet Rule", "body": "Any color token or Tailwind utility in the indigo, violet, or purple families is a build-blocking defect.", "section": "colors" },
+      { "name": "The 13px Floor Rule", "body": "No text anywhere in the DOM—including legal notices, ad labels, badges, or keyboard shortcuts—may render below 13px (0.8125rem).", "section": "typography" },
+      { "name": "The Sentence Case & Weight 500 Rule", "body": "Headings and labels use sentence case (except proper acronyms like AWS, SQL, IT, RGPD). Weights 700, 800, and 900 are banned on headings.", "section": "typography" },
+      { "name": "The Two-Box Depth Rule", "body": "Never nest more than two bordered containers deep (e.g., a section card holding an inner metric box). If a card holds an inner UI panel, the inner panel runs flush or drops its border.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do use Geist Mono with font-variant-numeric: tabular-nums for every number, salary, percentage, date, and count.",
+      "Do keep every interactive control at a minimum 44x44px hit area (48px height on form inputs) and 16px input font size.",
+      "Do gate all :hover transforms and style shifts behind @media (hover: hover) and (pointer: fine).",
+      "Do render all monetization units (AdBanner, AffiliateCourseCard, AmazonBooksWidget) using the unified neutral ledger card with a 2px ochre left rule and explicit min-height reservation."
+    ],
+    "donts": [
+      "Don't use indigo, violet, or purple hues anywhere in CSS variables, Tailwind classes, or SVG illustrations.",
+      "Don't place emojis (📊, 🚀, 🔥, 💼, 🏆, ⚖️) inside headings, badges, table cells, or button labels.",
+      "Don't animate keyboard-triggered actions (/ search focus, autocomplete lists, instant filter toggles) or use scroll-triggered fade-ins (whileInView) on cards and rows.",
+      "Don't nest bordered boxes more than 2 levels deep or render any text smaller than 13px."
+    ]
+  }
+}

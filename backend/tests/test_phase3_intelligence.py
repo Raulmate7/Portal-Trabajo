@@ -565,13 +565,14 @@ class TestPhase3Agents(unittest.TestCase):
         self.assertTrue(location_matches_preference("Madrid", "Backend Dev", "Madrid"))
         self.assertTrue(location_matches_preference("Remoto (España)", "Backend Dev", "Madrid"))
         self.assertFalse(location_matches_preference("Barcelona", "Backend Dev", "Madrid"))
-        html_out = build_consolidated_alert_email(
-            "dev@example.com",
-            [
-                ("j1", "Python Engineer", "Acme", "Madrid", "50k", "Backend", "Ingeniero Python"),
-                ("j2", "React Developer", "Beta", "Remoto", "45k", "Frontend", "Desarrollador React"),
-            ],
-        )
+        with patch.dict(os.environ, {"UNSUBSCRIBE_SECRET": "test-ci-unsubscribe-secret-value"}):
+            html_out = build_consolidated_alert_email(
+                "dev@example.com",
+                [
+                    ("j1", "Python Engineer", "Acme", "Madrid", "50k", "Backend", "Ingeniero Python"),
+                    ("j2", "React Developer", "Beta", "Remoto", "45k", "Frontend", "Desarrollador React"),
+                ],
+            )
         self.assertIn("2 Ofertas Destacadas", html_out)
         self.assertIn("Ingeniero Python", html_out)
         self.assertIn("Desarrollador React", html_out)
