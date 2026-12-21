@@ -42,6 +42,11 @@ export function getJobSlug(job: {
 }
 
 export function getNumericId(idParam: string): string {
+  // 0. Si ya es un UUID completo sin slug delante (evita que -(\d+)$ trunque el último segmento si es solo dígitos)
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idParam)) {
+    return idParam;
+  }
+
   // 1. Intentar emparejar UUID al final del slug (ej: nombre-empresa-6c11124d-1428-4ef3-9dbd-f6cd879097b0)
   const uuidMatch = idParam.match(/-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
   if (uuidMatch) return uuidMatch[1];

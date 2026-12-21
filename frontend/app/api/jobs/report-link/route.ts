@@ -30,8 +30,8 @@ export async function POST(request: NextRequest) {
     if (!VALID_JOB_ID_REGEX.test(extractedId)) {
       return NextResponse.json({ ok: false, error: 'ID de oferta inválido' }, { status: 400 });
     }
-    const jobIdParam: string | number = /^\d+$/.test(extractedId) ? Number(extractedId) : extractedId.toLowerCase();
-    if (typeof jobIdParam === 'number' && (!Number.isSafeInteger(jobIdParam) || jobIdParam <= 0)) {
+    const jobIdParam = extractedId.toLowerCase();
+    if (/^\d+$/.test(jobIdParam) && (!Number.isSafeInteger(Number(jobIdParam)) || Number(jobIdParam) <= 0)) {
       return NextResponse.json({ ok: false, error: 'ID de oferta inválido' }, { status: 400 });
     }
 
