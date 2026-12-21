@@ -106,6 +106,95 @@ const CANONICAL_PROD_BASE = (
   'https://portalempleoit.com'
 ).replace(/\/+$/, '');
 
+function getPublicBaseUrl(request: NextRequest): string {
+  if (process.env.NODE_ENV === 'production') {
+    return CANONICAL_PROD_BASE;
+  }
+  const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  if (
+    forwardedHost &&
+    !/^localhost(?::\d+)?$/i.test(forwardedHost) &&
+    !/^127\.0\.0\.1(?::\d+)?$/.test(forwardedHost)
+  ) {
+    const proto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || 'https';
+    return `${proto}://${forwardedHost}`;
+  }
+  return request.nextUrl.origin;
+}
+
+const CUANTO_GANA_ROLE_ALIASES: Record<string, string> = {
+  'desarrollador-frontend': 'frontend',
+  'programador-frontend': 'frontend',
+  'frontend-developer': 'frontend',
+  'desarrollador-backend': 'backend',
+  'programador-backend': 'backend',
+  'backend-developer': 'backend',
+  'desarrollador-fullstack': 'fullstack',
+  'desarrollador-full-stack': 'fullstack',
+  'programador-fullstack': 'fullstack',
+  'full-stack': 'fullstack',
+  'programador-python': 'python',
+  'desarrollador-python': 'python',
+  'ingeniero-python': 'python',
+  'desarrollador-react': 'react',
+  'programador-react': 'react',
+  'desarrollador-node': 'node',
+  'programador-node': 'node',
+  'nodejs': 'node',
+  'programador-java': 'java',
+  'desarrollador-java': 'java',
+  'desarrollador-typescript': 'typescript',
+  'programador-typescript': 'typescript',
+  'programador-javascript': 'javascript',
+  'desarrollador-javascript': 'javascript',
+  'ingeniero-aws': 'aws',
+  'arquitecto-aws': 'aws',
+  'ingeniero-devops': 'devops',
+  'sre': 'devops',
+  'ingeniero-kubernetes': 'kubernetes',
+  'k8s': 'kubernetes',
+  'ingeniero-docker': 'docker',
+  'ingeniero-terraform': 'terraform',
+  'programador-go': 'go',
+  'golang': 'go',
+  'programador-rust': 'rust',
+  'programador-php': 'php',
+  'desarrollador-php': 'php',
+  'desarrollador-net': 'csharp',
+  'desarrollador-dotnet': 'csharp',
+  'desarrollador-csharp': 'csharp',
+  'dotnet': 'csharp',
+  'c-sharp': 'csharp',
+  'desarrollador-flutter': 'flutter',
+  'programador-flutter': 'flutter',
+  'especialista-sql': 'sql',
+  'ingeniero-sql': 'sql',
+  'dba': 'sql',
+  'ciberseguridad': 'cybersecurity',
+  'especialista-ciberseguridad': 'cybersecurity',
+  'ingeniero-ciberseguridad': 'cybersecurity',
+  'data-engineer': 'data',
+  'data-scientist': 'data',
+  'ingeniero-datos': 'data',
+  'ingeniero-de-datos': 'data',
+  'cientifico-datos': 'data',
+  'machine-learning': 'data',
+  'inteligencia-artificial': 'data',
+  'ia': 'data',
+  'ai': 'data',
+  'desarrollador-mobile': 'mobile',
+  'desarrollador-android': 'mobile',
+  'desarrollador-ios': 'mobile',
+  'android': 'mobile',
+  'ios': 'mobile',
+  'desarrollador-angular': 'angular',
+  'programador-angular': 'angular',
+  'desarrollador-vue': 'vue',
+  'vuejs': 'vue',
+  'desarrollador-salesforce': 'salesforce',
+  'consultor-salesforce': 'salesforce',
+};
+
 // SEC-2026-070: Límite de frecuencia en Edge Middleware para rutas costosas /opengraph-image (Satori/Resvg)
 const ogRateBuckets = new Map<string, { count: number; resetAt: number }>();
 const OG_RATE_WINDOW_MS = 60_000;
@@ -374,7 +463,7 @@ export async function middleware(request: NextRequest) {
     /^\/(trabajos|salarios|empresas|glosario|certificaciones)(\/|$)/i.test(pathname) &&
     pathname !== pathname.toLowerCase()
   ) {
-    const base = process.env.NODE_ENV === 'production' ? CANONICAL_PROD_BASE : request.nextUrl.origin;
+    const base = getPublicBaseUrl(request);
     return NextResponse.redirect(new URL(`${pathname.toLowerCase()}${search}`, base), 301);
   }
 
@@ -383,7 +472,7 @@ export async function middleware(request: NextRequest) {
     const cleanParams = new URLSearchParams(request.nextUrl.searchParams);
     cleanParams.delete('lang');
     const qs = cleanParams.toString();
-    const base = process.env.NODE_ENV === 'production' ? CANONICAL_PROD_BASE : request.nextUrl.origin;
+    const base = getPublicBaseUrl(request);
 
     if (pathname === '/') {
       return NextResponse.redirect(new URL(`/en${qs ? `?${qs}` : ''}`, base), 301);
@@ -396,15 +485,30 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // SEO-058: Consolidar /cuanto-gana/:rol -> /cuanto-gana-un-:rol-en-espana con 301
+  // SEO-058: Consolidar /cuanto-gana/:rol -> /cuanto-gana-un-:rol-en-espana con 301 (normalizando alias de rol)
   // (Se ejecuta en middleware sobre la URL original para no entrar en bucle con el rewrite de next.config.ts)
   const cuantoGanaMatch = pathname.match(/^\/cuanto-gana\/([a-z0-9-]+)\/?$/i);
   if (cuantoGanaMatch) {
-    const base = process.env.NODE_ENV === 'production' ? CANONICAL_PROD_BASE : request.nextUrl.origin;
+    const rawRol = cuantoGanaMatch[1].toLowerCase();
+    const canonicalRol = CUANTO_GANA_ROLE_ALIASES[rawRol] || rawRol;
+    const base = getPublicBaseUrl(request);
     return NextResponse.redirect(
-      new URL(`/cuanto-gana-un-${cuantoGanaMatch[1].toLowerCase()}-en-espana${search}`, base),
+      new URL(`/cuanto-gana-un-${canonicalRol}-en-espana${search}`, base),
       301
     );
+  }
+
+  const cuantoGanaCanonicalAliasMatch = pathname.match(/^\/cuanto-gana-un-([a-z0-9-]+)-en-espana\/?$/i);
+  if (cuantoGanaCanonicalAliasMatch) {
+    const rawRol = cuantoGanaCanonicalAliasMatch[1].toLowerCase();
+    const canonicalRol = CUANTO_GANA_ROLE_ALIASES[rawRol];
+    if (canonicalRol && canonicalRol !== rawRol) {
+      const base = getPublicBaseUrl(request);
+      return NextResponse.redirect(
+        new URL(`/cuanto-gana-un-${canonicalRol}-en-espana${search}`, base),
+        301
+      );
+    }
   }
 
   // 3. Control centralizado y criptográfico de acceso para rutas administrativas (SEC-018 / ADM-013)
@@ -422,9 +526,10 @@ export async function middleware(request: NextRequest) {
     const sessionCookie = readCookieWithLegacyFallback((n) => request.cookies.get(n)?.value, 'admin_session');
 
     if (pathname !== '/admin') {
+      const publicBase = getPublicBaseUrl(request);
       const sigOk = await verifyAdminSessionEdge(sessionCookie);
       if (!sigOk) {
-        return applyAdminHeaders(NextResponse.redirect(new URL('/admin', request.url)));
+        return applyAdminHeaders(NextResponse.redirect(new URL('/admin', publicBase)));
       }
 
       // Verificar revocación inmediata (jti / global_revoke_before / session_version) vía endpoint Node interno
@@ -442,13 +547,13 @@ export async function middleware(request: NextRequest) {
           signal: AbortSignal.timeout(1200),
         });
         if (checkRes.status === 401 || checkRes.status === 403) {
-          return applyAdminHeaders(NextResponse.redirect(new URL('/admin', request.url)));
+          return applyAdminHeaders(NextResponse.redirect(new URL('/admin', publicBase)));
         }
       } catch {
         // M09-020: En producción fallar cerrado ante timeout/error de verificación de revocación
         if (process.env.NODE_ENV === 'production') {
           return applyAdminHeaders(
-            NextResponse.redirect(new URL('/admin?reason=session_check_timeout', request.url))
+            NextResponse.redirect(new URL('/admin?reason=session_check_timeout', publicBase))
           );
         }
       }

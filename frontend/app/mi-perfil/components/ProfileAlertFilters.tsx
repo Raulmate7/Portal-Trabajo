@@ -21,6 +21,7 @@ interface ProfileAlertFiltersProps {
   previewCount: number | null;
   saveLoading: boolean;
   hasUnsavedChanges?: boolean;
+  disabledNote?: string;
   onSavePreferences: () => void;
 }
 
@@ -41,6 +42,7 @@ export default function ProfileAlertFilters({
   previewCount,
   saveLoading,
   hasUnsavedChanges = false,
+  disabledNote,
   onSavePreferences,
 }: ProfileAlertFiltersProps) {
   const addCustomKeyword = () => {
@@ -63,6 +65,11 @@ export default function ProfileAlertFilters({
             ? 'Choose the technologies and frequency for your email alerts.'
             : 'Configura las tecnologías, operador OR/AND, salario mínimo y frecuencia.'}
         </p>
+        {disabledNote && (
+          <p className="mt-2.5 p-3 rounded-lg bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-[13px] text-[var(--status-amber)] m-0">
+            {disabledNote}
+          </p>
+        )}
       </div>
 
       <div className="space-y-4">

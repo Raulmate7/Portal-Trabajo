@@ -50,7 +50,7 @@ export async function GET() {
     return `| ${info.label} | ${info.roleTitle} | ${m ? m.activeCount : 0} | ${fmtEur(m?.p25 ?? null)} | ${fmtEur(m?.median ?? null)} | ${fmtEur(m?.p75 ?? null)} | ${m ? `${m.remotePct}%` : 'N/D'} | ${BASE_URL}/salarios/${slug} |`;
   });
 
-  const body = `# Portal Empleo IT España — Resumen Estructurado Completo (26 Roles)
+  const body = `# Portal Trabajo IT España — Resumen Estructurado Completo (26 Roles)
 
 > Versión extendida para motores de respuesta e investigación técnica (GEO). Datos calculados en EUR brutos anuales sobre ofertas IT activas y moderadas en España.
 

@@ -31,8 +31,9 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const stats = await calculateSalaryStats(tech, location, experience);
   const salaryText = stats && stats.average ? `${stats.average.toLocaleString('es-ES')}€` : 'Estimado';
 
-  const title = `Sueldo de ${techNice} ${expNice} en ${locNice} [${salaryText}]`;
-  const description = `Consulta los detalles salariales para perfiles de ${techNice} ${expNice} en ${locNice}. Sueldos medios brutos anuales actualizados en 2026.`;
+  const rolePhrase = [techNice, expNice].filter(Boolean).join(' ');
+  const title = `Sueldo de ${rolePhrase} en ${locNice} [${salaryText}]`;
+  const description = `Consulta los detalles salariales para perfiles de ${rolePhrase} en ${locNice}. Sueldos medios brutos anuales actualizados en 2026.`;
   const ogQs = new URLSearchParams();
   if (tech) ogQs.set('tech', tech);
   if (location) ogQs.set('location', location);

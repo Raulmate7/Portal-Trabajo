@@ -108,7 +108,7 @@ export async function GET() {
           .join('\n')
       : `- [Tendencias del Mercado IT](${BASE_URL}/tendencias)\n- [Blog de Ingeniería](${BASE_URL}/blog)`;
 
-  const content = `# Portal Empleo IT España
+  const content = `# Portal Trabajo IT España
 
 > Portal líder de empleo tecnológico en España y la UE. Actualmente indexa **${totalJobs.toLocaleString('es-ES')} vacantes activas** (${remotePct}% en remoto), estadísticas salariales reales en EUR brutos anuales y guías técnicas verificadas.
 

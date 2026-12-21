@@ -35,6 +35,7 @@ async function getBestJobsOfTheWeek(): Promise<{ jobs: any[]; windowDays: 7 | 14
         WHERE ${ACTIVE_MODERATED_JOB_SQL}
           AND ${RELEVANT_IT_SCOPE_SQL}
           AND created_at >= NOW() - INTERVAL ${days} DAY
+          AND COALESCE(salary_max_eur, salary_min_eur, 0) <= 180000
           AND (
             is_featured = TRUE
             OR COALESCE(salary_min_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_min * 0.92 WHEN 'GBP' THEN salary_min * 1.17 ELSE salary_min END) >= 45000

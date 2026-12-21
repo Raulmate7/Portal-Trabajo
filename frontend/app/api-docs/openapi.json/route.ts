@@ -7,12 +7,12 @@ export async function GET() {
   const spec = {
     openapi: '3.1.0',
     info: {
-      title: 'Portal Empleo IT — Public Data API',
+      title: 'Portal Trabajo IT — Public Data API',
       version: '1.1.0',
       description:
         'Endpoints públicos de solo lectura con estadísticas salariales, distribución por CCAA y widgets embebibles del mercado IT en España.',
       contact: {
-        name: 'Portal Empleo IT',
+        name: 'Portal Trabajo IT',
         url: `${BASE_URL}/api-docs`,
       },
     },

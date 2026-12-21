@@ -128,8 +128,20 @@ export default function ProfileEmailPreferences({
           <span className="block font-mono text-[13px] font-medium uppercase text-[var(--text-muted)] mb-1.5">
             {isEnglish ? 'Account type' : 'Perfil'}
           </span>
-          <div className="min-h-[44px] flex items-center px-3.5 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-sm font-mono text-[var(--text-secondary)] capitalize">
-            {userRole}
+          <div className="min-h-[44px] flex items-center px-3.5 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-sm font-mono text-[var(--text-secondary)]">
+            {userRole === 'candidate'
+              ? isEnglish
+                ? 'Candidate'
+                : 'Candidato/a'
+              : userRole === 'company'
+                ? isEnglish
+                  ? 'Company'
+                  : 'Empresa'
+                : userRole === 'recruiter'
+                  ? isEnglish
+                    ? 'Recruiter'
+                    : 'Reclutador/a'
+                  : userRole}
           </div>
         </div>
       </div>

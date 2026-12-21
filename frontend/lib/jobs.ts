@@ -1,7 +1,8 @@
 import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
 import pool from './db';
-import { buildJobFiltersWhere, type FilterOptions } from './jobFiltersSql';
+import { ACTIVE_MODERATED_JOB_SQL, buildJobFiltersWhere, RELEVANT_IT_SCOPE_SQL, type FilterOptions } from './jobFiltersSql';
+import { normalizeJobEntities } from './htmlEntities';
 import { TECH_DETAILS } from './salarios';
 import { extractAnnualSalaryEur } from './salary';
 import { extractJobTechs, parseSkillsJsonList } from './techExtract';
@@ -95,7 +96,7 @@ const getJobsCached = cache(async (serializedFilters: string, safePage: number, 
   });
 
   // BUG-006: nunca devolver ofertas ficticias; 0 resultados reales = lista vacia
-  return rows || [];
+  return (rows || []).map((r: JobSummary) => normalizeJobEntities(r));
 });
 
 export async function getJobs(filters: FilterOptions, page: number = 1, limit: number = 20): Promise<JobSummary[]> {
@@ -130,7 +131,7 @@ const getFeaturedJobsCached = cache(async (serializedFilters: string, safeLimit:
     tailParams: [safeLimit],
   }));
 
-  return rows || [];
+  return (rows || []).map((r: JobSummary) => normalizeJobEntities(r));
 });
 
 export async function getFeaturedJobs(filters: FilterOptions, limit: number = 3): Promise<JobSummary[]> {
@@ -143,7 +144,7 @@ const getCachedTotalActiveJobsCount = unstable_cache(
     const client = await pool.connect();
     try {
       const result = await client.query(
-        "SELECT COUNT(*) AS count FROM jobs WHERE is_active = TRUE AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')"
+        `SELECT COUNT(*) AS count FROM jobs WHERE ${ACTIVE_MODERATED_JOB_SQL} AND ${RELEVANT_IT_SCOPE_SQL}`
       );
       const count = parseInt(String(result.rows[0]?.count ?? '0'), 10);
       return Number.isNaN(count) ? 0 : count;
@@ -186,10 +187,8 @@ const getCachedJobOfTheDay = unstable_cache(
     try {
       const res = await client.query(`
         SELECT * FROM jobs
-        WHERE is_active = TRUE
-          AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')
-          AND LOWER(COALESCE(category, '')) != 'otros'
-          AND LOWER(COALESCE(location, '')) NOT LIKE '%united states%'
+        WHERE ${ACTIVE_MODERATED_JOB_SQL}
+          AND ${RELEVANT_IT_SCOPE_SQL}
           AND COALESCE(salary_min_eur, CASE WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'USD' THEN ROUND(salary_min * 0.92) WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'GBP' THEN ROUND(salary_min * 1.17) ELSE salary_min END, 0) >= 35000
           AND created_at >= DATE_SUB(NOW(), INTERVAL 72 HOUR)
         ORDER BY is_featured DESC, (COALESCE(salary_min_eur, salary_min, 0) >= 40000) DESC, created_at DESC
@@ -199,18 +198,18 @@ const getCachedJobOfTheDay = unstable_cache(
         const now = new Date();
         const startOfYear = new Date(Date.UTC(now.getUTCFullYear(), 0, 0));
         const dayOfYear = Math.floor((now.getTime() - startOfYear.getTime()) / (1000 * 60 * 60 * 24));
-        return res.rows[dayOfYear % res.rows.length];
+        return normalizeJobEntities(res.rows[dayOfYear % res.rows.length]);
       }
 
-      // Fallback a cualquier oferta activa moderada
+      // Fallback a cualquier oferta activa moderada en ámbito España/UE
       const fallbackRes = await client.query(`
         SELECT * FROM jobs
-        WHERE is_active = TRUE
-          AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')
+        WHERE ${ACTIVE_MODERATED_JOB_SQL}
+          AND ${RELEVANT_IT_SCOPE_SQL}
         ORDER BY created_at DESC
         LIMIT 1
       `);
-      if (fallbackRes.rows.length > 0) return fallbackRes.rows[0];
+      if (fallbackRes.rows.length > 0) return normalizeJobEntities(fallbackRes.rows[0]);
       return null;
     } catch (error) {
       console.error("Error fetching job of the day:", error);
@@ -293,7 +292,8 @@ export async function getJobsByIds(ids: string[]): Promise<any[]> {
     );
     const byId = new Map<string, any>();
     for (const row of res.rows || []) {
-      byId.set(String(row.id), row);
+      const normalized = normalizeJobEntities(row);
+      byId.set(String(normalized.id), normalized);
     }
     return cleanIds.map((id) => byId.get(id)).filter(Boolean);
   } catch (error) {
@@ -331,8 +331,8 @@ const getCachedRawStackBenchmarks = unstable_cache(
       const res = await client.query(`
         SELECT title, title_es, skills_json, category, salary_min, salary_max, salary_currency, salary
         FROM jobs
-        WHERE is_active = TRUE
-          AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')
+        WHERE ${ACTIVE_MODERATED_JOB_SQL}
+          AND ${RELEVANT_IT_SCOPE_SQL}
           AND created_at >= NOW() - INTERVAL 90 DAY
           AND (salary_min IS NOT NULL OR salary_max IS NOT NULL OR salary IS NOT NULL)
         ORDER BY created_at DESC
@@ -341,7 +341,7 @@ const getCachedRawStackBenchmarks = unstable_cache(
 
       const buckets = new Map<string, number[]>();
       for (const row of res.rows || []) {
-        const eur = extractAnnualSalaryEur(row, { minEur: 12000, maxEur: 250000 });
+        const eur = extractAnnualSalaryEur(row, { minEur: 15000, maxEur: 180000 });
         if (!eur) continue;
 
         const slugsForRow = new Set<string>();

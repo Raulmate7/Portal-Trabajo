@@ -93,7 +93,7 @@ export default async function Image() {
             {`PULSO DEL MERCADO IT · ${mesCap.toUpperCase()} ${year}`}
           </div>
           <div style={{ display: 'flex', color: '#cbd5e1', fontSize: '22px', fontWeight: 600 }}>
-            Portal Empleo IT España
+            Portal Trabajo IT España
           </div>
         </div>
 

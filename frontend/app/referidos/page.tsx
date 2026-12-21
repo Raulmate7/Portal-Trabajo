@@ -17,7 +17,6 @@ export default function ReferidosPage() {
   const [neutralNotice, setNeutralNotice] = useState('');
   const [stats, setStats] = useState<{ count: number; success: boolean; authenticated?: boolean } | null>(null);
   const [referralLink, setReferralLink] = useState('');
-  const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<'candidato' | 'reclutador'>('candidato');
 
   // CAND-031 + M02-041: Cargar estadísticas según tipo candidato vs reclutador/empresa
@@ -56,7 +55,6 @@ export default function ReferidosPage() {
     setLoading(true);
     setStats(null);
     setNeutralNotice('');
-    setCopied(false);
 
     try {
       if (isAuthenticatedSession) {
@@ -83,13 +81,6 @@ export default function ReferidosPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleCopy = () => {
-    if (!referralLink) return;
-    navigator.clipboard.writeText(referralLink);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
   };
 
   return (
@@ -235,15 +226,8 @@ export default function ReferidosPage() {
                           readOnly
                           value={referralLink}
                           onClick={(e) => (e.target as HTMLInputElement).select()}
-                          className="flex-1 min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] select-all outline-none"
+                          className="w-full min-w-0 min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-mono text-[13px] select-all outline-none truncate"
                         />
-                        <button
-                          onClick={handleCopy}
-                          type="button"
-                          className="btn-secondary min-h-[44px] px-4 text-[13px] shrink-0 cursor-pointer"
-                        >
-                          {copied ? "Copiado ✓" : "Copiar"}
-                        </button>
                       </div>
                       <ReferralShareActions
                         url={referralLink}

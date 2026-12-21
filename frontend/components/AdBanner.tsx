@@ -525,7 +525,14 @@ export default function AdBanner({
   ) {
     adIndex = 2; // data
   } else {
-    adIndex = hourAdIndex;
+    const variantOffset: Record<string, number> = {
+      leaderboard: 0,
+      inline: 1,
+      infeed: 2,
+      multiplex: 4,
+      sidebar: 6,
+    };
+    adIndex = (hourAdIndex + (variantOffset[variant] ?? 0)) % ADS.length;
   }
 
   let ad = ADS[adIndex];

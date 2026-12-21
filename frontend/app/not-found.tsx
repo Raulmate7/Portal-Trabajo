@@ -14,6 +14,7 @@ export default function NotFound() {
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] py-16 px-4">
+      <title>Página no encontrada (404) | Portal Trabajo IT</title>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdString(webPageSchema) }}

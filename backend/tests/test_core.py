@@ -43,7 +43,7 @@ class TestCoreBackendLogic(unittest.TestCase):
         repo_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
         with open(os.path.join(repo_root, "frontend", "app", "llms.txt", "route.ts"), "r", encoding="utf-8") as f:
             llms_txt = f.read()
-        self.assertIn("Portal Empleo IT España", llms_txt)
+        self.assertIn("Portal Trabajo IT España", llms_txt)
         self.assertIn("${BASE_URL}/sitemap.xml", llms_txt)
         self.assertNotIn("portalempleo-it.vercel.app", llms_txt)
 

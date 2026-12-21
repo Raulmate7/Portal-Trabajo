@@ -7,8 +7,27 @@ export const ACTIVE_MODERATED_JOB_SQL =
 export const EXCLUDED_ANONYMOUS_COMPANIES_SQL =
   "company IS NOT NULL AND LOWER(TRIM(company)) NOT IN ('desconocida', 'confidencial', 'confidential', 'startup', 'n/a', 'unknown', 'empresa', '')";
 
-export const RELEVANT_IT_SCOPE_SQL =
-  "LOWER(COALESCE(category, '')) != 'otros' AND LOWER(COALESCE(location, '')) NOT LIKE '%united states%' AND LOWER(COALESCE(location, '')) NOT LIKE '%, us%'";
+export const RELEVANT_IT_SCOPE_SQL = [
+  "LOWER(COALESCE(category, '')) != 'otros'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%united states%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%, us%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%india%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%poland%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%polonia%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%canada%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%canadá%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%costa rica%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%mexico%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%méxico%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%colombia%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%argentina%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%brazil%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%brasil%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%philippines%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%filipinas%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%pakistan%'",
+  "LOWER(COALESCE(location, '')) NOT LIKE '%nigeria%'",
+].join(' AND ');
 
 export interface FilterOptions {
   query?: string;
@@ -235,7 +254,7 @@ export function buildJobFiltersWhere(
 
   // CAT-004: Priorizar ámbito IT España/Europa/remoto real cuando no hay búsqueda manual específica
   if (!filters.query && !filters.location) {
-    whereSql += ` AND LOWER(COALESCE(category, '')) != 'otros' AND LOWER(COALESCE(location, '')) NOT LIKE '%united states%' AND LOWER(COALESCE(location, '')) NOT LIKE '%, us%'`;
+    whereSql += ` AND ${RELEVANT_IT_SCOPE_SQL}`;
   }
 
   return { whereSql, params, nextIndex: paramIndex };

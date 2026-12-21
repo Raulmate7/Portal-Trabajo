@@ -3,6 +3,12 @@
 import { useState, useEffect } from 'react';
 import { reactToJob } from '@/app/actions';
 import { getSharedAuthState } from '@/lib/clientAuthState';
+import {
+  getSharedUserReaction,
+  REACTION_UPDATED_EVENT,
+  setSharedReaction,
+  type ReactionUpdateDetail,
+} from '@/lib/clientReactions';
 
 interface Props {
   jobId: string;
@@ -19,50 +25,65 @@ export default function ReactionButton({ jobId, initialLikes, initialDislikes }:
 
   useEffect(() => {
     let active = true;
+    const key = String(jobId);
+
     const readSaved = () => {
       try {
-        const saved = localStorage.getItem(`react:${jobId}`);
+        const saved = localStorage.getItem(`react:${key}`);
         setUserReaction(saved === 'like' || saved === 'dislike' ? saved : null);
       } catch {
         setUserReaction(null);
       }
     };
-    const reconcileCloudReaction = async () => {
+
+    const reconcileCloudReaction = async (forceRefresh = false) => {
       try {
         const authState = await getSharedAuthState();
         if (!active || !authState.authenticated) return;
-        const res = await fetch(`/api/auth/reactions?jobIds=${encodeURIComponent(jobId)}`, {
-          cache: 'no-store',
-        });
-        if (!active || !res.ok) return;
-        const data = await res.json().catch(() => null);
-        const cloudVal = data?.reactions?.[String(jobId)];
-        if (cloudVal === 'like' || cloudVal === 'dislike') {
-          setUserReaction(cloudVal);
-          try {
-            localStorage.setItem(`react:${jobId}`, cloudVal);
-          } catch {}
-        }
+        const result = await getSharedUserReaction(key, forceRefresh);
+        if (!active || !result.ok) return;
+        setUserReaction(result.vote);
+        try {
+          if (result.vote) {
+            localStorage.setItem(`react:${key}`, result.vote);
+          } else {
+            localStorage.removeItem(`react:${key}`);
+          }
+        } catch {}
       } catch {}
     };
+
+    const onReactionUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<ReactionUpdateDetail>).detail;
+      if (!detail || String(detail.jobId) !== key) return;
+      setUserReaction(detail.userReaction);
+      if (typeof detail.likes === 'number') setLikes(detail.likes);
+      if (typeof detail.dislikes === 'number') setDislikes(detail.dislikes);
+    };
+
     readSaved();
-    reconcileCloudReaction();
+    reconcileCloudReaction(false);
+
     const onAuthChanged = () => {
       readSaved();
-      reconcileCloudReaction();
+      reconcileCloudReaction(true);
     };
+
     window.addEventListener('storage', readSaved);
     window.addEventListener('auth_state_changed', onAuthChanged);
+    window.addEventListener(REACTION_UPDATED_EVENT, onReactionUpdated);
     return () => {
       active = false;
       window.removeEventListener('storage', readSaved);
       window.removeEventListener('auth_state_changed', onAuthChanged);
+      window.removeEventListener(REACTION_UPDATED_EVENT, onReactionUpdated);
     };
   }, [jobId]);
 
   const handleReact = async (type: 'like' | 'dislike') => {
     if (loading) return;
 
+    const key = String(jobId);
     setLoading(true);
     setErrorMsg('');
     const prevReaction = userReaction;
@@ -71,35 +92,60 @@ export default function ReactionButton({ jobId, initialLikes, initialDislikes }:
 
     // Actualización optimista con soporte para alternar o retirar voto (CAND-019)
     const nextReaction: 'like' | 'dislike' | null = prevReaction === type ? null : type;
+    const nextLikes = Math.max(0, prevLikes + (nextReaction === 'like' ? 1 : 0) - (prevReaction === 'like' ? 1 : 0));
+    const nextDislikes = Math.max(0, prevDislikes + (nextReaction === 'dislike' ? 1 : 0) - (prevReaction === 'dislike' ? 1 : 0));
+
     setUserReaction(nextReaction);
-    setLikes((l) => l + (nextReaction === 'like' ? 1 : 0) - (prevReaction === 'like' ? 1 : 0));
-    setDislikes((d) => d + (nextReaction === 'dislike' ? 1 : 0) - (prevReaction === 'dislike' ? 1 : 0));
+    setLikes(nextLikes);
+    setDislikes(nextDislikes);
 
     try {
       const res = await reactToJob(jobId, type);
       if (res.success) {
         const serverReaction = res.userReaction !== undefined ? res.userReaction : nextReaction;
+        const serverLikes = typeof res.likes === 'number' ? res.likes : nextLikes;
+        const serverDislikes = typeof res.dislikes === 'number' ? res.dislikes : nextDislikes;
         setUserReaction(serverReaction);
-        if (typeof res.likes === 'number') setLikes(res.likes);
-        if (typeof res.dislikes === 'number') setDislikes(res.dislikes);
+        setLikes(serverLikes);
+        setDislikes(serverDislikes);
         try {
           if (serverReaction) {
-            localStorage.setItem(`react:${jobId}`, serverReaction);
+            localStorage.setItem(`react:${key}`, serverReaction);
           } else {
-            localStorage.removeItem(`react:${jobId}`);
+            localStorage.removeItem(`react:${key}`);
           }
         } catch {}
+        setSharedReaction({
+          jobId: key,
+          userReaction: serverReaction,
+          likes: serverLikes,
+          dislikes: serverDislikes,
+        });
       } else {
         setUserReaction(prevReaction);
         setLikes(prevLikes);
         setDislikes(prevDislikes);
-        setErrorMsg(res.error || 'No se pudo guardar tu valoración.');
+        try {
+          if (prevReaction) {
+            localStorage.setItem(`react:${key}`, prevReaction);
+          } else {
+            localStorage.removeItem(`react:${key}`);
+          }
+        } catch {}
+        setErrorMsg(res.error || 'No se pudo guardar tu valoración. Inténtalo de nuevo.');
       }
     } catch {
       setUserReaction(prevReaction);
       setLikes(prevLikes);
       setDislikes(prevDislikes);
-      setErrorMsg('Error de conexión al valorar.');
+      try {
+        if (prevReaction) {
+          localStorage.setItem(`react:${key}`, prevReaction);
+        } else {
+          localStorage.removeItem(`react:${key}`);
+        }
+      } catch {}
+      setErrorMsg('Error de conexión al valorar. Inténtalo de nuevo.');
     } finally {
       setLoading(false);
     }

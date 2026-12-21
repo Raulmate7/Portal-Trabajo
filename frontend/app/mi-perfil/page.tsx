@@ -9,10 +9,10 @@ import {
   getReferralStats,
   getReferralLink,
 } from '@/app/actions';
-import AdBanner from '@/components/AdBanner';
-import StickyDesktopAd from '@/components/StickyDesktopAd';
 import { isSafeStripeRedirectUrl } from '@/lib/urlSafety';
 import { getSharedAuthState, resetSharedAuthState } from '@/lib/clientAuthState';
+import { getSharedSavedJobs, invalidateSharedSavedJobs } from '@/lib/clientSavedJobs';
+import { fetchJson } from '@/lib/fetchJson';
 import { syncOneSignalNonPiiTags } from '@/lib/oneSignalTags';
 import {
   ApplicationStatus,
@@ -20,6 +20,7 @@ import {
   readLocalSavedJobs,
   removeLocalSavedJob,
   syncLocalCandidateActionsToCloud,
+  writeLocalSavedJobs,
 } from '@/lib/savedJobsStorage';
 import ProfileAuthGate from './components/ProfileAuthGate';
 import type { BillingSubscriptionStatus } from './components/ProfileSidebar';
@@ -92,6 +93,7 @@ function MiPerfilContent() {
   const [profileSaveLoading, setProfileSaveLoading] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState('');
   const [saveError, setSaveError] = useState('');
+  const [savedJobsError, setSavedJobsError] = useState('');
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -170,7 +172,7 @@ function MiPerfilContent() {
   }, [verifiedParam]);
 
   useEffect(() => {
-    if (!authenticated || (!emailNotificationsEnabled && authMode !== 'magic')) return;
+    if (!authenticated || (authMode !== 'session' && authMode !== 'magic')) return;
     if (selectedTechs.length === 0 && !remoteOnly && !minSalaryPref) {
       setPreviewCount(null);
       return;
@@ -194,7 +196,7 @@ function MiPerfilContent() {
       active = false;
       clearTimeout(timer);
     };
-  }, [authenticated, emailNotificationsEnabled, authMode, selectedTechs, remoteOnly, operator, minSalaryPref]);
+  }, [authenticated, authMode, selectedTechs, remoteOnly, operator, minSalaryPref]);
 
   useEffect(() => {
     let localSaved: SavedJob[] = [];
@@ -244,10 +246,19 @@ function MiPerfilContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function loadSessionProfile(localSaved: SavedJob[]) {
+  async function loadSessionProfile(localSaved: SavedJob[], forceRefresh = false) {
     setLoadingData(true);
+    setSavedJobsError('');
+    setErrorMsg('');
     try {
-      const authState = await getSharedAuthState();
+      const authState = await getSharedAuthState(forceRefresh);
+      if (authState.transientError && !authState.authenticated) {
+        setErrorMsg(
+          authState.error ||
+            'No pudimos comprobar tu sesión en el servidor. Inténtalo de nuevo en unos segundos.'
+        );
+        return;
+      }
       if (authState.authenticated && authState.user) {
         setShowAdminShortcut(Boolean(authState.showAdminShortcut));
         setAuthMode('session');
@@ -287,14 +298,13 @@ function MiPerfilContent() {
           })
           .catch(() => {});
 
-        fetch('/api/auth/sessions', { cache: 'no-store' })
-          .then((sr) => (sr.ok ? sr.json() : null))
-          .then((sd) => {
-            if (sd?.success && Array.isArray(sd.sessions)) {
-              setActiveSessions(sd.sessions);
-            }
-          })
-          .catch(() => {});
+        fetchJson<{ success?: boolean; sessions?: ActiveSessionInfo[] }>('/api/auth/sessions', {
+          cache: 'no-store',
+        }).then((sr) => {
+          if (sr.ok && sr.data?.success && Array.isArray(sr.data.sessions)) {
+            setActiveSessions(sr.data.sessions);
+          }
+        });
 
         const prefs = authState.preferences;
         const sub: SubscriberData = {
@@ -316,10 +326,13 @@ function MiPerfilContent() {
 
         try {
           await syncLocalCandidateActionsToCloud(authState.savedJobIds);
-          const cloudRes = await fetch('/api/auth/saved-jobs', { cache: 'no-store' });
-          const cloudData = await cloudRes.json();
-          if (cloudData?.success && Array.isArray(cloudData.savedJobs)) {
-            const cloudJobs: SavedJob[] = cloudData.savedJobs
+          const cloudRes = await getSharedSavedJobs(forceRefresh);
+          if (!cloudRes.ok) {
+            setSavedJobsError(
+              cloudRes.error || 'No pudimos cargar tus ofertas guardadas desde el servidor.'
+            );
+          } else if (cloudRes.data?.success && Array.isArray(cloudRes.data.savedJobs)) {
+            const cloudJobs: SavedJob[] = cloudRes.data.savedJobs
               .filter((r: any) => r.title)
               .map((r: any) => ({
                 id: r.job_id,
@@ -337,8 +350,12 @@ function MiPerfilContent() {
               if (!mergedMap.has(String(j.id))) mergedMap.set(String(j.id), j);
             }
             setSavedJobs(Array.from(mergedMap.values()));
+          } else {
+            setSavedJobsError('Respuesta inesperada al cargar tus ofertas guardadas.');
           }
-        } catch {}
+        } catch {
+          setSavedJobsError('Error de conexión al cargar tus ofertas guardadas.');
+        }
       } else {
         const magicRes = await fetch('/api/auth/magic-session', { cache: 'no-store' }).catch(() => null);
         const magicData = magicRes && magicRes.ok ? await magicRes.json().catch(() => null) : null;
@@ -495,22 +512,19 @@ function MiPerfilContent() {
     setSaveError('');
     setSaveSuccess('');
     try {
-      const res = await fetch('/api/auth/me', {
+      const res = await fetchJson<{ success?: boolean; error?: string }>('/api/auth/me', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fullName: trimmed }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.success) {
+      if (res.ok && res.data?.success) {
         resetSharedAuthState();
         window.dispatchEvent(new Event('auth_state_changed'));
         setSaveSuccess(isEnglish ? 'Profile name updated.' : 'Nombre actualizado correctamente.');
         setTimeout(() => setSaveSuccess(''), 4000);
       } else {
-        setSaveError(data?.error || 'No se pudo actualizar el nombre.');
+        setSaveError(res.error || res.data?.error || 'No se pudo actualizar el nombre.');
       }
-    } catch {
-      setSaveError('Error de conexión al guardar tu nombre.');
     } finally {
       setProfileSaveLoading(false);
     }
@@ -532,7 +546,11 @@ function MiPerfilContent() {
       syncOneSignalNonPiiTags({ techs: selectedTechs, remoteOnly, lang });
 
       if (authMode === 'session') {
-        const res = await fetch('/api/auth/me', {
+        const res = await fetchJson<{
+          success?: boolean;
+          emailNotificationsEnabled?: boolean;
+          error?: string;
+        }>('/api/auth/me', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -545,8 +563,8 @@ function MiPerfilContent() {
             minSalaryPref: Number.isFinite(parsedMinSalary as number) ? parsedMinSalary : null,
           }),
         });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.success) {
+        const data = res.data;
+        if (res.ok && data?.success) {
           setEmailNotificationsEnabled(Boolean(data.emailNotificationsEnabled));
           setEmailConsentUpdatedAt(new Date().toISOString());
           setSavedPrefsSnapshot(currentPrefsSnapshot);
@@ -563,7 +581,7 @@ function MiPerfilContent() {
           );
           setTimeout(() => setSaveSuccess(''), 4000);
         } else {
-          setSaveError(data.error || 'Error al guardar las preferencias.');
+          setSaveError(res.error || data?.error || 'Error al guardar las preferencias.');
         }
       } else {
         const res = await updateSubscriberPreferences(
@@ -720,22 +738,22 @@ function MiPerfilContent() {
   const handleRemoveSavedJob = async (jobId: string | number) => {
     const idStr = String(jobId);
     const previousList = savedJobs;
+    const prevLocalSnapshot = readLocalSavedJobs();
+    setSaveError('');
     setSavedJobs((prev) => prev.filter((j) => String(j.id) !== idStr));
-    removeLocalSavedJob(idStr);
     if (authMode === 'session') {
-      try {
-        const res = await fetch(`/api/auth/saved-jobs?jobId=${encodeURIComponent(idStr)}`, {
-          method: 'DELETE',
-        });
-        if (!res.ok) {
-          setSavedJobs(previousList);
-          setSaveError('No se pudo eliminar la oferta de tu cuenta.');
-        }
-      } catch {
+      const res = await fetchJson(`/api/auth/saved-jobs?jobId=${encodeURIComponent(idStr)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
         setSavedJobs(previousList);
-        setSaveError('Error de red al quitar la oferta.');
+        writeLocalSavedJobs(prevLocalSnapshot);
+        setSaveError(res.error || 'No se pudo eliminar la oferta de tu cuenta.');
+        return;
       }
+      invalidateSharedSavedJobs();
     }
+    removeLocalSavedJob(idStr);
   };
 
   const handleLogout = async () => {
@@ -790,9 +808,9 @@ function MiPerfilContent() {
             <button
               type="button"
               onClick={handleLogout}
-              className="ui-card ui-card-interactive ui-btn-press min-h-[44px] px-4 py-2 rounded-lg text-[13px] font-medium text-[var(--text-primary)] cursor-pointer"
+              className="ui-card ui-card-interactive ui-btn-press min-h-[44px] px-4 py-2 rounded-lg text-[13px] font-medium text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
             >
-              {isEnglish ? 'Sign out' : 'Cerrar sesión'} ({subData?.email})
+              {isEnglish ? 'Sign out' : 'Cerrar sesión'}
             </button>
           )}
         </div>
@@ -837,8 +855,6 @@ function MiPerfilContent() {
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             <div className="lg:col-span-2 space-y-6">
-              <AdBanner variant="inline" />
-
               {authMode === 'magic' && (
                 <div className="ui-card rounded-xl p-6 md:p-7 space-y-4 border border-[var(--border-accent)] bg-[var(--accent-tint)]/30">
                   <div>
@@ -922,7 +938,7 @@ function MiPerfilContent() {
                             if (userUuid) localStorage.setItem(`portal_onboarding_dismissed:${userUuid}`, '1');
                           } catch {}
                         }}
-                        className="text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)] underline min-h-[36px] px-2 cursor-pointer"
+                        className="text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)] underline min-h-[36px] px-2 cursor-pointer whitespace-nowrap shrink-0 self-start"
                       >
                         Descartar guía
                       </button>
@@ -962,7 +978,7 @@ function MiPerfilContent() {
                 />
               )}
 
-              {(emailNotificationsEnabled || authMode === 'magic') && (
+              {(authMode === 'session' || authMode === 'magic') && (
                 <ProfileAlertFilters
                   isEnglish={isEnglish}
                   selectedTechs={selectedTechs}
@@ -980,6 +996,13 @@ function MiPerfilContent() {
                   previewCount={previewCount}
                   saveLoading={saveLoading}
                   hasUnsavedChanges={hasUnsavedPrefChanges}
+                  disabledNote={
+                    authMode === 'session' && (!emailVerified || !emailNotificationsEnabled)
+                      ? isEnglish
+                        ? 'Your filters will be saved now and applied once you verify your email and enable alerts.'
+                        : 'Se aplicarán cuando verifiques tu email y actives las alertas.'
+                      : undefined
+                  }
                   onSavePreferences={() => handleSavePreferences()}
                 />
               )}
@@ -1002,6 +1025,8 @@ function MiPerfilContent() {
                 savedJobs={savedJobs}
                 setSavedJobs={setSavedJobs}
                 onRemoveSavedJob={handleRemoveSavedJob}
+                loadError={savedJobsError}
+                onRetry={() => loadSessionProfile(savedJobs, true)}
               />
 
               {authMode === 'session' && (
@@ -1052,7 +1077,6 @@ function MiPerfilContent() {
           </div>
         )}
       </div>
-      <StickyDesktopAd />
     </main>
   );
 }

@@ -88,7 +88,34 @@ export default function CompareClientHelper({ jobs, queryParam }: CompareClientH
         }
       }
     } catch {}
-    setQuickFillOptions(Array.from(poolMap.values()).slice(0, 8));
+    const candidates = Array.from(poolMap.values()).slice(0, 8);
+    if (candidates.length === 0) {
+      setQuickFillOptions([]);
+      return;
+    }
+    let active = true;
+    // Validar contra /api/jobs?ids=... para no sugerir ofertas borradas/inactivas (p. ej. 404)
+    fetch(`/api/jobs?ids=${encodeURIComponent(candidates.map((c) => c.id).join(','))}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((rows) => {
+        if (!active) return;
+        if (!Array.isArray(rows)) {
+          setQuickFillOptions(candidates);
+          return;
+        }
+        const activeIds = new Set(
+          rows
+            .filter((r: any) => r && r.is_active !== false && r.is_active !== 0)
+            .map((r: any) => String(r.id))
+        );
+        setQuickFillOptions(candidates.filter((c) => activeIds.has(c.id)));
+      })
+      .catch(() => {
+        if (active) setQuickFillOptions(candidates);
+      });
+    return () => {
+      active = false;
+    };
   }, [localJobs]);
 
   useEffect(() => {
@@ -196,7 +223,7 @@ export default function CompareClientHelper({ jobs, queryParam }: CompareClientH
         <span className="font-mono text-[13px] text-[var(--text-muted)] block">0 ofertas seleccionadas</span>
         <h2 className="text-xl font-medium text-[var(--text-primary)]">Tu comparador está vacío</h2>
         <p className="text-[var(--text-secondary)] text-[14px] max-w-md mx-auto leading-relaxed">
-          Para comparar ofertas, haz clic en el botón &quot;⚖️ Comparar&quot; disponible en cada ficha de empleo (puedes elegir hasta 3 ofertas simultáneamente).
+          Para comparar ofertas, pulsa el botón &quot;Comparar&quot; disponible en cada ficha de empleo (puedes elegir hasta 3 ofertas simultáneamente).
         </p>
         {quickFillOptions.length > 0 && (
           <div className="max-w-sm mx-auto pt-2">
@@ -380,9 +407,9 @@ export default function CompareClientHelper({ jobs, queryParam }: CompareClientH
                     aria-label="Añadir oferta desde tus guardadas o recientes"
                     defaultValue=""
                     onChange={(e) => handleQuickAddId(e.target.value)}
-                    className="w-full min-h-[36px] px-2 bg-[var(--bg-surface)] text-[12px] text-[var(--text-primary)] rounded-[var(--r-sm)]"
+                    className="w-full min-w-0 min-h-[36px] px-2 bg-[var(--bg-surface)] text-[12px] text-[var(--text-primary)] rounded-[var(--r-sm)]"
                   >
-                    <option value="">+ Añadir guardada/reciente</option>
+                    <option value="">+ Añadir oferta</option>
                     {quickFillOptions.map((opt) => (
                       <option key={opt.id} value={opt.id}>
                         {opt.title} · {opt.company}

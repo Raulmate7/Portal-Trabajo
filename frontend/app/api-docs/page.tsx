@@ -9,14 +9,14 @@ import { BASE_URL } from '@/lib/constants';
 export const revalidate = 86400;
 
 export const metadata: Metadata = {
-  title: 'Documentación de API Pública REST — Portal Empleo IT',
+  title: 'Documentación de API Pública REST — Portal Trabajo IT',
   description:
-    'Documentación oficial de la API pública REST de Portal Empleo IT: salarios en España, métricas por Comunidad Autónoma, conteo de vacantes y widget embebible.',
+    'Documentación oficial de la API pública REST de Portal Trabajo IT: salarios en España, métricas por Comunidad Autónoma, conteo de vacantes y widget embebible.',
   alternates: {
     canonical: `${BASE_URL}/api-docs`,
   },
   openGraph: {
-    title: 'API Pública REST IT | Portal Empleo IT',
+    title: 'API Pública REST IT | Portal Trabajo IT',
     description:
       'Endpoints públicos gratuitos con CORS habilitado y especificación OpenAPI 3.1.',
     url: `${BASE_URL}/api-docs`,

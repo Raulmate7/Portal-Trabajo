@@ -1,3 +1,4 @@
+import html
 import json
 import logging
 
@@ -22,6 +23,19 @@ from logic.job_ingestor import (
 )
 from logic.salary_parser import extract_salary_from_text, parse_salary
 from logic.ssrf import is_safe_public_url
+
+
+def _unescape_text(val: str) -> str:
+    text = str(val or "").strip()
+    for _ in range(2):
+        nxt = html.unescape(text)
+        if nxt == text:
+            break
+        text = nxt
+    return text.strip()
+
+
+_GENERIC_COMPANY_NAMES = {"desconocida", "confidencial", "confidential", "startup", "n/a", "unknown", "empresa", ""}
 
 
 class PostgresPipeline:
@@ -72,13 +86,25 @@ class PostgresPipeline:
             if not validate_public_job_url(url_source, safe_host_cache=host_cache):
                 raise DropItem(f"URL descartada por política SSRF: {url_source[:120]}")
 
-            company = str(item.get("company") or "Desconocida").strip()[:250]
-            title = str(item.get("title") or "Sin título").strip()[:250]
-            location = str(item.get("location") or "España").strip()[:250]
-            desc_snippet = str(item.get("description_snippet") or "").strip()
+            company = _unescape_text(item.get("company") or "Desconocida")[:250]
+            title = _unescape_text(item.get("title") or "Sin título")[:250]
+            location = _unescape_text(item.get("location") or "España")[:250]
+            desc_snippet = _unescape_text(item.get("description_snippet") or "")
+
+            if company.lower() in _GENERIC_COMPANY_NAMES:
+                raise DropItem(f"Oferta descartada por empresa genérica ({company!r}): {title[:120]}")
+
+            item_clean = {
+                **dict(item),
+                "url_source": url_source,
+                "company": company,
+                "title": title,
+                "location": location,
+                "description_snippet": desc_snippet,
+            }
 
             rec = build_prepared_job_record(
-                {**dict(item), "url_source": url_source},
+                item_clean,
                 "tecnoempleo",
                 default_location="España",
                 safe_host_cache=host_cache,

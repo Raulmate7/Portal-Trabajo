@@ -58,7 +58,7 @@ export default function CompareFloatingPill() {
 
   return (
     <div
-      className={`fixed sm:bottom-6 right-4 sm:right-6 z-[80] ${
+      className={`fixed sm:bottom-6 right-4 sm:right-6 z-40 [[data-mobile-menu-open="true"]_&]:hidden ${
         anyToastOpen ? 'max-sm:top-[calc(var(--nav)+12px)] max-sm:bottom-auto' : ''
       }`}
       style={

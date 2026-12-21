@@ -145,7 +145,7 @@ export default async function Image({ params }: Props) {
             {`COMPARATIVA MERCADO IT · ${year}`}
           </div>
           <div style={{ display: 'flex', color: '#94a3b8', fontSize: '22px', fontWeight: 600 }}>
-            Portal Empleo IT España
+            Portal Trabajo IT España
           </div>
         </div>
 

@@ -6,6 +6,9 @@ import { getClientIp, rateLimitResponse, reportLinkLimiter } from '@/lib/rate-li
 
 export const dynamic = 'force-dynamic';
 
+const VALID_JOB_ID_REGEX = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+)$/i;
+const VALID_REASONS = new Set(['broken_link', 'closed', 'other']);
+
 export async function POST(request: NextRequest) {
   try {
     const ip = getClientIp(request);
@@ -20,9 +23,15 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json().catch(() => null);
     const rawId = body && typeof body === 'object' ? (body as { jobId?: unknown }).jobId : null;
-    const numericStr = getNumericId(String(rawId ?? ''));
-    const jobId = /^\d+$/.test(numericStr) ? Number(numericStr) : 0;
-    if (!Number.isSafeInteger(jobId) || jobId <= 0) {
+    const rawReason = body && typeof body === 'object' ? (body as { reason?: unknown }).reason : null;
+    const normalizedReason = typeof rawReason === 'string' && VALID_REASONS.has(rawReason) ? rawReason : 'broken_link';
+
+    const extractedId = getNumericId(String(rawId ?? '').trim());
+    if (!VALID_JOB_ID_REGEX.test(extractedId)) {
+      return NextResponse.json({ ok: false, error: 'ID de oferta inválido' }, { status: 400 });
+    }
+    const jobIdParam: string | number = /^\d+$/.test(extractedId) ? Number(extractedId) : extractedId.toLowerCase();
+    if (typeof jobIdParam === 'number' && (!Number.isSafeInteger(jobIdParam) || jobIdParam <= 0)) {
       return NextResponse.json({ ok: false, error: 'ID de oferta inválido' }, { status: 400 });
     }
 
@@ -30,12 +39,12 @@ export async function POST(request: NextRequest) {
     try {
       const res = await client.query(
         'UPDATE jobs SET link_fail_count = LEAST(255, COALESCE(link_fail_count, 0) + 1) WHERE id = $1',
-        [jobId]
+        [jobIdParam]
       );
       if (!res.rowCount) {
         return NextResponse.json({ ok: false, error: 'Oferta no encontrada' }, { status: 404 });
       }
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ ok: true, reason: normalizedReason });
     } finally {
       client.release();
     }

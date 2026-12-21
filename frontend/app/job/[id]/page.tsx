@@ -16,6 +16,7 @@ import { BASE_URL, CITIES, safeJsonLdString } from '@/lib/constants';
 import { getSafeRedirectUrl } from '@/lib/urlSafety';
 import { getIndexableSectorSlugsSet } from '@/lib/seoInsights';
 import { getJobSlug, getNumericId, slugify } from '@/lib/slug';
+import { normalizeJobEntities } from '@/lib/htmlEntities';
 import SaveJobButton from '@/components/SaveJobButton';
 import ReactionButton from '@/components/ReactionButton';
 import { getJobReactions } from '@/app/actions';
@@ -255,7 +256,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
   const isValidId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(numericId) || /^\d+$/.test(numericId);
   if (!isValidId) {
-    return { title: 'Oferta no encontrada' };
+    notFound();
   }
 
   const job = await getJob(numericId);
@@ -389,7 +390,7 @@ const getJob = cache(async (id: string) => {
       "SELECT * FROM jobs WHERE id = $1 AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')",
       [id]
     );
-    const job = res.rows[0] ?? null;
+    const job = res.rows[0] ? normalizeJobEntities(res.rows[0]) : null;
     return job;
   } catch (error) {
     console.error('Error cargando oferta:', error);
@@ -665,7 +666,11 @@ export default async function JobPage({ params, searchParams }: Props) {
     job.description_snippet_es.trim() &&
     job.description_snippet_es.trim() !== (job.description_snippet || '').trim()
   );
-  const hasTranslation = hasTitleTranslation || hasBodyTranslation;
+  const looksSpanishText = (text: string) =>
+    /[áéíóúüñ¿¡]|\b(ingenier[oa]|desarrollador[a]?|programador[a]?|arquitect[oa]|analista|oferta|empresa|remoto|h[íi]brido|espa[ñn]a|datos|sistemas|ciberseguridad|especialista|t[ée]cnic[oa])\b/i.test(text);
+  const hasTranslation =
+    (hasTitleTranslation && !looksSpanishText(job.title || '')) ||
+    (hasBodyTranslation && !looksSpanishText(job.description_snippet || ''));
   const displayTitle = isEnglish ? job.title : (job.title_es || job.title);
   const displayDesc = isEnglish ? job.description_snippet : (job.description_snippet_es || job.description_snippet);
 

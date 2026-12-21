@@ -1,6 +1,9 @@
 'use client';
 
 import { syncLocalCandidateActionsToCloud } from '@/lib/savedJobsStorage';
+import { fetchJson } from '@/lib/fetchJson';
+import { invalidateSharedSavedJobs } from '@/lib/clientSavedJobs';
+import { resetSharedReactionsCache } from '@/lib/clientReactions';
 
 export interface SharedAuthUser {
   uuid: string;
@@ -20,6 +23,9 @@ export interface SharedAuthState {
   user: SharedAuthUser | null;
   savedJobIds: Set<string>;
   preferences?: Record<string, any> | null;
+  rateLimited?: boolean;
+  transientError?: boolean;
+  error?: string | null;
 }
 
 let inFlightPromise: Promise<SharedAuthState> | null = null;
@@ -67,6 +73,8 @@ export function resetSharedAuthState(options?: { broadcast?: boolean }): void {
   inFlightPromise = null;
   cachedState = null;
   syncedForUserUuid = null;
+  invalidateSharedSavedJobs();
+  resetSharedReactionsCache();
   if (options?.broadcast !== false) {
     broadcastAuthSync('auth_changed');
   }
@@ -82,8 +90,31 @@ export async function getSharedAuthState(forceRefresh = false): Promise<SharedAu
 
   inFlightPromise = (async () => {
     try {
-      const res = await fetch('/api/auth/me', { cache: 'no-store' });
-      const data = await res.json().catch(() => ({}));
+      const res = await fetchJson<any>('/api/auth/me', { cache: 'no-store' });
+
+      // Ante 429 o error transitorio (5xx/red/HTML), NO cachear como sesión cerrada ni sobrescribir el estado previo.
+      if (!res.ok) {
+        if (cachedState) {
+          return {
+            ...cachedState,
+            rateLimited: res.rateLimited,
+            transientError: true,
+            error: res.error,
+          };
+        }
+        return {
+          authenticated: false,
+          showAdminShortcut: false,
+          user: null,
+          savedJobIds: new Set<string>(),
+          preferences: null,
+          rateLimited: res.rateLimited,
+          transientError: true,
+          error: res.error,
+        };
+      }
+
+      const data = res.data || {};
       if (data?.authenticated && data?.user) {
         const savedSet = new Set<string>(
           Array.isArray(data.savedJobIds) ? data.savedJobIds.map((id: unknown) => String(id)) : []
@@ -149,5 +180,6 @@ export function mutateCachedSavedJobId(jobId: string, saved: boolean): void {
   } else {
     cachedState.savedJobIds.delete(jobId);
   }
+  invalidateSharedSavedJobs();
   broadcastAuthSync('saved_changed');
 }

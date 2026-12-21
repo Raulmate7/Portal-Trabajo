@@ -3,7 +3,9 @@
 import React from 'react';
 import Link from 'next/link';
 import { getJobSlug } from '@/lib/slug';
-import { ApplicationStatus, cleanSimilarRoleKeywords, updateLocalSavedJobMeta } from '@/lib/savedJobsStorage';
+import { ApplicationStatus, cleanSimilarRoleKeywords, readLocalSavedJobs, updateLocalSavedJobMeta, writeLocalSavedJobs } from '@/lib/savedJobsStorage';
+import { fetchJson } from '@/lib/fetchJson';
+import { invalidateSharedSavedJobs } from '@/lib/clientSavedJobs';
 import { SavedJob, STATUS_LABELS } from './types';
 
 interface ProfileSavedJobsProps {
@@ -13,6 +15,8 @@ interface ProfileSavedJobsProps {
   savedJobs: SavedJob[];
   setSavedJobs: React.Dispatch<React.SetStateAction<SavedJob[]>>;
   onRemoveSavedJob: (jobId: string | number) => void;
+  loadError?: string;
+  onRetry?: () => void;
 }
 
 export default function ProfileSavedJobs({
@@ -22,19 +26,44 @@ export default function ProfileSavedJobs({
   savedJobs,
   setSavedJobs,
   onRemoveSavedJob,
+  loadError = '',
+  onRetry,
 }: ProfileSavedJobsProps) {
+  const [statusError, setStatusError] = React.useState('');
+
   return (
     <div id="profile-saved-jobs" className="ui-card rounded-xl p-6 md:p-7 space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold text-[var(--text-primary)]">
           {isEnglish ? 'Saved Jobs' : 'Ofertas Guardadas'}
         </h2>
-        <span className="font-mono tabular-nums bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[var(--accent-primary)] text-[13px] font-semibold px-2.5 py-0.5 rounded-md">
-          {savedJobs.length}
-        </span>
+        {!loadError && (
+          <span className="font-mono tabular-nums bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[var(--accent-primary)] text-[13px] font-semibold px-2.5 py-0.5 rounded-md">
+            {savedJobs.length}
+          </span>
+        )}
       </div>
 
-      {savedJobs.length === 0 ? (
+      {statusError && (
+        <div role="alert" className="p-3 rounded-lg bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] text-[var(--status-danger)]">
+          {statusError}
+        </div>
+      )}
+
+      {loadError ? (
+        <div role="alert" className="p-4 rounded-lg bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] text-[var(--status-danger)] flex flex-wrap items-center justify-between gap-3">
+          <span>{loadError}</span>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="btn-secondary min-h-[40px] px-3.5 text-[13px] cursor-pointer"
+            >
+              {isEnglish ? 'Retry' : 'Reintentar'}
+            </button>
+          )}
+        </div>
+      ) : savedJobs.length === 0 ? (
         <p className="text-sm text-[var(--text-secondary)]">
           {isEnglish
             ? 'You have no saved jobs yet.'
@@ -77,17 +106,27 @@ export default function ProfileSavedJobs({
                       value={j.applicationStatus || 'saved'}
                       onChange={async (e) => {
                         const nextStatus = e.target.value as ApplicationStatus;
+                        const prevJobs = savedJobs;
+                        const prevLocal = readLocalSavedJobs();
+                        setStatusError('');
                         setSavedJobs((prev) =>
                           prev.map((item) =>
                             String(item.id) === String(j.id) ? { ...item, applicationStatus: nextStatus } : item
                           )
                         );
                         updateLocalSavedJobMeta(j.id, { applicationStatus: nextStatus });
-                        await fetch('/api/auth/saved-jobs', {
+                        const res = await fetchJson('/api/auth/saved-jobs', {
                           method: 'PATCH',
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({ jobId: String(j.id), applicationStatus: nextStatus }),
-                        }).catch(() => {});
+                        });
+                        if (!res.ok) {
+                          setSavedJobs(prevJobs);
+                          writeLocalSavedJobs(prevLocal);
+                          setStatusError(res.error || 'No se pudo actualizar el estado. Inténtalo de nuevo.');
+                        } else {
+                          invalidateSharedSavedJobs();
+                        }
                       }}
                       className="mt-1.5 min-h-[34px] px-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] text-[var(--text-primary)]"
                     >

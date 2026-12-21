@@ -223,7 +223,7 @@ export default async function HerramientasPage({ searchParams }: Props) {
                 {isEnglish ? 'Free interactive utilities' : 'Suite gratuita del portal'}
               </span>
               <h2 className="text-xl md:text-2xl font-medium text-[var(--text-primary)] m-0">
-                {isEnglish ? 'Interactive Career & Salary Tools' : 'Herramientas Interactivas de Portal Empleo IT'}
+                {isEnglish ? 'Interactive Career & Salary Tools' : 'Herramientas Interactivas de Portal Trabajo IT'}
               </h2>
             </div>
           </div>

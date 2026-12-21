@@ -7,7 +7,7 @@ import Link from "next/link";
 import { Metadata } from "next";
 import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { getJobSlug } from "@/lib/slug";
-import { ACTIVE_MODERATED_JOB_SQL } from "@/lib/jobFiltersSql";
+import { ACTIVE_MODERATED_JOB_SQL, RELEVANT_IT_SCOPE_SQL } from "@/lib/jobFiltersSql";
 import { extractAnnualSalaryEur } from "@/lib/salary";
 import { execLocalRedisCommands } from "@/lib/rate-limit";
 import { getIndexableSectorSlugsSet } from "@/lib/seoInsights";
@@ -36,6 +36,7 @@ async function getRemoteJobs(page: number = 1) {
     const sql = `
       SELECT id, title, title_es, company, location, salary, salary_min, salary_max, created_at, url_source, description_snippet, category, is_featured FROM jobs 
       WHERE ${ACTIVE_MODERATED_JOB_SQL}
+        AND ${RELEVANT_IT_SCOPE_SQL}
         AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%')
       ORDER BY created_at DESC 
       LIMIT $1 OFFSET $2
@@ -64,6 +65,7 @@ async function getRemoteStats() {
       SELECT COUNT(*) as count
       FROM jobs 
       WHERE ${ACTIVE_MODERATED_JOB_SQL}
+        AND ${RELEVANT_IT_SCOPE_SQL}
         AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%')
     `);
 
@@ -72,6 +74,7 @@ async function getRemoteStats() {
       SELECT salary, salary_min, salary_max, salary_currency
       FROM jobs
       WHERE ${ACTIVE_MODERATED_JOB_SQL}
+        AND ${RELEVANT_IT_SCOPE_SQL}
         AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%')
         AND (salary IS NOT NULL OR salary_min IS NOT NULL OR salary_max IS NOT NULL)
       ORDER BY created_at DESC

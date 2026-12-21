@@ -307,7 +307,7 @@ function renderWidgetHtml(
     ${itemsHtml}
   </ul>
   <footer class="footer">
-    <span>Portal Empleo IT</span>
+    <span>Portal Trabajo IT</span>
     <a href="${portalLink}" target="_blank" rel="noopener noreferrer">Ver todas en portalempleoit.com →</a>
   </footer>
 </body>

@@ -7,6 +7,8 @@ import AdBanner from '@/components/AdBanner';
 import CompareJobButton from '@/components/CompareJobButton';
 import { getJobSlug } from '@/lib/slug';
 import { getSharedAuthState, mutateCachedSavedJobId, resetSharedAuthState } from '@/lib/clientAuthState';
+import { getSharedSavedJobs, invalidateSharedSavedJobs } from '@/lib/clientSavedJobs';
+import { fetchJson } from '@/lib/fetchJson';
 import {
   ApplicationStatus,
   cleanSimilarRoleKeywords,
@@ -14,6 +16,7 @@ import {
   removeLocalSavedJob,
   syncLocalCandidateActionsToCloud,
   updateLocalSavedJobMeta,
+  writeLocalSavedJobs,
 } from '@/lib/savedJobsStorage';
 import { extractAnnualSalaryEur } from '@/lib/salary';
 import { buildAuthHref } from '@/lib/urlSafety';
@@ -71,12 +74,19 @@ export default function OfertasGuardadasPage() {
     }
   }, []);
 
-  const loadSavedJobs = useCallback(async () => {
+  const loadSavedJobs = useCallback(async (forceRefresh = false) => {
     setErrorMsg('');
     const localItems = readLocalSavedJobs();
 
     try {
-      const authState = await getSharedAuthState();
+      const authState = await getSharedAuthState(forceRefresh);
+      if (authState.transientError && !authState.authenticated) {
+        setErrorMsg(
+          authState.error ||
+            'No pudimos comprobar tu sesión en el servidor. Inténtalo de nuevo en unos segundos.'
+        );
+        return;
+      }
       if (!authState.authenticated) {
         setIsAuthenticated(false);
         const ids = localItems.map((j) => j.id);
@@ -91,50 +101,45 @@ export default function OfertasGuardadasPage() {
           isExpired: false,
         }));
         if (ids.length > 0) {
-          try {
-            const metaRes = await fetch(`/api/jobs?ids=${encodeURIComponent(ids.join(','))}`, {
-              cache: 'no-store',
-            });
-            if (metaRes.ok) {
-              const metaList = await metaRes.json();
-              if (Array.isArray(metaList) && metaList.length > 0) {
-                const byId = new Map<string, any>();
-                for (const r of metaList) {
-                  byId.set(String(r.id), r);
-                }
-                mapped = localItems.map((item) => {
-                  const row = byId.get(item.id);
-                  if (!row) {
-                    return {
-                      job_id: item.id,
-                      title: item.title || 'Oferta IT guardada',
-                      company: item.company || 'Empresa IT',
-                      location: item.location || 'España',
-                      salary: item.salary || null,
-                      applicationStatus: item.applicationStatus || 'saved',
-                      personalNote: item.personalNote || '',
-                      isExpired: false,
-                    };
-                  }
-                  return {
-                    job_id: row.id,
-                    title: row.title,
-                    title_es: row.title_es,
-                    company: row.company,
-                    location: row.location,
-                    salary: row.salary,
-                    salary_min: row.salary_min,
-                    salary_max: row.salary_max,
-                    salary_currency: row.salary_currency,
-                    work_mode: row.work_mode,
-                    applicationStatus: item.applicationStatus || 'saved',
-                    personalNote: item.personalNote || '',
-                    isExpired: !row.is_active,
-                  };
-                });
-              }
+          const metaRes = await fetchJson<any[]>(`/api/jobs?ids=${encodeURIComponent(ids.join(','))}`, {
+            cache: 'no-store',
+          });
+          if (metaRes.ok && Array.isArray(metaRes.data) && metaRes.data.length > 0) {
+            const byId = new Map<string, any>();
+            for (const r of metaRes.data) {
+              byId.set(String(r.id), r);
             }
-          } catch {}
+            mapped = localItems.map((item) => {
+              const row = byId.get(item.id);
+              if (!row) {
+                return {
+                  job_id: item.id,
+                  title: item.title || 'Oferta IT guardada',
+                  company: item.company || 'Empresa IT',
+                  location: item.location || 'España',
+                  salary: item.salary || null,
+                  applicationStatus: item.applicationStatus || 'saved',
+                  personalNote: item.personalNote || '',
+                  isExpired: false,
+                };
+              }
+              return {
+                job_id: row.id,
+                title: row.title,
+                title_es: row.title_es,
+                company: row.company,
+                location: row.location,
+                salary: row.salary,
+                salary_min: row.salary_min,
+                salary_max: row.salary_max,
+                salary_currency: row.salary_currency,
+                work_mode: row.work_mode,
+                applicationStatus: item.applicationStatus || 'saved',
+                personalNote: item.personalNote || '',
+                isExpired: !row.is_active,
+              };
+            });
+          }
         }
         setSavedJobs(mapped);
         return;
@@ -143,16 +148,20 @@ export default function OfertasGuardadasPage() {
       setIsAuthenticated(true);
       await syncLocalCandidateActionsToCloud(authState.savedJobIds);
 
-      const res = await fetch('/api/auth/saved-jobs', { cache: 'no-store' });
+      const res = await getSharedSavedJobs(forceRefresh);
       if (res.status === 401) {
         resetSharedAuthState();
         setIsAuthenticated(false);
         return;
       }
       if (!res.ok) {
-        throw new Error('cloud_load_failed');
+        setErrorMsg(
+          res.error ||
+            'No pudimos cargar tus ofertas guardadas desde el servidor. Revisa tu conexión e inténtalo de nuevo.'
+        );
+        return;
       }
-      const data = await res.json();
+      const data = res.data;
       if (data?.success && Array.isArray(data.savedJobs)) {
         const validRows: SavedJobRow[] = data.savedJobs
           .filter((j: SavedJobRow) => j.title)
@@ -162,61 +171,48 @@ export default function OfertasGuardadasPage() {
             personalNote: j.personalNote ?? j.personal_note ?? '',
           }));
         setSavedJobs(validRows);
-        try {
-          const { writeLocalSavedJobs } = await import('@/lib/savedJobsStorage');
-          writeLocalSavedJobs(
-            validRows.map((r: SavedJobRow) => ({
-              id: String(r.job_id),
-              title: r.title_es || r.title || 'Oferta IT',
-              company: r.company || 'Empresa IT',
-              location: r.location || 'España',
-              salary: r.salary || '',
-              applicationStatus: r.applicationStatus || 'saved',
-              personalNote: r.personalNote || '',
-            }))
-          );
-        } catch {}
+        writeLocalSavedJobs(
+          validRows.map((r: SavedJobRow) => ({
+            id: String(r.job_id),
+            title: r.title_es || r.title || 'Oferta IT',
+            company: r.company || 'Empresa IT',
+            location: r.location || 'España',
+            salary: r.salary || '',
+            applicationStatus: r.applicationStatus || 'saved',
+            personalNote: r.personalNote || '',
+          }))
+        );
       } else {
-        throw new Error('invalid_payload');
+        setErrorMsg('Respuesta inesperada al cargar tus ofertas guardadas.');
       }
     } catch {
       setErrorMsg('No pudimos cargar tus ofertas guardadas desde el servidor. Revisa tu conexión e inténtalo de nuevo.');
-      setSavedJobs(
-        localItems.map((j) => ({
-          job_id: j.id,
-          title: j.title || 'Oferta IT guardada',
-          company: j.company || 'Empresa IT',
-          location: j.location || 'España',
-          salary: j.salary || null,
-          applicationStatus: j.applicationStatus || 'saved',
-          personalNote: j.personalNote || '',
-          isExpired: false,
-        }))
-      );
     } finally {
       setIsLoaded(true);
     }
   }, []);
 
   useEffect(() => {
-    loadSavedJobs();
+    loadSavedJobs(false);
+    const onSavedChanged = () => loadSavedJobs(true);
     const handleAuthRefresh = () => {
-      resetSharedAuthState();
-      loadSavedJobs();
+      resetSharedAuthState({ broadcast: false });
+      loadSavedJobs(true);
     };
-    window.addEventListener('saved_jobs_changed', loadSavedJobs);
+    window.addEventListener('saved_jobs_changed', onSavedChanged);
     window.addEventListener('auth_state_changed', handleAuthRefresh);
-    window.addEventListener('storage', loadSavedJobs);
+    window.addEventListener('storage', onSavedChanged);
     return () => {
-      window.removeEventListener('saved_jobs_changed', loadSavedJobs);
+      window.removeEventListener('saved_jobs_changed', onSavedChanged);
       window.removeEventListener('auth_state_changed', handleAuthRefresh);
-      window.removeEventListener('storage', loadSavedJobs);
+      window.removeEventListener('storage', onSavedChanged);
     };
   }, [loadSavedJobs]);
 
   const handleRemove = async (jobId: string | number) => {
     const idStr = String(jobId);
     const previousList = savedJobs;
+    const prevLocalSnapshot = readLocalSavedJobs();
     setErrorMsg('');
     setSavedJobs((prev) => prev.filter((j) => String(j.job_id) !== idStr));
 
@@ -225,19 +221,18 @@ export default function OfertasGuardadasPage() {
       return;
     }
 
-    try {
-      const res = await fetch(`/api/auth/saved-jobs?jobId=${encodeURIComponent(idStr)}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) {
-        throw new Error('delete_failed');
-      }
-      mutateCachedSavedJobId(idStr, false);
-      removeLocalSavedJob(idStr);
-    } catch {
+    const res = await fetchJson(`/api/auth/saved-jobs?jobId=${encodeURIComponent(idStr)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
       setSavedJobs(previousList);
-      setErrorMsg('No se pudo quitar la oferta en este momento. Inténtalo de nuevo.');
+      writeLocalSavedJobs(prevLocalSnapshot);
+      setErrorMsg(res.error || 'No se pudo quitar la oferta en este momento. Inténtalo de nuevo.');
+      return;
     }
+    invalidateSharedSavedJobs();
+    mutateCachedSavedJobId(idStr, false);
+    removeLocalSavedJob(idStr);
   };
 
   const handleUpdateJobMeta = async (
@@ -245,6 +240,8 @@ export default function OfertasGuardadasPage() {
     meta: { applicationStatus?: ApplicationStatus; personalNote?: string }
   ) => {
     const idStr = String(jobId);
+    const previousList = savedJobs;
+    const prevLocalSnapshot = readLocalSavedJobs();
     setSavingMetaId(idStr);
     setErrorMsg('');
     setSavedJobs((prev) =>
@@ -261,17 +258,17 @@ export default function OfertasGuardadasPage() {
     updateLocalSavedJobMeta(idStr, meta);
 
     if (isAuthenticated) {
-      try {
-        const res = await fetch('/api/auth/saved-jobs', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ jobId: idStr, ...meta }),
-        });
-        if (!res.ok) {
-          throw new Error('patch_failed');
-        }
-      } catch {
-        setErrorMsg('No pudimos sincronizar la actualización en la nube. Tu copia local sigue guardada.');
+      const res = await fetchJson('/api/auth/saved-jobs', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobId: idStr, ...meta }),
+      });
+      if (!res.ok) {
+        setSavedJobs(previousList);
+        writeLocalSavedJobs(prevLocalSnapshot);
+        setErrorMsg(res.error || 'No se pudo guardar el cambio en el servidor. Inténtalo de nuevo.');
+      } else {
+        invalidateSharedSavedJobs();
       }
     }
     setSavingMetaId(null);
@@ -335,7 +332,7 @@ export default function OfertasGuardadasPage() {
             <span>{errorMsg}</span>
             <button
               type="button"
-              onClick={loadSavedJobs}
+              onClick={() => loadSavedJobs(true)}
               className="btn-secondary min-h-[44px] px-4 text-[13px] cursor-pointer"
             >
               Reintentar
@@ -428,7 +425,7 @@ export default function OfertasGuardadasPage() {
           <div className="flex justify-center items-center py-20">
             <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[var(--accent-primary)]"></div>
           </div>
-        ) : savedJobs.length === 0 ? (
+        ) : errorMsg && savedJobs.length === 0 ? null : savedJobs.length === 0 ? (
           <div className="ledger-card p-10 text-center max-w-xl mx-auto">
             <h2 className="text-lg font-medium mb-2 text-[var(--text-primary)]">No tienes ofertas guardadas</h2>
             <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed mb-6">

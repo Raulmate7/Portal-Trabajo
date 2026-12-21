@@ -2,7 +2,7 @@ import { ImageResponse } from 'next/og';
 import { getExpandedInterviewTech } from '@/lib/entrevistas';
 import pool from '@/lib/db';
 
-export const alt = 'Preguntas de Entrevista Técnica | Portal Empleo IT';
+export const alt = 'Preguntas de Entrevista Técnica | Portal Trabajo IT';
 export const size = {
   width: 1200,
   height: 630,

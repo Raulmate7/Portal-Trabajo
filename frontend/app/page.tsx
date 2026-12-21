@@ -139,6 +139,14 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   }
 
   if (!hasFilters && !isPaged) {
+    if (isEnglish) {
+      const enTitle = 'Tech Jobs in Spain with Salary Data | Portal Trabajo IT';
+      const enDesc = 'Find remote and on-site software engineering, DevOps, Data, and Cloud jobs in Spain with verified salaries and tech stack.';
+      metadata.title = { absolute: enTitle };
+      metadata.description = enDesc;
+      metadata.openGraph = { title: enTitle, description: enDesc, url: canonicalUrl };
+      metadata.twitter = { card: 'summary_large_image', title: enTitle, description: enDesc };
+    }
     return metadata;
   }
 
@@ -336,8 +344,8 @@ export default async function Home({ searchParams }: Props) {
       />
 
       {!hasSearchOrPage ? (
-        /* PANTALLA 1 — HERO SPLIT 100svh (Modo Persuade, suelo --bg-canvas) */
-        <section className="relative overflow-hidden min-h-[100svh] bg-[var(--bg-canvas)] pt-[calc(var(--nav)+32px)] pb-[var(--padb)] flex items-center">
+        /* PANTALLA 1 — HERO SPLIT (Modo Persuade, suelo --bg-canvas) */
+        <section className="relative overflow-hidden bg-[var(--bg-canvas)] pt-[calc(var(--nav)+36px)] pb-14 lg:pb-16 flex items-center">
           <HeroAmbientBackdrop triggerInputId="hero-quick-search" />
           <div className="wrap relative z-10">
             <div className="grid-12 items-center">
@@ -412,7 +420,7 @@ export default async function Home({ searchParams }: Props) {
                         type="search"
                         enterKeyHint="search"
                         defaultValue={q}
-                        placeholder={isEnglish ? 'Role, stack or city (React, Go, Remote...)' : 'Cargo, stack o ciudad (React, Go, Remoto...)'}
+                        placeholder={isEnglish ? 'Role, stack or city' : 'Cargo, stack o ciudad'}
                         className="w-full min-h-[40px] bg-transparent text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                       />
                       <button
@@ -598,7 +606,7 @@ export default async function Home({ searchParams }: Props) {
                 </div>
               )}
 
-              <AdBanner variant="inline" />
+              {featuredJobs.length > 0 && <AdBanner variant="inline" />}
 
               <div className="space-y-4">
                 <div className="flex flex-wrap justify-between items-center gap-2 pt-1">

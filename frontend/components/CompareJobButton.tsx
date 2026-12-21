@@ -67,18 +67,19 @@ export default function CompareJobButton({ job }: CompareJobButtonProps) {
       <button
         type="button"
         onClick={toggleCompare}
-        className={`ui-btn-press w-11 h-11 rounded-[var(--r-md)] flex items-center justify-center transition-colors duration-150 border shrink-0 cursor-pointer ${
+        className={`ui-btn-press min-h-[44px] px-3 rounded-[var(--r-md)] inline-flex items-center justify-center gap-1.5 transition-colors duration-150 border shrink-0 cursor-pointer text-[13px] font-medium ${
           isCompared
             ? 'bg-[var(--accent-tint)] text-[var(--accent-primary)] border-[var(--border-accent)]'
-            : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]'
+            : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]'
         }`}
         title={isCompared ? 'Quitar del comparador' : 'Añadir al comparador (máx. 3)'}
         aria-label={isCompared ? 'Quitar del comparador' : 'Añadir al comparador'}
         aria-pressed={isCompared}
       >
-        <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" aria-hidden="true">
+        <svg className="w-[16px] h-[16px] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 002 2h2a2 2 0 002-2z" />
         </svg>
+        <span className="hidden sm:inline">{isCompared ? 'Comparando' : 'Comparar'}</span>
       </button>
       {limitNotice && (
         <span

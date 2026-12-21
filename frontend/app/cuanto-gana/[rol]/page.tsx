@@ -22,7 +22,7 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { rol } = await params;
   const data = await queryPseoMatrix(rol, 'salary_guide');
-  if (!data) return { title: 'Página no encontrada' };
+  if (!data) notFound();
 
   const year = new Date().getFullYear();
   const avgTxt = data.avgSalary ? `${data.avgSalary.toLocaleString('es-ES')}€/año` : null;

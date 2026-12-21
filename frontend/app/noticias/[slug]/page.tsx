@@ -37,8 +37,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const queryParam = ''; // Para canonical
 
+  const displayTitle = post.title.replace(/\[(\d{4})-(\d{2})-(\d{2})\]/g, (_m, y, mo, d) => {
+    const dt = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+    if (Number.isNaN(dt.getTime())) return _m;
+    return `[${dt.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}]`;
+  });
+
   return {
-    title: post.title,
+    title: displayTitle,
     description: post.excerpt,
     robots: {
       index: true,
@@ -185,6 +191,12 @@ export default async function NewsDetailPage({ params }: Props) {
       }
     : null;
 
+  const displayTitle = post.title.replace(/\[(\d{4})-(\d{2})-(\d{2})\]/g, (_m, y, mo, d) => {
+    const dt = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+    if (Number.isNaN(dt.getTime())) return _m;
+    return `[${dt.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}]`;
+  });
+
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] py-8 md:py-10">
       <ReadingProgressBar />
@@ -197,7 +209,7 @@ export default async function NewsDetailPage({ params }: Props) {
         <Breadcrumbs items={[
           { label: 'Inicio', href: '/' },
           { label: 'Noticias', href: '/noticias' },
-          { label: post.title },
+          { label: displayTitle },
         ]} />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start mt-4">
@@ -232,7 +244,7 @@ export default async function NewsDetailPage({ params }: Props) {
                   Tendencias y Mercado IT
                 </span>
                 <h1 className="text-3xl md:text-[42px] font-medium text-[var(--text-primary)] mb-4 leading-[1.1] tracking-[-0.035em]">
-                  {post.title}
+                  {displayTitle}
                 </h1>
                 <div className="flex flex-wrap items-center font-mono text-[13px] text-[var(--text-muted)] gap-x-4 gap-y-1 mt-3">
                   <time dateTime={post.date}>

@@ -234,10 +234,10 @@ export default async function Footer() {
             </ul>
           </div>
 
-          {/* Col 7-9: Búsquedas Frecuentes pSEO */}
+          {/* Col 7-9: Búsquedas frecuentes */}
           <div className="col-span-12 sm:col-span-6 lg:col-span-3">
             <h3 className="font-mono text-[13px] font-medium text-[var(--p-inv-ink)] mb-4">
-              Búsquedas Frecuentes pSEO
+              Búsquedas frecuentes
             </h3>
             <ul className="space-y-1 sm:space-y-2 text-[14px]">
               {programmaticLinks.map((link) => (

@@ -160,6 +160,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
 
   useEffect(() => {
     if (!isOpen) {
+      delete document.documentElement.dataset.mobileMenuOpen;
       if (wasMobileOpenRef.current) {
         wasMobileOpenRef.current = false;
         if (menuTriggerRef.current && menuTriggerRef.current.isConnected) {
@@ -168,6 +169,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
       }
       return;
     }
+    document.documentElement.dataset.mobileMenuOpen = 'true';
     wasMobileOpenRef.current = true;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -433,10 +435,10 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
           {isEnglish ? 'Skip to content' : 'Saltar al contenido'}
         </a>
 
-        {/* Left: Geometric Stack Mark + Wordmark */}
+        {/* Left: Geometric Stack Mark + Wordmark (never crushed below readable width) */}
         <Link
           href={paramLang === 'en' ? '/en' : '/'}
-          className="flex items-center gap-2 min-w-0 shrink min-h-[44px] pr-1 sm:pr-2 text-[var(--text-primary)] no-underline"
+          className="flex items-center gap-2 shrink-0 min-h-[44px] pr-1 sm:pr-2 text-[var(--text-primary)] no-underline"
         >
           <svg
             className="w-6 h-6 shrink-0"
@@ -449,7 +451,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
             <rect x="6" y="10.25" width="16" height="3.5" rx="1" fill="var(--text-primary)" />
             <rect x="2" y="16.5" width="12" height="3.5" rx="1" fill="var(--text-primary)" />
           </svg>
-          <span className="text-[16px] sm:text-[18px] font-medium tracking-[-0.025em] leading-none whitespace-nowrap truncate">
+          <span className="text-[16px] sm:text-[18px] font-medium tracking-[-0.025em] leading-none whitespace-nowrap">
             Portal Trabajo IT
           </span>
         </Link>
@@ -542,16 +544,20 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
         </nav>
 
         {/* Right: Desktop Actions (>= 1024px) */}
-        <div className="hidden lg:flex items-center gap-2.5 shrink-0">
+        <div className="hidden lg:flex items-center gap-2 shrink-0">
           {!isHome && (
             <button
               type="button"
               onClick={handleQuickSearch}
               aria-label={isEnglish ? 'Focus search (/)' : 'Buscar ofertas (/)'}
-              className="inline-flex items-center gap-2 min-h-[44px] px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[14px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              title={isEnglish ? 'Search (/)' : 'Buscar ofertas (/)'}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] min-w-[44px] px-2.5 xl:px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[14px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              <span>{isEnglish ? 'Search' : 'Buscar'}</span>
-              <kbd className="font-mono text-[13px] leading-none px-1.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)]">
+              <svg className="w-4 h-4 shrink-0 xl:hidden" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
+              </svg>
+              <span className="hidden xl:inline">{isEnglish ? 'Search' : 'Buscar'}</span>
+              <kbd className="hidden xl:inline-block font-mono text-[13px] leading-none px-1.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)]">
                 /
               </kbd>
             </button>
@@ -560,7 +566,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
           <Link
             href={`/ofertas-guardadas${queryParam}`}
             aria-label={isEnglish ? 'Saved jobs' : 'Ofertas guardadas'}
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[14px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-2.5 xl:px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[14px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap"
           >
             <span>{isEnglish ? 'Saved' : 'Guardadas'}</span>
             {savedCount > 0 && (
@@ -570,17 +576,19 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
             )}
           </Link>
 
-          {viewportSlot === 'desktop' ? (
-            <UserStreak lang={lang} />
-          ) : (
-            <div className="w-20 h-11 rounded-[var(--r-md)] bg-[var(--bg-subtle)]" aria-hidden="true" />
-          )}
+          <div className="hidden xl:flex items-center">
+            {viewportSlot === 'desktop' ? (
+              <UserStreak lang={lang} />
+            ) : (
+              <div className="w-20 h-11 rounded-[var(--r-md)] bg-[var(--bg-subtle)]" aria-hidden="true" />
+            )}
+          </div>
 
           {showAdminShortcut && (
             <a
               href="/admin"
               title="Acceso privado a Administración"
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-[var(--r-md)] border border-[var(--border-accent)] bg-[var(--accent-tint)] text-[14px] font-medium text-[var(--accent-primary)] hover:opacity-90 whitespace-nowrap"
+              className="hidden xl:inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-[var(--r-md)] border border-[var(--border-accent)] bg-[var(--accent-tint)] text-[14px] font-medium text-[var(--accent-primary)] hover:opacity-90 whitespace-nowrap"
             >
               <AdminNavIcon kind="shield" />
               <span>Admin</span>
@@ -922,7 +930,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
                       <Link
                         href={link.href}
                         onClick={() => setIsOpen(false)}
-                        className="flex items-center justify-between min-h-[56px] text-[16px] font-medium text-[var(--text-primary)]"
+                        className="flex items-center justify-between min-h-[56px] px-2 -mx-2 rounded-[var(--r-sm)] focus-visible:outline-offset-[-2px] text-[16px] font-medium text-[var(--text-primary)]"
                       >
                         <span>{link.label}</span>
                         <span className="font-mono text-[13px] text-[var(--text-muted)]" aria-hidden="true">

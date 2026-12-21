@@ -17,7 +17,7 @@ export default function WidgetGeneratorPage() {
   const iframeHeight = mode === 'compact' ? 220 : 400;
   const query = `tech=${encodeURIComponent(tech)}&city=${encodeURIComponent(city)}&theme=${theme}&mode=${mode}`;
   const previewSrc = `/api/widget?${query}`;
-  const iframeCode = `<iframe src="${BASE_URL}/api/widget?${query}" width="100%" height="${iframeHeight}" frameborder="0" loading="lazy" title="Ofertas IT en Portal Empleo IT" style="border-radius:16px; border:1px solid ${theme === 'dark' ? '#334155' : '#e2e8f0'};"></iframe>`;
+  const iframeCode = `<iframe src="${BASE_URL}/api/widget?${query}" width="100%" height="${iframeHeight}" frameborder="0" loading="lazy" title="Ofertas IT en Portal Trabajo IT" style="border-radius:16px; border:1px solid ${theme === 'dark' ? '#334155' : '#e2e8f0'};"></iframe>`;
   const badgeTech = tech === 'all' ? 'python' : tech;
   const badgeSvgSrc = `/api/widget/badge.svg?tech=${encodeURIComponent(badgeTech)}`;
   const badgeMarkdown = `[![Empleo ${badgeTech} en España](${BASE_URL}/api/widget/badge.svg?tech=${encodeURIComponent(badgeTech)})](${BASE_URL}/trabajos/${encodeURIComponent(badgeTech)})`;

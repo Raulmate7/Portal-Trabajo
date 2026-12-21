@@ -307,6 +307,34 @@ export const QUIZZES: Record<string, TechQuiz> = {
   },
 };
 
+function deterministicShuffleOptions(slug: string, q: QuizQuestion): QuizQuestion {
+  const seedBase = `${slug}:${q.id}`;
+  let hash = 2166136261;
+  for (let i = 0; i < seedBase.length; i++) {
+    hash ^= seedBase.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const indices = q.options.map((_, i) => i);
+  let state = hash >>> 0;
+  for (let i = indices.length - 1; i > 0; i--) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const j = state % (i + 1);
+    const tmp = indices[i];
+    indices[i] = indices[j];
+    indices[j] = tmp;
+  }
+  return {
+    ...q,
+    options: indices.map((origIdx) => q.options[origIdx]),
+    correctAnswer: indices.indexOf(q.correctAnswer),
+  };
+}
+
 export function getQuiz(slug: string): TechQuiz | undefined {
-  return QUIZZES[slug];
+  const quiz = QUIZZES[slug];
+  if (!quiz) return undefined;
+  return {
+    ...quiz,
+    questions: quiz.questions.map((q) => deterministicShuffleOptions(slug, q)),
+  };
 }
