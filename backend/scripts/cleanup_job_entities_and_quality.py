@@ -14,7 +14,11 @@ import html
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from dotenv import load_dotenv
+
+BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BACKEND_DIR)
+load_dotenv(os.path.join(BACKEND_DIR, ".env"))
 
 from db_helper import get_db_connection  # type: ignore
 
