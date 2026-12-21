@@ -38,13 +38,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const year = new Date().getFullYear();
 
   const ogImageUrl = `${BASE_URL}/comparar/${slug}/opengraph-image`;
+  const isCityPair = CITY_KEYS.has(parts[0]) && CITY_KEYS.has(parts[1]);
   const salBit = s1.averageSalary && s2.averageSalary
     ? `${Math.round(s1.averageSalary / 1000)}k vs ${Math.round(s2.averageSalary / 1000)}k€`
     : 'Salarios y Empleo';
-  const title = `${tech1} vs ${tech2} [${year}]: ${salBit}`;
+  const title = isCityPair
+    ? `${tech1} vs ${tech2} [${year}]: ${salBit}`
+    : `${tech1} vs ${tech2} (${year}): ¿Cuál es mejor? | ${salBit}`;
   const description = s1.averageSalary && s2.averageSalary
-    ? `${tech1} (${s1.averageSalary.toLocaleString('es-ES')}€, ${s1.count} vacantes, ${s1.remotePct}% remoto) vs ${tech2} (${s2.averageSalary.toLocaleString('es-ES')}€, ${s2.count} vacantes, ${s2.remotePct}% remoto) en España.`
-    : `Comparativa ${tech1} vs ${tech2} en España (${year}): ${s1.count} vs ${s2.count} vacantes activas, teletrabajo (${s1.remotePct}% vs ${s2.remotePct}%) y salarios.`;
+    ? `¿${tech1} o ${tech2}? Datos reales en España (${year}): ${tech1} (${s1.averageSalary.toLocaleString('es-ES')}€, ${s1.count} vacantes, ${s1.remotePct}% remoto) vs ${tech2} (${s2.averageSalary.toLocaleString('es-ES')}€, ${s2.count} vacantes, ${s2.remotePct}% remoto).`
+    : `¿${tech1} o ${tech2}? Comparativa real en España (${year}): diferencias en ${s1.count} vs ${s2.count} vacantes activas, teletrabajo (${s1.remotePct}% vs ${s2.remotePct}%) y salidas laborales.`;
 
   return {
     title: { absolute: title.length <= 46 ? `${title} | Portal Trabajo IT` : title },
@@ -336,13 +339,19 @@ export default async function ComparisonPage({ params }: Props) {
           ]} />
           <div className="space-y-2 max-w-3xl">
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
-              COMPARATIVA TÉCNICA · ESPAÑA 2026
+              COMPARATIVA TÉCNICA · ESPAÑA {new Date().getFullYear()}
             </span>
             <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
-              {name1} vs {name2}
+              {CITY_KEYS.has(techKey1) && CITY_KEYS.has(techKey2)
+                ? `Empleo IT en ${name1} vs ${name2} (${new Date().getFullYear()})`
+                : `${name1} vs ${name2}: ¿cuál es mejor en España (${new Date().getFullYear()})?`}
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
-              Comparativa de salarios, demanda laboral y tasa de teletrabajo basada en ofertas activas en España.
+              Veredicto rápido con datos reales: <strong className="font-medium text-[var(--text-primary)]">{demandWinner}</strong> lidera en vacantes activas ({Math.max(stats1.count, stats2.count).toLocaleString('es-ES')} vs {Math.min(stats1.count, stats2.count).toLocaleString('es-ES')})
+              {salaryWinner
+                ? <>, mientras que <strong className="font-medium text-[var(--text-primary)]">{salaryWinner}</strong> paga más de media ({Math.max(stats1.averageSalary || 0, stats2.averageSalary || 0).toLocaleString('es-ES')}€/año)</>
+                : null}
+              {' '}y <strong className="font-medium text-[var(--text-primary)]">{remoteWinner}</strong> ofrece más teletrabajo ({Math.max(stats1.remotePct, stats2.remotePct)}%).
             </p>
           </div>
 

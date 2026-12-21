@@ -623,8 +623,8 @@ Si deseas valorar tu sueldo objetivo o comparar las condiciones salariales de tu
   },
     {
     slug: 'entrevista-tecnica-python-django-fastapi',
-    title: 'Preguntas y retos de entrevista técnica para Python, Django y FastAPI: Guía de preparación',
-    excerpt: 'Prepara tu próxima entrevista técnica de backend en Python. Analizamos conceptos del core de Python (GIL, memoria, decoradores) y preguntas clave de Django y FastAPI con código.',
+    title: 'Preguntas entrevista Python, Django y FastAPI [2026]: Guía + código',
+    excerpt: '20+ preguntas reales de entrevista técnica Python (GIL, memoria, async), Django y FastAPI con ejemplos de código listos para perfiles Mid y Senior en España.',
     content: `
 Python se ha consolidado como uno de los lenguajes de programación más demandados y versátiles del sector tecnológico global, impulsado tanto por el desarrollo web backend como por la ciencia de datos y la inteligencia artificial. Sin embargo, en los procesos de selección técnica para puestos Mid y Senior, los entrevistadores no se limitan a evaluar si sabes programar bucles o definir clases; buscan profesionales que comprendan el funcionamiento interno del intérprete (CPython), la gestión de memoria y el diseño de APIs seguras y de alto rendimiento.
 
@@ -917,8 +917,8 @@ Si deseas valorar tu sueldo objetivo o comparar las condiciones salariales de tu
   },
     {
     slug: 'salario-devops-cloud-espana-2026',
-    title: 'Cuánto gana un DevOps y Cloud Engineer en España en 2026: Rangos y especializaciones',
-    excerpt: 'Los ingenieros de DevOps e infraestructura cloud están entre los perfiles mejor pagados del sector IT. Analizamos sus salarios por experiencia, ciudades y tecnologías clave.',
+    title: 'Salario DevOps y Cloud en España 2026: 28.000€–75.000€ por nivel',
+    excerpt: '¿Cuánto cobra un DevOps o Cloud Engineer en España? Rangos reales Junior, Mid y Senior en AWS, Kubernetes y Terraform + enlace a vacantes y calculadora salarial.',
     content: `
 La automatización de procesos, el despliegue continuo de software y la gestión de arquitecturas cloud se han convertido en prioridades estratégicas para cualquier empresa de producto tecnológico o gran corporación. En este contexto, los ingenieros de DevOps e Infraestructura Cloud son de los profesionales más cotizados del mercado español en 2026.
 
@@ -2756,8 +2756,8 @@ Si deseas valorar tu sueldo objetivo o comparar las condiciones salariales de tu
   },
   {
     slug: 'guia-salarios-python-2026',
-    title: 'Guía Completa de Salarios Python en España (2026)',
-    excerpt: '¿Cuánto cobra un desarrollador Python en España en 2026? Analizamos la evolución salarial, percentiles junior, mid y senior, diferencias regionales y las especialidades más cotizadas como Data Science e IA.',
+    title: 'Sueldo Python en España 2026: 28.000€–65.000€ (Junior a Senior)',
+    excerpt: 'Rangos reales de salario Python en España por experiencia, ciudad y especialidad (Backend, Data, IA) + calculadora salarial actualizada con ofertas activas.',
     content: `
 El lenguaje de programación Python se ha consolidado como uno de los pilares del desarrollo de software a nivel global y, de forma muy especial, en el mercado tecnológico en España. Su versatilidad le permite dominar áreas clave de alta demanda como la Inteligencia Artificial, el Machine Learning, el análisis de datos (Data Science) y el desarrollo backend web con frameworks como FastAPI y Django.
 

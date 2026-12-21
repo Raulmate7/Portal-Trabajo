@@ -9,7 +9,10 @@ _NON_IT_TITLE_BLACKLIST_RE = re.compile(
     r"recruiter|talent\s*acquisition|hr\s*generalist|people\s*partner|"
     r"sales\s*representative|account\s*executive|business\s*development|sdr|bdr|cashier|barista|"
     r"warehouse|forklift|driver|delivery|janitor|cleaner|chef|waiter|receptionist|"
-    r"office\s*manager|executive\s*assistant|marketing\s*coordinator|copywriter"
+    r"office\s*manager|executive\s*assistant|marketing\s*coordinator|copywriter|"
+    r"farmacovigilancia|pharmacovigilance|editor\s+de\s+v[ií]deo|video\s+editor|"
+    r"profesor(?:\s+particular)?|docente|atenci[oó]n\s+al\s+cliente|"
+    r"consultor\s+de\s+soporte\s+al\s+cliente|customer\s+support\s+(?:specialist|representative|agent)"
     r")\b",
     re.IGNORECASE,
 )
