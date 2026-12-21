@@ -16,7 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from db_utils import get_db_connection  # type: ignore
+from db_helper import get_db_connection  # type: ignore
 
 GENERIC_COMPANIES = (
     "desconocida",
