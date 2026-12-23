@@ -394,23 +394,22 @@ class FreshnessAgent(BaseAgentRunner):
             )
             purged_total += cur.rowcount or 0
 
-        # 5. Ciclo semanal RGPD (domingos o disparo manual)
-        if datetime.now(MADRID_TZ).weekday() == 6 or context.trigger_type in ("manual_admin", "manual_telegram"):
-            try:
-                import cleanup_retention
+        # 5. Ciclo diario RGPD (evita dejar tokens caducados >24h hasta el domingo y falsos avisos legal_privacy)
+        try:
+            import cleanup_retention
 
-                cleanup_retention.run_retention_cleanup(conn=conn)
-                rgpd_ran = True
-            except Exception as rgpd_exc:
-                record_agent_event(
-                    conn,
-                    self.agent_key,
-                    "warn",
-                    "rgpd_cleanup_failed",
-                    f"Error en cleanup_retention: {str(rgpd_exc)[:140]}",
-                    run_id=context.run_id,
-                    telegram_delivery="queued_window",
-                )
+            cleanup_retention.run_retention_cleanup(conn=conn)
+            rgpd_ran = True
+        except Exception as rgpd_exc:
+            record_agent_event(
+                conn,
+                self.agent_key,
+                "warn",
+                "rgpd_cleanup_failed",
+                f"Error en cleanup_retention: {str(rgpd_exc)[:140]}",
+                run_id=context.run_id,
+                telegram_delivery="queued_window",
+            )
 
         revalidated = False
         if deactivated_dead > 0 or expired_45d > 0 or purged_total > 0:

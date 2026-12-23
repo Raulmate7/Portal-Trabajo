@@ -205,6 +205,19 @@ def check_stale_agents(
                         pending_enrich_count = 1
                 if pending_enrich_count == 0:
                     continue
+                # Si ya agotó su presupuesto diario (0 € free tier), no emitir falsa alarma de agente silencioso
+                try:
+                    today_iso = current.date().isoformat()
+                    with conn.cursor() as cur_b:
+                        cur_b.execute(
+                            "SELECT max_runs, used_runs FROM agent_daily_budgets WHERE budget_date = %s AND scope_key = %s LIMIT 1",
+                            (today_iso, "agent:enricher"),
+                        )
+                        brow = cur_b.fetchone()
+                    if brow and int(brow[0] or 0) > 0 and int(brow[1] or 0) >= int(brow[0] or 0):
+                        continue
+                except Exception:
+                    pass
             findings.append(
                 {
                     "event_type": "agent_stale",

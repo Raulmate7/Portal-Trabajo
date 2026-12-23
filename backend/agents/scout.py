@@ -117,6 +117,9 @@ class ScoutAgent(BaseAgentRunner):
         try:
             jobs = fn() or []
             before = len(jobs)
+            if not jobs and source_name == "RemoteOK":
+                # remoteok.py ya informa si el feed estuvo sano (0 para España) o falló
+                return 0, None
             main_mod.save_jobs(jobs, source_name)
             return before, None
         except Exception as exc:

@@ -23,17 +23,13 @@ _EUROPE_OR_REMOTE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Tableros públicos verificados de empresas producto con presencia/remoto en España y EMEA.
+# Tableros públicos verificados (HTTP 200) de empresas producto con presencia/remoto en España y EMEA.
 DEFAULT_ATS_BOARDS: tuple[dict[str, str], ...] = (
-    {"ats": "greenhouse", "slug": "travelperk", "company": "TravelPerk"},
-    {"ats": "greenhouse", "slug": "preply", "company": "Preply"},
-    {"ats": "greenhouse", "slug": "flywire", "company": "Flywire"},
-    {"ats": "greenhouse", "slug": "clarityai", "company": "Clarity AI"},
+    {"ats": "ashby", "slug": "perk", "company": "Perk (TravelPerk)"},
+    {"ats": "ashby", "slug": "preply", "company": "Preply"},
     {"ats": "greenhouse", "slug": "typeform", "company": "Typeform"},
-    {"ats": "lever", "slug": "cabify", "company": "Cabify"},
-    {"ats": "lever", "slug": "fever", "company": "Fever"},
-    {"ats": "ashby", "slug": "holded", "company": "Holded"},
-    {"ats": "ashby", "slug": "factorial", "company": "Factorial"},
+    {"ats": "greenhouse", "slug": "cabify", "company": "Cabify"},
+    {"ats": "greenhouse", "slug": "feverup", "company": "Fever"},
 )
 
 _HTTP_CLIENTS: dict[str, ScraperHttpClient] = {}

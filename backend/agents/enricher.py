@@ -104,7 +104,7 @@ class EnricherAgent(BaseAgentRunner):
 
     agent_key = "enricher"
     lock_ttl_seconds = 600
-    default_max_runs_per_day = 24
+    default_max_runs_per_day = 48
 
     def execute(self, context: AgentContext) -> AgentRunResult:
         db_url = build_agent_database_url()

@@ -18,7 +18,7 @@ test('Lote 2 SEO: middleware consolida ?lang=en (/, /trabajo-remoto, /trabajos/*
   assert.match(mwSrc, /if \(pathname === '\/'\)/);
   assert.match(mwSrc, /\/en\/trabajo-remoto/);
   assert.match(mwSrc, /cuanto-gana\\\/\(\[a-z0-9-\]\+\)/);
-  assert.match(mwSrc, /cuanto-gana-un-\$\{cuantoGanaMatch\[1\]\.toLowerCase\(\)\}-en-espana/);
+  assert.match(mwSrc, /cuanto-gana-un-\$\{canonicalRol\}-en-espana/);
 });
 
 test('Lote 2 SEO: sitemaps sin 308 (/empleadores), sin noindex (/comparar-ofertas), sin duplicados ni empresas 1 oferta', () => {

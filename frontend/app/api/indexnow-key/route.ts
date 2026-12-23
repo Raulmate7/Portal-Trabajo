@@ -5,7 +5,12 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   const configuredKey = (process.env.INDEXNOW_KEY || '').trim();
-  const requestedKey = (new URL(request.url).searchParams.get('key') || '').trim();
+  const nextUrl = request.nextUrl;
+  let requestedKey = (nextUrl.searchParams.get('key') || '').trim();
+  if (!requestedKey) {
+    const m = nextUrl.pathname.match(/^\/([a-fA-F0-9]{16,64})\.txt$/);
+    if (m) requestedKey = m[1];
+  }
 
   if (!configuredKey || !requestedKey || configuredKey.length !== requestedKey.length) {
     return new NextResponse('Not Found', { status: 404 });

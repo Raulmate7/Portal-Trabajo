@@ -871,6 +871,9 @@ class FreeLLMRouter:
             }
         elif json_mode and cfg.get("supports_json_object"):
             payload["response_format"] = {"type": "json_object"}
+            # Groq y proveedores OpenAI-compat exigen la palabra "json" en messages cuando se usa json_object
+            if not any("json" in str(m.get("content", "")).lower() for m in messages):
+                messages.insert(0, {"role": "system", "content": "Responde únicamente en formato JSON válido."})
 
         resp = self._post_openai_compat(endpoint, headers, payload, timeout=timeout)
         if resp.status_code == 400 and using_json_schema:
@@ -879,9 +882,16 @@ class FreeLLMRouter:
                 self._schema_unsupported_models.add((provider, model))
                 if cfg.get("supports_json_object"):
                     payload["response_format"] = {"type": "json_object"}
+                    if not any("json" in str(m.get("content", "")).lower() for m in messages):
+                        messages.insert(0, {"role": "system", "content": "Responde únicamente en formato JSON válido."})
                 else:
                     payload.pop("response_format", None)
                 resp = self._post_openai_compat(endpoint, headers, payload, timeout=timeout)
+
+        if resp.status_code == 400:
+            err_body = redact_secrets(getattr(resp, "text", "") or "")[:220]
+            if err_body:
+                print(f"ℹ️ [FreeLLMRouter] {provider}:{model} HTTP 400 detail: {err_body}", file=sys.stderr)
 
         if resp.status_code == 429:
             raw_retry = resp.headers.get("Retry-After")
