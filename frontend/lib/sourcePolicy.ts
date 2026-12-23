@@ -7,6 +7,7 @@ export interface SourcePolicyJob {
 
 export interface JobSourcePolicy {
   key: string;
+  enabled?: boolean;
   allowJobPostingSchema: boolean;
   allowThirdPartyFeeds: boolean;
   allowIndexingApi: boolean;
@@ -49,9 +50,10 @@ const SOURCE_POLICIES: Record<string, JobSourcePolicy> = {
   },
   workingnomads: {
     key: 'workingnomads',
-    allowJobPostingSchema: true,
-    allowThirdPartyFeeds: true,
-    allowIndexingApi: true,
+    enabled: false,
+    allowJobPostingSchema: false,
+    allowThirdPartyFeeds: false,
+    allowIndexingApi: false,
     requireRelNofollow: true,
     maxSnippetChars: 280,
   },
@@ -77,7 +79,7 @@ const SOURCE_POLICIES: Record<string, JobSourcePolicy> = {
     allowThirdPartyFeeds: true,
     allowIndexingApi: true,
     requireRelNofollow: true,
-    maxSnippetChars: 280,
+    maxSnippetChars: 240,
   },
   tecnoempleo: {
     key: 'tecnoempleo',
@@ -85,7 +87,7 @@ const SOURCE_POLICIES: Record<string, JobSourcePolicy> = {
     allowThirdPartyFeeds: true,
     allowIndexingApi: true,
     requireRelNofollow: true,
-    maxSnippetChars: 280,
+    maxSnippetChars: 240,
   },
   infoempleo: {
     key: 'infoempleo',
@@ -93,7 +95,15 @@ const SOURCE_POLICIES: Record<string, JobSourcePolicy> = {
     allowThirdPartyFeeds: true,
     allowIndexingApi: true,
     requireRelNofollow: true,
-    maxSnippetChars: 280,
+    maxSnippetChars: 240,
+  },
+  ats_boards: {
+    key: 'ats_boards',
+    allowJobPostingSchema: true,
+    allowThirdPartyFeeds: true,
+    allowIndexingApi: true,
+    requireRelNofollow: true,
+    maxSnippetChars: 240,
   },
 };
 
@@ -119,7 +129,7 @@ export function getJobSourceKey(job: SourcePolicyJob | null | undefined): string
   }
   const srcLabel = extractJobSource(job.description_snippet || job.description_snippet_es).toLowerCase();
   if (srcLabel === 'himalayas' || /himalayas\.app/i.test(job.url_source || '')) return 'himalayas';
-  if (srcLabel === 'remoteok' || /remoteok\.com/i.test(job.url_source || '')) return 'remoteok';
+  if (srcLabel === 'remoteok' || srcLabel === 'remote ok' || /remoteok\.com/i.test(job.url_source || '')) return 'remoteok';
   if (srcLabel === 'remotive' || /remotive\.com/i.test(job.url_source || '')) return 'remotive';
   if (srcLabel.includes('weworkremotely') || /weworkremotely\.com/i.test(job.url_source || '')) return 'wwr';
   if (srcLabel.includes('workingnomads') || /workingnomads\.com/i.test(job.url_source || '')) return 'workingnomads';
@@ -128,6 +138,14 @@ export function getJobSourceKey(job: SourcePolicyJob | null | undefined): string
   if (srcLabel.includes('stratos') || /stratos-ad\.com/i.test(job.url_source || '')) return 'stratos';
   if (srcLabel.includes('tecnoempleo') || /tecnoempleo\.com/i.test(job.url_source || '')) return 'tecnoempleo';
   if (srcLabel.includes('infoempleo') || /infoempleo\.com/i.test(job.url_source || '')) return 'infoempleo';
+  if (
+    srcLabel === 'company careers' ||
+    srcLabel === 'ats boards' ||
+    srcLabel.includes('ats_boards') ||
+    /(?:boards-api\.greenhouse\.io|api\.lever\.co|api\.ashbyhq\.com)/i.test(job.url_source || '')
+  ) {
+    return 'ats_boards';
+  }
   return job.source_key ? job.source_key.toLowerCase() : 'direct';
 }
 

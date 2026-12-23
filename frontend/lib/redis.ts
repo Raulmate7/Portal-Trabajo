@@ -1,7 +1,17 @@
 import net from 'net';
 import tls from 'tls';
 
-export type RespValue = number | string | null | RespValue[];
+export class RedisReplyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RedisReplyError';
+  }
+}
+
+export type RespValue = number | string | null | RedisReplyError | RespValue[];
+
+const MAX_CACHE_PAYLOAD_BYTES = 512 * 1024;
+const MAX_SOCKET_WRITE_BUFFER_BYTES = 4 * 1024 * 1024;
 
 function encodeRespCommand(args: string[]): string {
   let out = `*${args.length}\r\n`;
@@ -26,6 +36,7 @@ function parseRespValues(buf: Buffer): { values: RespValue[]; consumed: number }
       const text = buf.subarray(offset + 1, crlfIdx).toString('utf8');
       offset = crlfIdx + 2;
       if (prefix === ':') return Number(text);
+      if (prefix === '-') return new RedisReplyError(text);
       return text;
     }
 
@@ -160,14 +171,14 @@ export class PooledLocalRedisClient {
           return;
         }
         this.enqueueOnSocket(sock, [['AUTH', password]], 400)
-          .then((res) => {
-            if (String(res[0] || '').toUpperCase().startsWith('ERR')) {
-              reject(new Error(String(res[0])));
-            } else {
-              resolve();
-            }
+          .then(() => {
+            resolve();
           })
-          .catch(reject);
+          .catch((authErr) => {
+            clearTimeout(connTimer);
+            this.resetSocket(authErr instanceof Error ? authErr : new Error(String(authErr)));
+            reject(authErr);
+          });
       });
 
       sock.on('data', (chunk: Buffer) => {
@@ -183,7 +194,12 @@ export class PooledLocalRedisClient {
           if (head.collected.length >= head.expected) {
             this.pending.shift();
             clearTimeout(head.timer);
-            head.resolve(head.collected);
+            const replyErr = head.collected.find((v): v is RedisReplyError => v instanceof RedisReplyError);
+            if (replyErr) {
+              head.reject(replyErr);
+            } else {
+              head.resolve(head.collected);
+            }
           }
         }
       });
@@ -212,21 +228,27 @@ export class PooledLocalRedisClient {
     if (this.pending.length >= 256) {
       return Promise.reject(new Error('Redis command queue saturated'));
     }
+    if (sock.writableLength > MAX_SOCKET_WRITE_BUFFER_BYTES) {
+      return Promise.reject(new Error('Redis socket write buffer backpressure'));
+    }
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        const idx = this.pending.findIndex((p) => p.resolve === resolve);
-        if (idx >= 0) this.pending.splice(idx, 1);
-        this.resetSocket(new Error('Redis TCP timeout'));
-        reject(new Error('Redis TCP timeout'));
-      }, timeoutMs);
-
-      this.pending.push({
+      const entry: PendingRedisBatch = {
         expected: commands.length,
         collected: [],
         resolve,
         reject,
-        timer,
-      });
+        timer: setTimeout(() => {
+          const idx = this.pending.indexOf(entry);
+          if (idx >= 0) {
+            this.pending.splice(idx, 1);
+            // RESP2 pipelining is strictly FIFO; reset socket to prevent framing desynchronization
+            this.resetSocket(new Error('Redis TCP timeout'));
+          }
+          reject(new Error('Redis TCP timeout'));
+        }, timeoutMs),
+      };
+
+      this.pending.push(entry);
 
       sock.write(commands.map(encodeRespCommand).join(''));
     });
@@ -258,6 +280,9 @@ export function closeLocalRedisPoolForTests(): void {
 
 export async function execLocalRedisCommands(redisUrl: string, commands: string[][]): Promise<RespValue[]> {
   if (!globalForRedis.__portalLocalRedisPool || globalForRedis.__portalLocalRedisPool.url !== redisUrl) {
+    if (globalForRedis.__portalLocalRedisPool) {
+      globalForRedis.__portalLocalRedisPool.client.close();
+    }
     globalForRedis.__portalLocalRedisPool = {
       url: redisUrl,
       client: new PooledLocalRedisClient(redisUrl),
@@ -288,7 +313,11 @@ export async function cacheSetJson(
   if (!redisUrl) return false;
   const ttl = Math.max(1, Math.floor(ttlSeconds));
   try {
-    const cmds: string[][] = [['SETEX', key, String(ttl), JSON.stringify(value)]];
+    const serialized = JSON.stringify(value);
+    if (Buffer.byteLength(serialized, 'utf8') > MAX_CACHE_PAYLOAD_BYTES) {
+      return false;
+    }
+    const cmds: string[][] = [['SETEX', key, String(ttl), serialized]];
     for (const tag of tags) {
       const cleanTag = tag.trim();
       if (!cleanTag) continue;

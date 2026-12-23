@@ -105,8 +105,15 @@ export class RateLimiter {
           ['EXEC'],
         ]);
         const execArr = Array.isArray(res[4]) ? (res[4] as RespValue[]) : [];
-        const count = Number(execArr[0] ?? 1);
-        const pttl = Number(execArr[2] ?? this.windowMs);
+        if (execArr.length < 3 || execArr.some((v) => v instanceof Error)) {
+          const innerErr = execArr.find((v): v is Error => v instanceof Error);
+          throw innerErr || new Error('Invalid Redis MULTI/EXEC reply');
+        }
+        const count = Number(execArr[0]);
+        const pttl = Number(execArr[2]);
+        if (!Number.isFinite(count) || !Number.isFinite(pttl)) {
+          throw new Error('Non-numeric Redis rate-limit reply');
+        }
         const now = Date.now();
         return {
           success: count <= this.maxRequests,

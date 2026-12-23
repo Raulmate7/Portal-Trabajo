@@ -40,6 +40,15 @@ for unit in portal-web.service portal-agents.service nginx.service mysql.service
     ERRORS=$((ERRORS + 1))
   fi
 done
+if command -v systemctl >/dev/null 2>&1; then
+  WEB_UMASK="$(systemctl show portal-web.service -p UMask --value 2>/dev/null || true)"
+  if [ "$WEB_UMASK" = "0002" ]; then
+    echo "✅ portal-web.service UMask=0002"
+  else
+    echo "❌ portal-web.service UMask='${WEB_UMASK}' (esperado 0002)"
+    ERRORS=$((ERRORS + 1))
+  fi
+fi
 
 echo "== 3. Redis AUTH check =="
 if command -v redis-cli >/dev/null 2>&1; then

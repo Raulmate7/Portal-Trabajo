@@ -12,8 +12,10 @@ Environment=NODE_ENV=production
 Environment=PORT=3000
 Environment=HOSTNAME=127.0.0.1
 Environment=NODE_OPTIONS=--max-old-space-size=1024
-# Usa env para resolver npm desde PATH (instalación apt, nodesource o nvm); ajustar Environment=PATH si hace falta
-ExecStart=/usr/bin/env npm run start
+# Ejecución directa de next start (sin wrapper npm) para SIGTERM limpio y menor RSS
+ExecStart=/usr/bin/env node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
+KillSignal=SIGTERM
+TimeoutStopSec=20
 Restart=always
 RestartSec=5
 MemoryHigh=1280M
@@ -34,7 +36,7 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-UMask=0027
+UMask=0002
 
 [Install]
 WantedBy=multi-user.target

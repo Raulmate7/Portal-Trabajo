@@ -257,9 +257,11 @@ test('SEC-2026-012/013/014/041/042/043/052/053/062/072: contratos de hardening r
   assert.match(talentSrc, /FEED_CACHE_TTL_MS/);
   assert.match(trackOpenSrc, /recentOpens/);
 
-  // 053 & 072
-  assert.match(revalidateSrc, /LOOPBACK_IPS/);
-  assert.match(revalidateSrc, /x-verified-client-ip/);
+  // 053 & 072 & R3-M09-007
+  const internalLoopbackSrc = fs.readFileSync(path.join(FE_DIR, 'lib/internalLoopback.ts'), 'utf8');
+  assert.match(revalidateSrc, /isStrictLoopbackRequest/);
+  assert.match(internalLoopbackSrc, /LOOPBACK_IPS/);
+  assert.match(internalLoopbackSrc, /x-verified-client-ip/);
   assert.match(middlewareSrc, /private, no-store, max-age=0/);
   assert.match(middlewareSrc, /no-cache/);
 
@@ -345,6 +347,8 @@ test('M09-030: gdprSubject exporta consent_audit_log/job_reactions/NIF y eraseGd
       if (sql.includes('FROM consent_audit_log')) return { rows: [{ id: 1, action: 'subscribe' }] };
       if (sql.includes('FROM job_reactions')) return { rows: [{ id: 2, job_id: 'j1', reaction_type: 'like' }] };
       if (sql.includes('FROM sponsored_jobs')) return { rows: [{ id: 3, company_nif: 'B12345678' }] };
+      if (sql.includes('FROM display_sponsors')) return { rows: [{ id: 4, company_nif: 'B87654321' }] };
+      if (sql.includes('FROM recruiter_credits')) return { rows: [{ id: 5, credits_remaining: 2 }] };
       return { rows: [] };
     },
   };
@@ -353,12 +357,19 @@ test('M09-030: gdprSubject exporta consent_audit_log/job_reactions/NIF y eraseGd
   assert.equal(exported.consentAuditLog.length, 1);
   assert.equal(exported.jobReactions.length, 1);
   assert.equal(exported.sponsoredJobs[0].company_nif, 'B12345678');
+  assert.equal(exported.displaySponsors[0].company_nif, 'B87654321');
+  assert.equal(exported.recruiterCredits[0].credits_remaining, 2);
+  assert.equal(exported.partialWarnings.length, 0);
 
   const okRes = await eraseGdprSubjectData(fakeClient, 'Test@Example.com');
   assert.equal(okRes.ok, true);
   assert.equal(okRes.errors.length, 0);
   assert.ok(okRes.tablesProcessed.includes('job_reactions'));
+  assert.ok(okRes.tablesProcessed.includes('display_sponsors'));
+  assert.ok(okRes.tablesProcessed.includes('recruiter_credits'));
   assert.ok(executed.some((q) => q.sql.includes('UPDATE job_reactions SET user_id = NULL')));
+  assert.ok(executed.some((q) => q.sql.includes('UPDATE display_sponsors')));
+  assert.ok(executed.some((q) => q.sql.includes('UPDATE recruiter_credits')));
 
   const failingClient = {
     query: async (sql: string) => {
@@ -384,7 +395,8 @@ test('M09-020, M09-031, M10-001, M10-002, M10-015: contratos de hardening en adm
 
   assert.match(middlewareSrc, /x-internal-session-check/);
   assert.match(middlewareSrc, /session_check_timeout/);
-  assert.match(sessionCheckSrc, /timingSafeEqual/);
+  assert.match(sessionCheckSrc, /verifyInternalSessionCheckTokenNode/);
+  assert.match(sessionCheckSrc, /isStrictLoopbackRequest/);
   assert.match(sessionCheckSrc, /x-internal-session-check/);
   assert.doesNotMatch(nginxConf, /server_name[^\n]*\blocalhost\b/);
 

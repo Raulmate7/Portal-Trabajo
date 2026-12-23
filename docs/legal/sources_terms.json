@@ -40,9 +40,10 @@
     "scrape_url": "https://www.workingnomads.com/api/exposed_jobs",
     "terms_url": "https://www.workingnomads.com/terms-and-conditions",
     "policy": {
-      "allow_jobposting_schema": true,
-      "allow_third_party_feeds": true,
-      "allow_indexing_api": true,
+      "enabled": false,
+      "allow_jobposting_schema": false,
+      "allow_third_party_feeds": false,
+      "allow_indexing_api": false,
       "require_rel_nofollow": true,
       "max_snippet_chars": 280
     }

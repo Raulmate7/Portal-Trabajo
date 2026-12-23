@@ -416,6 +416,7 @@ ALTER TABLE jobs ADD COLUMN last_seen_at TIMESTAMP NULL;
 ALTER TABLE jobs ADD COLUMN last_telegram_posted_at TIMESTAMP NULL;
 ALTER TABLE company_reviews ADD COLUMN company_id INT NULL;
 ALTER TABLE company_reviews ADD COLUMN is_hidden BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE company_reviews ADD COLUMN content_hash CHAR(64) NULL;
 ALTER TABLE premium_leads ADD COLUMN status VARCHAR(50) NOT NULL DEFAULT 'active';
 CREATE TABLE IF NOT EXISTS seo_category_metrics (
             slug VARCHAR(180) PRIMARY KEY,
@@ -620,7 +621,7 @@ CREATE TABLE IF NOT EXISTS payments_ledger (
             id BIGINT AUTO_INCREMENT PRIMARY KEY,
             provider ENUM('stripe', 'paypal', 'adsense', 'affiliate', 'manual') NOT NULL DEFAULT 'stripe',
             provider_event_id VARCHAR(128) NOT NULL UNIQUE,
-            product_line ENUM('sponsored_job', 'newsletter_sponsor', 'market_report', 'premium_candidate', 'adsense', 'affiliate', 'other') NOT NULL DEFAULT 'other',
+            product_line ENUM('sponsored_job', 'newsletter_sponsor', 'display_sponsor', 'market_report', 'premium_candidate', 'adsense', 'affiliate', 'other') NOT NULL DEFAULT 'other',
             amount_gross_cents INT NOT NULL DEFAULT 0,
             fee_cents INT NOT NULL DEFAULT 0,
             amount_net_cents INT NOT NULL DEFAULT 0,
@@ -862,6 +863,16 @@ CREATE TABLE IF NOT EXISTS newsletter_editions (
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             INDEX idx_nl_editions_published (published_at DESC)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS job_link_reports (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            job_id VARCHAR(255) NOT NULL,
+            reason VARCHAR(100) NOT NULL DEFAULT 'broken_link',
+            reporter_ip_hash CHAR(64) NULL,
+            status VARCHAR(30) NOT NULL DEFAULT 'open',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_job_link_reports_job_status (job_id, status),
+            INDEX idx_job_link_reports_created (created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE INDEX idx_jobs_category ON jobs (category);
 CREATE INDEX idx_jobs_is_featured ON jobs (is_featured);
 CREATE INDEX idx_jobs_is_active ON jobs (is_active);
@@ -902,3 +913,6 @@ CREATE UNIQUE INDEX uniq_job_react_user ON job_reactions (job_id, user_id);
 CREATE INDEX idx_blog_post_type_date ON blog_posts (post_type, date DESC);
 CREATE INDEX idx_blog_cluster_id ON blog_posts (cluster_id, date DESC);
 CREATE INDEX idx_sponsored_jobs_job_id ON sponsored_jobs (job_id);
+CREATE INDEX idx_companies_domain ON companies (domain);
+CREATE INDEX idx_company_reviews_slug_vis_created ON company_reviews (company_slug, is_hidden, created_at DESC);
+CREATE INDEX idx_company_reviews_slug_hash ON company_reviews (company_slug, content_hash);

@@ -661,6 +661,7 @@ def _run_migration_steps(execute):
     ensure_column("jobs", "last_telegram_posted_at", "TIMESTAMP NULL")
     ensure_column("company_reviews", "company_id", "INT NULL")
     ensure_column("company_reviews", "is_hidden", "BOOLEAN NOT NULL DEFAULT FALSE")
+    ensure_column("company_reviews", "content_hash", "CHAR(64) NULL")
     ensure_column("premium_leads", "status", "VARCHAR(50) NOT NULL DEFAULT 'active'")
 
     print("\n📦 [26/27] Verificando tabla 'seo_category_metrics' (métricas pSEO precalculadas)...")
@@ -920,7 +921,7 @@ def _run_migration_steps(execute):
             id BIGINT AUTO_INCREMENT PRIMARY KEY,
             provider ENUM('stripe', 'paypal', 'adsense', 'affiliate', 'manual') NOT NULL DEFAULT 'stripe',
             provider_event_id VARCHAR(128) NOT NULL UNIQUE,
-            product_line ENUM('sponsored_job', 'newsletter_sponsor', 'market_report', 'premium_candidate', 'adsense', 'affiliate', 'other') NOT NULL DEFAULT 'other',
+            product_line ENUM('sponsored_job', 'newsletter_sponsor', 'display_sponsor', 'market_report', 'premium_candidate', 'adsense', 'affiliate', 'other') NOT NULL DEFAULT 'other',
             amount_gross_cents INT NOT NULL DEFAULT 0,
             fee_cents INT NOT NULL DEFAULT 0,
             amount_net_cents INT NOT NULL DEFAULT 0,
@@ -1262,6 +1263,34 @@ def _run_migration_steps(execute):
             (agent_key, display_name, role_title, motor_type, schedule_spec, desk_zone, sprite_key),
         )
 
+    print("\n📦 [44/44] Verificando tabla 'job_link_reports' (R3-M09-002: reportes de enlaces rotos sin PII)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS job_link_reports (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            job_id VARCHAR(255) NOT NULL,
+            reason VARCHAR(100) NOT NULL DEFAULT 'broken_link',
+            reporter_ip_hash CHAR(64) NULL,
+            status VARCHAR(30) NOT NULL DEFAULT 'open',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_job_link_reports_job_status (job_id, status),
+            INDEX idx_job_link_reports_created (created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    # R3-M09-002: Ampliación aditiva e idempotente de ENUM payments_ledger.product_line para 'display_sponsor'
+    try:
+        enum_rows = execute(
+            "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payments_ledger' AND COLUMN_NAME = 'product_line'"
+        )
+        col_type = str(enum_rows[0][0] or "") if enum_rows and enum_rows[0] else ""
+        if col_type and "'display_sponsor'" not in col_type:
+            execute(
+                "ALTER TABLE payments_ledger MODIFY COLUMN product_line ENUM('sponsored_job', 'newsletter_sponsor', 'display_sponsor', 'market_report', 'premium_candidate', 'adsense', 'affiliate', 'other') NOT NULL DEFAULT 'other'"
+            )
+            print("  + ENUM payments_ledger.product_line ampliado con 'display_sponsor'.")
+    except Exception as err:
+        print(f"  * Nota sobre ENUM payments_ledger.product_line: {err}")
+
     print("\n⚡ Optimizando índices de rendimiento (idempotente vía INFORMATION_SCHEMA, FUNC-036/037)...")
     indexes = [
         ("jobs", "idx_jobs_category", "CREATE INDEX idx_jobs_category ON jobs (category)"),
@@ -1304,6 +1333,9 @@ def _run_migration_steps(execute):
         ("blog_posts", "idx_blog_post_type_date", "CREATE INDEX idx_blog_post_type_date ON blog_posts (post_type, date DESC)"),
         ("blog_posts", "idx_blog_cluster_id", "CREATE INDEX idx_blog_cluster_id ON blog_posts (cluster_id, date DESC)"),
         ("sponsored_jobs", "idx_sponsored_jobs_job_id", "CREATE INDEX idx_sponsored_jobs_job_id ON sponsored_jobs (job_id)"),
+        ("companies", "idx_companies_domain", "CREATE INDEX idx_companies_domain ON companies (domain)"),
+        ("company_reviews", "idx_company_reviews_slug_vis_created", "CREATE INDEX idx_company_reviews_slug_vis_created ON company_reviews (company_slug, is_hidden, created_at DESC)"),
+        ("company_reviews", "idx_company_reviews_slug_hash", "CREATE INDEX idx_company_reviews_slug_hash ON company_reviews (company_slug, content_hash)"),
     ]
     for table_name, idx_name, idx_sql in indexes:
         try:

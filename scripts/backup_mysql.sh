@@ -169,6 +169,8 @@ echo "✅ Copia de seguridad completada y verificada: $FINAL_BACKUP ($FILE_SIZE)
 # 5. Replicación externa segura (rclone hacia Cloudflare R2 cifrado)
 R2_SYNCED="false"
 R2_VERIFIED="false"
+R2_RETENTION_OK="null"
+R2_BYTES="0"
 if [ -n "${BACKUP_REMOTE_DEST:-}" ]; then
     if ! command -v rclone >/dev/null 2>&1; then
         echo "❌ Error: BACKUP_REMOTE_DEST configurado (${BACKUP_REMOTE_DEST}) pero 'rclone' no está instalado."
@@ -195,8 +197,18 @@ if [ -n "${BACKUP_REMOTE_DEST:-}" ]; then
 
     # Retención remota (>90d por defecto) y vigilancia de cuota gratuita R2 (10 GB)
     R2_RETENTION_DAYS="${R2_RETENTION_DAYS:-90}"
-    rclone delete --config "$RCLONE_CONF" --min-age "${R2_RETENTION_DAYS}d" "$BACKUP_REMOTE_DEST" || true
-    R2_BYTES=$(rclone size --config "$RCLONE_CONF" "$BACKUP_REMOTE_DEST" --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("bytes",0))' 2>/dev/null || echo "0")
+    if rclone delete --config "$RCLONE_CONF" "${RCLONE_S3_FLAGS[@]}" --min-age "${R2_RETENTION_DAYS}d" "$BACKUP_REMOTE_DEST"; then
+        R2_RETENTION_OK="true"
+    else
+        R2_RETENTION_OK="false"
+        echo "⚠️ Error ejecutando retención remota rclone delete en ${BACKUP_REMOTE_DEST}."
+    fi
+    if R2_SIZE_JSON="$(rclone size --config "$RCLONE_CONF" "${RCLONE_S3_FLAGS[@]}" "$BACKUP_REMOTE_DEST" --json)"; then
+        R2_BYTES="$(printf '%s' "$R2_SIZE_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("bytes",0))' 2>/dev/null || echo "0")"
+    else
+        echo "⚠️ Error consultando cuota rclone size en ${BACKUP_REMOTE_DEST}."
+        R2_BYTES="-1"
+    fi
     if [ "${R2_BYTES:-0}" -gt 8589934592 ] && [ -n "${TELEGRAM_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
         curl -fsS -m 5 "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
             -d "chat_id=${TELEGRAM_CHAT_ID}" \
@@ -209,8 +221,8 @@ if [ -d "$(dirname "$STATUS_FILE")" ]; then
     NOW_EPOCH=$(date +%s)
     NOW_ISO=$(date -Iseconds)
     TMP_STATUS=$(mktemp "${STATUS_FILE}.XXXXXX")
-    printf '{"ts_epoch": %s, "iso": "%s", "file": "%s", "r2_synced": %s, "r2_verified": %s}\n' \
-        "$NOW_EPOCH" "$NOW_ISO" "$(basename "$FINAL_BACKUP")" "$R2_SYNCED" "$R2_VERIFIED" > "$TMP_STATUS"
+    printf '{"ts_epoch": %s, "iso": "%s", "file": "%s", "r2_synced": %s, "r2_verified": %s, "r2_retention_ok": %s, "r2_bytes": %s}\n' \
+        "$NOW_EPOCH" "$NOW_ISO" "$(basename "$FINAL_BACKUP")" "$R2_SYNCED" "$R2_VERIFIED" "$R2_RETENTION_OK" "$R2_BYTES" > "$TMP_STATUS"
     chmod 644 "$TMP_STATUS"
     mv "$TMP_STATUS" "$STATUS_FILE"
 fi

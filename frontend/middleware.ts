@@ -226,10 +226,11 @@ function allowOgImageRequest(request: NextRequest): { allowed: boolean; remainin
   };
 }
 
-async function computeInternalSessionCheckTokenEdge(): Promise<string> {
+async function computeInternalSessionCheckTokenEdge(route: string): Promise<string> {
   const secret = process.env.ADMIN_SESSION_SECRET || '';
-  if (!secret || secret.trim().length < 32) return '';
+  if (!secret || secret.trim().length < 32 || !route) return '';
   try {
+    const tsSec = Math.floor(Date.now() / 1000);
     const encoder = new TextEncoder();
     const key = await crypto.subtle.importKey(
       'raw',
@@ -238,10 +239,15 @@ async function computeInternalSessionCheckTokenEdge(): Promise<string> {
       false,
       ['sign']
     );
-    const sig = await crypto.subtle.sign('HMAC', key, encoder.encode('internal_admin_session_check'));
-    return Array.from(new Uint8Array(sig))
+    const sig = await crypto.subtle.sign(
+      'HMAC',
+      key,
+      encoder.encode(`internal_session_check:${tsSec}:${route}`)
+    );
+    const hex = Array.from(new Uint8Array(sig))
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
+    return `${tsSec}.${hex}`;
   } catch {
     return '';
   }
@@ -536,7 +542,7 @@ export async function middleware(request: NextRequest) {
       try {
         const port = process.env.PORT || '3000';
         const cookieHeader = request.headers.get('cookie') || '';
-        const internalToken = await computeInternalSessionCheckTokenEdge();
+        const internalToken = await computeInternalSessionCheckTokenEdge('/api/admin/session-check');
         const headers: Record<string, string> = {};
         if (cookieHeader) headers.cookie = cookieHeader;
         if (internalToken) headers['x-internal-session-check'] = internalToken;

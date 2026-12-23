@@ -50,6 +50,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.subscriber_skills TO 'port
 GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.job_reactions TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.company_reviews TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.review_reports TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON portal_empleo.job_link_reports TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.sponsored_jobs TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.newsletter_sponsors TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.display_sponsors TO 'portal_user'@'localhost', 'portal_user'@'127.0.0.1';
@@ -116,18 +117,20 @@ GRANT SELECT, INSERT, UPDATE ON portal_empleo.companies TO 'portal_agents'@'127.
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.companies TO 'portal_agents'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.subscribers TO 'portal_agents'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.subscribers TO 'portal_agents'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.email_deliveries TO 'portal_agents'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.email_deliveries TO 'portal_agents'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.email_deliveries TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.email_deliveries TO 'portal_agents'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.email_suppression_list TO 'portal_agents'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.email_suppression_list TO 'portal_agents'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.email_tracking_daily TO 'portal_agents'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON portal_empleo.email_tracking_daily TO 'portal_agents'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.subscriber_job_notifications TO 'portal_agents'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.subscriber_job_notifications TO 'portal_agents'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.saved_jobs_reminders TO 'portal_agents'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.saved_jobs_reminders TO 'portal_agents'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.streak_reminders TO 'portal_agents'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.streak_reminders TO 'portal_agents'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.subscriber_job_notifications TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.subscriber_job_notifications TO 'portal_agents'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.saved_jobs_reminders TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.saved_jobs_reminders TO 'portal_agents'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.streak_reminders TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.streak_reminders TO 'portal_agents'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON portal_empleo.job_link_reports TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON portal_empleo.job_link_reports TO 'portal_agents'@'localhost';
 
 -- Purga controlada y tombstones (SELECT, INSERT, UPDATE, DELETE acotado a tablas con ciclo de vida/RGPD)
 GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.jobs TO 'portal_agents'@'127.0.0.1';
@@ -180,8 +183,8 @@ GRANT SELECT ON portal_empleo.v_ai_revenue_monthly TO 'portal_agents'@'127.0.0.1
 GRANT SELECT ON portal_empleo.v_ai_revenue_monthly TO 'portal_agents'@'localhost';
 
 -- Oficina de Cumplimiento (Seguridad y Legal): hallazgos y lectura mínima de auditoría admin
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.security_legal_findings TO 'portal_agents'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.security_legal_findings TO 'portal_agents'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.security_legal_findings TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.security_legal_findings TO 'portal_agents'@'localhost';
 GRANT SELECT ON portal_empleo.admin_audit_logs TO 'portal_agents'@'127.0.0.1';
 GRANT SELECT ON portal_empleo.admin_audit_logs TO 'portal_agents'@'localhost';
 GRANT SELECT ON portal_empleo.admin_security_state TO 'portal_agents'@'127.0.0.1';

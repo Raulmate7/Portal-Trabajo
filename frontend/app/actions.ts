@@ -3,6 +3,7 @@
 import pool from '@/lib/db';
 import { cacheGetJson, cacheInvalidateTag, cacheSetJson } from '@/lib/redis';
 import { isValidJobId } from '@/lib/sqlUtils';
+import { cache } from 'react';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import crypto from 'crypto';
@@ -1102,13 +1103,60 @@ export async function submitCompanyReview(formData: FormData) {
 
   const client = await pool.connect();
   try {
+    // R3-M09-010: Verificar que el company_slug exista en el catálogo real de empresas u ofertas
+    const existsRes = await client.query(
+      `SELECT 1 FROM companies WHERE slug = $1 LIMIT 1`,
+      [companySlug]
+    );
+    if (!existsRes.rows || existsRes.rows.length === 0) {
+      const jobExistsRes = await client.query(
+        `SELECT 1 FROM jobs WHERE company_slug = $1 LIMIT 1`,
+        [companySlug]
+      );
+      if (!jobExistsRes.rows || jobExistsRes.rows.length === 0) {
+        return {
+          message: 'No encontramos esta empresa en el directorio. Solo se admiten reseñas de empresas registradas.',
+          success: false,
+        };
+      }
+    }
+
+    const normalizedReview = reviewText.trim().toLowerCase().replace(/\s+/g, ' ');
+    const contentHash = crypto.createHash('sha256').update(normalizedReview).digest('hex');
+
+    try {
+      const dupRes = await client.query(
+        `SELECT 1 FROM company_reviews
+         WHERE company_slug = $1 AND content_hash = $2 AND created_at > NOW() - INTERVAL 30 DAY
+         LIMIT 1`,
+        [companySlug, contentHash]
+      );
+      if (dupRes.rows && dupRes.rows.length > 0) {
+        return {
+          message: 'Ya hemos registrado una reseña idéntica recientemente para esta empresa.',
+          success: false,
+        };
+      }
+    } catch (dupErr) {
+      const errno = Number((dupErr as { errno?: number })?.errno || 0);
+      const code = String((dupErr as { code?: string })?.code || '');
+      if (errno !== 1054 && code !== 'ER_BAD_FIELD_ERROR') {
+        throw dupErr;
+      }
+    }
+
     try {
       await client.query(
-        `INSERT INTO company_reviews (company_slug, rating, salary_rating, culture_rating, remote_rating, recommends, pros, cons, review_text, role, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())`,
-        [companySlug, rating, salaryRating, cultureRating, remoteRating, recommends, pros, cons, reviewText, role]
+        `INSERT INTO company_reviews (company_slug, rating, salary_rating, culture_rating, remote_rating, recommends, pros, cons, review_text, content_hash, role, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())`,
+        [companySlug, rating, salaryRating, cultureRating, remoteRating, recommends, pros, cons, reviewText, contentHash, role]
       );
-    } catch {
+    } catch (insertErr) {
+      const errno = Number((insertErr as { errno?: number })?.errno || 0);
+      const code = String((insertErr as { code?: string })?.code || '');
+      if (errno !== 1054 && code !== 'ER_BAD_FIELD_ERROR') {
+        throw insertErr;
+      }
       await client.query(
         `INSERT INTO company_reviews (company_slug, rating, review_text, role, created_at)
          VALUES ($1, $2, $3, $4, NOW())`,
@@ -1183,7 +1231,7 @@ export async function reportCompanyReview(formData: FormData) {
   }
 }
 
-export async function getCompanyReviews(companySlug: string) {
+const getCompanyReviewsCached = cache(async (companySlug: string) => {
   if (!companySlug) return [];
   const client = await pool.connect();
   try {
@@ -1193,24 +1241,33 @@ export async function getCompanyReviews(companySlug: string) {
         `SELECT id, rating, salary_rating, culture_rating, remote_rating, recommends, pros, cons, review_text, role, created_at 
          FROM company_reviews 
          WHERE company_slug = $1 AND (is_hidden IS NULL OR is_hidden = FALSE)
-         ORDER BY created_at DESC`,
+         ORDER BY created_at DESC
+         LIMIT 100`,
         [companySlug]
       );
-    } catch {
+    } catch (err) {
+      const errno = Number((err as { errno?: number })?.errno || 0);
+      const code = String((err as { code?: string })?.code || '');
+      if (errno !== 1054 && code !== 'ER_BAD_FIELD_ERROR') throw err;
       try {
         res = await client.query(
           `SELECT id, rating, review_text, role, created_at 
            FROM company_reviews 
            WHERE company_slug = $1 AND (is_hidden IS NULL OR is_hidden = FALSE)
-           ORDER BY created_at DESC`,
+           ORDER BY created_at DESC
+           LIMIT 100`,
           [companySlug]
         );
-      } catch {
+      } catch (err2) {
+        const errno2 = Number((err2 as { errno?: number })?.errno || 0);
+        const code2 = String((err2 as { code?: string })?.code || '');
+        if (errno2 !== 1054 && code2 !== 'ER_BAD_FIELD_ERROR') throw err2;
         res = await client.query(
           `SELECT id, rating, review_text, role, created_at 
            FROM company_reviews 
            WHERE company_slug = $1 
-           ORDER BY created_at DESC`,
+           ORDER BY created_at DESC
+           LIMIT 100`,
           [companySlug]
         );
       }
@@ -1222,6 +1279,10 @@ export async function getCompanyReviews(companySlug: string) {
   } finally {
     client.release();
   }
+});
+
+export async function getCompanyReviews(companySlug: string) {
+  return getCompanyReviewsCached(companySlug);
 }
 
 export async function generateRecruiterLoginLink(email: string, turnstileToken?: string) {

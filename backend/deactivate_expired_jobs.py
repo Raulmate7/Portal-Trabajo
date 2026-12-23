@@ -3,13 +3,13 @@ import requests
 import re
 import unicodedata
 from dotenv import load_dotenv
-from datetime import datetime, timedelta
 from db_helper import get_db_connection
 from logic.privacy import DEFAULT_USER_AGENT
 from logic.revalidate import trigger_revalidate
 from logic.slug import get_job_slug
 from logic.ssrf import safe_http_head, safe_http_get
 
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 load_dotenv()
 
 def deactivate_expired_jobs():
@@ -47,8 +47,9 @@ def deactivate_expired_jobs():
         print(f"❌ Error al expirar estado destacado en base de datos: {e}")
         conn.rollback()
 
-    # 3. Buscar ofertas que llevan activas más de 45 días y desactivarlas por lotes hasta agotar pendientes (BACK-006)
-    expiration_limit = datetime.now() - timedelta(days=45)
+    # 3. Buscar ofertas que llevan activas más de 45 días usando el reloj de MySQL (NOW())
+    cur.execute("SELECT NOW() - INTERVAL 45 DAY")
+    expiration_limit = cur.fetchone()[0]
     total_expired = 0
     total_mutated = 0
     indexing_budget = 40
@@ -143,7 +144,8 @@ def deactivate_expired_jobs():
     # Esto asegura que el almacenamiento total de la BD nunca se sature y se mantenga óptimo.
     try:
         # A. Purga de ofertas de pago abandonadas (creadas por /api/checkout que nunca llegaron a pagarse)
-        abandoned_limit = datetime.now() - timedelta(hours=48)
+        cur.execute("SELECT NOW() - INTERVAL 48 HOUR, NOW() - INTERVAL 30 DAY, NOW() - INTERVAL 40 DAY")
+        abandoned_limit, recirculation_cutoff, grace_recirculation_cutoff = cur.fetchone()
         cur.execute("""
             DELETE FROM jobs
             WHERE is_active = 0 
@@ -157,16 +159,19 @@ def deactivate_expired_jobs():
         if abandoned_count > 0:
             print(f"🗑️ Purga BD: Se eliminaron {abandoned_count} ofertas de pago huérfanas/abandonadas (>48h).")
 
-        # A.2. SEC-060: Purga de borradores comerciales abandonados (>48h) en sponsored_jobs y newsletter_sponsors
+        # A.2. SEC-060 / R3-M09-006: Purga de borradores comerciales sin sesión Stripe abierta (>48h)
         for sponsor_tbl in ("sponsored_jobs", "newsletter_sponsors"):
             try:
                 cur.execute(
-                    f"DELETE FROM {sponsor_tbl} WHERE status = 'pendiente' AND created_at < %s",
+                    f"""DELETE FROM {sponsor_tbl}
+                        WHERE status = 'pendiente'
+                          AND (stripe_session_id IS NULL OR stripe_session_id = '')
+                          AND created_at < %s""",
                     (abandoned_limit,),
                 )
                 conn.commit()
                 if cur.rowcount > 0:
-                    print(f"🗑️ Purga BD ({sponsor_tbl}): eliminados {cur.rowcount} borradores 'pendiente' (>48h).")
+                    print(f"🗑️ Purga BD ({sponsor_tbl}): eliminados {cur.rowcount} borradores sin checkout (>48h).")
             except Exception:
                 conn.rollback()
 
@@ -264,8 +269,7 @@ def deactivate_expired_jobs():
             print(f"⚠️ Dead-link checker omitido: {dl_err}")
 
         # B. Purga por ciclo de vida (30d inactivas sin guardar / 40d gracia guardadas = 85d totales)
-        recirculation_cutoff = datetime.now() - timedelta(days=30)
-        grace_recirculation_cutoff = datetime.now() - timedelta(days=40)
+        # (recirculation_cutoff y grace_recirculation_cutoff obtenidos desde MySQL NOW())
 
         # M09-001: Normalizar expired_at en filas inactivas heredadas sin fecha antes de purgar (predicados sargables)
         for _ in range(10):
@@ -387,8 +391,24 @@ def deactivate_expired_jobs():
             total_mutated += deleted_unsaved
             print(f"🗑️ Purga BD: Se eliminaron {deleted_unsaved} ofertas inactivas con más de 30 días de recirculación.")
 
-        # C. Exportar lista compacta de IDs tombstone 410 (sin PII) en PORTAL_RUNTIME_DIR
-        # para servir HTTP 410 real desde Nginx sin latencia ni queries en ofertas activas.
+        # B.2. R3-M09-006: Limpiar huérfanos en job_reactions y subscriber_job_notifications tras purga de jobs
+        for orphan_tbl in ("job_reactions", "subscriber_job_notifications"):
+            try:
+                cur.execute(
+                    f"""DELETE t FROM {orphan_tbl} t
+                        LEFT JOIN jobs j ON CAST(j.id AS CHAR) = t.job_id
+                        WHERE j.id IS NULL"""
+                )
+                orph_cnt = int(cur.rowcount or 0)
+                conn.commit()
+                if orph_cnt > 0:
+                    print(f"🧹 Huérfanos eliminados en {orphan_tbl}: {orph_cnt}")
+            except Exception as orph_err:
+                conn.rollback()
+                print(f"⚠️ Limpieza huérfanos {orphan_tbl} omitida: {orph_err}")
+
+        # C. Exportar lista compacta de IDs tombstone 410 y 301 (sin PII) en PORTAL_RUNTIME_DIR
+        # para servir HTTP 410/301 real desde Nginx sin latencia ni queries en ofertas activas.
         try:
             from logic.runtime_paths import get_runtime_dir
 
@@ -400,8 +420,24 @@ def deactivate_expired_jobs():
             with open(tmp_path, "w", encoding="utf-8") as fh:
                 for gid in gone_ids:
                     fh.write(f"{gid} 1;\n")
+            os.chmod(tmp_path, 0o644)
             os.replace(tmp_path, map_path)
             print(f"🗺️  Exportados {len(gone_ids)} IDs 410 en {map_path}.")
+
+            cur.execute("SELECT job_id, redirect_path FROM expired_jobs_tombstones WHERE action = '301' AND redirect_path IS NOT NULL ORDER BY expired_at DESC LIMIT 20000")
+            redir_rows = [
+                (str(r[0]).strip(), str(r[1]).strip())
+                for r in cur.fetchall()
+                if r and r[0] and r[1] and re.fullmatch(r"[0-9a-zA-Z-]{1,64}", str(r[0]).strip()) and str(r[1]).startswith("/")
+            ]
+            map_301_path = os.path.join(seo_runtime, "gone_301_jobs.map")
+            tmp_301_path = f"{map_301_path}.tmp"
+            with open(tmp_301_path, "w", encoding="utf-8") as fh:
+                for gid, target in redir_rows:
+                    fh.write(f"{gid} {target};\n")
+            os.chmod(tmp_301_path, 0o644)
+            os.replace(tmp_301_path, map_301_path)
+            print(f"🗺️  Exportados {len(redir_rows)} IDs 301 en {map_301_path}.")
         except Exception as map_err:
             print(f"⚠️ Exportación gone_jobs.map omitida: {map_err}")
     except Exception as e:
