@@ -102,7 +102,8 @@ jobs:
 
       - name: Audit Python dependencies
         working-directory: backend
-        run: pip-audit -r requirements.txt
+        # CVE-2026-137940: Pillow 13.0.0 es la última en PyPI; solo afecta ImageMath DIV_I/MOD_I (no usado aquí). Retirar al publicar Pillow 13.1.0.
+        run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
       - name: Python static typecheck (pyrefly M10-028)
         run: pyrefly check --python-interpreter-path "$(which python)" || true
