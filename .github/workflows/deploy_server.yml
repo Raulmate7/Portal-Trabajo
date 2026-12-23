@@ -104,11 +104,15 @@ jobs:
 
           reload_frontend() {
             if getent group portal-web >/dev/null 2>&1 && [ -d "${APP_DIR}/frontend/.next" ]; then
-              chgrp -R portal-web "${APP_DIR}/frontend/.next" 2>/dev/null || true
-              chmod -R g+rX "${APP_DIR}/frontend/.next" 2>/dev/null || true
-              mkdir -p "${APP_DIR}/frontend/.next/cache" "${APP_DIR}/frontend/.next/server/route-cache" "${APP_DIR}/frontend/.next/server/app"
-              chgrp -R portal-web "${APP_DIR}/frontend/.next/cache" "${APP_DIR}/frontend/.next/server" 2>/dev/null || true
-              chmod -R g+rwX "${APP_DIR}/frontend/.next/cache" "${APP_DIR}/frontend/.next/server" 2>/dev/null || true
+              MY_UID="$(id -u)"
+              mkdir -p \
+                "${APP_DIR}/frontend/.next/cache/fetch-cache" \
+                "${APP_DIR}/frontend/.next/server/route-cache" \
+                "${APP_DIR}/frontend/.next/server/app"
+              find "${APP_DIR}/frontend/.next" -user "$MY_UID" ! -group portal-web -exec chgrp portal-web {} +
+              find "${APP_DIR}/frontend/.next" -user "$MY_UID" \( ! -perm -g+r -o \( -type d ! -perm -g+x \) \) -exec chmod g+rX {} +
+              find "${APP_DIR}/frontend/.next/cache" "${APP_DIR}/frontend/.next/server" -user "$MY_UID" \( ! -perm -g+w -o \( -type d ! -perm -g+x \) \) -exec chmod g+rwX {} +
+              find "${APP_DIR}/frontend/.next/cache" "${APP_DIR}/frontend/.next/server" -type d -user "$MY_UID" ! -perm -2000 -exec chmod g+s {} +
             fi
             if systemctl list-unit-files portal-web.service >/dev/null 2>&1 && systemctl is-enabled portal-web.service >/dev/null 2>&1; then
               sudo /usr/bin/systemctl restart portal-web.service
@@ -165,6 +169,7 @@ jobs:
           fi
 
           cd "${APP_DIR}/frontend"
+          umask 0002
           npm ci
           npm run build
           reload_frontend

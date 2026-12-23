@@ -81,7 +81,7 @@ const jsonLd = {
 
 async function getVerifiedSubscribersCount(): Promise<number | null> {
   try {
-    const res = await pool.query(`SELECT COUNT(*) AS cnt FROM subscribers WHERE is_verified = TRUE`);
+    const res = await pool.query(`SELECT COUNT(*) AS cnt FROM subscribers WHERE status = 'active' AND is_active = TRUE`);
     const cnt = Number(res.rows?.[0]?.cnt || 0);
     return cnt >= 10 ? Math.floor(cnt / 10) * 10 : null;
   } catch {
