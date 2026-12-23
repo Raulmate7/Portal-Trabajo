@@ -38,6 +38,9 @@ def index_new_jobs(indexnow_only: bool = False):
               AND title IS NOT NULL AND TRIM(title) != ''
               AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Himalayas]%%'
               AND COALESCE(url_source, '') NOT LIKE '%%himalayas.app%%'
+              AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Remotive]%%'
+              AND COALESCE(url_source, '') NOT LIKE '%%remotive.com%%'
+              AND (source_key IS NULL OR source_key NOT IN ('himalayas', 'remotive'))
               AND google_indexed_at IS NULL
               AND created_at > %s
             ORDER BY is_featured DESC,

@@ -33,9 +33,9 @@ const SOURCE_POLICIES: Record<string, JobSourcePolicy> = {
   },
   remotive: {
     key: 'remotive',
-    allowJobPostingSchema: true,
-    allowThirdPartyFeeds: true,
-    allowIndexingApi: true,
+    allowJobPostingSchema: false,
+    allowThirdPartyFeeds: false,
+    allowIndexingApi: false,
     requireRelNofollow: true,
     maxSnippetChars: 280,
   },

@@ -67,9 +67,11 @@ export async function GET(request: NextRequest) {
       `SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, url_source, created_at, salary, salary_min, salary_max, salary_currency, work_mode, source_key
        FROM jobs
        WHERE ${ACTIVE_MODERATED_JOB_SQL}
-         AND (source_key IS NULL OR source_key != 'himalayas')
+         AND (source_key IS NULL OR source_key NOT IN ('himalayas', 'remotive'))
          AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Himalayas]%'
          AND COALESCE(url_source, '') NOT LIKE '%himalayas.app%'
+         AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Remotive]%'
+         AND COALESCE(url_source, '') NOT LIKE '%remotive.com%'
        ORDER BY created_at DESC LIMIT 500`
     );
     const jobs = res.rows.filter((job: any) => getJobSourcePolicy(job).allowThirdPartyFeeds);

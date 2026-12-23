@@ -2,11 +2,11 @@
   "remotive": {
     "name": "Remotive Public API",
     "scrape_url": "https://remotive.com/api/remote-jobs?category=software-dev&limit=50",
-    "terms_url": "https://remotive.com/terms-of-service",
+    "terms_url": "https://github.com/remotive-com/remote-jobs-api",
     "policy": {
-      "allow_jobposting_schema": true,
-      "allow_third_party_feeds": true,
-      "allow_indexing_api": true,
+      "allow_jobposting_schema": false,
+      "allow_third_party_feeds": false,
+      "allow_indexing_api": false,
       "require_rel_nofollow": true,
       "max_snippet_chars": 280
     }
@@ -38,7 +38,7 @@
   "workingnomads": {
     "name": "Working Nomads Public API",
     "scrape_url": "https://www.workingnomads.com/api/exposed_jobs",
-    "terms_url": "https://www.workingnomads.com/terms",
+    "terms_url": "https://www.workingnomads.com/terms-and-conditions",
     "policy": {
       "allow_jobposting_schema": true,
       "allow_third_party_feeds": true,
@@ -50,7 +50,7 @@
   "wwr": {
     "name": "We Work Remotely RSS",
     "scrape_url": "https://weworkremotely.com/categories/remote-programming-jobs.rss",
-    "terms_url": "https://weworkremotely.com/terms-of-service",
+    "terms_url": "https://weworkremotely.com/terms-and-conditions",
     "policy": {
       "allow_jobposting_schema": true,
       "allow_third_party_feeds": true,
@@ -98,7 +98,7 @@
   "tecnoempleo": {
     "name": "Tecnoempleo",
     "scrape_url": "https://www.tecnoempleo.com/ofertas-trabajo/informatica-telecomunicaciones",
-    "terms_url": "https://www.tecnoempleo.com/aviso_legal.php",
+    "terms_url": "https://www.tecnoempleo.com/politicaymarco.php",
     "policy": {
       "allow_jobposting_schema": true,
       "allow_third_party_feeds": true,
