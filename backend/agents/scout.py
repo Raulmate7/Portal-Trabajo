@@ -137,7 +137,6 @@ class ScoutAgent(BaseAgentRunner):
         from scrapers.pythonorg import get_pythonorg_jobs
         from scrapers.remoteok import get_remoteok_jobs, pop_last_remoteok_report
         from scrapers.remotive import get_remotive_jobs
-        from scrapers.workingnomads import get_workingnomads_jobs
         from scrapers.wwr import get_wwr_jobs
         import scraper_infoempleo
 
@@ -150,7 +149,6 @@ class ScoutAgent(BaseAgentRunner):
         source_map: dict[str, Callable[[], list]] = {
             "JobFluent": get_jobfluent_jobs,
             "RemoteOK": get_remoteok_jobs,
-            "WorkingNomads": get_workingnomads_jobs,
             "WeWorkRemotely": get_wwr_jobs,
             "Remotive": get_remotive_jobs,
             "Himalayas": get_himalayas_jobs,
