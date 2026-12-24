@@ -34,7 +34,7 @@ export function sendSafeGAEvent(payload: Record<string, any>) {
 }
 
 export interface PortalMetricPayload {
-  eventType?: 'pageview' | 'apply_click' | 'cta_click' | 'search' | 'checkout_start';
+  eventType?: 'pageview' | 'apply_click' | 'cta_click' | 'search' | 'checkout_start' | 'ad_impression';
   path?: string;
   entitySlug?: string;
   query?: string;

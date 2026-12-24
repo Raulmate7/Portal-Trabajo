@@ -85,6 +85,7 @@ export async function POST(request: Request) {
                   : 'Alertas diarias prioritarias, resumen semanal, radar salarial y portal de autocancelación en 1 clic desde tu perfil (4,99 €/mes IVA incluido).',
             },
             unit_amount: selectedPlan.unitAmountCents,
+            tax_behavior: 'inclusive',
             recurring: {
               interval: selectedPlan.interval,
             },

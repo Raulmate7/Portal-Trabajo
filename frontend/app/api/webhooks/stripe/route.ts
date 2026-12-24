@@ -888,15 +888,93 @@ export async function POST(request: Request) {
     }
   }
 
-  // 3. SEC-033: Ciclo de vida de suscripción, renovaciones (invoice.payment_succeeded) y revocación por cancelación/impago
+  // 3. SEC-033 + R3-M03-001: Ciclo de vida de suscripción (premium_candidate y display_sponsor)
   else if (
     event.type === 'customer.subscription.deleted' ||
     event.type === 'invoice.payment_failed' ||
     event.type === 'invoice.payment_succeeded'
   ) {
+    const resolveSubscriptionMeta = async (
+      subInput: string | Stripe.Subscription | null | undefined,
+      inv?: Stripe.Invoice | null
+    ): Promise<{
+      type: string;
+      sponsorId: string;
+      email: string;
+      subscriptionId: string;
+      customerId: string;
+    }> => {
+      let subObj: Stripe.Subscription | null = null;
+      let subscriptionId = '';
+      if (subInput && typeof subInput === 'object') {
+        subObj = subInput;
+        subscriptionId = subInput.id;
+      } else if (typeof subInput === 'string' && subInput) {
+        subscriptionId = subInput;
+        try {
+          subObj = await stripe.subscriptions.retrieve(subInput);
+        } catch (subErr) {
+          console.error('Error recuperando subscription metadata en Stripe:', subErr);
+        }
+      }
+      const rawCustomer = subObj?.customer ?? inv?.customer;
+      const customerId = typeof rawCustomer === 'string' ? rawCustomer : rawCustomer?.id || '';
+      const metaType = (subObj?.metadata?.type || '').trim();
+      const sponsorId = (subObj?.metadata?.sponsorId || '').trim();
+      const metaEmail = (
+        subObj?.metadata?.email ||
+        subObj?.metadata?.company_email ||
+        inv?.customer_email ||
+        ''
+      )
+        .toLowerCase()
+        .trim();
+      return {
+        type: metaType || 'premium_candidate',
+        sponsorId,
+        email: metaEmail,
+        subscriptionId,
+        customerId,
+      };
+    };
+
+    const invalidateActiveSponsorsCache = async () => {
+      if (process.env.REDIS_URL) {
+        await execLocalRedisCommands(process.env.REDIS_URL, [['DEL', 'cache:ads:active_sponsors:v1']]).catch(() => {});
+      }
+    };
+
     if (event.type === 'customer.subscription.deleted') {
       const subscription = event.data.object as Stripe.Subscription;
-      const customerId = typeof subscription.customer === 'string' ? subscription.customer : subscription.customer?.id;
+      const subMeta = await resolveSubscriptionMeta(subscription);
+
+      if (subMeta.type === 'display_sponsor') {
+        const client = await pool.connect();
+        try {
+          if (subMeta.subscriptionId) {
+            await client.query(
+              "UPDATE display_sponsors SET status = 'expirado' WHERE stripe_subscription_id = $1",
+              [subMeta.subscriptionId]
+            );
+          } else if (subMeta.sponsorId) {
+            await client.query(
+              "UPDATE display_sponsors SET status = 'expirado' WHERE id = $1",
+              [subMeta.sponsorId]
+            );
+          }
+          await invalidateActiveSponsorsCache();
+          console.log(`⚠️ Banner Display desactivado por cancelación de suscripción (ref=${subMeta.sponsorId || subMeta.subscriptionId}).`);
+        } catch (err) {
+          try { await pool.query("DELETE FROM stripe_processed_events WHERE event_id = $1", [event.id]); } catch {}
+          console.error('Error revocando display_sponsor en base de datos:', err);
+          return NextResponse.json({ error: 'Error interno en la BD' }, { status: 500 });
+        } finally {
+          client.release();
+        }
+        return NextResponse.json({ received: true });
+      }
+
+      const customerId = subMeta.customerId;
       let customerEmail = '';
       if (customerId) {
         try {
@@ -936,10 +1014,59 @@ export async function POST(request: Request) {
     }
 
     const invoice = event.data.object as Stripe.Invoice;
-    const customerId = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id;
-    const customerEmail = (invoice.customer_email || '').toLowerCase().trim();
+    const subMeta = await resolveSubscriptionMeta(invoice.subscription, invoice);
+    const customerId = subMeta.customerId;
+    const customerEmail = subMeta.email || (invoice.customer_email || '').toLowerCase().trim();
 
     if (event.type === 'invoice.payment_succeeded') {
+      if (subMeta.type === 'display_sponsor') {
+        const client = await pool.connect();
+        try {
+          if (subMeta.subscriptionId) {
+            await client.query(
+              `UPDATE display_sponsors
+               SET status = 'activo',
+                   expires_at = DATE_ADD(GREATEST(COALESCE(expires_at, NOW()), NOW()), INTERVAL 35 DAY)
+               WHERE stripe_subscription_id = $1`,
+              [subMeta.subscriptionId]
+            );
+          } else if (subMeta.sponsorId) {
+            await client.query(
+              `UPDATE display_sponsors
+               SET status = 'activo',
+                   expires_at = DATE_ADD(GREATEST(COALESCE(expires_at, NOW()), NOW()), INTERVAL 35 DAY)
+               WHERE id = $1`,
+              [subMeta.sponsorId]
+            );
+          }
+          await invalidateActiveSponsorsCache();
+          console.log(`✅ Banner Display renovado tras invoice.payment_succeeded (ref=${subMeta.sponsorId || subMeta.subscriptionId}).`);
+        } catch (err) {
+          try { await pool.query("DELETE FROM stripe_processed_events WHERE event_id = $1", [event.id]); } catch {}
+          console.error('Error renovando display_sponsor en invoice.payment_succeeded:', err);
+          return NextResponse.json({ error: 'Error interno en la BD' }, { status: 500 });
+        } finally {
+          client.release();
+        }
+        if (invoice.billing_reason !== 'subscription_create') {
+          await recordPaymentLedgerEntry({
+            provider: 'stripe',
+            providerEventId: event.id,
+            productLine: 'display_sponsor',
+            amountGrossCents: Number(invoice.amount_paid || 0),
+            currency: (invoice.currency || 'eur').toUpperCase(),
+            status: 'succeeded',
+            customerRef: customerEmail || customerId || null,
+            metadata: {
+              billing_reason: invoice.billing_reason || null,
+              sponsor_id: subMeta.sponsorId || null,
+              fee_estimated: true,
+            },
+          });
+        }
+        return NextResponse.json({ received: true });
+      }
+
       if (customerId || customerEmail) {
         const client = await pool.connect();
         try {
@@ -981,6 +1108,32 @@ export async function POST(request: Request) {
     if (hasPendingRetry) {
       console.warn(`⏳ Fallo transitorio en factura (intento ${attemptCount}) para ${maskEmail(customerEmail)}. Manteniendo estado past_due en periodo de gracia.`);
       return NextResponse.json({ received: true, status: 'past_due_grace' });
+    }
+
+    if (subMeta.type === 'display_sponsor') {
+      const client = await pool.connect();
+      try {
+        if (subMeta.subscriptionId) {
+          await client.query(
+            "UPDATE display_sponsors SET status = 'impagado' WHERE stripe_subscription_id = $1",
+            [subMeta.subscriptionId]
+          );
+        } else if (subMeta.sponsorId) {
+          await client.query(
+            "UPDATE display_sponsors SET status = 'impagado' WHERE id = $1",
+            [subMeta.sponsorId]
+          );
+        }
+        await invalidateActiveSponsorsCache();
+        console.log(`⚠️ Banner Display marcado como impagado tras fallo definitivo de factura (ref=${subMeta.sponsorId || subMeta.subscriptionId}).`);
+      } catch (err) {
+        try { await pool.query("DELETE FROM stripe_processed_events WHERE event_id = $1", [event.id]); } catch {}
+        console.error('Error marcando display_sponsor como impagado:', err);
+        return NextResponse.json({ error: 'Error interno en la BD' }, { status: 500 });
+      } finally {
+        client.release();
+      }
+      return NextResponse.json({ received: true });
     }
 
     if (customerId || customerEmail) {
@@ -1091,6 +1244,42 @@ export async function POST(request: Request) {
             }
           } else if (resolvedMetaType === 'newsletter_sponsor' && session?.metadata?.sponsorId) {
             await client.query("UPDATE newsletter_sponsors SET status = $2 WHERE id = $1", [session.metadata.sponsorId, statusLabel]);
+          } else if (resolvedMetaType === 'job_pack' && session?.id) {
+            // R3-M03-003: Revocar créditos B2B restantes y vacantes canjeadas ante reembolso total o disputa
+            const packRes = await client.query(
+              'SELECT id, credits_total, credits_remaining FROM recruiter_credits WHERE stripe_session_id = $1 LIMIT 1 FOR UPDATE',
+              [session.id]
+            );
+            let revokedPackId: number | null = null;
+            let revokedCredits = 0;
+            let revokedJobsCount = 0;
+            if (packRes.rows && packRes.rows.length > 0) {
+              revokedPackId = Number(packRes.rows[0].id);
+              revokedCredits = Number(packRes.rows[0].credits_remaining || 0);
+              await client.query(
+                'UPDATE recruiter_credits SET credits_remaining = 0, expires_at = NOW() WHERE id = $1',
+                [revokedPackId]
+              );
+              const redeemedRes = await client.query(
+                "SELECT id, job_id FROM sponsored_jobs WHERE stripe_session_id LIKE CONCAT('credit:', $1, ':%')",
+                [String(revokedPackId)]
+              );
+              for (const rRow of redeemedRes.rows || []) {
+                const rJobId = rRow.job_id;
+                await client.query('UPDATE sponsored_jobs SET status = $2 WHERE id = $1', [rRow.id, statusLabel]);
+                if (rJobId) {
+                  await client.query(
+                    'UPDATE jobs SET is_active = FALSE, is_featured = FALSE, archived_reason = $2 WHERE id = $1',
+                    [rJobId, statusLabel]
+                  );
+                  revokedJobsCount += 1;
+                }
+              }
+            }
+            await sendTelegramAdminMessage(
+              `🚨 <b>PACK B2B REVOCADO (${escapeHtml(statusLabel.toUpperCase())})</b>\n\n🎫 <b>Pack ID:</b> ${revokedPackId ?? 'N/A'}\n📉 <b>Créditos anulados:</b> ${revokedCredits}\n🗂️ <b>Vacantes desactivadas:</b> ${revokedJobsCount}`,
+              { topic: 'security', parseMode: 'HTML' }
+            ).catch(() => {});
           } else if (resolvedMetaType === 'display_sponsor') {
             if (subIdToCancel) {
               await client.query("UPDATE display_sponsors SET status = $2 WHERE stripe_subscription_id = $1", [subIdToCancel, statusLabel]).catch(() => {});

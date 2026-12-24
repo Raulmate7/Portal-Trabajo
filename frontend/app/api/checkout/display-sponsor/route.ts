@@ -143,6 +143,7 @@ export async function POST(request: Request) {
                 description: `Patrocinio mensual nativo (${cleanSlot}) sin ad-blockers (+21% IVA aplicable).`,
               },
               unit_amount: DISPLAY_BANNER_MONTHLY_AMOUNT_CENTS,
+              tax_behavior: 'exclusive',
               recurring: { interval: 'month' },
             },
             quantity: 1,

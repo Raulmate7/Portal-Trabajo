@@ -103,6 +103,7 @@ export async function POST(request: NextRequest) {
               description: `${planConfig.description} (Oferta: "${String(jobRow.title).trim()}" · +21% IVA aplicable).`,
             },
             unit_amount: planConfig.unitAmountCents,
+            tax_behavior: 'exclusive',
           },
           quantity: 1,
           ...(process.env.STRIPE_AUTOMATIC_TAX !== 'true' && b2bTaxRateId ? { tax_rates: [b2bTaxRateId] } : {}),

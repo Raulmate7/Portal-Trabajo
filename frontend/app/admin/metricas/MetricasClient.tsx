@@ -101,7 +101,14 @@ export default function MetricasClient() {
   // Formulario apunte manual (AdSense / Afiliados / Otros)
   const [provider, setProvider] = useState<'adsense' | 'affiliate' | 'manual' | 'stripe'>('adsense');
   const [productLine, setProductLine] = useState<
-    'adsense' | 'affiliate' | 'sponsored_job' | 'newsletter_sponsor' | 'market_report' | 'premium_candidate' | 'other'
+    | 'adsense'
+    | 'affiliate'
+    | 'sponsored_job'
+    | 'newsletter_sponsor'
+    | 'display_sponsor'
+    | 'market_report'
+    | 'premium_candidate'
+    | 'other'
   >('adsense');
   const [amountEur, setAmountEur] = useState<string>('');
   const [feeEur, setFeeEur] = useState<string>('0');
@@ -624,6 +631,7 @@ export default function MetricasClient() {
                       <option value="affiliate">Afiliados</option>
                       <option value="sponsored_job">Oferta patrocinada</option>
                       <option value="newsletter_sponsor">Sponsor newsletter</option>
+                      <option value="display_sponsor">Banner Display</option>
                       <option value="market_report">Informe mercado</option>
                       <option value="premium_candidate">Candidato premium</option>
                       <option value="other">Otro</option>

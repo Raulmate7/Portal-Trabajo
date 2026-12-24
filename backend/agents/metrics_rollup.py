@@ -304,7 +304,7 @@ def rollup_daily_analytics(conn: Any) -> dict[str, int]:
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO analytics_daily_pages (metric_date, path, route_group, views, unique_visitors, apply_clicks, cta_clicks, checkout_starts)
+            INSERT INTO analytics_daily_pages (metric_date, path, route_group, views, unique_visitors, apply_clicks, cta_clicks, ad_impressions, checkout_starts)
             SELECT
                 DATE(created_at) AS metric_date,
                 path,
@@ -313,6 +313,7 @@ def rollup_daily_analytics(conn: Any) -> dict[str, int]:
                 COUNT(DISTINCT CASE WHEN event_type = 'pageview' THEN visitor_day_hash END) AS unique_visitors,
                 SUM(CASE WHEN event_type = 'apply_click' THEN 1 ELSE 0 END) AS apply_clicks,
                 SUM(CASE WHEN event_type = 'cta_click' THEN 1 ELSE 0 END) AS cta_clicks,
+                SUM(CASE WHEN event_type = 'ad_impression' THEN 1 ELSE 0 END) AS ad_impressions,
                 SUM(CASE WHEN event_type = 'checkout_start' THEN 1 ELSE 0 END) AS checkout_starts
             FROM analytics_events_raw
             WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 2 DAY)
@@ -323,6 +324,7 @@ def rollup_daily_analytics(conn: Any) -> dict[str, int]:
                 unique_visitors = GREATEST(unique_visitors, VALUES(unique_visitors)),
                 apply_clicks = VALUES(apply_clicks),
                 cta_clicks = VALUES(cta_clicks),
+                ad_impressions = VALUES(ad_impressions),
                 checkout_starts = GREATEST(checkout_starts, VALUES(checkout_starts))
             """
         )
@@ -507,7 +509,7 @@ def recompute_clean_analytics(conn: Any, days: int = 365) -> dict[str, Any]:
     """Limpia agregados diarios (vía UPDATE compatible con portal_agents) y reconstruye solo desde analytics_events_raw."""
     with conn.cursor() as cur:
         cur.execute(
-            "UPDATE analytics_daily_pages SET views = 0, unique_visitors = 0, apply_clicks = 0, cta_clicks = 0 WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL %s DAY)",
+            "UPDATE analytics_daily_pages SET views = 0, unique_visitors = 0, apply_clicks = 0, cta_clicks = 0, ad_impressions = 0 WHERE metric_date >= DATE_SUB(CURDATE(), INTERVAL %s DAY)",
             (days,),
         )
         cur.execute(
@@ -520,7 +522,7 @@ def recompute_clean_analytics(conn: Any, days: int = 365) -> dict[str, Any]:
         )
         cur.execute(
             """
-            INSERT INTO analytics_daily_pages (metric_date, path, route_group, views, unique_visitors, apply_clicks, cta_clicks)
+            INSERT INTO analytics_daily_pages (metric_date, path, route_group, views, unique_visitors, apply_clicks, cta_clicks, ad_impressions)
             SELECT
                 DATE(created_at) AS metric_date,
                 path,
@@ -528,7 +530,8 @@ def recompute_clean_analytics(conn: Any, days: int = 365) -> dict[str, Any]:
                 SUM(CASE WHEN event_type = 'pageview' THEN 1 ELSE 0 END) AS views,
                 COUNT(DISTINCT CASE WHEN event_type = 'pageview' THEN visitor_day_hash END) AS unique_visitors,
                 SUM(CASE WHEN event_type = 'apply_click' THEN 1 ELSE 0 END) AS apply_clicks,
-                SUM(CASE WHEN event_type = 'cta_click' THEN 1 ELSE 0 END) AS cta_clicks
+                SUM(CASE WHEN event_type = 'cta_click' THEN 1 ELSE 0 END) AS cta_clicks,
+                SUM(CASE WHEN event_type = 'ad_impression' THEN 1 ELSE 0 END) AS ad_impressions
             FROM analytics_events_raw
             WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL %s DAY)
             GROUP BY DATE(created_at), path
@@ -537,7 +540,8 @@ def recompute_clean_analytics(conn: Any, days: int = 365) -> dict[str, Any]:
                 views = VALUES(views),
                 unique_visitors = VALUES(unique_visitors),
                 apply_clicks = VALUES(apply_clicks),
-                cta_clicks = VALUES(cta_clicks)
+                cta_clicks = VALUES(cta_clicks),
+                ad_impressions = VALUES(ad_impressions)
             """,
             (days,),
         )

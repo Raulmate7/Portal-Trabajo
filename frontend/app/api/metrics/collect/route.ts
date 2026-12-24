@@ -37,6 +37,7 @@ const VALID_EVENT_TYPES = new Set<MetricEventType>([
   'cta_click',
   'search',
   'checkout_start',
+  'ad_impression',
 ]);
 
 // Deduplicación temporal en RAM (respaldada por Redis SET NX cuando está activo)
@@ -129,8 +130,14 @@ export async function POST(request: NextRequest) {
   const zeroResults = eventType === 'search' ? Boolean(body.zeroResults) : false;
 
   // Evitar inflación por F5 repetido, navegación de ida/vuelta en segundos o doble clic
-  const dedupTtlSec = eventType === 'pageview' ? 1800 : 60;
-  const dedupScope = eventType === 'pageview' ? path : `${path}:${entitySlug || ''}`;
+  const dedupTtlSec =
+    eventType === 'pageview' ? 1800 : eventType === 'ad_impression' ? 300 : 60;
+  const dedupScope =
+    eventType === 'pageview'
+      ? path
+      : eventType === 'ad_impression'
+        ? `${entitySlug || path}`
+        : `${path}:${entitySlug || ''}`;
   const isDup = await isDuplicateMetricEvent(`${visitorDayHash}:${eventType}:${dedupScope}`, dedupTtlSec);
   if (isDup) {
     return NextResponse.json({ ok: true, ignored: 'duplicate_window' });

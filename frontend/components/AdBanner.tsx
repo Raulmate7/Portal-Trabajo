@@ -281,7 +281,7 @@ export default function AdBanner({
         if (!sponsorImpressionTracked.current) {
           sponsorImpressionTracked.current = true;
           trackPortalMetric({
-            eventType: 'cta_click',
+            eventType: 'ad_impression',
             entitySlug: `sponsor_impression:${chosen.id}`,
           });
         }

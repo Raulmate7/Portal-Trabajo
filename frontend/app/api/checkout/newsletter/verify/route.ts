@@ -20,14 +20,21 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const requestedType = (request.nextUrl.searchParams.get('type') || '').trim();
     const session = await stripe.checkout.sessions.retrieve(sessionId);
-    const paid =
-      session.payment_status === 'paid' &&
-      session.metadata?.type === 'newsletter_sponsor';
+    const metaType = String(session.metadata?.type || '');
+    const allowedType =
+      requestedType === 'display_sponsor'
+        ? metaType === 'display_sponsor'
+        : requestedType === 'newsletter_sponsor'
+          ? metaType === 'newsletter_sponsor'
+          : metaType === 'newsletter_sponsor' || metaType === 'display_sponsor';
+    const paid = session.payment_status === 'paid' && allowedType;
     return NextResponse.json(
       {
         paid,
         status: session.payment_status,
+        type: metaType || null,
         sponsorId: session.metadata?.sponsorId || null,
       },
       { headers: { 'Cache-Control': 'private, no-store' } }

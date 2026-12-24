@@ -1,13 +1,25 @@
 export type LedgerProvider = 'stripe' | 'paypal' | 'adsense' | 'affiliate' | 'manual';
-export type LedgerProductLine =
-  | 'sponsored_job'
-  | 'newsletter_sponsor'
-  | 'display_sponsor'
-  | 'market_report'
-  | 'premium_candidate'
-  | 'adsense'
-  | 'affiliate'
-  | 'other';
+
+export const LEDGER_PRODUCT_LINES = [
+  'sponsored_job',
+  'newsletter_sponsor',
+  'display_sponsor',
+  'market_report',
+  'premium_candidate',
+  'adsense',
+  'affiliate',
+  'other',
+] as const;
+
+export const CHECKOUT_PRODUCT_LINES = [
+  'sponsored_job',
+  'newsletter_sponsor',
+  'display_sponsor',
+  'market_report',
+  'premium_candidate',
+] as const;
+
+export type LedgerProductLine = (typeof LEDGER_PRODUCT_LINES)[number];
 export type LedgerStatus = 'succeeded' | 'refunded' | 'failed' | 'disputed';
 
 export function mapStripeMetadataToProductLine(rawType: string | null | undefined): LedgerProductLine {

@@ -565,7 +565,7 @@ CREATE TABLE IF NOT EXISTS blog_tombstones (
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS analytics_events_raw (
             id BIGINT AUTO_INCREMENT PRIMARY KEY,
-            event_type ENUM('pageview', 'apply_click', 'cta_click', 'search', 'checkout_start') NOT NULL DEFAULT 'pageview',
+            event_type ENUM('pageview', 'apply_click', 'cta_click', 'search', 'checkout_start', 'ad_impression') NOT NULL DEFAULT 'pageview',
             route_group VARCHAR(48) NOT NULL DEFAULT 'other',
             path VARCHAR(255) NOT NULL,
             entity_slug VARCHAR(180) NULL,
@@ -596,6 +596,7 @@ CREATE TABLE IF NOT EXISTS analytics_daily_pages (
             INDEX idx_adp_views (metric_date DESC, views DESC)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 ALTER TABLE analytics_daily_pages ADD COLUMN checkout_starts INT UNSIGNED NOT NULL DEFAULT 0;
+ALTER TABLE analytics_daily_pages ADD COLUMN ad_impressions INT UNSIGNED NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS analytics_daily_sources (
             metric_date DATE NOT NULL,
             source VARCHAR(120) NOT NULL,

@@ -30,8 +30,8 @@ function PublicidadContent({ metrics, availableDates }: PublicidadClientProps) {
     let active = true;
     setPaymentVerified('checking');
     const verifyUrl = isDisplaySuccess
-      ? `/api/checkout/verify?session_id=${encodeURIComponent(sessionId)}`
-      : `/api/checkout/newsletter/verify?session_id=${encodeURIComponent(sessionId)}`;
+      ? `/api/checkout/newsletter/verify?session_id=${encodeURIComponent(sessionId)}&type=display_sponsor`
+      : `/api/checkout/newsletter/verify?session_id=${encodeURIComponent(sessionId)}&type=newsletter_sponsor`;
     fetch(verifyUrl, { cache: 'no-store' })
       .then((r) => r.json().catch(() => ({})))
       .then((d) => {
@@ -303,9 +303,19 @@ function PublicidadContent({ metrics, availableDates }: PublicidadClientProps) {
           </div>
         </div>
 
-        {isDisplaySuccess && (
+        {isDisplaySuccess && paymentVerified === 'checking' && (
+          <div role="status" className="max-w-3xl mx-auto mb-8 p-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-[14px]">
+            Verificando confirmación de la suscripción Display en Stripe...
+          </div>
+        )}
+        {isDisplaySuccess && paymentVerified === 'paid' && (
           <div role="status" className="max-w-3xl mx-auto mb-8 p-4 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[var(--status-emerald)] text-[14px]">
-            ✓ Suscripción de Banner Display registrada {sponsorId ? `(Ref. #${sponsorId})` : ''}. Tu creatividad pasará a rotación inmediata tras confirmarse el webhook Stripe.
+            ✓ Suscripción de Banner Display confirmada {sponsorId ? `(Ref. #${sponsorId})` : ''}. Tu creatividad pasará a rotación inmediata.
+          </div>
+        )}
+        {isDisplaySuccess && paymentVerified === 'unpaid' && (
+          <div role="alert" className="max-w-3xl mx-auto mb-8 p-4 rounded-[var(--r-md)] bg-[var(--status-amber-tint)] border border-[var(--border-subtle)] text-[var(--status-amber)] text-[14px]">
+            No hemos podido confirmar aún el pago del Banner Display. Si completaste la suscripción en Stripe, espera unos segundos y recarga esta página.
           </div>
         )}
 
@@ -545,70 +555,6 @@ function PublicidadContent({ metrics, availableDates }: PublicidadClientProps) {
                 <label htmlFor="disp-cta" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Texto Botón CTA</label>
                 <input id="disp-cta" type="text" maxLength={40} value={dispCta} onChange={e => setDispCta(e.target.value)} className="w-full min-h-[44px] px-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[15px] text-[var(--text-primary)]" />
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="nl-edition-date" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Edición Disponible</label>
-                  <select
-                    id="nl-edition-date"
-                    value={scheduledEditionDate}
-                    onChange={(e) => setScheduledEditionDate(e.target.value)}
-                    className="w-full min-h-[48px] px-3 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[14px] text-[var(--text-primary)]"
-                  >
-                    {availableDates.map((d) => (
-                      <option key={d} value={d}>
-                        {new Date(`${d}T12:00:00Z`).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })} (Hueco único)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="nl-target-url" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">URL Destino / UTM</label>
-                  <input
-                    id="nl-target-url"
-                    type="url"
-                    maxLength={500}
-                    placeholder="https://tuempresa.com/?utm_source=newsletter_it"
-                    value={nlTargetUrl}
-                    onChange={(e) => setNlTargetUrl(e.target.value)}
-                    className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[15px] text-[var(--text-primary)]"
-                  />
-                </div>
-              </div>
-              <div>
-                <label htmlFor="nl-headline" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Titular del Bloque Editorial</label>
-                <input
-                  id="nl-headline"
-                  type="text"
-                  maxLength={120}
-                  placeholder="Ej: Escala tus despliegues Kubernetes sin fricción"
-                  value={nlHeadline}
-                  onChange={(e) => setNlHeadline(e.target.value)}
-                  className="w-full min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[15px] text-[var(--text-primary)]"
-                />
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="nl-copy" className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] m-0">Texto del Patrocinio</label>
-                  <span className="font-mono text-[11px] text-[var(--text-muted)]">{nlCopy.length}/240</span>
-                </div>
-                <textarea
-                  id="nl-copy"
-                  rows={2}
-                  maxLength={240}
-                  placeholder="Mensaje breve para el bloque destacado de la newsletter..."
-                  value={nlCopy}
-                  onChange={(e) => setNlCopy(e.target.value)}
-                  className="w-full p-3 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[14px] text-[var(--text-primary)] resize-none"
-                />
-              </div>
-              {(nlHeadline || nlCopy) && (
-                <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-featured)] text-left space-y-1">
-                  <span className="font-mono text-[11px] uppercase text-[var(--status-amber)]">Vista previa en email · Patrocinado</span>
-                  <p className="font-medium text-[14px] text-[var(--text-primary)] m-0">{nlHeadline || companyName || 'Tu titular'}</p>
-                  {nlCopy && <p className="text-[13px] text-[var(--text-secondary)] m-0">{nlCopy}</p>}
-                </div>
-              )}
 
               <label className="flex items-start gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer text-left min-h-[44px]">
                 <input type="checkbox" required checked={dispPrivacy} onChange={e => setDispPrivacy(e.target.checked)} className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)] shrink-0" />

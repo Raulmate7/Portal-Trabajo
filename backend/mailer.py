@@ -14,6 +14,7 @@ from logic.legal import generate_unsubscribe_link
 from logic.salary_parser import parse_salary_eur
 from logic.email_renderer import render_email_html
 from logic.email_transport import EmailTransportClient
+from logic.ssrf import is_safe_public_url
 from logic.tracking import build_track_click_url, build_track_open_url, replace_placeholder_tracking_links
 
 load_dotenv()
@@ -209,12 +210,13 @@ def send_newsletter():
         pass
 
     newsletter_sponsors = []
-    newsletter_sponsor_html = ""
     try:
         cur.execute("""
-            SELECT id, company_name, plan
+            SELECT id, company_name, plan, headline, ad_copy, target_url, scheduled_edition_date
             FROM newsletter_sponsors
-            WHERE status = 'aprobado' AND sent_at IS NULL
+            WHERE status = 'aprobado'
+              AND sent_at IS NULL
+              AND (scheduled_edition_date IS NULL OR scheduled_edition_date <= CURDATE())
             ORDER BY created_at ASC
             LIMIT 2
         """)
@@ -223,17 +225,32 @@ def send_newsletter():
         print(f"ℹ️ Nota consultando newsletter_sponsors: {sp_err}")
         newsletter_sponsors = []
 
-    if newsletter_sponsors:
+    def _render_newsletter_sponsors_html(recipient_email: str) -> str:
+        if not newsletter_sponsors:
+            return ""
         sponsor_items_html = ""
         for sp_row in newsletter_sponsors:
             sp_name = html.escape(str(sp_row[1] or "Empresa Patrocinadora"))
+            sp_headline = html.escape(str(sp_row[3] or "").strip()) if len(sp_row) > 3 and sp_row[3] else ""
+            sp_copy = html.escape(str(sp_row[4] or "").strip()) if len(sp_row) > 4 and sp_row[4] else ""
+            raw_url = str(sp_row[5] or "").strip() if len(sp_row) > 5 and sp_row[5] else ""
+            safe_link_html = ""
+            if raw_url:
+                parsed = urllib.parse.urlparse(raw_url)
+                if parsed.scheme == "https" and is_safe_public_url(raw_url, resolve_dns=False):
+                    tracked_url = html.escape(build_track_click_url(base_url, recipient_email, campaign_name, raw_url), quote=True)
+                    safe_link_html = f'<p style="margin: 8px 0 0;"><a href="{tracked_url}" style="color: #b45309; font-size: 12px; font-weight: bold; text-decoration: underline;">Saber más →</a></p>'
+            title_html = f'<p style="margin: 6px 0 0; color: #78350f; font-size: 14px; font-weight: 700;">{sp_headline}</p>' if sp_headline else ""
+            copy_text = sp_copy or "Patrocinador oficial de esta edición del boletín semanal."
             sponsor_items_html += f"""
-                <div style="padding: 10px 14px; margin-top: 8px; background: #ffffff; border: 1px solid #fde68a; border-radius: 8px;">
-                    <strong style="color: #78350f; font-size: 14px;">🏢 {sp_name}</strong>
-                    <p style="margin: 4px 0 0; color: #92400e; font-size: 12px;">Patrocinador oficial de esta edición del boletín semanal.</p>
+                <div style="padding: 12px 14px; margin-top: 8px; background: #ffffff; border: 1px solid #fde68a; border-radius: 8px;">
+                    <strong style="color: #78350f; font-size: 13px;">🏢 {sp_name}</strong>
+                    {title_html}
+                    <p style="margin: 4px 0 0; color: #92400e; font-size: 12px; line-height: 1.45;">{copy_text}</p>
+                    {safe_link_html}
                 </div>
             """
-        newsletter_sponsor_html = f"""
+        return f"""
             <div style="margin: 0 0 24px 0; padding: 16px; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px;">
                 <p style="margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #b45309; font-weight: bold;">
                     💎 Ediciones patrocinadas
@@ -487,6 +504,7 @@ def send_newsletter():
             visit_web_track = build_track_click_url(base_url, email, campaign_name, visit_web_orig)
             open_pixel_url = build_track_open_url(base_url, email, campaign_name)
 
+            newsletter_sponsor_html = _render_newsletter_sponsors_html(email)
             # 6.3. Generar cuerpo HTML compacto (< 65 KB anti-clipping Gmail) sobre plantilla _base.html
             inner_body = f"""
               {newsletter_sponsor_html}
@@ -569,7 +587,8 @@ def send_newsletter():
             print(f"  ⚠️ Error enviando resumen semanal a {mask_email(email)}: {e}")
             error_count += 1
 
-    if success_count > 0 and newsletter_sponsors:
+    min_sponsor_threshold = max(1, int(len(subscribers) * 0.8)) if subscribers else 1
+    if success_count >= min_sponsor_threshold and newsletter_sponsors:
         try:
             sponsor_ids = [sp[0] for sp in newsletter_sponsors if sp and sp[0] is not None]
             if sponsor_ids:
@@ -578,7 +597,10 @@ def send_newsletter():
                 conn.commit()
                 print(f"💎 Marcados {len(sponsor_ids)} patrocinios de newsletter como enviados.")
         except Exception as sp_upd_err:
+            conn.rollback()
             print(f"⚠️ No se pudo marcar sent_at en newsletter_sponsors: {sp_upd_err}")
+    elif success_count > 0 and newsletter_sponsors:
+        print(f"⚠️ Envío parcial ({success_count}/{len(subscribers)} < {min_sponsor_threshold}); newsletter_sponsors permanece sin marcar sent_at.")
 
     transport.close()
     cur.close()

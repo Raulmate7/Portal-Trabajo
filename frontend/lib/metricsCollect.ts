@@ -7,7 +7,22 @@ export type MetricEventType =
   | 'apply_click'
   | 'cta_click'
   | 'search'
-  | 'checkout_start';
+  | 'checkout_start'
+  | 'ad_impression';
+
+export const METRICS_ROUTE_GROUPS = [
+  'all',
+  'home',
+  'job',
+  'companies',
+  'pseo_jobs',
+  'editorial',
+  'salaries',
+  'glossary',
+  'resources',
+  'monetization',
+  'other',
+] as const;
 
 export type MetricDeviceType = 'mobile' | 'tablet' | 'desktop' | 'unknown';
 

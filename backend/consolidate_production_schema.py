@@ -849,7 +849,7 @@ def _run_migration_steps(execute):
     execute("""
         CREATE TABLE IF NOT EXISTS analytics_events_raw (
             id BIGINT AUTO_INCREMENT PRIMARY KEY,
-            event_type ENUM('pageview', 'apply_click', 'cta_click', 'search', 'checkout_start') NOT NULL DEFAULT 'pageview',
+            event_type ENUM('pageview', 'apply_click', 'cta_click', 'search', 'checkout_start', 'ad_impression') NOT NULL DEFAULT 'pageview',
             route_group VARCHAR(48) NOT NULL DEFAULT 'other',
             path VARCHAR(255) NOT NULL,
             entity_slug VARCHAR(180) NULL,
@@ -885,6 +885,21 @@ def _run_migration_steps(execute):
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
     ensure_column("analytics_daily_pages", "checkout_starts", "INT UNSIGNED NOT NULL DEFAULT 0")
+    ensure_column("analytics_daily_pages", "ad_impressions", "INT UNSIGNED NOT NULL DEFAULT 0")
+
+    # R3-M10-006: Ampliación aditiva e idempotente de ENUM analytics_events_raw.event_type para 'ad_impression'
+    try:
+        ev_enum_rows = execute(
+            "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'analytics_events_raw' AND COLUMN_NAME = 'event_type'"
+        )
+        ev_col_type = str(ev_enum_rows[0][0] or "") if ev_enum_rows and ev_enum_rows[0] else ""
+        if ev_col_type and "'ad_impression'" not in ev_col_type:
+            execute(
+                "ALTER TABLE analytics_events_raw MODIFY COLUMN event_type ENUM('pageview', 'apply_click', 'cta_click', 'search', 'checkout_start', 'ad_impression') NOT NULL DEFAULT 'pageview'"
+            )
+            print("  + ENUM analytics_events_raw.event_type ampliado con 'ad_impression'.")
+    except Exception as err:
+        print(f"  * Nota sobre ENUM analytics_events_raw.event_type: {err}")
 
     print("\n📦 [37/40] Verificando tabla 'analytics_daily_sources' (fuentes, dispositivos y países)...")
     execute("""

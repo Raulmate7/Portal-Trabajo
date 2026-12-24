@@ -237,6 +237,7 @@ export async function POST(request: Request) {
                 description: planDesc,
               },
               unit_amount: unitAmount,
+              tax_behavior: 'exclusive',
             },
             quantity: 1,
             ...(process.env.STRIPE_AUTOMATIC_TAX !== 'true' && b2bTaxRateId ? { tax_rates: [b2bTaxRateId] } : {}),

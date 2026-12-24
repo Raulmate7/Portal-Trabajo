@@ -3,7 +3,8 @@ import { cookies } from 'next/headers';
 import pool from '@/lib/db';
 import { verifyAdminSessionTokenAsync } from '@/lib/adminAuth';
 import { escapeCsvCell } from '@/lib/paymentsLedger';
-import { getMadridDateKey, getMadridDayStartUtcSqlDatetime } from '@/lib/metricsCollect';
+import { getMadridDateKey, getMadridDayStartUtcSqlDatetime, METRICS_ROUTE_GROUPS } from '@/lib/metricsCollect';
+import { CHECKOUT_PRODUCT_LINES } from '@/lib/paymentsLedgerPure';
 import { adminActionLimiter, execLocalRedisCommands, getClientIp } from '@/lib/rate-limit';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 
@@ -17,19 +18,8 @@ const RANGE_DAYS: Record<string, number> = {
   '90d': 90,
 };
 
-const VALID_GROUPS = new Set([
-  'all',
-  'home',
-  'job',
-  'companies',
-  'pseo_jobs',
-  'editorial',
-  'salaries',
-  'glossary',
-  'resources',
-  'monetization',
-  'other',
-]);
+const VALID_GROUPS = new Set<string>(METRICS_ROUTE_GROUPS);
+const CHECKOUT_PRODUCT_LINES_SQL = CHECKOUT_PRODUCT_LINES.map((p) => `'${p}'`).join(', ');
 
 export async function GET(req: NextRequest) {
   try {
@@ -375,6 +365,7 @@ export async function GET(req: NextRequest) {
              SUM(CASE WHEN event_type = 'pageview' AND route_group = 'job' THEN 1 ELSE 0 END) AS job_views,
              SUM(CASE WHEN event_type = 'apply_click' THEN 1 ELSE 0 END) AS apply_clicks,
              SUM(CASE WHEN event_type = 'apply_click' AND route_group = 'job' THEN 1 ELSE 0 END) AS job_apply_clicks,
+             SUM(CASE WHEN event_type = 'ad_impression' THEN 1 ELSE 0 END) AS ad_impressions,
              SUM(CASE WHEN event_type = 'pageview' AND route_group = 'monetization' THEN 1 ELSE 0 END) AS monetization_views
            FROM analytics_events_raw
            WHERE created_at >= $1`,
@@ -386,6 +377,7 @@ export async function GET(req: NextRequest) {
               `SELECT
                  COALESCE(SUM(CASE WHEN route_group = 'job' THEN views ELSE 0 END), 0) AS job_views,
                  COALESCE(SUM(CASE WHEN route_group = 'job' THEN apply_clicks ELSE 0 END), 0) AS job_apply_clicks,
+                 COALESCE(SUM(ad_impressions), 0) AS ad_impressions,
                  COALESCE(SUM(CASE WHEN route_group = 'monetization' THEN views ELSE 0 END), 0) AS monetization_views
                FROM analytics_daily_pages
                WHERE metric_date >= DATE_SUB($1, INTERVAL $2 DAY)
@@ -408,7 +400,7 @@ export async function GET(req: NextRequest) {
              COALESCE(SUM(CASE WHEN status = 'succeeded' THEN fee_cents ELSE 0 END), 0) AS fees_cents,
              COALESCE(SUM(CASE WHEN status IN ('succeeded', 'refunded', 'disputed') THEN amount_net_cents ELSE 0 END), 0) AS net_cents,
              SUM(CASE WHEN status = 'succeeded' THEN 1 ELSE 0 END) AS succeeded_count,
-             SUM(CASE WHEN status = 'succeeded' AND product_line IN ('sponsored_job', 'newsletter_sponsor', 'market_report', 'premium_candidate') THEN 1 ELSE 0 END) AS checkout_paid_count,
+             SUM(CASE WHEN status = 'succeeded' AND product_line IN (${CHECKOUT_PRODUCT_LINES_SQL}) THEN 1 ELSE 0 END) AS checkout_paid_count,
              SUM(CASE WHEN status IN ('refunded', 'disputed') THEN 1 ELSE 0 END) AS refunds_count
            FROM payments_ledger
            WHERE occurred_at >= ${utcDateStartSql}`,
@@ -543,6 +535,9 @@ export async function GET(req: NextRequest) {
       const monetizationViews =
         Number(funnelHistRes.rows?.[0]?.monetization_views || 0) +
         Number(funnelTodayRes.rows?.[0]?.monetization_views || 0);
+      const adImpressions =
+        Number(funnelHistRes.rows?.[0]?.ad_impressions || 0) +
+        Number(funnelTodayRes.rows?.[0]?.ad_impressions || 0);
       const checkoutStarts = Number(checkoutRangeRes.rows?.[0]?.checkout_starts || 0);
 
       const lSum = ledgerSummaryRes.rows?.[0] || {};
@@ -557,6 +552,7 @@ export async function GET(req: NextRequest) {
           uniques: totalUniques,
           uniquesAggregation: days === 0 ? 'distinct_today' : 'sum_daily_uniques',
           applyClicks: totalApplyClicks,
+          adImpressions,
           grossEur: Number(lSum.gross_cents || 0) / 100,
           feesEur: Number(lSum.fees_cents || 0) / 100,
           netEur: Number(lSum.net_cents || 0) / 100,

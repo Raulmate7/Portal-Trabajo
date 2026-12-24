@@ -9,35 +9,17 @@ import {
 import { recordPaymentLedgerEntry } from '@/lib/paymentsLedger';
 import { adminActionLimiter, execLocalRedisCommands, getClientIp } from '@/lib/rate-limit';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
-import { getMadridDateKey } from '@/lib/metricsCollect';
+import { getMadridDateKey, METRICS_ROUTE_GROUPS } from '@/lib/metricsCollect';
+import { LEDGER_PRODUCT_LINES } from '@/lib/paymentsLedgerPure';
 
 export const dynamic = 'force-dynamic';
 
 const METRICS_CACHE_RANGES = ['today', '7d', '14d', '30d', '90d'];
-const METRICS_CACHE_GROUPS = [
-  'all',
-  'home',
-  'job',
-  'pseo_jobs',
-  'editorial',
-  'salaries',
-  'glossary',
-  'resources',
-  'monetization',
-  'other',
-];
+const METRICS_CACHE_GROUPS = [...METRICS_ROUTE_GROUPS];
 
 const manualLedgerSchema = z.object({
   provider: z.enum(['stripe', 'paypal', 'adsense', 'affiliate', 'manual']),
-  productLine: z.enum([
-    'sponsored_job',
-    'newsletter_sponsor',
-    'market_report',
-    'premium_candidate',
-    'adsense',
-    'affiliate',
-    'other',
-  ]),
+  productLine: z.enum(LEDGER_PRODUCT_LINES),
   amountEur: z.number().min(-100000).max(100000),
   feeEur: z.number().min(0).max(50000).default(0),
   status: z.enum(['succeeded', 'refunded']).default('succeeded'),
