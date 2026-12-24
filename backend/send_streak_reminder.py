@@ -94,7 +94,7 @@ def get_streak_reminder_subscribers(conn):
         cur.execute("""
             SELECT s.email
             FROM subscribers s
-            WHERE (s.source = 'streak_reminder' OR s.tech_keywords LIKE 'origen:streak_reminder%')
+            WHERE (s.streak_reminder_enabled = TRUE OR s.source = 'streak_reminder' OR s.tech_keywords LIKE 'origen:streak_reminder%')
               AND s.email NOT LIKE '%@deleted.local'
               AND s.is_active = TRUE
               AND s.confirmed_at IS NOT NULL

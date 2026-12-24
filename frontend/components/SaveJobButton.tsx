@@ -49,7 +49,6 @@ export default function SaveJobButton({ job, variant = 'card' }: SaveJobButtonPr
     computeSaved();
 
     const handleAuthChange = () => {
-      resetSharedAuthState();
       computeSaved();
     };
     const handleSavedChange = () => {

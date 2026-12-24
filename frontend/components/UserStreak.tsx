@@ -191,7 +191,8 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
     return `${local.slice(0, 2)}***@${dom}`;
   };
 
-  const handleClearReminder = () => {
+  const handleClearReminder = async () => {
+    await fetch('/api/streak?reminder=1', { method: 'DELETE' }).catch(() => {});
     try {
       const raw = localStorage.getItem('portal_streak_data');
       if (raw) {

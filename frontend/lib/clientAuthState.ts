@@ -69,7 +69,7 @@ export function broadcastAuthSync(type: 'auth_changed' | 'saved_changed'): void 
   } catch {}
 }
 
-export function resetSharedAuthState(options?: { broadcast?: boolean }): void {
+export function resetSharedAuthState(options?: { broadcast?: boolean; dispatchLocal?: boolean }): void {
   inFlightPromise = null;
   cachedState = null;
   syncedForUserUuid = null;
@@ -77,6 +77,9 @@ export function resetSharedAuthState(options?: { broadcast?: boolean }): void {
   resetSharedReactionsCache();
   if (options?.broadcast !== false) {
     broadcastAuthSync('auth_changed');
+  }
+  if (options?.dispatchLocal && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('auth_state_changed'));
   }
 }
 

@@ -8,7 +8,12 @@ import { isLikelyBotUserAgent, isPrefetchRequest } from '@/lib/metricsCollect';
 import { isSafePublicUrlWithDns } from '@/lib/urlSafetyServer';
 import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import { getJobSlug, getNumericId } from '@/lib/slug';
+import { hashClientIp } from '@/lib/ipHash';
+import { execLocalRedisCommands, pickClientIpFromHeaders } from '@/lib/rate-limit';
 import RedirectClient from './RedirectClient';
+
+const SAFE_REL_PATH = /^\/(?!\/)[a-zA-Z0-9/_-]{1,200}$/;
+const BLOCKED_MODERATION_STATUSES = new Set(['pending_ai', 'flagged_ai', 'manual_rejected']);
 
 type Props = {
   params: Promise<{ id: string }>;
@@ -28,7 +33,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-async function shouldCountRedirectClick(): Promise<boolean> {
+async function shouldCountRedirectClick(jobId: string): Promise<boolean> {
   try {
     const hdrs = await headers();
     const ua = hdrs.get('user-agent') || '';
@@ -44,6 +49,17 @@ async function shouldCountRedirectClick(): Promise<boolean> {
     ) {
       return false;
     }
+    const redisUrl = (process.env.REDIS_URL || '').trim();
+    if (redisUrl) {
+      const ipHash = hashClientIp(pickClientIpFromHeaders((name) => hdrs.get(name))).slice(0, 24);
+      const dedupKey = `redirect:click:${jobId}:${ipHash}`;
+      try {
+        const [setRes] = await execLocalRedisCommands(redisUrl, [['SET', dedupKey, '1', 'EX', '1800', 'NX']]);
+        if (setRes !== 'OK') return false;
+      } catch {
+        // Si Redis falla transitoriamente, permitir el conteo sin bloquear el redirect
+      }
+    }
     return true;
   } catch {
     return false;
@@ -55,14 +71,17 @@ async function getJobRedirectData(rawId: string) {
   const client = await pool.connect();
   try {
     const res = await client.query(
-      `SELECT id, title, title_es, company, location, url_source, is_active
+      `SELECT id, title, title_es, company, location, url_source, is_active, moderation_status
        FROM jobs
        WHERE id = $1
        LIMIT 1`,
       [numericId]
     );
     const job = res.rows[0] || null;
-    if (job && job.is_active && (await shouldCountRedirectClick())) {
+    if (job && BLOCKED_MODERATION_STATUSES.has(String(job.moderation_status || '').toLowerCase())) {
+      return { job: null };
+    }
+    if (job && job.is_active && (await shouldCountRedirectClick(String(numericId)))) {
       // FUNC-034: Esperar actualización de clics antes de liberar conexión en finally
       try {
         await client.query("UPDATE jobs SET clicks_count = COALESCE(clicks_count, 0) + 1 WHERE id = $1", [numericId]);
@@ -76,9 +95,9 @@ async function getJobRedirectData(rawId: string) {
           'SELECT redirect_path FROM expired_jobs_tombstones WHERE job_id = $1 LIMIT 1',
           [numericId]
         );
-        const redirectPath = tombRes.rows?.[0]?.redirect_path;
-        if (redirectPath) {
-          return { tombstoneRedirect: String(redirectPath) };
+        const redirectPath = String(tombRes.rows?.[0]?.redirect_path || '').trim();
+        if (redirectPath && SAFE_REL_PATH.test(redirectPath)) {
+          return { tombstoneRedirect: redirectPath };
         }
       } catch {}
     }
@@ -98,7 +117,7 @@ export default async function RedirectPage({ params, searchParams }: Props) {
   const queryParam = lang === 'en' ? '?lang=en' : '';
 
   const lookup = await getJobRedirectData(id);
-  if ('tombstoneRedirect' in lookup && lookup.tombstoneRedirect) {
+  if ('tombstoneRedirect' in lookup && lookup.tombstoneRedirect && SAFE_REL_PATH.test(lookup.tombstoneRedirect)) {
     redirect(lookup.tombstoneRedirect);
   }
   const job = lookup.job;

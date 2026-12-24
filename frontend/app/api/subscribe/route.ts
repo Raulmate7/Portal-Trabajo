@@ -101,28 +101,29 @@ export async function POST(request: NextRequest) {
       }
 
       const checkRes = await client.query(
-        "SELECT id, is_active, status FROM subscribers WHERE email = $1 LIMIT 1",
+        "SELECT id, is_active, status, confirmed_at FROM subscribers WHERE email = $1 LIMIT 1",
         [email]
       );
       const existingSub = checkRes.rows?.[0];
+      const isStreakReminder = source === 'streak_reminder';
+
+      // R3-M02-004: Persistir opt-in real en subscribers.streak_reminder_enabled SIN contaminar
+      // el log de envíos streak_reminders ni subscribers.frequency.
+      if (isStreakReminder && existingSub && existingSub.is_active && existingSub.status === 'active') {
+        await client.query(
+          "UPDATE subscribers SET streak_reminder_enabled = TRUE WHERE id = $1",
+          [existingSub.id]
+        );
+        return NextResponse.json({
+          success: true,
+          message: 'Recordatorio de racha activado correctamente.',
+        });
+      }
+
       if (existingSub && existingSub.is_active && existingSub.status === 'active') {
         return NextResponse.json({
           success: true,
           message: 'Recordatorio registrado correctamente.'
-        });
-      }
-
-      // M02-009: Persistir recordatorios de racha en su tabla dedicada sin contaminar subscribers.frequency
-      if (source === 'streak_reminder') {
-        try {
-          await client.query(
-            `INSERT IGNORE INTO streak_reminders (email, date_sent, sent_at) VALUES ($1, CURDATE(), NOW())`,
-            [email]
-          );
-        } catch {}
-        return NextResponse.json({
-          success: true,
-          message: 'Recordatorio de racha activado correctamente.',
         });
       }
 
@@ -156,9 +157,10 @@ export async function POST(request: NextRequest) {
                    marketing_accepted = COALESCE(marketing_accepted, FALSE) OR $9,
                    referred_by = COALESCE(referred_by, $10),
                    consent_alerts_at = NOW(),
-                   consent_marketing_at = CASE WHEN $9 THEN NOW() ELSE consent_marketing_at END
+                   consent_marketing_at = CASE WHEN $9 THEN NOW() ELSE consent_marketing_at END,
+                   streak_reminder_enabled = CASE WHEN $11 THEN TRUE ELSE streak_reminder_enabled END
                WHERE id = $1`,
-              [existingSub.id, techKeywords, frequency, source, initialActive, initialStatus, consentIpHash, consentPolicyVersion, marketingAccepted, referredBy]
+              [existingSub.id, techKeywords, frequency, source, initialActive, initialStatus, consentIpHash, consentPolicyVersion, marketingAccepted, referredBy, isStreakReminder ? 1 : 0]
             );
           } catch (updErr: any) {
             const msg = (updErr?.message || '').toLowerCase();
@@ -174,9 +176,9 @@ export async function POST(request: NextRequest) {
         } else {
           try {
             await client.query(
-              `INSERT INTO subscribers (email, tech_keywords, location_pref, frequency, source, is_active, status, referred_by, created_at, consent_timestamp, consent_ip_hash, consent_policy_version, marketing_accepted, consent_alerts_at, consent_marketing_at)
-               VALUES ($1, $2, 'Remoto/España', $3, $4, $5, $6, $7, NOW(), NOW(), $8, $9, $10, NOW(), ${marketingAccepted ? 'NOW()' : 'NULL'})`,
-              [email, techKeywords, frequency, source, initialActive, initialStatus, referredBy, consentIpHash, consentPolicyVersion, marketingAccepted]
+              `INSERT INTO subscribers (email, tech_keywords, location_pref, frequency, source, is_active, status, referred_by, created_at, consent_timestamp, consent_ip_hash, consent_policy_version, marketing_accepted, consent_alerts_at, consent_marketing_at, streak_reminder_enabled)
+               VALUES ($1, $2, 'Remoto/España', $3, $4, $5, $6, $7, NOW(), NOW(), $8, $9, $10, NOW(), ${marketingAccepted ? 'NOW()' : 'NULL'}, $11)`,
+              [email, techKeywords, frequency, source, initialActive, initialStatus, referredBy, consentIpHash, consentPolicyVersion, marketingAccepted, isStreakReminder ? 1 : 0]
             );
           } catch (insertErr: any) {
             const msg = (insertErr?.message || '').toLowerCase();

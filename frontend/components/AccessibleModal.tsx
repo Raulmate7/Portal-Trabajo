@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 interface AccessibleModalProps {
   isOpen: boolean;
@@ -45,9 +46,14 @@ export default function AccessibleModal({
 }: AccessibleModalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || !mounted) return;
 
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -55,14 +61,16 @@ export default function AccessibleModal({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
+    const container = containerRef.current;
     const bgTargets = Array.from(
       document.querySelectorAll<HTMLElement>('header, #top, #global-footer')
-    ).map((el) => ({ el, prevInert: (el as any).inert === true }));
+    )
+      .filter((el) => !(container && el.contains(container)))
+      .map((el) => ({ el, prevInert: (el as any).inert === true }));
     for (const item of bgTargets) {
       (item.el as any).inert = true;
     }
 
-    const container = containerRef.current;
     const focusTimer = window.requestAnimationFrame(() => {
       if (!container) return;
       const focusables = Array.from(
@@ -119,11 +127,11 @@ export default function AccessibleModal({
         previousFocusRef.current.focus();
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, mounted, onClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !mounted || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
       className={overlayClassName}
       role="dialog"
@@ -136,6 +144,7 @@ export default function AccessibleModal({
       <div ref={containerRef} tabIndex={-1} className={dialogClassName}>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

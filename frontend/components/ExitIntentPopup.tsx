@@ -185,7 +185,7 @@ export default function ExitIntentPopup() {
                 disabled={loading}
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? 'exit-intent-error' : undefined}
-                className="w-full min-h-[48px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] rounded-[var(--r-md)] px-4 text-[16px] text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)] focus-visible:outline-offset-1 transition-colors"
+                className="w-full min-h-[48px] border border-[var(--border-control)] bg-[var(--bg-canvas)] rounded-[var(--r-md)] px-4 text-[16px] text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)] focus-visible:outline-offset-1 transition-colors"
                 required
               />
 

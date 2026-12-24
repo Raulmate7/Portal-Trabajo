@@ -307,7 +307,7 @@ export async function POST(request: NextRequest) {
       await client.query('START TRANSACTION');
       // LEG-013: Baja integral multi-tabla + lista de supresión (Art. 7.3 y 21 RGPD, SEC-047 atómica)
       await client.query(
-        "UPDATE subscribers SET is_active = FALSE, marketing_accepted = FALSE, unsubscribed_at = NOW(), status = 'unsubscribed' WHERE email = $1",
+        "UPDATE subscribers SET is_active = FALSE, marketing_accepted = FALSE, streak_reminder_enabled = FALSE, unsubscribed_at = NOW(), status = 'unsubscribed' WHERE email = $1",
         [email]
       );
 

@@ -171,16 +171,24 @@ export default function OfertasGuardadasPage() {
             personalNote: j.personalNote ?? j.personal_note ?? '',
           }));
         setSavedJobs(validRows);
+        const existingLocalById = new Map(readLocalSavedJobs().map((item) => [item.id, item]));
         writeLocalSavedJobs(
-          validRows.map((r: SavedJobRow) => ({
-            id: String(r.job_id),
-            title: r.title_es || r.title || 'Oferta IT',
-            company: r.company || 'Empresa IT',
-            location: r.location || 'España',
-            salary: r.salary || '',
-            applicationStatus: r.applicationStatus || 'saved',
-            personalNote: r.personalNote || '',
-          }))
+          validRows.map((r: SavedJobRow) => {
+            const prev = existingLocalById.get(String(r.job_id));
+            return {
+              id: String(r.job_id),
+              title: r.title_es || r.title || prev?.title || 'Oferta IT',
+              company: r.company || prev?.company || 'Empresa IT',
+              location: r.location || prev?.location || 'España',
+              salary: r.salary || prev?.salary || '',
+              category: prev?.category ?? null,
+              slug: prev?.slug,
+              savedAt: prev?.savedAt,
+              applicationStatus: r.applicationStatus || 'saved',
+              personalNote: r.personalNote || '',
+            };
+          }),
+          { silent: true }
         );
       } else {
         setErrorMsg('Respuesta inesperada al cargar tus ofertas guardadas.');
@@ -255,7 +263,7 @@ export default function OfertasGuardadasPage() {
           : j
       )
     );
-    updateLocalSavedJobMeta(idStr, meta);
+    updateLocalSavedJobMeta(idStr, meta, { silent: true });
 
     if (isAuthenticated) {
       const res = await fetchJson('/api/auth/saved-jobs', {

@@ -182,7 +182,23 @@ export async function POST(request: NextRequest) {
   return response;
 }
 
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
+  const clearReminder = request.nextUrl.searchParams.get('reminder') === '1';
+  if (clearReminder) {
+    const user = await getCurrentUser().catch(() => null);
+    if (user?.email) {
+      await pool
+        .query('UPDATE subscribers SET streak_reminder_enabled = FALSE WHERE email = $1', [
+          user.email.trim().toLowerCase(),
+        ])
+        .catch(() => {});
+    }
+    return NextResponse.json(
+      { cleared: true, reminderDisabled: Boolean(user?.email) },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  }
+
   const response = NextResponse.json(
     { cleared: true },
     { headers: { 'Cache-Control': 'private, no-store' } }

@@ -86,7 +86,10 @@ export function readLocalSavedJobs(): LocalSavedJob[] {
   }
 }
 
-export function writeLocalSavedJobs(jobs: LocalSavedJob[]): void {
+export function writeLocalSavedJobs(
+  jobs: LocalSavedJob[],
+  options?: { silent?: boolean }
+): void {
   if (typeof window === 'undefined') return;
   try {
     const trimmed = jobs.slice(0, 200);
@@ -100,7 +103,9 @@ export function writeLocalSavedJobs(jobs: LocalSavedJob[]): void {
       slug: j.slug,
     }));
     localStorage.setItem(SAVED_JOBS_CACHE_KEY, JSON.stringify(cacheItems));
-    window.dispatchEvent(new Event('saved_jobs_changed'));
+    if (!options?.silent) {
+      window.dispatchEvent(new Event('saved_jobs_changed'));
+    }
   } catch {
     // Storage deshabilitado o cuota llena
   }
@@ -126,7 +131,8 @@ export function removeLocalSavedJob(jobId: string | number): LocalSavedJob[] {
 
 export function updateLocalSavedJobMeta(
   jobId: string | number,
-  meta: { applicationStatus?: ApplicationStatus; personalNote?: string }
+  meta: { applicationStatus?: ApplicationStatus; personalNote?: string },
+  options?: { silent?: boolean }
 ): LocalSavedJob[] {
   const target = String(jobId);
   const nextList = readLocalSavedJobs().map((j) =>
@@ -138,7 +144,7 @@ export function updateLocalSavedJobMeta(
         }
       : j
   );
-  writeLocalSavedJobs(nextList);
+  writeLocalSavedJobs(nextList, options);
   return nextList;
 }
 

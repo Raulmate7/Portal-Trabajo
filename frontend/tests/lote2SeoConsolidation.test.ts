@@ -47,7 +47,7 @@ test('Lote 2 SEO: JobCard, FeaturedJobCard, ApplyButton y comparar no filtran cr
   assert.doesNotMatch(jobCardSrc, /href=\{`\/\?q=/);
   assert.doesNotMatch(featuredSrc, /href=\{`\/\?q=/);
   assert.match(applySrc, /href=\{fastTargetHref\}[\s\S]{0,120}rel="nofollow noopener noreferrer"/);
-  assert.match(applySrc, /href=\{targetHref\}[\s\S]{0,120}rel="nofollow noopener noreferrer"/);
+  assert.doesNotMatch(applySrc, /href=\{targetHref\}/);
   assert.doesNotMatch(compareSrc, /\/trabajos\/informatica-tecnologia-en-/);
   assert.doesNotMatch(compareSrc, /return `\/\?q=/);
 });

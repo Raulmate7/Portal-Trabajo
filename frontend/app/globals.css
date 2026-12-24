@@ -57,6 +57,7 @@
   --p-inv-accent-ink: #0b0c0e;
   --p-inv-emerald: #34d399;
   --p-inv-border: rgba(238, 240, 243, 0.14);
+  --p-inv-border-control: rgba(238, 240, 243, 0.42);
 
   /* Semantic Aliases for App Components */
   --background: var(--p-bg);
@@ -70,6 +71,7 @@
   /* Hairline Borders (12% to 22% of Carbon Ink) */
   --border-subtle: rgba(11, 12, 14, 0.12);
   --border-strong: rgba(11, 12, 14, 0.24);
+  --border-control: rgba(11, 12, 14, 0.45);
   --border-accent: rgba(31, 45, 230, 0.35);
   --border-featured: rgba(154, 91, 19, 0.38);
 
@@ -164,6 +166,7 @@
 
   --border-subtle: rgba(233, 237, 243, 0.11);
   --border-strong: rgba(233, 237, 243, 0.24);
+  --border-control: rgba(233, 237, 243, 0.42);
   --border-accent: rgba(90, 185, 252, 0.4);
   --border-featured: rgba(245, 158, 11, 0.4);
 
@@ -365,7 +368,7 @@ button, [role="button"], .chip, .tab {
 .btn-secondary {
   background-color: var(--bg-surface);
   color: var(--text-primary);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-control);
 }
 
 .btn-primary:active,
@@ -389,7 +392,7 @@ button, [role="button"], .chip, .tab {
   border-radius: var(--r-btn);
   background-color: var(--bg-surface);
   color: var(--text-primary);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-control);
   cursor: pointer;
   transition: transform 120ms var(--ease-out), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
@@ -413,7 +416,7 @@ button, [role="button"], .chip, .tab {
   line-height: 1.25;
   background-color: transparent;
   color: var(--p-inv-ink);
-  border: 1px solid rgba(238, 240, 243, 0.25);
+  border: 1px solid var(--p-inv-border-control);
   cursor: pointer;
   transition: transform 120ms var(--ease-out), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }

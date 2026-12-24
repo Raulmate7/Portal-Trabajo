@@ -231,7 +231,6 @@ function MiPerfilContent() {
 
   useEffect(() => {
     const handleAuthChanged = () => {
-      resetSharedAuthState();
       const latestLocal = readLocalSavedJobs().map((j) => ({
         id: j.id,
         title: j.title || 'Oferta IT guardada',
@@ -239,7 +238,7 @@ function MiPerfilContent() {
         location: j.location || 'España',
         salary: j.salary || null,
       }));
-      loadSessionProfile(latestLocal);
+      loadSessionProfile(latestLocal, true);
     };
     window.addEventListener('auth_state_changed', handleAuthChanged);
     return () => window.removeEventListener('auth_state_changed', handleAuthChanged);
@@ -518,8 +517,7 @@ function MiPerfilContent() {
         body: JSON.stringify({ fullName: trimmed }),
       });
       if (res.ok && res.data?.success) {
-        resetSharedAuthState();
-        window.dispatchEvent(new Event('auth_state_changed'));
+        resetSharedAuthState({ broadcast: true, dispatchLocal: true });
         setSaveSuccess(isEnglish ? 'Profile name updated.' : 'Nombre actualizado correctamente.');
         setTimeout(() => setSaveSuccess(''), 4000);
       } else {
@@ -566,10 +564,11 @@ function MiPerfilContent() {
         const data = res.data;
         if (res.ok && data?.success) {
           setEmailNotificationsEnabled(Boolean(data.emailNotificationsEnabled));
-          setEmailConsentUpdatedAt(new Date().toISOString());
+          if (nextEmailOpt !== undefined) {
+            setEmailConsentUpdatedAt(new Date().toISOString());
+          }
           setSavedPrefsSnapshot(currentPrefsSnapshot);
-          resetSharedAuthState();
-          window.dispatchEvent(new Event('auth_state_changed'));
+          resetSharedAuthState({ broadcast: true, dispatchLocal: true });
           setSaveSuccess(
             data.emailNotificationsEnabled
               ? isEnglish
@@ -663,16 +662,7 @@ function MiPerfilContent() {
         setUpgradeError(data?.error || 'No se pudo activar tu cuenta.');
         return;
       }
-      resetSharedAuthState();
-      window.dispatchEvent(new Event('auth_state_changed'));
-      const latestLocal = readLocalSavedJobs().map((j) => ({
-        id: j.id,
-        title: j.title || 'Oferta IT guardada',
-        company: j.company || 'Empresa IT',
-        location: j.location || 'España',
-        salary: j.salary || null,
-      }));
-      await loadSessionProfile(latestLocal);
+      resetSharedAuthState({ broadcast: true, dispatchLocal: true });
     } catch {
       setUpgradeError('Error de conexión al activar tu cuenta.');
     } finally {
@@ -720,8 +710,7 @@ function MiPerfilContent() {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         purgeCandidateBrowserStorage();
-        resetSharedAuthState();
-        window.dispatchEvent(new Event('auth_state_changed'));
+        resetSharedAuthState({ broadcast: true, dispatchLocal: true });
         router.push('/');
         router.refresh();
       } else {
@@ -759,8 +748,7 @@ function MiPerfilContent() {
   const handleLogout = async () => {
     if (authMode === 'session') {
       await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-      resetSharedAuthState();
-      window.dispatchEvent(new Event('auth_state_changed'));
+      resetSharedAuthState({ broadcast: true, dispatchLocal: true });
     } else {
       await fetch('/api/auth/magic-session', { method: 'DELETE' }).catch(() => {});
     }

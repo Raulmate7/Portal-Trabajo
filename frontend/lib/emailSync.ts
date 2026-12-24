@@ -27,6 +27,7 @@ interface SyncEmailParams {
   userId: number;
   email: string;
   enabled: boolean;
+  emailNotificationsChanged?: boolean;
   emailVerified?: boolean;
   clientIp: string;
   action: string;
@@ -53,6 +54,70 @@ export async function syncEmailNotificationPreference(params: SyncEmailParams): 
   const cleanFreq = ['daily', 'weekly', 'biweekly', 'monthly'].includes(params.frequency || '')
     ? (params.frequency as string)
     : 'weekly';
+
+  const hasFilterUpdates =
+    params.techKeywords !== undefined ||
+    params.locationPref !== undefined ||
+    params.frequency !== undefined ||
+    params.techKeywordsJson !== undefined ||
+    params.minSalaryPref !== undefined;
+
+  // R3-M02-003: Si solo se actualizan filtros (sin cambiar opt-in/opt-out), guardar filtros
+  // SIN alterar is_active, status, marketing_accepted ni consent_marketing_at.
+  if (params.emailNotificationsChanged === false && hasFilterUpdates) {
+    const existing = await params.client.query('SELECT id FROM subscribers WHERE email = $1 LIMIT 1', [cleanEmail]);
+    if (existing.rows && existing.rows.length > 0) {
+      await params.client.query(
+        `UPDATE subscribers
+         SET user_id = COALESCE(user_id, $1),
+             tech_keywords = COALESCE(NULLIF($2, ''), tech_keywords),
+             location_pref = COALESCE(NULLIF($3, ''), location_pref),
+             frequency = COALESCE(NULLIF($4, ''), frequency),
+             tech_keywords_json = CASE WHEN $5 THEN $6 ELSE tech_keywords_json END,
+             min_salary_pref = CASE WHEN $7 THEN $8 ELSE min_salary_pref END
+         WHERE email = $9`,
+        [
+          params.userId,
+          params.techKeywords !== undefined ? cleanTech : '',
+          params.locationPref !== undefined ? cleanLoc : '',
+          params.frequency !== undefined ? cleanFreq : '',
+          params.techKeywordsJson !== undefined ? 1 : 0,
+          params.techKeywordsJson ?? null,
+          params.minSalaryPref !== undefined ? 1 : 0,
+          params.minSalaryPref ?? null,
+          cleanEmail,
+        ]
+      );
+    } else {
+      await params.client.query(
+        `INSERT INTO subscribers (
+           email, user_id, tech_keywords, tech_keywords_json, location_pref, frequency, min_salary_pref,
+           source, is_active, status, created_at, consent_policy_version, marketing_accepted
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'account_preferences', FALSE, 'pending_verification', NOW(), $8, FALSE)`,
+        [
+          cleanEmail,
+          params.userId,
+          cleanTech,
+          params.techKeywordsJson ?? null,
+          cleanLoc,
+          cleanFreq,
+          params.minSalaryPref ?? null,
+          policyVersion,
+        ]
+      );
+    }
+    try {
+      await params.client.query(
+        `INSERT INTO consent_audit_log (email_hash, action, policy_version, marketing_accepted, ip_hash, created_at)
+         VALUES ($1, $2, $3, FALSE, $4, NOW())`,
+        [emailHash, params.action, policyVersion, ipHash]
+      );
+    } catch (auditErr) {
+      console.error('[emailSync] Error registrando auditoría de filtros:', auditErr);
+    }
+    return;
+  }
 
   if (params.enabled) {
     // SEC-2026-026: No activar listas de correo ni modificar suscripciones existentes con correos sin verificar
@@ -98,14 +163,16 @@ export async function syncEmailNotificationPreference(params: SyncEmailParams): 
     // 2. Insertar o reactivar en subscribers
     const existing = await params.client.query('SELECT id FROM subscribers WHERE email = $1 LIMIT 1', [cleanEmail]);
 
+    const isExplicitMarketingOptIn = params.action === 'profile_opt_in_emails';
+
     if (existing.rows && existing.rows.length > 0) {
       try {
         await params.client.query(
           `UPDATE subscribers
            SET is_active = TRUE,
                status = 'active',
-               marketing_accepted = TRUE,
-               consent_marketing_at = NOW(),
+               marketing_accepted = CASE WHEN $9 THEN TRUE ELSE marketing_accepted END,
+               consent_marketing_at = CASE WHEN $9 THEN NOW() ELSE consent_marketing_at END,
                consent_alerts_at = COALESCE(consent_alerts_at, NOW()),
                unsubscribed_at = NULL,
                user_id = $1,
@@ -124,6 +191,7 @@ export async function syncEmailNotificationPreference(params: SyncEmailParams): 
             cleanEmail,
             params.minSalaryPref !== undefined ? 1 : 0,
             params.minSalaryPref ?? null,
+            isExplicitMarketingOptIn ? 1 : 0,
           ]
         );
       } catch {
@@ -131,21 +199,21 @@ export async function syncEmailNotificationPreference(params: SyncEmailParams): 
           `UPDATE subscribers
            SET is_active = TRUE,
                status = 'active',
-               marketing_accepted = TRUE,
+               marketing_accepted = CASE WHEN $2 THEN TRUE ELSE marketing_accepted END,
                unsubscribed_at = NULL
            WHERE email = $1`,
-          [cleanEmail]
+          [cleanEmail, isExplicitMarketingOptIn ? 1 : 0]
         );
       }
     } else {
       try {
         await params.client.query(
           `INSERT INTO subscribers (
-             email, user_id, tech_keywords, tech_keywords_json, location_pref, frequency,
+             email, user_id, tech_keywords, tech_keywords_json, location_pref, frequency, min_salary_pref,
              source, is_active, status, created_at, consent_timestamp, consent_ip_hash,
              consent_policy_version, marketing_accepted, consent_alerts_at, consent_marketing_at
            )
-           VALUES ($1, $2, $3, $4, $5, $6, 'account_register', TRUE, 'active', NOW(), NOW(), $7, $8, TRUE, NOW(), NOW())`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'account_register', TRUE, 'active', NOW(), NOW(), $8, $9, $10, NOW(), ${isExplicitMarketingOptIn ? 'NOW()' : 'NULL'})`,
           [
             cleanEmail,
             params.userId,
@@ -153,8 +221,10 @@ export async function syncEmailNotificationPreference(params: SyncEmailParams): 
             params.techKeywordsJson ?? null,
             cleanLoc,
             cleanFreq,
+            params.minSalaryPref ?? null,
             ipHash,
             policyVersion,
+            isExplicitMarketingOptIn,
           ]
         );
       } catch {
@@ -163,8 +233,8 @@ export async function syncEmailNotificationPreference(params: SyncEmailParams): 
              email, tech_keywords, location_pref, frequency, source, is_active, status,
              created_at, consent_timestamp, consent_ip_hash, consent_policy_version, marketing_accepted
            )
-           VALUES ($1, $2, $3, $4, 'account_register', TRUE, 'active', NOW(), NOW(), $5, $6, TRUE)`,
-          [cleanEmail, cleanTech, cleanLoc, cleanFreq, ipHash, policyVersion]
+           VALUES ($1, $2, $3, $4, 'account_register', TRUE, 'active', NOW(), NOW(), $5, $6, $7)`,
+          [cleanEmail, cleanTech, cleanLoc, cleanFreq, ipHash, policyVersion, isExplicitMarketingOptIn]
         );
       }
     }
@@ -173,10 +243,12 @@ export async function syncEmailNotificationPreference(params: SyncEmailParams): 
     try {
       await params.client.query(
         `INSERT INTO consent_audit_log (email_hash, action, policy_version, marketing_accepted, ip_hash, created_at)
-         VALUES ($1, $2, $3, TRUE, $4, NOW())`,
-        [emailHash, params.action, policyVersion, ipHash]
+         VALUES ($1, $2, $3, $4, $5, NOW())`,
+        [emailHash, params.action, policyVersion, isExplicitMarketingOptIn, ipHash]
       );
-    } catch {}
+    } catch (auditErr) {
+      console.error('[emailSync] Error registrando consent_audit_log (opt-in):', auditErr);
+    }
   } else {
     // El usuario desactiva los correos electrónicos (o se registra sin querer recibirlos)
     try {
@@ -210,6 +282,8 @@ export async function syncEmailNotificationPreference(params: SyncEmailParams): 
          VALUES ($1, $2, $3, FALSE, $4, NOW())`,
         [emailHash, params.action, policyVersion, ipHash]
       );
-    } catch {}
+    } catch (auditErr) {
+      console.error('[emailSync] Error registrando consent_audit_log (opt-out):', auditErr);
+    }
   }
 }

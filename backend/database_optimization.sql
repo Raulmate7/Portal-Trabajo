@@ -417,6 +417,7 @@ ALTER TABLE jobs ADD COLUMN last_telegram_posted_at TIMESTAMP NULL;
 ALTER TABLE company_reviews ADD COLUMN company_id INT NULL;
 ALTER TABLE company_reviews ADD COLUMN is_hidden BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE company_reviews ADD COLUMN content_hash CHAR(64) NULL;
+ALTER TABLE subscribers ADD COLUMN streak_reminder_enabled BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE premium_leads ADD COLUMN status VARCHAR(50) NOT NULL DEFAULT 'active';
 CREATE TABLE IF NOT EXISTS seo_category_metrics (
             slug VARCHAR(180) PRIMARY KEY,

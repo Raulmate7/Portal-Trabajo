@@ -182,7 +182,7 @@ Sharp technical geometry (`data-radius="sharp"`):
 ### Buttons
 One button pair across the entire portal, minimum `44px` height (`48px` in mobile action bars and forms), `16px` label at weight `500`, `24px` horizontal padding, verb + object copy ("Explorar vacantes", "Publicar oferta", "Calcular percentil").
 - **Primary (`.btn-primary`):** Solid Cobalt Blueprint (`#1f2de6`) background, `#ffffff` text, `6px` radius. Hover steps to `#1722b8`; `:active` scales to `scale(0.97)` in `120ms var(--ease-out)`.
-- **Secondary (`.btn-secondary`):** `#ffffff` background (`#131824` dark), `1px solid var(--border-strong)`, `#0b0c0e` text. Hover shifts background to `--bg-subtle` (`#e2e5ea`).
+- **Secondary (`.btn-secondary`):** `#ffffff` background (`#131824` dark), `1px solid var(--border-control)` (`>= 3:1` WCAG 2.2 AA `1.4.11`), `#0b0c0e` text. Hover shifts background to `--bg-subtle` (`#e2e5ea`).
 - **Text Link (`.link-arrow`):** `#0b0c0e` or `#1f2de6` text at weight `500` with a `1px` underline that draws from left to right on hover and an inline `→` glyph.
 
 ### Chips & Badges

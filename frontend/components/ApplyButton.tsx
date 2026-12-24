@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { subscribeUser } from '@/app/actions';
 import { sendSafeGAEvent, trackPortalMetric } from '@/lib/analytics';
@@ -38,9 +38,10 @@ export default function ApplyButton({
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [hasSubscribedOrAuth, setHasSubscribedOrAuth] = useState(false);
+  const successCtaRef = useRef<HTMLAnchorElement>(null);
+  const applyMetricTrackedRef = useRef(false);
 
   const isEnglish = lang === 'en';
-  const targetHref = jobId ? `/redirect/${jobId}${isEnglish ? '?lang=en' : ''}` : url;
   const fastTargetHref = jobId
     ? `/redirect/${jobId}?fast=1${isEnglish ? '&lang=en' : ''}`
     : url;
@@ -83,12 +84,23 @@ export default function ApplyButton({
     };
   }, [modalRole, jobId]);
 
+  useEffect(() => {
+    if (status === 'success') {
+      window.requestAnimationFrame(() => {
+        successCtaRef.current?.focus();
+      });
+    }
+  }, [status]);
+
   const handleTrackDirectClick = () => {
     markLocalJobApplied(jobId);
-    trackPortalMetric({
-      eventType: 'apply_click',
-      entitySlug: jobId ? String(jobId) : undefined,
-    });
+    if (!applyMetricTrackedRef.current) {
+      applyMetricTrackedRef.current = true;
+      trackPortalMetric({
+        eventType: 'apply_click',
+        entitySlug: jobId ? String(jobId) : undefined,
+      });
+    }
     sendSafeGAEvent({ event: 'click_apply', value: 'direct', company, job_title: title });
   };
 
@@ -168,21 +180,19 @@ export default function ApplyButton({
       window.dispatchEvent(new CustomEvent('portal:apply-subscribed'));
       setMessage(
         isEnglish
-          ? 'Subscribed successfully! Opening the offer...'
-          : '¡Suscrito correctamente! Puedes acceder ahora a la oferta.'
+          ? 'Subscribed successfully! Click below to open the job offer in a new tab.'
+          : '¡Suscrito correctamente! Haz clic abajo para abrir la oferta en una nueva pestaña.'
       );
-      trackPortalMetric({
-        eventType: 'apply_click',
-        entitySlug: jobId ? String(jobId) : undefined,
-      });
+      if (!applyMetricTrackedRef.current) {
+        applyMetricTrackedRef.current = true;
+        trackPortalMetric({
+          eventType: 'apply_click',
+          entitySlug: jobId ? String(jobId) : undefined,
+        });
+      }
       // Disparar eventos de conversión en GA4 con consentimiento verificado
       sendSafeGAEvent({ event: 'newsletter_signup', value: 'apply_modal', company, job_title: title });
       sendSafeGAEvent({ event: 'generate_lead', value: 'apply_modal', company, job_title: title });
-
-      const opened = window.open(fastTargetHref, '_blank', 'noopener,noreferrer');
-      if (opened) {
-        handleCloseModal();
-      }
     } else {
       setStatus('error');
       setMessage(result.message);
@@ -261,10 +271,20 @@ export default function ApplyButton({
                   {message}
                 </div>
                 <a
-                  href={targetHref}
+                  ref={successCtaRef}
+                  href={fastTargetHref}
                   target="_blank"
                   rel="nofollow noopener noreferrer"
-                  onClick={handleCloseModal}
+                  onClick={() => {
+                    if (!applyMetricTrackedRef.current) {
+                      applyMetricTrackedRef.current = true;
+                      trackPortalMetric({
+                        eventType: 'apply_click',
+                        entitySlug: jobId ? String(jobId) : undefined,
+                      });
+                    }
+                    handleCloseModal();
+                  }}
                   className="btn-primary w-full min-h-[48px] text-[15px] inline-flex items-center justify-center text-center"
                 >
                   {isEnglish ? `Go directly to job at ${company} →` : `Ir directo a la oferta en ${company} →`}

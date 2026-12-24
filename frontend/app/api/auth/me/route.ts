@@ -21,13 +21,31 @@ import { eraseGdprSubjectData } from '@/lib/gdprSubject';
 
 export const dynamic = 'force-dynamic';
 
+const techKeywordsPayloadSchema = z.object({
+  keywords: z.array(z.string().trim().min(1).max(60)).max(50),
+  operator: z.enum(['OR', 'AND']).optional(),
+  customKeywords: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
+});
+
 const patchMeSchema = z.object({
   fullName: z.string().trim().min(2).max(120).optional(),
   emailNotificationsEnabled: z.boolean().optional(),
   techKeywords: z.string().max(500).optional(),
   locationPref: z.string().max(100).optional(),
   frequency: z.enum(['daily', 'weekly', 'biweekly', 'monthly']).optional(),
-  techKeywordsJson: z.string().max(4000).nullable().optional(),
+  techKeywordsJson: z
+    .string()
+    .max(4000)
+    .refine((val) => {
+      try {
+        const parsed = JSON.parse(val);
+        return techKeywordsPayloadSchema.safeParse(parsed).success;
+      } catch {
+        return false;
+      }
+    }, { message: 'Formato inválido de techKeywordsJson.' })
+    .nullable()
+    .optional(),
   minSalaryPref: z.number().int().min(0).max(300000).nullable().optional(),
   currentPassword: z.string().min(1).max(128).optional(),
   newPassword: z
@@ -253,6 +271,7 @@ export async function PATCH(request: NextRequest) {
         userId: user.id,
         email: user.email,
         enabled: nextEmailPref,
+        emailNotificationsChanged: data.emailNotificationsEnabled !== undefined,
         emailVerified: user.emailVerified,
         clientIp,
         action:
