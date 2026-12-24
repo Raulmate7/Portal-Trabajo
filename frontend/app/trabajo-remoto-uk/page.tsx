@@ -4,8 +4,8 @@ import { Metadata } from "next";
 const countryKey = "uk";
 const countryName = "Reino Unido (UK)";
 const countryNameEn = "United Kingdom (UK)";
-const sqlFilter = "location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3 OR location ILIKE $4";
-const sqlParams = ["%uk%", "%united kingdom%", "%reino unido%", "%london%"];
+const sqlFilter = "LOWER(location) REGEXP $1";
+const sqlParams = ["(^|[^a-z])(uk|u\\.k\\.|united kingdom|reino unido|london|londres)([^a-z]|$)"];
 
 type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;

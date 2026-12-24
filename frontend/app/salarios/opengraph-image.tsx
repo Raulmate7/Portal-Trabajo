@@ -55,7 +55,7 @@ export default async function Image() {
           color: 'white',
         }}
       >
-        {/* Decoraciones de fondo */}
+        {/* Decoraciones de fondo (radial-gradient en lugar de filter:blur para Satori/CPU) */}
         <div
           style={{
             position: 'absolute',
@@ -64,8 +64,7 @@ export default async function Image() {
             width: '450px',
             height: '450px',
             borderRadius: '50%',
-            background: 'rgba(251, 191, 36, 0.12)',
-            filter: 'blur(50px)',
+            background: 'radial-gradient(circle, rgba(251, 191, 36, 0.24) 0%, rgba(251, 191, 36, 0) 70%)',
           }}
         />
         <div
@@ -76,8 +75,7 @@ export default async function Image() {
             width: '350px',
             height: '350px',
             borderRadius: '50%',
-            background: 'rgba(99, 102, 241, 0.15)',
-            filter: 'blur(40px)',
+            background: 'radial-gradient(circle, rgba(99, 102, 241, 0.28) 0%, rgba(99, 102, 241, 0) 70%)',
           }}
         />
 
@@ -95,6 +93,7 @@ export default async function Image() {
               fontSize: '28px',
               fontWeight: 800,
               letterSpacing: '1px',
+              backgroundColor: '#818cf8',
               background: 'linear-gradient(to right, #818cf8, #c084fc)',
               backgroundClip: 'text',
               color: 'transparent',
@@ -117,7 +116,7 @@ export default async function Image() {
           <span
             style={{
               fontSize: '20px',
-              fontWeight: 750,
+              fontWeight: 700,
               color: '#fbbf24',
               letterSpacing: '2.5px',
               textTransform: 'uppercase',
@@ -159,11 +158,11 @@ export default async function Image() {
               minWidth: '240px',
             }}
           >
-            <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 650, textTransform: 'uppercase', marginBottom: '4px' }}>
+            <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase', marginBottom: '4px' }}>
               📊 Salario Medio IT España
             </span>
             <span style={{ fontSize: '30px', fontWeight: 800, color: '#fbbf24' }}>
-              {averageSalary.toLocaleString('es-ES')}€/año
+              {`${averageSalary.toLocaleString('es-ES')}€/año`}
             </span>
           </div>
 
@@ -178,7 +177,7 @@ export default async function Image() {
               minWidth: '240px',
             }}
           >
-            <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 650, textTransform: 'uppercase', marginBottom: '4px' }}>
+            <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase', marginBottom: '4px' }}>
               🔎 Muestra de Estudio
             </span>
             <span style={{ fontSize: '30px', fontWeight: 800, color: '#818cf8' }}>

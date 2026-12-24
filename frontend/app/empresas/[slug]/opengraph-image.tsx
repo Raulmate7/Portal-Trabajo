@@ -128,7 +128,7 @@ export default async function Image({ params }: Props) {
           color: 'white',
         }}
       >
-        {/* Decoraciones de fondo */}
+        {/* Decoraciones de fondo (radial-gradient en lugar de filter:blur para Satori/CPU) */}
         <div
           style={{
             position: 'absolute',
@@ -137,8 +137,7 @@ export default async function Image({ params }: Props) {
             width: '450px',
             height: '450px',
             borderRadius: '50%',
-            background: 'rgba(99, 102, 241, 0.15)',
-            filter: 'blur(50px)',
+            background: 'radial-gradient(circle, rgba(99, 102, 241, 0.28) 0%, rgba(99, 102, 241, 0) 70%)',
           }}
         />
         <div
@@ -149,8 +148,7 @@ export default async function Image({ params }: Props) {
             width: '350px',
             height: '350px',
             borderRadius: '50%',
-            background: 'rgba(139, 92, 246, 0.1)',
-            filter: 'blur(40px)',
+            background: 'radial-gradient(circle, rgba(139, 92, 246, 0.22) 0%, rgba(139, 92, 246, 0) 70%)',
           }}
         />
 
@@ -168,6 +166,7 @@ export default async function Image({ params }: Props) {
               fontSize: '28px',
               fontWeight: 800,
               letterSpacing: '1px',
+              backgroundColor: '#818cf8',
               background: 'linear-gradient(to right, #818cf8, #c084fc)',
               backgroundClip: 'text',
               color: 'transparent',
@@ -208,7 +207,7 @@ export default async function Image({ params }: Props) {
               padding: 0,
             }}
           >
-            Trabajar en {companyName}
+            {`Trabajar en ${companyName}`}
           </h1>
         </div>
 
@@ -232,7 +231,7 @@ export default async function Image({ params }: Props) {
               minWidth: '220px',
             }}
           >
-            <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 650, textTransform: 'uppercase', marginBottom: '4px' }}>
+            <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase', marginBottom: '4px' }}>
               💰 Salario Medio
             </span>
             <span style={{ fontSize: '28px', fontWeight: 800, color: '#fbbf24' }}>
@@ -251,7 +250,7 @@ export default async function Image({ params }: Props) {
               minWidth: '220px',
             }}
           >
-            <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 650, textTransform: 'uppercase', marginBottom: '4px' }}>
+            <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase', marginBottom: '4px' }}>
               🌐 Teletrabajo
             </span>
             <span style={{ fontSize: '28px', fontWeight: 800, color: '#a78bfa' }}>
@@ -270,11 +269,11 @@ export default async function Image({ params }: Props) {
               minWidth: '220px',
             }}
           >
-            <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 650, textTransform: 'uppercase', marginBottom: '4px' }}>
+            <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase', marginBottom: '4px' }}>
               💼 Ofertas Activas
             </span>
             <span style={{ fontSize: '28px', fontWeight: 800, color: '#34d399' }}>
-              {totalJobs} {totalJobs === 1 ? 'vacante' : 'vacantes'}
+              {`${totalJobs} ${totalJobs === 1 ? 'vacante' : 'vacantes'}`}
             </span>
           </div>
 

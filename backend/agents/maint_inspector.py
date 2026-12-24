@@ -1156,7 +1156,7 @@ class MaintInspectorAgent(BaseAgentRunner):
                 details=det,
                 run_id=context.run_id,
                 requires_human_review=True,
-                telegram_delivery="queued_window",
+                telegram_delivery="immediate" if sev == "critical_p0" else "queued_window",
             )
 
         # Auto-resolución de eventos previos ya sanados (solo de checks que ejecutaron sin error)

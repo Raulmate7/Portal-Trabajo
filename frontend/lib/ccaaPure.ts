@@ -5,7 +5,18 @@ export interface CcaaStat {
   medianSalary: number | null;
   remotePct: number;
   code: string;
-  colorClass: string;
+  colorClass?: string;
+}
+
+export function pickCcaaColorClass(count: number, maxCount: number): string {
+  const ratio = maxCount > 0 ? count / maxCount : 0;
+  if (ratio >= 0.45) {
+    return 'bg-[var(--accent-tint)] border-[var(--border-accent)] text-[var(--accent-primary)]';
+  }
+  if (ratio >= 0.15) {
+    return 'bg-[var(--status-emerald-tint)] border-[var(--status-emerald)]/25 text-[var(--status-emerald)]';
+  }
+  return 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-primary)]';
 }
 
 export const CCAA_CODES: Record<string, string> = {

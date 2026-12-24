@@ -519,7 +519,8 @@ test('Lote 1E (M05-001/002/031/041/042): salarios reales, IRPF neto, widget segu
   assert.match(salariosApiSrc, /Access-Control-Allow-Origin/);
   assert.match(salariosApiSrc, /searchParams\.get\('city'\)/);
   assert.match(apiDocsSrc, /openapi\.json/);
-  assert.match(openApiSrc, /openapi:\s*'3\.1\.0'/);
+  // R3-M05-002: OpenAPI 3.1 centralizado en lib/apiSpec.ts
+  assert.match(openApiSrc, /buildOpenApiSpec/);
 });
 
 test('Lote 1E (M06-001/002/017/018/019/031): sitemaps, canibalización, moderación pSEO y hreflang', () => {
@@ -539,7 +540,7 @@ test('Lote 1E (M06-001/002/017/018/019/031): sitemaps, canibalización, moderaci
   assert.match(editorialXmlSrc, /NEWSLETTER_EDITIONS/);
   assert.match(pseoXmlSrc, /\/primer-empleo-it\//);
   assert.match(pseoXmlSrc, /\/trabajo-freelance-it\//);
-  assert.match(pseoXmlSrc, /\/trabajos\/\$\{r\.slug\}\/empresas/);
+  assert.match(pseoXmlSrc, /\/trabajos\/\$\{slug\}\/empresas/);
   assert.doesNotMatch(pseoXmlSrc, /\/empleadores\//);
   assert.match(newsXmlSrc, /post_type = 'news'/);
   assert.match(newsXmlSrc, /revalidate = 1800/);

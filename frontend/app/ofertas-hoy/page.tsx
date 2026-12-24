@@ -1,4 +1,5 @@
 import pool from "@/lib/db";
+import { unstable_cache } from "next/cache";
 import JobCard from "@/components/JobCard";
 import SubscribeForm from "@/components/SubscribeForm";
 import PushSubscribe from "@/components/PushSubscribe";
@@ -25,27 +26,31 @@ type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
 
-async function getJobsOfToday() {
-  const client = await pool.connect();
-  try {
-    // Ofertas indexadas en las últimas 24 horas
-    const sql = `
-      SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured FROM jobs 
-      WHERE ${ACTIVE_MODERATED_JOB_SQL}
-        AND ${RELEVANT_IT_SCOPE_SQL}
-        AND created_at >= NOW() - INTERVAL 1 DAY
-      ORDER BY created_at DESC
-      LIMIT 120
-    `;
-    const res = await client.query(sql);
-    return res.rows;
-  } catch (error) {
-    console.error("Error loading jobs of today:", error);
-    return [];
-  } finally {
-    client.release();
-  }
-}
+const getJobsOfToday = unstable_cache(
+  async () => {
+    const client = await pool.connect();
+    try {
+      // Ofertas indexadas en las últimas 24 horas
+      const sql = `
+        SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured FROM jobs 
+        WHERE ${ACTIVE_MODERATED_JOB_SQL}
+          AND ${RELEVANT_IT_SCOPE_SQL}
+          AND created_at >= NOW() - INTERVAL 1 DAY
+        ORDER BY created_at DESC
+        LIMIT 120
+      `;
+      const res = await client.query(sql);
+      return res.rows;
+    } catch (error) {
+      console.error("Error loading jobs of today:", error);
+      return [];
+    } finally {
+      client.release();
+    }
+  },
+  ['jobs-today-v1'],
+  { revalidate: 300, tags: ['jobs-today', 'jobs:list'] }
+);
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
   const resolved = await searchParams;

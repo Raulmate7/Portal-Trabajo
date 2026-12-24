@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { companyLogoLimiter, getClientIp } from '@/lib/rate-limit';
-import { isSafePublicUrl } from '@/lib/urlSafety';
+import { isSafePublicUrl, resolveAndValidatePublicUrl } from '@/lib/urlSafety';
 import { cacheGetJson, cacheSetJson } from '@/lib/redis';
 
 const DOMAIN_REGEX = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*\.[a-z]{2,24}$/;
@@ -80,16 +80,16 @@ export async function GET(request: NextRequest) {
         `SELECT logo_url
          FROM companies
          WHERE logo_url IS NOT NULL AND logo_url != ''
-           AND (LOWER(domain) = $1 OR LOWER(domain) LIKE $2)
-         ORDER BY (LOWER(domain) = $1) DESC
+           AND domain = $1
          LIMIT 1`,
-        [rawDomain, `%.${rawDomain}`]
+        [rawDomain]
       );
       logoUrl = res.rows?.[0]?.logo_url ? String(res.rows[0].logo_url).trim() : '';
-      await cacheSetJson(cacheKey, { url: logoUrl || null }, 86400).catch(() => {});
+      // TTL corto (300s) para misses negativos evitando saturación de Redis por dominios aleatorios
+      await cacheSetJson(cacheKey, { url: logoUrl || null }, logoUrl ? 86400 : 300).catch(() => {});
     }
 
-    if (logoUrl && isSafePublicUrl(logoUrl)) {
+    if (logoUrl && isSafePublicUrl(logoUrl) && (await resolveAndValidatePublicUrl(logoUrl))) {
       const upstream = await fetch(logoUrl, {
         method: 'GET',
         redirect: 'error',

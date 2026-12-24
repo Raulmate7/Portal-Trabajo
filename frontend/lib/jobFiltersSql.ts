@@ -4,6 +4,19 @@ import { escapeLikePattern } from './sqlUtils';
 export const ACTIVE_MODERATED_JOB_SQL =
   "is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected'))";
 
+/**
+ * R3-M06-002: Excluye fuentes restringidas por ToS (Himalayas, Remotive, WorkingNomads)
+ * de feeds externos, RSS y landings de empresas internacionales.
+ */
+export const FEED_ELIGIBLE_JOB_SQL = `${ACTIVE_MODERATED_JOB_SQL}
+  AND COALESCE(LOWER(source_key), '') NOT IN ('himalayas', 'remotive', 'workingnomads')
+  AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Himalayas]%'
+  AND COALESCE(LOWER(url_source), '') NOT LIKE '%himalayas.app%'
+  AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Remotive]%'
+  AND COALESCE(LOWER(url_source), '') NOT LIKE '%remotive.com%'
+  AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: WorkingNomads]%'
+  AND COALESCE(LOWER(url_source), '') NOT LIKE '%workingnomads.com%'`;
+
 export const EXCLUDED_ANONYMOUS_COMPANIES_SQL =
   "company IS NOT NULL AND LOWER(TRIM(company)) NOT IN ('desconocida', 'confidencial', 'confidential', 'startup', 'n/a', 'unknown', 'empresa', '')";
 

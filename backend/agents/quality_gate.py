@@ -212,12 +212,23 @@ class QualityGateAgent(BaseAgentRunner):
             },
         )
         if dec:
-            td = float(dec.answers.get("technical_depth", {}).get("score") or 0.0)
-            ev = float(dec.answers.get("editorial_value", {}).get("score") or 0.0)
-            fs = float(dec.answers.get("factual_and_seo_structure", {}).get("score") or 0.0)
-            spam_prob = float(dec.answers.get("is_spam_or_plagiarism", {}).get("noul") or 0.0)
-            # Cada score va de 0 a 3 -> suma máxima 9 -> escala lineal a 0..100
-            raw_score = int(round(((td + ev + fs) / 9.0) * 100))
+            required_score_keys = ("technical_depth", "editorial_value", "factual_and_seo_structure")
+            missing_keys = [
+                k for k in required_score_keys
+                if not isinstance(dec.answers.get(k), dict) or dec.answers[k].get("score") is None
+            ]
+            spam_entry = dec.answers.get("is_spam_or_plagiarism")
+            if missing_keys or not isinstance(spam_entry, dict) or spam_entry.get("noul") is None:
+                return None, {
+                    "engine": dec.meta.model,
+                    "errors": list(dec.meta.errors or []) + [f"incomplete_judge_answers:{','.join(missing_keys or ['is_spam_or_plagiarism'])}"],
+                }
+            td = max(0.0, min(3.0, float(dec.answers["technical_depth"]["score"])))
+            ev = max(0.0, min(3.0, float(dec.answers["editorial_value"]["score"])))
+            fs = max(0.0, min(3.0, float(dec.answers["factual_and_seo_structure"]["score"])))
+            spam_prob = max(0.0, min(1.0, float(spam_entry["noul"])))
+            # Cada score va de 0 a 3 -> suma máxima 9 -> escala lineal a 0..100 con clamping estricto
+            raw_score = max(0, min(100, int(round(((td + ev + fs) / 9.0) * 100))))
             if spam_prob >= 0.65:
                 raw_score = min(raw_score, 40)
             return raw_score, {

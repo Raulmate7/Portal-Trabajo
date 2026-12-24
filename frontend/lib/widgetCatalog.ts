@@ -50,21 +50,11 @@ export function resolveWidgetTech(raw: string): WidgetOption | null {
   const normalized = raw.toLowerCase().trim();
   if (!normalized || normalized === 'all' || normalized === 'todas') return null;
   if (normalized === 'nodejs') return WIDGET_TECHS.find((t) => t.slug === 'node') || null;
-  return (
-    WIDGET_TECHS.find((t) => t.slug === normalized) || {
-      slug: normalized,
-      label: raw.trim().slice(0, 40),
-    }
-  );
+  return WIDGET_TECHS.find((t) => t.slug === normalized) || null;
 }
 
 export function resolveWidgetCity(raw: string): WidgetOption | null {
   const normalized = raw.toLowerCase().trim();
   if (!normalized || normalized === 'all' || normalized === 'espana') return null;
-  return (
-    WIDGET_CITIES.find((c) => c.slug === normalized) || {
-      slug: normalized,
-      label: raw.trim().slice(0, 40),
-    }
-  );
+  return WIDGET_CITIES.find((c) => c.slug === normalized) || null;
 }

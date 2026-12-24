@@ -286,6 +286,25 @@ const BOUNDARY_TECH_PATTERNS: Record<string, { regex: string; skillLabel?: strin
   android: { regex: '(^|[^a-z0-9])android([^a-z0-9]|$)', skillLabel: 'android' },
 };
 
+export const REGION_LOCATION_ALIASES: Record<string, { displayName: string; regex: string }> = {
+  galicia: { displayName: 'Galicia', regex: '(galicia|a coru[ñn]a|coru[ñn]a|vigo|pontevedra|lugo|ourense|orense|santiago de compostela)' },
+  asturias: { displayName: 'Asturias', regex: '(asturias|oviedo|gij[óo]n|avil[ée]s)' },
+  cantabria: { displayName: 'Cantabria', regex: '(cantabria|santander|torrelavega)' },
+  'pais vasco': { displayName: 'País Vasco', regex: '(pa[íi]s vasco|euskadi|bilbao|bizkaia|vizcaya|donostia|san sebasti[áa]n|gipuzkoa|guip[úu]zcoa|vitoria|gasteiz|[áa]lava|araba)' },
+  navarra: { displayName: 'Navarra', regex: '(navarra|pamplona|iru[ñn]a|tudela)' },
+  'castilla y leon': { displayName: 'Castilla y León', regex: '(castilla y le[óo]n|valladolid|burgos|salamanca|le[óo]n|palencia|zamora|segovia|[áa]vila|soria)' },
+  'la rioja': { displayName: 'La Rioja', regex: '(la rioja|logro[ñn]o|calahorra)' },
+  extremadura: { displayName: 'Extremadura', regex: '(extremadura|badajoz|c[áa]ceres|m[ée]rida)' },
+  'castilla la mancha': { displayName: 'Castilla-La Mancha', regex: '(castilla[- ]la mancha|toledo|albacete|ciudad real|guadalajara|cuenca)' },
+  'islas baleares': { displayName: 'Islas Baleares', regex: '(islas baleares|baleares|balears|mallorca|palma|ibiza|eivissa|menorca)' },
+  'islas canarias': { displayName: 'Islas Canarias', regex: '(islas canarias|canarias|tenerife|las palmas|gran canaria|lanzarote|fuerteventura)' },
+  aragon: { displayName: 'Aragón', regex: '(arag[óo]n|zaragoza|huesca|teruel)' },
+  andalucia: { displayName: 'Andalucía', regex: '(andaluc[íi]a|sevilla|m[áa]laga|granada|c[óo]rdoba|c[áa]diz|almer[íi]a|ja[ée]n|huelva)' },
+  cataluna: { displayName: 'Cataluña', regex: '(catalu[ñn]a|catalunya|barcelona|girona|tarragona|lleida)' },
+  'comunidad valenciana': { displayName: 'Comunidad Valenciana', regex: '(comunidad valenciana|valencia|alicante|castell[óo]n|elche)' },
+  murcia: { displayName: 'Murcia', regex: '(murcia|cartagena)' },
+};
+
 export function buildSectorJobsWhereClause(
   input: ParsedSectorSlug,
   startParamIndex: number = 1
@@ -380,10 +399,20 @@ export function buildSectorJobsWhereClause(
   }
 
   if (ciudad) {
-    if (ciudad.toLowerCase() === 'remoto') {
+    const cityNorm = ciudad
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/-/g, ' ')
+      .trim();
+    if (cityNorm === 'remoto') {
       clauses.push(`(location ILIKE $${p} OR location ILIKE $${p + 1} OR location ILIKE $${p + 2} OR location ILIKE $${p + 3})`);
       params.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
       p += 4;
+    } else if (REGION_LOCATION_ALIASES[cityNorm]) {
+      clauses.push(`LOWER(location) REGEXP $${p}`);
+      params.push(REGION_LOCATION_ALIASES[cityNorm].regex);
+      p += 1;
     } else {
       clauses.push(`location ILIKE $${p}`);
       params.push(`%${ciudad}%`);

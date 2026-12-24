@@ -126,13 +126,12 @@ function computeProgressiveTax(base: number, brackets: TaxBracket[]): number {
 }
 
 /**
- * Reducción Art. 20 LIRPF por obtención de rendimientos del trabajo.
+ * Reducción Art. 20 LIRPF por obtención de rendimientos del trabajo (dos tramos exactos).
  */
 function computeWorkReduction(netWorkIncome: number): number {
   if (netWorkIncome <= 14852) return 7302;
-  if (netWorkIncome < 19747.5) {
-    return Math.max(0, 7302 - 1.75 * (netWorkIncome - 14852));
-  }
+  if (netWorkIncome <= 17673.52) return 7302 - 1.75 * (netWorkIncome - 14852);
+  if (netWorkIncome < 19747.5) return Math.max(0, 2364.34 - 1.14 * (netWorkIncome - 17673.52));
   return 0;
 }
 
@@ -154,12 +153,21 @@ export function calculateSpanishNetSalary(input: NetSalaryInput): NetSalaryBreak
     };
   }
 
-  // Cotización trabajador 2026: 4.70% CC + 1.55% Desempleo + 0.10% FP + 0.12% MEI = 6.47%
-  const SS_RATE = 0.0647;
-  const SS_MIN_ANNUAL_BASE = 15876;
-  const SS_MAX_ANNUAL_BASE = 59160;
-  const ssBase = Math.min(SS_MAX_ANNUAL_BASE, Math.max(grossAnnual, Math.min(grossAnnual, SS_MIN_ANNUAL_BASE)));
-  const socialSecurityAnnual = Math.round(ssBase * SS_RATE);
+  // Cotización trabajador 2026: 4.70% CC + 1.55% Desempleo + 0.10% FP + 0.15% MEI = 6.50%
+  const SS_RATE = 0.065;
+  const SS_MAX_ANNUAL_BASE = 61214.4; // Base máxima 2026 (5.101,20 €/mes x 12)
+  const ssBase = Math.min(SS_MAX_ANNUAL_BASE, grossAnnual);
+  let socialSecurityAnnual = ssBase * SS_RATE;
+
+  // Cotización adicional de solidaridad 2026 (cuota obrera ~1/6 de los tipos totales sobre exceso)
+  if (grossAnnual > SS_MAX_ANNUAL_BASE) {
+    const excess = grossAnnual - SS_MAX_ANNUAL_BASE;
+    const t1 = Math.min(excess, SS_MAX_ANNUAL_BASE * 0.1);
+    const t2 = Math.min(Math.max(0, excess - SS_MAX_ANNUAL_BASE * 0.1), SS_MAX_ANNUAL_BASE * 0.4);
+    const t3 = Math.max(0, excess - SS_MAX_ANNUAL_BASE * 0.5);
+    socialSecurityAnnual += t1 * 0.0019 + t2 * 0.0021 + t3 * 0.0024;
+  }
+  socialSecurityAnnual = Math.round(socialSecurityAnnual);
 
   const netWorkIncome = Math.max(0, grossAnnual - socialSecurityAnnual - 2000);
   const workReduction = computeWorkReduction(netWorkIncome);
@@ -213,6 +221,7 @@ export interface ContractorComparisonInput {
   region?: SpanishTaxRegion;
   firstYearFlatReta?: boolean;
   deductibleExpensesAnnualEur?: number;
+  childrenCount?: number;
 }
 
 export interface ContractorComparisonResult {
@@ -244,33 +253,22 @@ function computeRetaAnnual2026(monthlyNetYieldEur: number, firstYearFlatReta: bo
   return 590 * 12;
 }
 
-export function calculateContractorVsEmployeeComparison(
-  input: ContractorComparisonInput
-): ContractorComparisonResult {
-  const region: SpanishTaxRegion = input.region || 'madrid';
-  const empGross = Math.max(0, Number(input.employeeGrossEur) || 0);
-  const empBreakdown = calculateSpanishNetSalary({ grossAnnual: empGross, region, payments: 12 });
-  const employeeCompanyCostEur = Math.round(empGross * 1.315);
-
-  const fx = FX_STATIC_EUR[input.contractorCurrency] ?? 1.0;
-  const rawAmt = Math.max(0, Number(input.contractorAmount) || 0);
-  const annualOriginal =
-    input.contractorPeriod === 'daily'
-      ? rawAmt * 220
-      : input.contractorPeriod === 'hourly'
-      ? rawAmt * 1760
-      : rawAmt;
-  const contractorBillingAnnualEur = Math.round(annualOriginal * fx);
-
-  const expenses = Math.max(0, Number(input.deductibleExpensesAnnualEur) || 0);
-  const prelimYieldMonthly = Math.max(0, (contractorBillingAnnualEur - expenses) / 12);
-  const contractorRetaAnnualEur = computeRetaAnnual2026(prelimYieldMonthly, Boolean(input.firstYearFlatReta));
+function computeContractorNetForBilling(
+  billingAnnualEur: number,
+  expenses: number,
+  region: SpanishTaxRegion,
+  firstYearFlatReta: boolean,
+  childrenCount: number
+): { retaAnnual: number; irpfAnnual: number; netAnnual: number } {
+  // Descontar 7% de gastos de difícil justificación al determinar rendimiento neto mensual computable para RETA
+  const prelimYieldMonthly = Math.max(0, ((billingAnnualEur - expenses) * 0.93) / 12);
+  const retaAnnual = computeRetaAnnual2026(prelimYieldMonthly, firstYearFlatReta);
 
   // Estimación directa simplificada: -RETA - gastos - 7% gastos de difícil justificación (tope 2000€)
-  const netBeforeHard = Math.max(0, contractorBillingAnnualEur - contractorRetaAnnualEur - expenses);
+  const netBeforeHard = Math.max(0, billingAnnualEur - retaAnnual - expenses);
   const hardDeduction = Math.min(2000, Math.round(netBeforeHard * 0.07));
   const taxableBase = Math.max(0, netBeforeHard - hardDeduction);
-  const personalMinimum = 5550;
+  const personalMinimum = 5550 + (childrenCount > 0 ? 2400 + Math.max(0, childrenCount - 1) * 2700 : 0);
 
   let irpfRaw = 0;
   if (region === 'pais_vasco') {
@@ -293,20 +291,66 @@ export function calculateContractorVsEmployeeComparison(
     irpfRaw = stateTax + regTax;
   }
 
-  const contractorIrpfAnnualEur = Math.round(irpfRaw);
-  const contractorNetAnnualEur = Math.max(
-    0,
-    Math.round(contractorBillingAnnualEur - contractorRetaAnnualEur - contractorIrpfAnnualEur)
+  const irpfAnnual = Math.round(irpfRaw);
+  const netAnnual = Math.max(0, Math.round(billingAnnualEur - expenses - retaAnnual - irpfAnnual));
+  return { retaAnnual, irpfAnnual, netAnnual };
+}
+
+export function calculateContractorVsEmployeeComparison(
+  input: ContractorComparisonInput
+): ContractorComparisonResult {
+  const region: SpanishTaxRegion = input.region || 'madrid';
+  const childrenCount = Math.max(0, Math.min(6, Math.floor(Number(input.childrenCount) || 0)));
+  const empGross = Math.max(0, Number(input.employeeGrossEur) || 0);
+  const empBreakdown = calculateSpanishNetSalary({
+    grossAnnual: empGross,
+    region,
+    payments: 12,
+    childrenCount,
+  });
+  const employeeCompanyCostEur = Math.round(empGross * 1.315);
+
+  const fx = FX_STATIC_EUR[input.contractorCurrency] ?? 1.0;
+  const rawAmt = Math.max(0, Number(input.contractorAmount) || 0);
+  const annualOriginal =
+    input.contractorPeriod === 'daily'
+      ? rawAmt * 220
+      : input.contractorPeriod === 'hourly'
+      ? rawAmt * 1760
+      : rawAmt;
+  const contractorBillingAnnualEur = Math.round(annualOriginal * fx);
+
+  const expenses = Math.max(0, Number(input.deductibleExpensesAnnualEur) || 0);
+  const firstYearFlatReta = Boolean(input.firstYearFlatReta);
+  const contractorCalc = computeContractorNetForBilling(
+    contractorBillingAnnualEur,
+    expenses,
+    region,
+    firstYearFlatReta,
+    childrenCount
   );
+  const contractorRetaAnnualEur = contractorCalc.retaAnnual;
+  const contractorIrpfAnnualEur = contractorCalc.irpfAnnual;
+  const contractorNetAnnualEur = contractorCalc.netAnnual;
   const contractorNetMonthlyEur = Math.round(contractorNetAnnualEur / 12);
 
-  // Umbral equivalente añadiendo ~10% por días de vacaciones/baja no retribuidos + cuota RETA
-  const effectiveEmpNetRatio = empGross > 0 ? empBreakdown.netAnnual / empGross : 0.72;
+  // Búsqueda binaria sobre la función real de neto autónomo (equivale a neto por cuenta ajena +10% buffer)
   const targetNetWithBuffer = empBreakdown.netAnnual * 1.1;
-  const breakEvenBillingAnnualEur = Math.round(
-    (targetNetWithBuffer + computeRetaAnnual2026(targetNetWithBuffer / 12, Boolean(input.firstYearFlatReta))) /
-      Math.max(0.55, effectiveEmpNetRatio + 0.04)
-  );
+  let breakEvenBillingAnnualEur = 0;
+  if (targetNetWithBuffer > 0) {
+    let low = Math.max(0, targetNetWithBuffer + expenses);
+    let high = Math.max(low * 2.5, empGross * 2.5 + expenses + 20000);
+    for (let i = 0; i < 18; i++) {
+      const mid = (low + high) / 2;
+      const cand = computeContractorNetForBilling(mid, expenses, region, firstYearFlatReta, childrenCount);
+      if (cand.netAnnual >= targetNetWithBuffer) {
+        high = mid;
+      } else {
+        low = mid;
+      }
+    }
+    breakEvenBillingAnnualEur = Math.round((low + high) / 2);
+  }
 
   return {
     employeeGrossEur: Math.round(empGross),

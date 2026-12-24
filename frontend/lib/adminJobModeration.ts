@@ -5,6 +5,7 @@ import { getJobSlug, slugify } from './slug';
 import { BASE_URL } from './constants';
 import { cleanupResolvedTelegramMessages } from './telegramAdmin';
 import { recordAdminAuditLog } from './adminAuth';
+import { getJobSourcePolicy } from './sourcePolicy';
 
 export interface DbTransactionClient {
   query: (sql: string, params?: any[]) => Promise<{ rows: any[]; rowCount?: number }>;
@@ -43,7 +44,7 @@ export async function moderateAdminJob(params: {
       : `WHERE id = $1 AND moderation_status IN ('pending_ai', 'flagged_ai')`;
 
     const lockRes = await client.query(
-      `SELECT id, title, title_es, location, company, category, url_source, is_active, moderation_status
+      `SELECT id, title, title_es, location, company, category, url_source, source_key, description_snippet, is_active, moderation_status
        FROM jobs
        ${lockWhere}
        LIMIT 1 FOR UPDATE`,
@@ -156,7 +157,7 @@ export async function moderateAdminJob(params: {
     }
   } catch {}
 
-  if (action === 'approve' && jobRow) {
+  if (action === 'approve' && jobRow && getJobSourcePolicy(jobRow).allowIndexingApi === true) {
     try {
       const jobUrl = `${BASE_URL}/job/${getJobSlug(jobRow)}`;
       const indexNowUrls = [jobUrl];

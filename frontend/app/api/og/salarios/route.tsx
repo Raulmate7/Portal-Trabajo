@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { calculateSalaryStats, DISPLAY_CITIES, DISPLAY_LEVELS, TECH_DETAILS } from '@/lib/salarios';
+import { getClientIp, salariosLimiter } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,16 +9,26 @@ export const dynamic = 'force-dynamic';
  * M05-006: Generador OG dinámico personalizado para comparativas y resultados de /salarios (1200x630).
  */
 export async function GET(request: NextRequest) {
+  const rl = await salariosLimiter.limitAsync(getClientIp(request));
+  if (!rl.success) {
+    return new NextResponse(null, { status: 429 });
+  }
+
   const sp = request.nextUrl.searchParams;
-  const tech = (sp.get('tech') || '').slice(0, 40).toLowerCase().trim();
-  const location = (sp.get('location') || '').slice(0, 40).toLowerCase().trim();
-  const experience = (sp.get('experience') || '').slice(0, 30).toLowerCase().trim();
+  const rawTech = (sp.get('tech') || '').slice(0, 40).toLowerCase().trim();
+  const rawLocation = (sp.get('location') || '').slice(0, 40).toLowerCase().trim();
+  const rawExperience = (sp.get('experience') || '').slice(0, 30).toLowerCase().trim();
   const currentRaw = sp.get('current');
   const pctRaw = sp.get('pct');
 
-  const techLabel = TECH_DETAILS[tech]?.label || (tech ? tech.toUpperCase() : 'IT España');
-  const locLabel = DISPLAY_CITIES[location]?.label || (location ? location : 'Toda España');
-  const expLabel = DISPLAY_LEVELS[experience]?.label || '';
+  // Allowlist estricta: evita spoofing visual y claves de caché arbitrarias
+  const tech = rawTech && TECH_DETAILS[rawTech] ? rawTech : '';
+  const location = rawLocation && DISPLAY_CITIES[rawLocation] ? rawLocation : '';
+  const experience = rawExperience && DISPLAY_LEVELS[rawExperience] ? rawExperience : '';
+
+  const techLabel = tech ? TECH_DETAILS[tech].label : 'IT España';
+  const locLabel = location ? DISPLAY_CITIES[location].label : 'Toda España';
+  const expLabel = experience ? DISPLAY_LEVELS[experience].label : '';
 
   const stats = await calculateSalaryStats(tech, location, experience).catch(() => ({
     count: 0,

@@ -1,12 +1,18 @@
 import pool from '@/lib/db';
+import { cacheGetJson, cacheSetJson } from '@/lib/redis';
 import { BASE_URL, buildUrlSetXml, SitemapUrlEntry, STRUCTURAL_FALLBACK_DATE, xmlResponse } from '@/lib/sitemaps';
-import { countPseoMatrix, PSEO_ROLES } from '@/lib/pseoMatrix';
-import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
-import { buildSectorJobsWhereClause, KNOWN_SECTOR_SLUGS, parseSectorSlug } from '@/lib/sectorParser';
+import { PSEO_ROLES } from '@/lib/pseoMatrix';
+import { KNOWN_SECTOR_SLUGS, parseSectorSlug } from '@/lib/sectorParser';
 
 export const revalidate = 3600;
+const SITEMAP_CACHE_KEY = 'sitemap:v1:categories-pseo';
 
 export async function GET() {
+  const cached = await cacheGetJson<{ xml: string }>(SITEMAP_CACHE_KEY).catch(() => null);
+  if (cached?.xml) {
+    return xmlResponse(cached.xml, 3600);
+  }
+
   const client = await pool.connect();
   try {
     const [sectorRes, juniorRes, freelanceRes, salaryRes] = await Promise.all([
@@ -49,16 +55,8 @@ export async function GET() {
       if (!KNOWN_SECTOR_SLUGS.has(parsed.tec)) continue;
 
       const isBaseTech = !r.city_slug;
-
-      // Alinear umbral de /trabajos/:slug con la consulta exacta que usa trabajos/[sector]/page.tsx
-      const { clauses, params } = buildSectorJobsWhereClause(parsed, 1);
-      const extraWhere = clauses.length > 0 ? ` AND ${clauses.join(' AND ')}` : '';
-      const liveSectorRes = await client.query(
-        `SELECT COUNT(*) AS cnt FROM jobs WHERE ${ACTIVE_MODERATED_JOB_SQL}${extraWhere}`,
-        params
-      ).catch(() => ({ rows: [{ cnt: 0 }] }));
-      const liveSectorCount = Number(liveSectorRes.rows?.[0]?.cnt || 0);
-      if (liveSectorCount < 5) continue;
+      const activeCount = Number(r.active_count || 0);
+      if (activeCount < 5) continue;
 
       const sectorUrl = `${BASE_URL}/trabajos/${slug}`;
       if (!seen.has(sectorUrl)) {
@@ -68,18 +66,20 @@ export async function GET() {
           lastModified: r.last_job_created_at || STRUCTURAL_FALLBACK_DATE,
           changeFrequency: 'daily',
           priority: isBaseTech ? 0.85 : 0.8,
-          ...(isBaseTech ? {
-            alternates: {
-              'es-ES': sectorUrl,
-              'en': `${BASE_URL}/en/trabajos/${slug}`,
-              'x-default': sectorUrl,
-            },
-          } : {}),
+          ...(isBaseTech
+            ? {
+                alternates: {
+                  'es-ES': sectorUrl,
+                  en: `${BASE_URL}/en/trabajos/${slug}`,
+                  'x-default': sectorUrl,
+                },
+              }
+            : {}),
         });
       }
 
       if (isBaseTech) {
-        const empUrl = `${BASE_URL}/trabajos/${r.slug}/empresas`;
+        const empUrl = `${BASE_URL}/trabajos/${slug}/empresas`;
         if (!seen.has(empUrl)) {
           seen.add(empUrl);
           entries.push({
@@ -104,7 +104,7 @@ export async function GET() {
             });
           }
         }
-        if (juniorEligible.has(slug) && (await countPseoMatrix(slug, 'junior')) >= 5) {
+        if (juniorEligible.has(slug)) {
           const juniorUrl = `${BASE_URL}/primer-empleo-it/${slug}`;
           if (!seen.has(juniorUrl)) {
             seen.add(juniorUrl);
@@ -116,7 +116,7 @@ export async function GET() {
             });
           }
         }
-        if (freelanceEligible.has(slug) && (await countPseoMatrix(slug, 'freelance')) >= 5) {
+        if (freelanceEligible.has(slug)) {
           const freelanceUrl = `${BASE_URL}/trabajo-freelance-it/${slug}`;
           if (!seen.has(freelanceUrl)) {
             seen.add(freelanceUrl);
@@ -128,7 +128,7 @@ export async function GET() {
             });
           }
         }
-        if (Math.floor((Number(r.active_count || 0) * Number(r.remote_pct || 0)) / 100) >= 6) {
+        if (Math.floor((activeCount * Number(r.remote_pct || 0)) / 100) >= 6) {
           const remUrl = `${BASE_URL}/empresas-remotas/${slug}`;
           if (!seen.has(remUrl)) {
             seen.add(remUrl);
@@ -143,7 +143,6 @@ export async function GET() {
       }
     }
 
-    // Asegurar páginas pilar principales incluso antes de la primera ejecución del agregador
     if (entries.length === 0) {
       for (const base of ['informatica-tecnologia', 'backend', 'frontend', 'data', 'cloud', 'mobile', 'react', 'python', 'java', 'node']) {
         entries.push({
@@ -153,14 +152,16 @@ export async function GET() {
           priority: 0.85,
           alternates: {
             'es-ES': `${BASE_URL}/trabajos/${base}`,
-            'en': `${BASE_URL}/en/trabajos/${base}`,
+            en: `${BASE_URL}/en/trabajos/${base}`,
             'x-default': `${BASE_URL}/trabajos/${base}`,
           },
         });
       }
     }
 
-    return xmlResponse(buildUrlSetXml(entries), 3600);
+    const xml = buildUrlSetXml(entries);
+    await cacheSetJson(SITEMAP_CACHE_KEY, { xml }, 3600).catch(() => {});
+    return xmlResponse(xml, 3600);
   } finally {
     client.release();
   }

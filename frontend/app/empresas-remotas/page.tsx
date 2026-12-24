@@ -86,7 +86,21 @@ const getRemoteCompanies = cache(async (): Promise<RemoteCompany[]> => {
       }
     }
 
-    const techKeywords = ['React', 'Angular', 'Vue', 'Node.js', 'Python', 'Java', 'TypeScript', 'AWS', 'Docker', 'Kubernetes', 'Go', 'PHP', 'Flutter'];
+    const techMatchers: Array<{ label: string; re: RegExp }> = [
+      { label: 'React', re: /(?:^|[^a-z0-9])react(?:js)?(?:[^a-z0-9]|$)/i },
+      { label: 'Angular', re: /(?:^|[^a-z0-9])angular(?:[^a-z0-9]|$)/i },
+      { label: 'Vue', re: /(?:^|[^a-z0-9])vue(?:js)?(?:[^a-z0-9]|$)/i },
+      { label: 'Node.js', re: /(?:^|[^a-z0-9])node(?:\.?js)?(?:[^a-z0-9]|$)/i },
+      { label: 'Python', re: /(?:^|[^a-z0-9])python(?:[^a-z0-9]|$)/i },
+      { label: 'Java', re: /(?:^|[^a-z0-9])java(?!script)(?:[^a-z0-9]|$)/i },
+      { label: 'TypeScript', re: /(?:^|[^a-z0-9])typescript(?:[^a-z0-9]|$)/i },
+      { label: 'AWS', re: /(?:^|[^a-z0-9])aws(?:[^a-z0-9]|$)/i },
+      { label: 'Docker', re: /(?:^|[^a-z0-9])docker(?:[^a-z0-9]|$)/i },
+      { label: 'Kubernetes', re: /(?:^|[^a-z0-9])(?:kubernetes|k8s)(?:[^a-z0-9]|$)/i },
+      { label: 'Go', re: /(?:^|[^a-z0-9])(?:golang|go)(?:[^a-z0-9]|$)/i },
+      { label: 'PHP', re: /(?:^|[^a-z0-9])php(?:[^a-z0-9]|$)/i },
+      { label: 'Flutter', re: /(?:^|[^a-z0-9])flutter(?:[^a-z0-9]|$)/i },
+    ];
 
     const sortedCompanies = Object.entries(companyData)
       .map(([name, data]) => {
@@ -95,9 +109,9 @@ const getRemoteCompanies = cache(async (): Promise<RemoteCompany[]> => {
           ? Math.round(data.salaries.reduce((sum, s) => sum + s, 0) / data.salaries.length)
           : null;
 
-        const textLower = data.textConcat.toLowerCase();
-        const topTechs = techKeywords
-          .filter(tech => textLower.includes(tech.toLowerCase()))
+        const topTechs = techMatchers
+          .filter((m) => m.re.test(data.textConcat))
+          .map((m) => m.label)
           .slice(0, 3);
 
         return {

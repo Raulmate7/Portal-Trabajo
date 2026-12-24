@@ -198,6 +198,21 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        source: '/trabajos-en-remoto',
+        destination: '/trabajo-remoto',
+        permanent: true,
+      },
+      {
+        source: '/empleo-remoto',
+        destination: '/trabajo-remoto',
+        permanent: true,
+      },
+      {
+        source: '/primer-empleo-it',
+        destination: '/trabajos/informatica-tecnologia-junior',
+        permanent: true,
+      },
+      {
         source: '/publicar',
         destination: '/publicar-oferta',
         permanent: true,

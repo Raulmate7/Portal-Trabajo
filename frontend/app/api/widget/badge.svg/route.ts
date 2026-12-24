@@ -25,9 +25,9 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const rawTech = (searchParams.get('tech') || 'python').toLowerCase().trim().slice(0, 40);
-  const safeTech = /^[a-z0-9-]+$/.test(rawTech) ? rawTech : 'python';
+  const safeTech = rawTech && TECH_DETAILS[rawTech] ? rawTech : 'python';
   const techInfo = TECH_DETAILS[safeTech];
-  const labelText = `Empleo ${techInfo?.label || safeTech.toUpperCase()}`;
+  const labelText = `Empleo ${techInfo.label}`;
 
   const cacheKey = `widget:badge:v1:${safeTech}`;
   let count = 0;

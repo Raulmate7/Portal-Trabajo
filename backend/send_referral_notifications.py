@@ -5,6 +5,7 @@ from logic.privacy import mask_email
 from logic.legal import generate_unsubscribe_link
 from logic.email_renderer import render_email_html
 from logic.email_transport import EmailTransportClient
+from logic.tracking import build_track_click_url
 
 load_dotenv()
 
@@ -15,6 +16,7 @@ EMAIL_PASSWORD = os.getenv("EMAIL_PASSWORD")
 def build_referral_progress_email(email, count):
     """Construye un email de notificación para progreso de referidos (1 o 2 de 3) sobre _base.html."""
     unsubscribe_link = generate_unsubscribe_link(email)
+    cta_url = build_track_click_url(BASE_URL, email, f"referral_milestone_{count}", f"{BASE_URL}/referidos")
     inner_html = f"""
         <h2 style="margin:0 0 12px;color:#1e1b4b;font-size:20px;">⚡ ¡Has conseguido un nuevo referido!</h2>
         <p style="font-size:15px;color:#374151;">¡Hola!</p>
@@ -30,7 +32,7 @@ def build_referral_progress_email(email, count):
             ¡Ya estás más cerca! Recuerda que al llegar a <strong>3 referidos</strong> se os activará el estatus destacado y ventajas premium a todos vosotros de forma totalmente gratuita.
         </p>
         <div style="margin:24px 0;text-align:center;">
-            <a href="{BASE_URL}/referidos" style="display:inline-block;background:#4f46e5;color:#fff;padding:10px 24px;text-decoration:none;border-radius:6px;font-weight:bold;font-size:14px;">
+            <a href="{cta_url}" style="display:inline-block;background:#4f46e5;color:#fff;padding:10px 24px;text-decoration:none;border-radius:6px;font-weight:bold;font-size:14px;">
                 Ver mi panel de referidos →
             </a>
         </div>
@@ -170,12 +172,13 @@ def run_referral_notifications():
             campaign_key = f"referral_milestone_{capped_count}"
             try:
                 cur.execute(
-                    "SELECT 1 FROM email_deliveries WHERE LOWER(TRIM(email)) = LOWER(TRIM(%s)) AND campaign_key = %s LIMIT 1",
+                    "SELECT 1 FROM email_deliveries WHERE LOWER(TRIM(subscriber_email)) = LOWER(TRIM(%s)) AND campaign_key = %s LIMIT 1",
                     (referrer_email, campaign_key),
                 )
                 if cur.fetchone():
                     continue
-            except Exception:
+            except Exception as check_err:
+                print(f"  ⚠️ Error comprobando idempotencia email_deliveries ({mask_email(referrer_email)}): {check_err}")
                 conn.rollback()
 
             print(f"⚡ Referente: {mask_email(referrer_email)} tiene {actual_count} referidos (antes notificado: {notified_count})")
@@ -206,10 +209,11 @@ def run_referral_notifications():
                 if sent_ok:
                     try:
                         cur.execute(
-                            "INSERT IGNORE INTO email_deliveries (email, campaign_key, sent_at) VALUES (%s, %s, NOW())",
-                            (referrer_email, campaign_key),
+                            "INSERT IGNORE INTO email_deliveries (campaign_key, subscriber_email, status) VALUES (%s, %s, 'sent')",
+                            (campaign_key, referrer_email),
                         )
-                    except Exception:
+                    except Exception as ins_err:
+                        print(f"  ⚠️ Error registrando entrega en email_deliveries ({mask_email(referrer_email)}): {ins_err}")
                         conn.rollback()
                     try:
                         if capped_count >= 3:

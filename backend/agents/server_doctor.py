@@ -450,6 +450,45 @@ def run_diagnosis(*, since: str = "60m") -> dict[str, Any]:
                 pass
 
 
+def format_telegram_summary(report: dict[str, Any]) -> str:
+    """Formatea un resumen HTML seguro (sin PII ni secretos) para `/diagnostico` en Telegram Admin."""
+    import html
+
+    overall = str(report.get("overall_status") or "green")
+    badge = _badge(overall)
+    since = html.escape(str(report.get("since") or "60m"))
+    total = int(report.get("findings_count") or 0)
+    lines: list[str] = [
+        f"🩺 <b>Diagnóstico del Servidor — {html.escape(badge)}</b>",
+        f"Ventana: <code>{since}</code> · Hallazgos: <b>{total}</b>",
+        "",
+    ]
+    areas = report.get("areas") or {}
+    for area in areas.values():
+        label = html.escape(str(area.get("label") or ""))
+        a_badge = html.escape(_badge(str(area.get("status") or "green")))
+        lines.append(f"• <b>{label}:</b> {a_badge}")
+        for f in (area.get("findings") or [])[:3]:
+            sev = html.escape(str(f.get("severity") or "info"))
+            ev = html.escape(str(f.get("event_type") or ""))
+            ttl = html.escape(redact_log_text(str(f.get("title") or ""))[:140])
+            lines.append(f"  - [{sev}] <code>{ev}</code>: {ttl}")
+
+    top_fps = list(report.get("top_fingerprints") or [])[:5]
+    if top_fps:
+        lines.extend(["", "<b>Top huellas (redactadas):</b>"])
+        for item in top_fps:
+            fp = html.escape(str(item.get("fingerprint") or "")[:32])
+            cnt = int(item.get("count") or 0)
+            sample = html.escape(redact_log_text(str(item.get("sample") or ""))[:100])
+            lines.append(f"  - <code>{fp}</code> (×{cnt}): {sample}")
+
+    out = "\n".join(lines)
+    if len(out) > 3800:
+        out = out[:3780] + "\n…"
+    return out
+
+
 def format_markdown(report: dict[str, Any]) -> str:
     lines: list[str] = [
         f"# Diagnóstico del Servidor — {_badge(report['overall_status'])}",

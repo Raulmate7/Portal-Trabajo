@@ -42,6 +42,7 @@ export default async function Image({ params }: { params: Promise<{ term: string
               fontSize: '28px',
               fontWeight: 900,
               letterSpacing: '1px',
+              backgroundColor: '#818cf8',
               background: 'linear-gradient(to right, #818cf8, #c084fc)',
               backgroundClip: 'text',
               color: 'transparent',
@@ -76,7 +77,7 @@ export default async function Image({ params }: { params: Promise<{ term: string
             {termName}
           </h1>
           <p style={{ fontSize: '22px', color: '#cbd5e1', lineHeight: 1.4, margin: 0 }}>
-            "{definitionSnippet}"
+            {`"${definitionSnippet}"`}
           </p>
         </div>
 
@@ -99,6 +100,8 @@ export default async function Image({ params }: { params: Promise<{ term: string
           </div>
           <div
             style={{
+              display: 'flex',
+              alignItems: 'center',
               marginLeft: 'auto',
               background: 'linear-gradient(to right, #0284c7, #4f46e5)',
               borderRadius: '12px',

@@ -127,7 +127,7 @@ export default function TendenciasViewClient({
               {current.topCities.map((city) => (
                 <div key={city.name} className="flex justify-between items-center text-[14px]">
                   <Link
-                    href={city.slug === 'remoto' ? '/trabajos-en-remoto' : `/trabajo-${city.slug}`}
+                    href={city.slug === 'remoto' ? '/trabajo-remoto' : `/trabajo-${city.slug}`}
                     className="font-medium text-[var(--text-primary)] hover:text-[var(--accent-primary)]"
                   >
                     {city.name}

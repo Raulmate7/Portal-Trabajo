@@ -569,19 +569,21 @@ class MessengerAgent(BaseAgentRunner):
 
             elif cmd == "/diagnostico":
                 try:
-                    from agents.server_doctor import format_telegram_summary, run_server_doctor
+                    from agents.server_doctor import format_telegram_summary, run_diagnosis
 
-                    report = run_server_doctor(check_routes=True, log_lines=60)
+                    report = run_diagnosis(since="60m")
                     diag_text = format_telegram_summary(report)
                 except Exception as exc:
                     diag_text = f"⚠️ Error en diagnóstico local: <code>{html.escape(str(exc)[:140])}</code>"
-                self._send_to_topic(
-                    token,
-                    admin_id,
-                    diag_text,
-                    chat_id_override=msg_chat_id,
-                    thread_id_override=msg_thread_id,
-                )
+                chunks = [diag_text[i:i + 3800] for i in range(0, len(diag_text), 3800)] or [diag_text]
+                for chunk in chunks:
+                    self._send_to_topic(
+                        token,
+                        admin_id,
+                        chunk,
+                        chat_id_override=msg_chat_id,
+                        thread_id_override=msg_thread_id,
+                    )
                 handled += 1
 
             elif cmd == "/resolve" and arg.isdigit():
@@ -806,7 +808,7 @@ class MessengerAgent(BaseAgentRunner):
                 SELECT id, agent_key, title
                 FROM agent_events
                 WHERE severity = 'critical_p0'
-                  AND telegram_delivery = 'queued_window'
+                  AND telegram_delivery IN ('immediate', 'queued_window')
                   AND (requires_human_review = 0 OR review_status = 'pending')
                 ORDER BY created_at ASC
                 LIMIT 10

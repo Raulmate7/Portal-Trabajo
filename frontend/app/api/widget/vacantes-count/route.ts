@@ -84,7 +84,13 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const rawTech = (searchParams.get('tech') || '').toLowerCase().trim().slice(0, 40);
-  if (rawTech && /^[a-z0-9-]+$/.test(rawTech)) {
+  if (rawTech) {
+    if (!TECH_DETAILS[rawTech]) {
+      return NextResponse.json(
+        { error: 'Tecnología no soportada' },
+        { status: 400, headers: { 'Access-Control-Allow-Origin': '*' } }
+      );
+    }
     const techCacheKey = `widget:tech_count:v1:${rawTech}`;
     const techCached = await cacheGetJson<{
       tech: string;

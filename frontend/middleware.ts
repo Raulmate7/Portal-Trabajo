@@ -517,6 +517,57 @@ export async function middleware(request: NextRequest) {
     }
   }
 
+  // R3-M01-003: Resolver tombstones HTTP 410/301 de ofertas eliminadas preservando código 410 real
+  const jobPathMatch = pathname.match(/^\/job\/([^/]+)\/?$/i);
+  if (jobPathMatch && (request.method === 'GET' || request.method === 'HEAD')) {
+    const seg = decodeURIComponent(jobPathMatch[1]);
+    const uuidMatch = seg.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
+    const numMatch = seg.match(/(\d{1,20})$/);
+    const tombJobId = uuidMatch ? uuidMatch[1] : numMatch ? numMatch[1] : '';
+    if (tombJobId) {
+      try {
+        const port = process.env.PORT || '3000';
+        const internalToken = await computeInternalSessionCheckTokenEdge('/api/internal/tombstone-check');
+        if (internalToken) {
+          const checkRes = await fetch(
+            `http://127.0.0.1:${port}/api/internal/tombstone-check?id=${encodeURIComponent(tombJobId)}`,
+            {
+              headers: { 'x-internal-session-check': internalToken },
+              cache: 'no-store',
+              signal: AbortSignal.timeout(450),
+            }
+          );
+          if (checkRes.ok) {
+            const tomb = (await checkRes.json().catch(() => null)) as {
+              action?: string | null;
+              redirectPath?: string | null;
+            } | null;
+            if (tomb?.action === '410') {
+              const goneUrl = new URL('/job-gone', request.url);
+              if (request.nextUrl.searchParams.get('lang') === 'en') {
+                goneUrl.searchParams.set('lang', 'en');
+              }
+              const goneRes = NextResponse.rewrite(goneUrl, { status: 410 });
+              goneRes.headers.set('X-Robots-Tag', 'noindex, follow');
+              goneRes.headers.set('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+              return goneRes;
+            }
+            if (
+              tomb?.action === '301' &&
+              typeof tomb.redirectPath === 'string' &&
+              /^\/(?!\/)[a-zA-Z0-9/_-]{1,200}$/.test(tomb.redirectPath)
+            ) {
+              const base = getPublicBaseUrl(request);
+              return NextResponse.redirect(new URL(tomb.redirectPath, base), 301);
+            }
+          }
+        }
+      } catch {
+        // Fail-open: nunca bloquear fichas activas si el check interno expira
+      }
+    }
+  }
+
   // 3. Control centralizado y criptográfico de acceso para rutas administrativas (SEC-018 / ADM-013)
   if (pathname.startsWith('/admin')) {
     const adminCsp = buildAdminCsp(nonce, headHashes);

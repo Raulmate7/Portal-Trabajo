@@ -18,6 +18,7 @@ import re
 import smtplib
 import ssl
 import time
+import email.utils
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Any, Optional
@@ -29,15 +30,46 @@ from logic.legal import build_unsubscribe_headers, sanitize_header
 from logic.privacy import mask_email
 
 
-_PERMANENT_BOUNCE_MARKERS = (
-    "bounce",
-    "invalid",
-    "suppressed",
-    "blocked",
-    "not found",
-    "unsubscribed",
-    "does not exist",
+_NON_RECIPIENT_RESEND_ERRORS = (
+    "invalid_api_key",
+    "missing_api_key",
+    "restricted_api_key",
+    "not_found",
+    "rate_limit_exceeded",
+    "application_error",
+    "internal_server_error",
+    "invalid_from_address",
+    "missing_required_field",
+    "invalid_access",
 )
+_RECIPIENT_BOUNCE_RE = re.compile(
+    r"(?:\bhard\s*bounce\b|\bbounced?\b|\bsuppressed\b|\bunsubscribed\b|"
+    r"\brecipient\b.*\b(?:invalid|blocked|rejected|does\s+not\s+exist)\b|"
+    r"\bto\b.*\b(?:invalid|email\s+address)\b|"
+    r"\binvalid\s+`?to`?\b|\binvalid\s+recipient\b|\bdoes\s+not\s+exist\b)",
+    re.IGNORECASE,
+)
+
+
+def _is_resend_recipient_bounce(status_code: int, body_text: str) -> bool:
+    """Solo trata 400/422 de Resend como hard bounce cuando el error apunta explícitamente al destinatario."""
+    if status_code not in (400, 422):
+        return False
+    name = ""
+    message = body_text or ""
+    try:
+        parsed = json.loads(body_text or "")
+        if isinstance(parsed, dict):
+            name = str(parsed.get("name") or "").strip().lower()
+            message = str(parsed.get("message") or body_text or "").strip()
+    except Exception:
+        pass
+    if name in _NON_RECIPIENT_RESEND_ERRORS:
+        return False
+    msg_lower = message.lower()
+    if any(tok in msg_lower for tok in ("from address", "api key", "reply_to", "reply-to", "domain is not verified")):
+        return False
+    return bool(_RECIPIENT_BOUNCE_RE.search(message))
 
 
 def html_to_plain_text(html_body: str, unsubscribe_url: str = "") -> str:
@@ -161,6 +193,7 @@ class EmailTransportClient:
         html_body: str,
         unsubscribe_url: str = "",
         text_body: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
     ) -> None:
         from_val = self.resend_from if "<" in self.resend_from else f"Portal Trabajo IT <{self.resend_from}>"
         headers: dict[str, str] = {}
@@ -179,6 +212,9 @@ class EmailTransportClient:
             "headers": headers,
         }
         data = json.dumps(payload).encode("utf-8")
+        idem_key = idempotency_key or hashlib.sha256(
+            f"{to_email.strip().lower()}|{subject}|{int(time.time() // 3600)}".encode("utf-8")
+        ).hexdigest()[:32]
 
         last_err: Optional[Exception] = None
         for attempt in range(3):
@@ -194,17 +230,17 @@ class EmailTransportClient:
                         "Authorization": f"Bearer {self.resend_api_key}",
                         "Content-Type": "application/json",
                         "User-Agent": "PortalEmpleoIT-Mailer/1.0",
+                        "Idempotency-Key": idem_key,
                     },
                     timeout=15,
                 )
                 self._last_resend_ts = time.monotonic()
                 if 200 <= resp.status_code < 300:
                     return
-                body_text = (resp.text or "")[:240]
-                body_lower = body_text.lower()
-                if resp.status_code in (400, 422) and any(tok in body_lower for tok in _PERMANENT_BOUNCE_MARKERS):
-                    raise PermanentEmailBounce(f"Resend {resp.status_code}: {body_text}")
-                last_err = RuntimeError(f"Resend HTTP {resp.status_code}: {body_text}")
+                body_text = (resp.text or "")[:400]
+                if _is_resend_recipient_bounce(resp.status_code, body_text):
+                    raise PermanentEmailBounce(f"Resend {resp.status_code}: {body_text[:240]}")
+                last_err = RuntimeError(f"Resend HTTP {resp.status_code}: {body_text[:240]}")
                 if resp.status_code == 429:
                     retry_hdr = getattr(resp, "headers", {}).get("Retry-After")
                     try:
@@ -244,6 +280,8 @@ class EmailTransportClient:
         msg["To"] = sanitize_header(to_email)
         msg["Reply-To"] = sanitize_header(self.reply_to)
         msg["Subject"] = sanitize_header(subject)
+        msg["Date"] = email.utils.formatdate(localtime=True)
+        msg["Message-ID"] = email.utils.make_msgid(domain="portalempleoit.com")
         if unsubscribe_url:
             for k, v in build_unsubscribe_headers(unsubscribe_url).items():
                 msg[k] = v
@@ -284,13 +322,25 @@ class EmailTransportClient:
             return False
 
         if self.resend_api_key:
+            idem_key = hashlib.sha256(
+                f"{clean_to.lower()}|{subject}|{int(time.time() // 3600)}".encode("utf-8")
+            ).hexdigest()[:32]
             try:
-                self._send_via_resend(clean_to, subject, html_body, unsubscribe_url=unsubscribe_url)
+                self._send_via_resend(
+                    clean_to,
+                    subject,
+                    html_body,
+                    unsubscribe_url=unsubscribe_url,
+                    idempotency_key=idem_key,
+                )
                 return True
             except PermanentEmailBounce as bounce_err:
                 print(f"  🚫 Rebote duro (hard bounce) para {mask_email(clean_to)}: {bounce_err}")
                 self._record_hard_bounce(clean_to)
                 return False
+            except requests.exceptions.ReadTimeout as read_err:
+                print(f"  ⚠️ Resend ReadTimeout para {mask_email(clean_to)} (sin fallback SMTP para evitar duplicados): {read_err}")
+                raise
             except Exception as resend_err:
                 if not self.has_smtp():
                     raise resend_err

@@ -9,21 +9,10 @@ export { mapLocationToCcaa };
 
 const ALL_CCAAS = Object.keys(CCAA_CODES).filter((c) => c !== 'Otros');
 
-function pickColorClass(count: number, maxCount: number): string {
-  const ratio = maxCount > 0 ? count / maxCount : 0;
-  if (ratio >= 0.45) {
-    return 'bg-[var(--accent-tint)] border-[var(--border-accent)] text-[var(--accent-primary)]';
-  }
-  if (ratio >= 0.15) {
-    return 'bg-[var(--status-emerald-tint)] border-[var(--status-emerald)]/25 text-[var(--status-emerald)]';
-  }
-  return 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-primary)]';
-}
-
 export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaStat[]> {
   const rawSlug = (techSlug || '').trim().toLowerCase();
   const validTech = rawSlug && TECH_DETAILS[rawSlug] ? rawSlug : '';
-  const cacheKey = `stats:ccaa:v2:${validTech || 'all'}`;
+  const cacheKey = `stats:ccaa:v3:${validTech || 'all'}`;
   const redisUrl = process.env.REDIS_URL;
 
   if (redisUrl) {
@@ -93,9 +82,6 @@ export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaS
       }
     }
 
-    const counts = Object.values(ccaaData).map((d) => d.count);
-    const maxCount = Math.max(1, ...counts);
-
     const stats: CcaaStat[] = Object.keys(ccaaData).map((name) => {
       const s = ccaaData[name];
       const avg =
@@ -115,7 +101,6 @@ export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaS
         medianSalary,
         remotePct,
         code: CCAA_CODES[name] || 'OT',
-        colorClass: pickColorClass(s.count, maxCount),
       };
     });
 
@@ -139,7 +124,6 @@ export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaS
       medianSalary: null,
       remotePct: 0,
       code: CCAA_CODES[name] || 'OT',
-      colorClass: 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-primary)]',
     }));
   } finally {
     client.release();

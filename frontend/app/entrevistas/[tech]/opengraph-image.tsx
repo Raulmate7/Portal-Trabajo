@@ -66,6 +66,7 @@ export default async function Image({ params }: { params: Promise<{ tech: string
               fontSize: '28px',
               fontWeight: 900,
               letterSpacing: '1px',
+              backgroundColor: '#818cf8',
               background: 'linear-gradient(to right, #818cf8, #c084fc)',
               backgroundClip: 'text',
               color: 'transparent',
@@ -97,7 +98,7 @@ export default async function Image({ params }: { params: Promise<{ tech: string
               margin: 0,
             }}
           >
-            {qCount}+ Preguntas de Entrevista Técnica de {techName}
+            {`${qCount}+ Preguntas de Entrevista Técnica de ${techName}`}
           </h1>
           <p style={{ fontSize: '22px', color: '#94a3b8', margin: 0 }}>
             Junior, Mid y Senior · Respuestas detalladas con ejemplos de código
@@ -127,6 +128,8 @@ export default async function Image({ params }: { params: Promise<{ tech: string
           </div>
           <div
             style={{
+              display: 'flex',
+              alignItems: 'center',
               marginLeft: 'auto',
               background: 'linear-gradient(to right, #4f46e5, #7c3aed)',
               borderRadius: '12px',

@@ -6,6 +6,7 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import { slugify } from '@/lib/slug';
 import { getJobStatsByCcaa } from '@/lib/ccaaStats';
+import { pickCcaaColorClass } from '@/lib/ccaaPure';
 import SpainEmploymentMap from '@/components/SpainEmploymentMap';
 
 export const revalidate = 86400; // Cache de 24h (ISR)
@@ -118,10 +119,12 @@ export default async function MapaEmpleoPage() {
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
-                {stats.slice(0, 9).map((s) => (
+                {(() => {
+                  const maxCount = Math.max(1, ...stats.map((item) => item.count));
+                  return stats.slice(0, 9).map((s) => (
                   <div
                     key={s.name}
-                    className={`p-4 rounded-[var(--r-md)] border flex flex-col justify-between gap-2 ${s.colorClass}`}
+                    className={`p-4 rounded-[var(--r-md)] border flex flex-col justify-between gap-2 ${pickCcaaColorClass(s.count, maxCount)}`}
                   >
                     <div className="flex justify-between items-center gap-2">
                       <span className="text-[13px] font-medium truncate">{s.name}</span>
@@ -137,7 +140,8 @@ export default async function MapaEmpleoPage() {
                       </span>
                     )}
                   </div>
-                ))}
+                  ));
+                })()}
               </div>
 
               <p className="text-[13px] text-[var(--text-muted)] m-0">
@@ -176,7 +180,7 @@ export default async function MapaEmpleoPage() {
                           <Link
                             href={
                               s.name === 'Remoto'
-                                ? '/trabajos-en-remoto'
+                                ? '/trabajo-remoto'
                                 : s.name === 'Nacional / Multi-sede' || s.name === 'Otros'
                                   ? '/ofertas'
                                   : ['madrid', 'barcelona', 'valencia', 'malaga', 'sevilla', 'bilbao', 'zaragoza'].includes(slugify(s.name))

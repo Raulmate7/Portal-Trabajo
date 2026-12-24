@@ -4,6 +4,7 @@ import AdBanner from '@/components/AdBanner';
 import ApiPlayground from '@/components/ApiPlayground';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
+import { PUBLIC_API_ENDPOINTS } from '@/lib/apiSpec';
 import { BASE_URL } from '@/lib/constants';
 
 export const revalidate = 86400;
@@ -23,106 +24,7 @@ export const metadata: Metadata = {
   },
 };
 
-interface EndpointDoc {
-  method: string;
-  path: string;
-  sampleQuery: string;
-  description: string;
-  params: Array<{ name: string; type: string; desc: string }>;
-  responseExample: string;
-}
-
-const ENDPOINTS: EndpointDoc[] = [
-  {
-    method: 'GET',
-    path: '/api/salarios',
-    sampleQuery: '?tech=python&location=madrid&experience=senior',
-    description:
-      'Devuelve estadísticas salariales en EUR brutos anuales (media, mediana, percentiles P25 y P75) filtradas por tecnología, ubicación y experiencia.',
-    params: [
-      { name: 'tech', type: 'string', desc: 'Tecnología o stack (ej. python, react, aws, node).' },
-      { name: 'location', type: 'string', desc: 'Ciudad o modalidad (ej. madrid, barcelona, remoto). Acepta alias ?city=.' },
-      { name: 'experience', type: 'string', desc: 'Nivel de experiencia opcional (junior o senior).' },
-    ],
-    responseExample: `{
-  "count": 84,
-  "average": 54200,
-  "median": 52000,
-  "min": 36000,
-  "max": 85000,
-  "p25": 45000,
-  "p75": 62000
-}`,
-  },
-  {
-    method: 'GET',
-    path: '/api/widget/vacantes-count',
-    sampleQuery: '',
-    description:
-      'Devuelve el número actualizado de vacantes IT activas agrupadas en las 5 tecnologías principales para badges e integraciones ligeras.',
-    params: [],
-    responseExample: `{
-  "python": 312,
-  "react": 248,
-  "nodejs": 185,
-  "java": 420,
-  "devops": 194
-}`,
-  },
-  {
-    method: 'GET',
-    path: '/api/stats/ccaa',
-    sampleQuery: '',
-    description:
-      'Devuelve el número de vacantes activas y el salario medio anual por Comunidad Autónoma en España.',
-    params: [],
-    responseExample: `{
-  "updatedAt": "2026-12-15T10:00:00.000Z",
-  "totalActiveJobs": 2140,
-  "regions": [
-    {
-      "name": "Comunidad de Madrid",
-      "code": "MD",
-      "activeJobs": 890,
-      "averageAnnualSalaryEur": 46500
-    }
-  ]
-}`,
-  },
-  {
-    method: 'GET',
-    path: '/api/widget',
-    sampleQuery: '?tech=python&city=madrid&theme=light&format=json',
-    description:
-      'Sirve un widget HTML autosuficiente para iframe (por defecto) o un JSON estructurado con las 5 últimas ofertas activas moderadas.',
-    params: [
-      { name: 'tech', type: 'string', desc: 'Slug de tecnología (ej. python, react, aws) o "all".' },
-      { name: 'city', type: 'string', desc: 'Slug de ciudad (ej. madrid, barcelona, remoto) o "all".' },
-      { name: 'theme', type: 'light | dark', desc: 'Tema visual del iframe (por defecto light).' },
-      { name: 'mode', type: 'full | compact', desc: 'Altura completa (5 vacantes) o compacta (2 vacantes).' },
-      { name: 'format', type: 'html | json', desc: 'Devuelve documento HTML seguro para iframe o payload JSON.' },
-    ],
-    responseExample: `{
-  "tech": "python",
-  "techLabel": "Python",
-  "city": "madrid",
-  "cityLabel": "Madrid",
-  "count": 124,
-  "jobs": [
-    {
-      "id": 9123,
-      "slug": "senior-python-engineer-madrid-9123",
-      "title": "Senior Python Engineer",
-      "company": "Empresa IT",
-      "location": "Madrid",
-      "salaryText": "55.000€",
-      "isRemote": false,
-      "url": "https://portalempleoit.com/job/senior-python-engineer-madrid-9123?utm_source=widget&utm_medium=iframe"
-    }
-  ]
-}`,
-  },
-];
+const ENDPOINTS = PUBLIC_API_ENDPOINTS;
 
 export default function ApiDocsPage() {
   return (

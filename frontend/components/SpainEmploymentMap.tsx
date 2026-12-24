@@ -38,7 +38,7 @@ const SPAIN_GRID_TILES: RegionTile[] = [
   { name: 'Murcia', code: 'MC', col: 5, row: 4, href: '/trabajos/informatica-tecnologia-en-murcia' },
 
   { name: 'Islas Canarias', code: 'CN', col: 1, row: 5, href: '/trabajos/informatica-tecnologia-en-islas-canarias' },
-  { name: 'Remoto', code: 'RM', col: 3, row: 5, href: '/trabajos-en-remoto' },
+  { name: 'Remoto', code: 'RM', col: 3, row: 5, href: '/trabajo-remoto' },
   { name: 'Nacional / Multi-sede', code: 'ES', col: 5, row: 5, href: '/ofertas' },
 ];
 
@@ -303,7 +303,7 @@ export default function SpainEmploymentMap({
                   href={
                     activeTile?.href ||
                     (activeStat.name === 'Remoto'
-                      ? '/trabajos-en-remoto'
+                      ? '/trabajo-remoto'
                       : `/trabajos/informatica-tecnologia-en-${slugify(activeStat.name)}`)
                   }
                   className="btn-primary text-[13px] flex-1 justify-center"

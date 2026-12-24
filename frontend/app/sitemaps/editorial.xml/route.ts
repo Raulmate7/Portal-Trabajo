@@ -1,4 +1,5 @@
 import pool from '@/lib/db';
+import { cacheGetJson, cacheSetJson } from '@/lib/redis';
 import { getBlogPosts } from '@/lib/blog';
 import { GLOSSARY_TERMS } from '@/lib/glosario';
 import { PROFESSIONS } from '@/lib/convertirse';
@@ -63,20 +64,25 @@ const STATIC_EDITORIAL_PATHS = [
   '/api-docs',
 ];
 
-const REMOTE_COUNTRY_CHECKS: Array<{ path: string; filter: string; params: string[] }> = [
-  { path: '/trabajo-remoto-usa', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3 OR location ILIKE $4', params: ['%usa%', '%united states%', '%eeuu%', '%ee.uu.%'] },
-  { path: '/trabajo-remoto-uk', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3 OR location ILIKE $4', params: ['%uk%', '%united kingdom%', '%reino unido%', '%london%'] },
-  { path: '/trabajo-remoto-alemania', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3', params: ['%germany%', '%alemania%', '%berlin%'] },
-  { path: '/trabajo-remoto-europa', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3', params: ['%europe%', '%europa%', '%eu%'] },
-  { path: '/trabajo-remoto-mexico', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3', params: ['%mexico%', '%méxico%', '%cdmx%'] },
-  { path: '/trabajo-remoto-argentina', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3', params: ['%argentina%', '%buenos aires%', '%latam%'] },
-  { path: '/trabajo-remoto-colombia', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3', params: ['%colombia%', '%bogota%', '%bogotá%'] },
-  { path: '/trabajo-remoto-latinoamerica', filter: 'location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3 OR location ILIKE $4 OR location ILIKE $5', params: ['%latam%', '%latinoamerica%', '%latinoamérica%', '%south america%', '%latin america%'] },
+const REMOTE_COUNTRY_CHECKS: Array<{ key: string; path: string; regex: string }> = [
+  { key: 'usa', path: '/trabajo-remoto-usa', regex: '(^|[^a-z])(usa|united states|ee\\.?uu\\.)([^a-z]|$)' },
+  { key: 'uk', path: '/trabajo-remoto-uk', regex: '(^|[^a-z])(uk|u\\.k\\.|united kingdom|reino unido|london|londres)([^a-z]|$)' },
+  { key: 'alemania', path: '/trabajo-remoto-alemania', regex: '(^|[^a-z])(germany|alemania|berlin|berl[íi]n)([^a-z]|$)' },
+  { key: 'europa', path: '/trabajo-remoto-europa', regex: '(^|[^a-z])(europe|europa|eu|eea|emea)([^a-z]|$)' },
+  { key: 'mexico', path: '/trabajo-remoto-mexico', regex: '(^|[^a-z])(mexico|m[ée]xico|cdmx)([^a-z]|$)' },
+  { key: 'argentina', path: '/trabajo-remoto-argentina', regex: '(^|[^a-z])(argentina|buenos aires)([^a-z]|$)' },
+  { key: 'colombia', path: '/trabajo-remoto-colombia', regex: '(^|[^a-z])(colombia|bogot[áa]|medell[íi]n)([^a-z]|$)' },
+  { key: 'latam', path: '/trabajo-remoto-latinoamerica', regex: '(^|[^a-z])(latam|latinoam[ée]rica|south america|latin america)([^a-z]|$)' },
 ];
 
+const SITEMAP_EDITORIAL_CACHE_KEY = 'sitemap:v1:editorial';
 const ALL_COMPARATIVAS = ALL_COMPARE_SLUGS;
 
 export async function GET() {
+  const cached = await cacheGetJson<{ xml: string }>(SITEMAP_EDITORIAL_CACHE_KEY).catch(() => null);
+  if (cached?.xml) {
+    return xmlResponse(cached.xml, 14400);
+  }
   const entries: SitemapUrlEntry[] = [
     {
       url: BASE_URL,
@@ -149,19 +155,22 @@ export async function GET() {
     }
   }
 
-  // Incluir landings remotas por país solo si cumplen el umbral de indexación (>=5 ofertas activas)
+  // Incluir landings remotas por país en una sola consulta agregada (>=5 ofertas activas)
   const client = await pool.connect();
   try {
+    const sumCols = REMOTE_COUNTRY_CHECKS.map(
+      (c, i) => `SUM(CASE WHEN LOWER(location) REGEXP $${i + 1} THEN 1 ELSE 0 END) AS ${c.key}`
+    ).join(', ');
+    const cntRes = await client.query(
+      `SELECT ${sumCols}
+       FROM jobs
+       WHERE ${ACTIVE_MODERATED_JOB_SQL}
+         AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%anywhere%' OR location ILIKE '%worldwide%')`,
+      REMOTE_COUNTRY_CHECKS.map((c) => c.regex)
+    ).catch(() => ({ rows: [] as any[] }));
+    const aggRow = cntRes.rows?.[0] || {};
     for (const country of REMOTE_COUNTRY_CHECKS) {
-      const cntRes = await client.query(
-        `SELECT COUNT(*) AS count
-         FROM jobs
-         WHERE ${ACTIVE_MODERATED_JOB_SQL}
-           AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%anywhere%' OR location ILIKE '%worldwide%')
-           AND (${country.filter})`,
-        country.params
-      ).catch(() => ({ rows: [{ count: 0 }] }));
-      if (Number(cntRes.rows?.[0]?.count || 0) >= 5) {
+      if (Number(aggRow[country.key] || 0) >= 5) {
         const url = `${BASE_URL}${country.path}`;
         if (!seen.has(url)) {
           seen.add(url);
@@ -203,5 +212,7 @@ export async function GET() {
     client.release();
   }
 
-  return xmlResponse(buildUrlSetXml(entries), 14400);
+  const xml = buildUrlSetXml(entries);
+  await cacheSetJson(SITEMAP_EDITORIAL_CACHE_KEY, { xml }, 14400).catch(() => {});
+  return xmlResponse(xml, 14400);
 }

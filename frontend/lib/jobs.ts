@@ -66,37 +66,99 @@ async function queryJobsWithFilterFallback(
   }
 }
 
-const getJobsCached = cache(async (serializedFilters: string, safePage: number, safeLimit: number): Promise<JobSummary[]> => {
-  const filters: FilterOptions = JSON.parse(serializedFilters);
-  const offset = (safePage - 1) * safeLimit;
-  const baseSelect = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured FROM jobs WHERE (is_featured = FALSE OR is_featured IS NULL) AND is_active = TRUE";
+const getJobsSharedUnfiltered = unstable_cache(
+  async (serializedFilters: string, safePage: number, safeLimit: number): Promise<JobSummary[]> => {
+    const filters: FilterOptions = JSON.parse(serializedFilters);
+    const offset = (safePage - 1) * safeLimit;
+    const baseSelect = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured FROM jobs WHERE (is_featured = FALSE OR is_featured IS NULL) AND is_active = TRUE";
 
-  const orderBy =
-    filters.sort === 'salary'
-      ? "CASE WHEN COALESCE(salary_max, salary_min, 0) <= 250000 THEN COALESCE(CASE WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'USD' THEN ROUND(COALESCE(salary_max, salary_min) * 0.92) WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'GBP' THEN ROUND(COALESCE(salary_max, salary_min) * 1.17) ELSE COALESCE(salary_max, salary_min) END, 0) ELSE 0 END DESC, created_at DESC, id DESC"
-      : 'created_at DESC, id DESC';
+    const orderBy =
+      filters.sort === 'salary'
+        ? "CASE WHEN COALESCE(salary_max, salary_min, 0) <= 250000 THEN COALESCE(CASE WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'USD' THEN ROUND(COALESCE(salary_max, salary_min) * 0.92) WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'GBP' THEN ROUND(COALESCE(salary_max, salary_min) * 1.17) ELSE COALESCE(salary_max, salary_min) END, 0) ELSE 0 END DESC, created_at DESC, id DESC"
+        : 'created_at DESC, id DESC';
 
-  const rows = await queryJobsWithFilterFallback(baseSelect, filters, (paramIndex) => {
-    if (filters.beforeCreatedAt && filters.sort !== 'salary') {
-      if (filters.beforeId) {
+    const rows = await queryJobsWithFilterFallback(baseSelect, filters, (paramIndex) => {
+      if (filters.beforeCreatedAt && filters.sort !== 'salary') {
+        if (filters.beforeId) {
+          return {
+            tailSql: ` AND (created_at < $${paramIndex} OR (created_at = $${paramIndex} AND id < $${paramIndex + 1})) ORDER BY ${orderBy} LIMIT $${paramIndex + 2}`,
+            tailParams: [filters.beforeCreatedAt, filters.beforeId, safeLimit],
+          };
+        }
         return {
-          tailSql: ` AND (created_at < $${paramIndex} OR (created_at = $${paramIndex} AND id < $${paramIndex + 1})) ORDER BY ${orderBy} LIMIT $${paramIndex + 2}`,
-          tailParams: [filters.beforeCreatedAt, filters.beforeId, safeLimit],
+          tailSql: ` AND created_at < $${paramIndex} ORDER BY ${orderBy} LIMIT $${paramIndex + 1}`,
+          tailParams: [filters.beforeCreatedAt, safeLimit],
         };
       }
       return {
-        tailSql: ` AND created_at < $${paramIndex} ORDER BY ${orderBy} LIMIT $${paramIndex + 1}`,
-        tailParams: [filters.beforeCreatedAt, safeLimit],
+        tailSql: ` ORDER BY ${orderBy} LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
+        tailParams: [safeLimit, offset],
       };
-    }
-    return {
-      tailSql: ` ORDER BY ${orderBy} LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
-      tailParams: [safeLimit, offset],
-    };
-  });
+    });
 
-  // BUG-006: nunca devolver ofertas ficticias; 0 resultados reales = lista vacia
-  return (rows || []).map((r: JobSummary) => normalizeJobEntities(r));
+    // BUG-006: nunca devolver ofertas ficticias; 0 resultados reales = lista vacia
+    return (rows || []).map((r: JobSummary) => normalizeJobEntities(r));
+  },
+  ['jobs-feed-unfiltered-v1'],
+  { revalidate: 180, tags: ['jobs-feed', 'jobs:list'] }
+);
+
+const getJobsSharedFiltered = unstable_cache(
+  async (serializedFilters: string, safePage: number, safeLimit: number): Promise<JobSummary[]> => {
+    const filters: FilterOptions = JSON.parse(serializedFilters);
+    const offset = (safePage - 1) * safeLimit;
+    const baseSelect = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured FROM jobs WHERE (is_featured = FALSE OR is_featured IS NULL) AND is_active = TRUE";
+
+    const orderBy =
+      filters.sort === 'salary'
+        ? "CASE WHEN COALESCE(salary_max, salary_min, 0) <= 250000 THEN COALESCE(CASE WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'USD' THEN ROUND(COALESCE(salary_max, salary_min) * 0.92) WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'GBP' THEN ROUND(COALESCE(salary_max, salary_min) * 1.17) ELSE COALESCE(salary_max, salary_min) END, 0) ELSE 0 END DESC, created_at DESC, id DESC"
+        : 'created_at DESC, id DESC';
+
+    const rows = await queryJobsWithFilterFallback(baseSelect, filters, (paramIndex) => {
+      if (filters.beforeCreatedAt && filters.sort !== 'salary') {
+        if (filters.beforeId) {
+          return {
+            tailSql: ` AND (created_at < $${paramIndex} OR (created_at = $${paramIndex} AND id < $${paramIndex + 1})) ORDER BY ${orderBy} LIMIT $${paramIndex + 2}`,
+            tailParams: [filters.beforeCreatedAt, filters.beforeId, safeLimit],
+          };
+        }
+        return {
+          tailSql: ` AND created_at < $${paramIndex} ORDER BY ${orderBy} LIMIT $${paramIndex + 1}`,
+          tailParams: [filters.beforeCreatedAt, safeLimit],
+        };
+      }
+      return {
+        tailSql: ` ORDER BY ${orderBy} LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
+        tailParams: [safeLimit, offset],
+      };
+    });
+
+    return (rows || []).map((r: JobSummary) => normalizeJobEntities(r));
+  },
+  ['jobs-feed-filtered-v1'],
+  { revalidate: 120, tags: ['jobs-feed', 'jobs:list'] }
+);
+
+function hasActiveJobFilters(f: FilterOptions): boolean {
+  return Boolean(
+    f.query?.trim() ||
+    f.location?.trim() ||
+    f.minSalary ||
+    f.withSalary ||
+    f.modality ||
+    f.dateRange ||
+    f.experience ||
+    f.beforeCreatedAt ||
+    (f.sort && f.sort !== 'recent')
+  );
+}
+
+const getJobsCached = cache(async (serializedFilters: string, safePage: number, safeLimit: number): Promise<JobSummary[]> => {
+  const filters: FilterOptions = JSON.parse(serializedFilters);
+  if (!hasActiveJobFilters(filters) && safePage === 1) {
+    return getJobsSharedUnfiltered(serializedFilters, safePage, safeLimit);
+  }
+  return getJobsSharedFiltered(serializedFilters, safePage, safeLimit);
 });
 
 export async function getJobs(filters: FilterOptions, page: number = 1, limit: number = 20): Promise<JobSummary[]> {
@@ -106,32 +168,48 @@ export async function getJobs(filters: FilterOptions, page: number = 1, limit: n
   return getJobsCached(JSON.stringify(filters || {}), safePage, safeLimit);
 }
 
+const getFilteredJobsCountShared = unstable_cache(
+  async (serializedFilters: string): Promise<number> => {
+    const filters: FilterOptions = JSON.parse(serializedFilters);
+    const baseSelect =
+      'SELECT COUNT(*) AS count FROM jobs WHERE (is_featured = FALSE OR is_featured IS NULL) AND is_active = TRUE';
+    const rows = await queryJobsWithFilterFallback(baseSelect, filters, () => ({
+      tailSql: '',
+      tailParams: [],
+    }));
+    const count = parseInt(String(rows?.[0]?.count ?? '0'), 10);
+    return isNaN(count) ? 0 : count;
+  },
+  ['jobs-filtered-count-v1'],
+  { revalidate: 120, tags: ['jobs-feed', 'jobs:list'] }
+);
+
 const getFilteredJobsCountCached = cache(async (serializedFilters: string): Promise<number> => {
-  const filters: FilterOptions = JSON.parse(serializedFilters);
-  const baseSelect =
-    'SELECT COUNT(*) AS count FROM jobs WHERE (is_featured = FALSE OR is_featured IS NULL) AND is_active = TRUE';
-  const rows = await queryJobsWithFilterFallback(baseSelect, filters, () => ({
-    tailSql: '',
-    tailParams: [],
-  }));
-  const count = parseInt(String(rows?.[0]?.count ?? '0'), 10);
-  return isNaN(count) ? 0 : count;
+  return getFilteredJobsCountShared(serializedFilters);
 });
 
 export async function getFilteredJobsCount(filters: FilterOptions): Promise<number> {
   return getFilteredJobsCountCached(JSON.stringify(filters || {}));
 }
 
+const getFeaturedJobsShared = unstable_cache(
+  async (serializedFilters: string, safeLimit: number): Promise<JobSummary[]> => {
+    const filters: FilterOptions = JSON.parse(serializedFilters);
+    const baseSelect = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured FROM jobs WHERE is_featured = TRUE AND is_active = TRUE";
+
+    const rows = await queryJobsWithFilterFallback(baseSelect, filters, (paramIndex) => ({
+      tailSql: ` ORDER BY created_at DESC LIMIT $${paramIndex}`,
+      tailParams: [safeLimit],
+    }));
+
+    return (rows || []).map((r: JobSummary) => normalizeJobEntities(r));
+  },
+  ['jobs-featured-v1'],
+  { revalidate: 180, tags: ['jobs-feed', 'jobs:list'] }
+);
+
 const getFeaturedJobsCached = cache(async (serializedFilters: string, safeLimit: number): Promise<JobSummary[]> => {
-  const filters: FilterOptions = JSON.parse(serializedFilters);
-  const baseSelect = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured FROM jobs WHERE is_featured = TRUE AND is_active = TRUE";
-
-  const rows = await queryJobsWithFilterFallback(baseSelect, filters, (paramIndex) => ({
-    tailSql: ` ORDER BY created_at DESC LIMIT $${paramIndex}`,
-    tailParams: [safeLimit],
-  }));
-
-  return (rows || []).map((r: JobSummary) => normalizeJobEntities(r));
+  return getFeaturedJobsShared(serializedFilters, safeLimit);
 });
 
 export async function getFeaturedJobs(filters: FilterOptions, limit: number = 3): Promise<JobSummary[]> {

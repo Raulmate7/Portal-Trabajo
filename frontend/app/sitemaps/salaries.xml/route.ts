@@ -1,11 +1,17 @@
 import pool from '@/lib/db';
-import { getTechSalaryTitleFilter, SPAIN_NATIONAL_SALARY_FILTER, TECH_DETAILS } from '@/lib/salarios';
-import { computeSalaryStatsSummary } from '@/lib/salary';
+import { cacheGetJson, cacheSetJson } from '@/lib/redis';
+import { TECH_DETAILS } from '@/lib/salarios';
 import { BASE_URL, buildUrlSetXml, STRUCTURAL_FALLBACK_DATE, xmlResponse } from '@/lib/sitemaps';
 
 export const revalidate = 7200;
+const SITEMAP_CACHE_KEY = 'sitemap:v1:salaries';
 
 export async function GET() {
+  const cached = await cacheGetJson<{ xml: string }>(SITEMAP_CACHE_KEY).catch(() => null);
+  if (cached?.xml) {
+    return xmlResponse(cached.xml, 7200);
+  }
+
   const client = await pool.connect();
   try {
     const res = await client.query(`
@@ -40,27 +46,7 @@ export async function GET() {
     const seen = new Set(entries.map((e) => e.url));
     for (const row of res.rows || []) {
       const techSlug = String(row.tech_slug || '').toLowerCase().trim();
-      const techInfo = TECH_DETAILS[techSlug];
-      if (!techSlug || !techInfo) continue;
-
-      // Verificar umbral real España/EUR activo usando computeSalaryStatsSummary (exacto a salarios/[tecnologia]/page.tsx)
-      if (!row.city_slug && !row.seniority_slug) {
-        const titleFilter = getTechSalaryTitleFilter(techSlug, techInfo.label, 1);
-        const liveRes = await client.query(
-          `SELECT salary, salary_min, salary_max, salary_currency
-           FROM jobs
-           WHERE is_active = TRUE
-             AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
-             AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
-             AND ${titleFilter.clause}
-             ${SPAIN_NATIONAL_SALARY_FILTER}
-           LIMIT 500`,
-          titleFilter.params
-        ).catch(() => ({ rows: [] as any[] }));
-        const liveStats = computeSalaryStatsSummary(liveRes.rows || [], { minEur: 15000, maxEur: 180000 });
-        const liveCount = Number(liveStats?.count || 0);
-        if (liveCount < 5) continue;
-      }
+      if (!techSlug || !TECH_DETAILS[techSlug]) continue;
 
       let path = `/salarios/${techSlug}`;
       if (row.city_slug) path += `/${row.city_slug}`;
@@ -78,7 +64,9 @@ export async function GET() {
       });
     }
 
-    return xmlResponse(buildUrlSetXml(entries), 7200);
+    const xml = buildUrlSetXml(entries);
+    await cacheSetJson(SITEMAP_CACHE_KEY, { xml }, 7200).catch(() => {});
+    return xmlResponse(xml, 7200);
   } finally {
     client.release();
   }

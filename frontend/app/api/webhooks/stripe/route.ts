@@ -8,6 +8,7 @@ import { logSecurityEvent } from '@/lib/securityLogger';
 import { requestGoogleIndexing } from '@/lib/googleIndexing';
 import { submitUrlsToIndexNow } from '@/lib/indexNow';
 import { getJobSlug, slugify } from '@/lib/slug';
+import { getJobSourcePolicy } from '@/lib/sourcePolicy';
 import { BASE_URL } from '@/lib/constants';
 import { sendTransactionalEmail } from '@/lib/emailSender';
 import { sendTelegramAdminMessage } from '@/lib/telegramAdmin';
@@ -546,7 +547,7 @@ export async function POST(request: Request) {
 
           // Idempotencia y exclusión mutua contra race conditions (FOR UPDATE)
           const checkJobRes = await client.query(
-            "SELECT id, is_active, is_featured, company, title, title_es, location, category, salary, description_snippet, url_source FROM jobs WHERE id = $1 LIMIT 1 FOR UPDATE",
+            "SELECT id, is_active, is_featured, company, title, title_es, location, category, salary, description_snippet, url_source, source_key FROM jobs WHERE id = $1 LIMIT 1 FOR UPDATE",
             [jobId]
           );
 
@@ -745,7 +746,7 @@ export async function POST(request: Request) {
 
           await client.query('COMMIT');
 
-          if (!sessionAlreadyApplied) {
+          if (!sessionAlreadyApplied && getJobSourcePolicy(existingJob).allowIndexingApi === true) {
             try {
               const jobUrl = `${BASE_URL}/job/${getJobSlug({
                 id: existingJob.id,

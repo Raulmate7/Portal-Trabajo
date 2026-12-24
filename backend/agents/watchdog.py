@@ -261,7 +261,7 @@ class WatchdogAgent(BaseAgentRunner):
                 p0_cause = "deep_health_failed"
                 p0_title = "CAÍDA P0: /api/health/deep fallando (MySQL o checks críticos)"
                 p0_runbook = "Comprobar `sudo systemctl status mysql` y respuesta de `/api/health/deep`."
-            record_agent_event(
+            ev_id = record_agent_event(
                 context.conn,
                 self.agent_key,
                 "critical_p0",
@@ -276,8 +276,9 @@ class WatchdogAgent(BaseAgentRunner):
                 },
                 run_id=context.run_id,
                 requires_human_review=True,
-                telegram_delivery="queued_window",
+                telegram_delivery="immediate",
             )
+            self._maybe_direct_p0_notify(context.conn, ev_id, p0_title, p0_runbook)
         elif deep_status_val == "degraded":
             resolve_pending_agent_events(
                 context.conn,
@@ -333,17 +334,19 @@ class WatchdogAgent(BaseAgentRunner):
 
         if disk_info["used_pct"] >= 92.0:
             checks_failed += 1
-            record_agent_event(
+            disk_title = f"Disco raíz al {disk_info['used_pct']}% ({disk_info['free_gb']} GB libres)"
+            ev_id = record_agent_event(
                 context.conn,
                 self.agent_key,
                 "critical_p0",
                 "disk_critical",
-                f"Disco raíz al {disk_info['used_pct']}% ({disk_info['free_gb']} GB libres)",
+                disk_title,
                 details=disk_info,
                 run_id=context.run_id,
                 requires_human_review=True,
-                telegram_delivery="queued_window",
+                telegram_delivery="immediate",
             )
+            self._maybe_direct_p0_notify(context.conn, ev_id, disk_title, "Revisar espacio en /var/log y /var/backups.")
         else:
             resolve_pending_agent_events(
                 context.conn,
@@ -553,6 +556,47 @@ class WatchdogAgent(BaseAgentRunner):
                 "maintenance": maintenance_summary,
             },
         )
+
+    def _maybe_direct_p0_notify(self, conn: Any, ev_id: Any, title: str, runbook_hint: str) -> None:
+        """Fail-safe R3-M08-003: envía alerta P0 directa si messenger está pausado o bloqueado >60s."""
+        if not ev_id:
+            return
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT status, TIMESTAMPDIFF(SECOND, last_started_at, NOW())
+                    FROM agent_registry
+                    WHERE agent_key = 'messenger'
+                    LIMIT 1
+                    """
+                )
+                row = cur.fetchone()
+            if not row:
+                return
+            m_status = str(row[0] or "").lower()
+            running_sec = int(row[1] or 0) if row[1] is not None else 0
+            messenger_blocked = (m_status == "paused") or (m_status == "running" and running_sec > 60)
+            if not messenger_blocked:
+                return
+
+            import html
+            from logic.telegram_admin import notify_telegram_topic
+
+            msg = (
+                f"🚨 <b>ALERTA P0 DIRECTA [{html.escape(self.agent_key)}]</b>\n"
+                f"{html.escape(str(title))}\n"
+                f"<i>{html.escape(str(runbook_hint))}</i>"
+            )
+            sent = notify_telegram_topic("security", msg)
+            if sent:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE agent_events SET telegram_delivery = 'sent_immediate', telegram_sent_at = NOW() WHERE id = %s",
+                        (ev_id,),
+                    )
+        except Exception:
+            pass
 
     def _check_affiliate_links(self) -> list[dict[str, Any]]:
         """Verifica con safe_http_head las URLs estáticas de afiliados en frontend/lib/affiliates.ts."""

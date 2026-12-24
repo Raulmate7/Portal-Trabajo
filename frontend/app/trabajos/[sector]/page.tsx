@@ -55,6 +55,21 @@ const CITY_DISPLAY_NAMES: Record<string, string> = {
   oviedo: 'Oviedo',
   pamplona: 'Pamplona',
   remoto: 'Remoto',
+  galicia: 'Galicia',
+  asturias: 'Asturias',
+  cantabria: 'Cantabria',
+  'pais vasco': 'País Vasco',
+  navarra: 'Navarra',
+  'castilla y leon': 'Castilla y León',
+  'la rioja': 'La Rioja',
+  extremadura: 'Extremadura',
+  'castilla la mancha': 'Castilla-La Mancha',
+  'islas baleares': 'Islas Baleares',
+  'islas canarias': 'Islas Canarias',
+  aragon: 'Aragón',
+  andalucia: 'Andalucía',
+  cataluna: 'Cataluña',
+  'comunidad valenciana': 'Comunidad Valenciana',
 };
 
 function formatCityDisplay(rawCiudad: string): string {

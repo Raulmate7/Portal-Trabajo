@@ -8,7 +8,7 @@ import Link from "next/link";
 import { Metadata } from "next";
 import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { getJobSlug } from "@/lib/slug";
-import { ACTIVE_MODERATED_JOB_SQL } from "@/lib/jobFiltersSql";
+import { FEED_ELIGIBLE_JOB_SQL } from "@/lib/jobFiltersSql";
 
 export const revalidate = 3600; // Cache de 1 hora
 
@@ -31,13 +31,10 @@ async function getInternationalJobs(): Promise<{ jobs: Job[]; fallbackJobs: Job[
     const sql = `
       SELECT id, title, title_es, company, location, url_source, description_snippet, category, created_at, salary 
       FROM jobs 
-      WHERE ${ACTIVE_MODERATED_JOB_SQL}
+      WHERE ${FEED_ELIGIBLE_JOB_SQL}
         AND (
           url_source ILIKE '%weworkremotely%'
           OR url_source ILIKE '%remoteok%'
-          OR url_source ILIKE '%remotive%'
-          OR url_source ILIKE '%himalayas%'
-          OR url_source ILIKE '%workingnomads%'
           OR url_source ILIKE '%remote.co%'
           OR url_source ILIKE '%flexjobs%'
         )
@@ -55,7 +52,7 @@ async function getInternationalJobs(): Promise<{ jobs: Job[]; fallbackJobs: Job[
       let fallbackSql = `
         SELECT id, title, title_es, company, location, url_source, description_snippet, category, created_at, salary 
         FROM jobs 
-        WHERE ${ACTIVE_MODERATED_JOB_SQL}
+        WHERE ${FEED_ELIGIBLE_JOB_SQL}
           AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%worldwide%')
       `;
       const fallbackParams: any[] = [];

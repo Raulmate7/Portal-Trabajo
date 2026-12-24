@@ -999,8 +999,8 @@ class FreeLLMRouter:
                     self._record_provider_health(provider, latency_ms, ok=False)
                 continue
 
-        self.last_errors: list[str] = []
-        return None, LLMCallMeta(errors=errors) if False else (None, LLMCallMeta(errors=errors))
+        self.last_errors = list(errors)
+        return None, LLMCallMeta(errors=errors)
 
     def decide(
         self,
@@ -1075,7 +1075,7 @@ class FreeLLMRouter:
         class _JudgeQuestionAnswer(BaseModel):
             noul: Optional[float] = Field(default=None, ge=0.0, le=1.0)
             choice: Optional[str] = None
-            score: Optional[float] = None
+            score: Optional[float] = Field(default=None, ge=0.0, le=3.0)
             confidence: float = Field(default=0.75, ge=0.0, le=1.0)
 
         class _JudgeFallbackResponse(BaseModel):
@@ -1083,14 +1083,22 @@ class FreeLLMRouter:
 
         q_desc = json.dumps(questions, ensure_ascii=False)
         fallback_prompt = (
-            f"Evalúa el siguiente texto y responde cada pregunta en `answers` usando exactamente sus claves.\n"
+            f"Evalúa el siguiente texto y responde cada pregunta en `answers` usando exactamente sus claves en formato JSON.\n"
+            f"Reglas de escala obligatorias:\n"
+            f"- Preguntas con `type: \"score\"`: devuelve `score` en escala numérica [0, 3] según `criteria` (0=peor, 3=excelente).\n"
+            f"- Preguntas con `type: \"noul\"`: devuelve `noul` como probabilidad en [0, 1].\n"
+            f"- Preguntas con `type: \"choice\"`: devuelve `choice` con una opción válida.\n"
             f"Preguntas: {q_desc}\n\nTexto:\n{safe_input[:4000]}"
         )
         parsed, meta = self.generate_structured(
             PROFILE_CALIBRATED_JUDGE,
             fallback_prompt,
             _JudgeFallbackResponse,
-            system_instruction="Eres un juez de calidad calibrado. Para preguntas tipo noul devuelve probabilidad [0,1].",
+            system_instruction=(
+                "Eres un juez de calidad calibrado. Responde estrictamente en JSON. "
+                "Para preguntas type='score' devuelve `score` en [0, 3]; "
+                "para preguntas type='noul' devuelve probabilidad `noul` en [0, 1]."
+            ),
             use_cache=False,
         )
         if not parsed or not parsed.answers:

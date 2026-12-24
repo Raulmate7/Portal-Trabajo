@@ -4,6 +4,7 @@ import pool from '@/lib/db';
 import { getBlogPosts } from '@/lib/blog';
 import Link from 'next/link';
 import { cache } from 'react';
+import { unstable_cache } from 'next/cache';
 import ShareButton from '@/components/ShareButton';
 import CourseAffiliate from '@/components/CourseAffiliate';
 import AmazonBooksWidget from '@/components/AmazonBooksWidget';
@@ -382,23 +383,29 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   }
 }
 
-const getJob = cache(async (id: string) => {
-  if (!process.env.DATABASE_URL && !process.env.DB_PROXY_URL && !process.env.MYSQL_USER) return null;
-  const client = await pool.connect();
-  try {
-    const res = await client.query(
-      "SELECT * FROM jobs WHERE id = $1 AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')",
-      [id]
-    );
-    const job = res.rows[0] ? normalizeJobEntities(res.rows[0]) : null;
-    return job;
-  } catch (error) {
-    console.error('Error cargando oferta:', error);
-    return null;
-  } finally {
-    client.release();
-  }
-});
+const getJobShared = unstable_cache(
+  async (id: string) => {
+    if (!process.env.DATABASE_URL && !process.env.DB_PROXY_URL && !process.env.MYSQL_USER) return null;
+    const client = await pool.connect();
+    try {
+      const res = await client.query(
+        "SELECT * FROM jobs WHERE id = $1 AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')",
+        [id]
+      );
+      const job = res.rows[0] ? normalizeJobEntities(res.rows[0]) : null;
+      return job;
+    } catch (error) {
+      console.error('Error cargando oferta:', error);
+      return null;
+    } finally {
+      client.release();
+    }
+  },
+  ['job-detail-v1'],
+  { revalidate: 600, tags: ['jobs:list'] }
+);
+
+const getJob = cache(async (id: string) => getJobShared(id));
 
 const SIMILAR_STOP_WORDS = new Set([
   'senior', 'junior', 'lead', 'staff', 'principal', 'mid', 'sr', 'jr',
@@ -407,60 +414,68 @@ const SIMILAR_STOP_WORDS = new Set([
   'para', 'con', 'en', 'de', 'el', 'la', 'los', 'las', 'and', 'or',
 ]);
 
-async function getSimilarJobs(currentId: string, category: string | null, title: string, tech: string | null, limit: number = 3) {
-  if (!process.env.DATABASE_URL && !process.env.DB_PROXY_URL && !process.env.MYSQL_USER) return [];
-  const client = await pool.connect();
-  try {
-    let sql = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at";
-    const params: (string | number)[] = [currentId];
-    let paramIndex = 2;
+const getSimilarJobsShared = unstable_cache(
+  async (currentId: string, category: string, title: string, tech: string, limit: number) => {
+    if (!process.env.DATABASE_URL && !process.env.DB_PROXY_URL && !process.env.MYSQL_USER) return [];
+    const client = await pool.connect();
+    try {
+      let sql = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at";
+      const params: (string | number)[] = [currentId];
+      let paramIndex = 2;
 
-    const techFilter = tech ? `%${tech}%` : null;
+      const techFilter = tech ? `%${tech}%` : null;
 
-    if (techFilter) {
-      sql += `, (CASE WHEN LOWER(title) LIKE LOWER($${paramIndex}) THEN 2 WHEN LOWER(COALESCE(description_snippet, '')) LIKE LOWER($${paramIndex}) THEN 1 ELSE 0 END) as relevance`;
-      params.push(techFilter);
-      paramIndex++;
-    } else {
-      sql += ", 0 as relevance";
-    }
-
-    sql += " FROM jobs WHERE id != $1 AND is_active = TRUE AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected') AND created_at >= DATE_SUB(NOW(), INTERVAL 45 DAY) AND LOWER(COALESCE(category, '')) != 'otros' AND LOWER(COALESCE(location, '')) NOT LIKE '%united states%'";
-
-    if (category) {
-      sql += ` AND category = $${paramIndex}`;
-      params.push(category);
-      paramIndex++;
-    } else {
-      const meaningfulWord = title
-        .replace(/[^\p{L}0-9+#.]/gu, ' ')
-        .split(/\s+/)
-        .map((w) => w.trim())
-        .find((w) => w.length > 2 && !SIMILAR_STOP_WORDS.has(w.toLowerCase()));
-      if (meaningfulWord) {
-        sql += ` AND LOWER(title) LIKE LOWER($${paramIndex})`;
-        params.push(`%${meaningfulWord}%`);
+      if (techFilter) {
+        sql += `, (CASE WHEN LOWER(title) LIKE LOWER($${paramIndex}) THEN 2 WHEN LOWER(COALESCE(description_snippet, '')) LIKE LOWER($${paramIndex}) THEN 1 ELSE 0 END) as relevance`;
+        params.push(techFilter);
         paramIndex++;
+      } else {
+        sql += ", 0 as relevance";
       }
+
+      sql += " FROM jobs WHERE id != $1 AND is_active = TRUE AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected') AND created_at >= DATE_SUB(NOW(), INTERVAL 45 DAY) AND LOWER(COALESCE(category, '')) != 'otros' AND LOWER(COALESCE(location, '')) NOT LIKE '%united states%'";
+
+      if (category) {
+        sql += ` AND category = $${paramIndex}`;
+        params.push(category);
+        paramIndex++;
+      } else {
+        const meaningfulWord = title
+          .replace(/[^\p{L}0-9+#.]/gu, ' ')
+          .split(/\s+/)
+          .map((w) => w.trim())
+          .find((w) => w.length > 2 && !SIMILAR_STOP_WORDS.has(w.toLowerCase()));
+        if (meaningfulWord) {
+          sql += ` AND LOWER(title) LIKE LOWER($${paramIndex})`;
+          params.push(`%${meaningfulWord}%`);
+          paramIndex++;
+        }
+      }
+
+      if (techFilter) {
+        sql += " ORDER BY relevance DESC, created_at DESC";
+      } else {
+        sql += " ORDER BY created_at DESC";
+      }
+
+      sql += ` LIMIT $${paramIndex}`;
+      params.push(limit);
+
+      const res = await client.query(sql, params);
+      return res.rows;
+    } catch (error) {
+      console.error('Error cargando ofertas similares:', error);
+      return [];
+    } finally {
+      client.release();
     }
+  },
+  ['job-similar-v1'],
+  { revalidate: 600, tags: ['jobs-similar', 'jobs:list'] }
+);
 
-    if (techFilter) {
-      sql += " ORDER BY relevance DESC, created_at DESC";
-    } else {
-      sql += " ORDER BY created_at DESC";
-    }
-
-    sql += ` LIMIT $${paramIndex}`;
-    params.push(limit);
-
-    const res = await client.query(sql, params);
-    return res.rows;
-  } catch (error) {
-    console.error('Error cargando ofertas similares:', error);
-    return [];
-  } finally {
-    client.release();
-  }
+async function getSimilarJobs(currentId: string, category: string | null, title: string, tech: string | null, limit: number = 3) {
+  return getSimilarJobsShared(currentId, category || '', title || '', tech || '', limit);
 }
 
 function parseSalarySchema(salaryStr: string | null | undefined): any {

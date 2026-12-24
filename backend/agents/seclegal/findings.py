@@ -203,7 +203,7 @@ class FindingSink:
                     },
                     run_id=self.run_id,
                     requires_human_review=req_review,
-                    telegram_delivery="queued_window",
+                    telegram_delivery="immediate" if ev_sev == "critical_p0" else "queued_window",
                 )
                 if created_event_id:
                     with self.conn.cursor() as cur:

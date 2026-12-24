@@ -58,7 +58,7 @@ const CITY_HUBS = [
   { name: 'Empleo IT en Bilbao', href: '/trabajo-bilbao' },
   { name: 'Empleo IT en Zaragoza', href: '/trabajo-zaragoza' },
   { name: 'Trabajo Remoto IT España', href: '/trabajo-remoto' },
-  { name: 'Ofertas Remotas Internacionales', href: '/empleo-remoto' },
+  { name: 'Ofertas Remotas Internacionales', href: '/trabajos/empresas-internacionales' },
 ];
 
 const RESOURCES_AND_TOOLS = [
@@ -66,7 +66,7 @@ const RESOURCES_AND_TOOLS = [
   { name: 'Guía de Entrevistas Técnicas', href: '/recursos/guia-entrevistas' },
   { name: 'Plantillas de CV Tech', href: '/recursos/plantillas-cv' },
   { name: 'Guía de Portfolio para Devs', href: '/recursos/portfolio' },
-  { name: 'Primer Empleo IT / Junior', href: '/primer-empleo-it' },
+  { name: 'Primer Empleo IT / Junior', href: '/trabajos/informatica-tecnologia-junior' },
   { name: 'Trabajo Freelance IT', href: '/trabajo-freelance-it' },
   { name: 'Prácticas en Informática', href: '/practicas-informatica' },
   { name: 'Ranking de Empresas IT', href: '/ranking-empresas-it' },

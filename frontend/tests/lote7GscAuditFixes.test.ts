@@ -92,8 +92,10 @@ test('Lote 7 GSC: sitemaps filtran URLs noindex y sectores desconocidos', () => 
   assert.match(catSm, /KNOWN_SECTOR_SLUGS\.has\(parsed\.tec\)/);
 
   const salSm = fs.readFileSync(path.join(FE_DIR, 'app/sitemaps/salaries.xml/route.ts'), 'utf8');
-  assert.match(salSm, /SPAIN_NATIONAL_SALARY_FILTER/);
-  assert.match(salSm, /liveCount < 5/);
+  // R3-M06-003: elimina loop N+1 sobre jobs y lee directamente de seo_category_metrics con caché Redis
+  assert.match(salSm, /seo_category_metrics/);
+  assert.match(salSm, /salary_sample_count >= 5/);
+  assert.match(salSm, /sitemap:v1:salaries/);
 
   const intlSm = fs.readFileSync(path.join(FE_DIR, 'app/sitemaps/international.xml/route.ts'), 'utf8');
   assert.match(intlSm, /KNOWN_SECTOR_SLUGS\.has\(s\)/);

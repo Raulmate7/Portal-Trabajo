@@ -45,21 +45,23 @@ def parse_salary(salary_str: str):
             flags=re.IGNORECASE,
         )
 
-        # Detectar moneda
+        # Detectar moneda con límites de palabra (evita falsos positivos como 'cad' en 'mercado' o 'aud' en 'auditoría')
         currency = 'EUR'
-        if any(x in clean_str for x in ['chf', 'sfr', 'swiss franc']):
+        if re.search(r'(?:\bchf\b|\bsfr\b|swiss\s+franc)', clean_str, re.IGNORECASE):
             currency = 'CHF'
-        elif any(x in clean_str for x in ['cad', 'c$', 'ca$']):
+        elif re.search(r'(?:\bcad\b|\bc\$|\bca\$)', clean_str, re.IGNORECASE):
             currency = 'CAD'
-        elif any(x in clean_str for x in ['aud', 'a$', 'au$']):
+        elif re.search(r'(?:\baud\b|\ba\$|\bau\$)', clean_str, re.IGNORECASE):
             currency = 'AUD'
-        elif any(x in clean_str for x in ['pln', 'zł', 'zloty']):
+        elif re.search(r'(?:\bpln\b|zł|\bzloty\b)', clean_str, re.IGNORECASE):
             currency = 'PLN'
-        elif any(x in clean_str for x in ['sek', 'kronor']):
+        elif re.search(r'(?:\bsek\b|\bkronor\b)', clean_str, re.IGNORECASE):
             currency = 'SEK'
-        elif any(x in clean_str for x in ['£', 'gbp', 'libra', 'pound']):
+        elif re.search(r'(?:£|\bgbp\b|\blibras?\b|\bpounds?\b)', clean_str, re.IGNORECASE):
             currency = 'GBP'
-        elif any(x in clean_str for x in ['$', 'usd', 'dólar', 'dolar', 'dollar']):
+        elif re.search(r'(?:€|\beur\b|\beuros?\b)', clean_str, re.IGNORECASE):
+            currency = 'EUR'
+        elif re.search(r'(?:\$|\busd\b|\bdólares?\b|\bdolares?\b|\bdollars?\b)', clean_str, re.IGNORECASE):
             currency = 'USD'
 
         numbers = _normalize_numeric_tokens(expanded_for_ranges)
@@ -156,7 +158,15 @@ def extract_salary_from_text(text: str):
     # 3. Salario mensual: ej. 2.500 €/mes
     # 4. Salario anual único: ej. 35.000 €/año
     # 5. Salario anual simple con moneda: 35.000 €
-    cur_tok = r'(?:€|euros?|\$|usd|£|gbp|chf|cad|aud|pln|dólares|dolares|dollars|brutos|anuales)'
+    cur_tok = r'(?:€|eur|euros?|\$|usd|£|gbp|chf|cad|aud|pln|dólares|dolares|dollars|brutos|anuales)'
+    explicit_cur_re = re.compile(
+        r'(?:€|\$|£|\beur\b|\beuros?\b|\busd\b|\bgbp\b|\bchf\b|\bcad\b|\baud\b|\bpln\b|\bdólares?\b|\bdolares?\b|\bdollars?\b)',
+        re.IGNORECASE,
+    )
+    salary_ctx_re = re.compile(
+        r'\b(?:salario|sueldo|brut[oa]s?|retribuci[oó]n|banda\s+salarial|compensation|salary|pay|remuneraci[oó]n)\b',
+        re.IGNORECASE,
+    )
     sep_tok = r'(?:-|–|—|\ba\b|\bto\b|\by\b|\bhasta\b)'
     patterns = [
         rf'\b\d{{2,3}}[.,]\d{{3}}\s*{cur_tok}?\s*{sep_tok}\s*\d{{2,3}}[.,]\d{{3}}\s*{cur_tok}?',
@@ -166,15 +176,20 @@ def extract_salary_from_text(text: str):
         rf'\b\d{{2,3}}[.,]\d{{3}}\s*{cur_tok}',
         # M07-015: guiones largos con divisa prefijada y números enteros sin separador de miles
         rf'(?:€|\$|£)\s*\d{{2,3}}(?:[.,]\d{{3}}|\s*k)\s*{sep_tok}\s*(?:€|\$|£)?\s*\d{{2,3}}(?:[.,]\d{{3}}|\s*k)',
-        rf'\b[1-9]\d{{4,5}}\s*{cur_tok}?\s*{sep_tok}\s*[1-9]\d{{4,5}}\s*(?:€|euros?|\$|usd|£|gbp|chf|cad|aud|pln|brutos|anuales|salary|comp)',
-        r'\b[1-9]\d{4,5}\s*(?:€|euros?|\$|usd|£|gbp|chf)(?:\s*(?:brutos|anuales|/\s*año))?',
-        r'\b[1-9]\d{3}\s*(?:€|euros?|\$|usd|£|gbp)\s*(?:/|al?|per)\s*(?:mes|mensual|month|monthly)\b',
+        rf'\b[1-9]\d{{4,5}}\s*{cur_tok}?\s*{sep_tok}\s*[1-9]\d{{4,5}}\s*(?:€|eur|euros?|\$|usd|£|gbp|chf|cad|aud|pln|brutos|anuales|salary|comp)',
+        r'\b[1-9]\d{4,5}\s*(?:€|eur|euros?|\$|usd|£|gbp|chf)(?:\s*(?:brutos|anuales|/\s*año))?',
+        r'\b[1-9]\d{3}\s*(?:€|eur|euros?|\$|usd|£|gbp)\s*(?:/|al?|per)\s*(?:mes|mensual|month|monthly)\b',
         rf'(?:€|\$|£)\s*\d{{2,3}}(?:[.,]\d{{3}}|\s*k)\b',
     ]
     
     for pattern in patterns:
-        matches = re.findall(pattern, clean_text, re.IGNORECASE)
-        for match in matches:
+        for m in re.finditer(pattern, clean_text, re.IGNORECASE):
+            match = m.group(0)
+            if re.search(r'\by\b', match, re.IGNORECASE) and not explicit_cur_re.search(match):
+                ctx_start = max(0, m.start() - 40)
+                ctx_end = min(len(clean_text), m.end() + 40)
+                if not salary_ctx_re.search(clean_text[ctx_start:ctx_end]):
+                    continue
             val_min, val_max, currency = parse_salary(match)
             if val_min is not None or val_max is not None:
                 return val_min, val_max, currency, match.strip()

@@ -1,4 +1,5 @@
 import pool from "@/lib/db";
+import { unstable_cache } from "next/cache";
 import JobCard from "@/components/JobCard";
 import SubscribeForm from "@/components/SubscribeForm";
 import PushSubscribe from "@/components/PushSubscribe";
@@ -25,47 +26,51 @@ type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
 
-async function getBestJobsOfTheWeek(): Promise<{ jobs: any[]; windowDays: 7 | 14 }> {
-  const client = await pool.connect();
-  try {
-    const queryWindow = async (days: number) => {
-      const sql = `
-        SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured
-        FROM jobs
-        WHERE ${ACTIVE_MODERATED_JOB_SQL}
-          AND ${RELEVANT_IT_SCOPE_SQL}
-          AND created_at >= NOW() - INTERVAL ${days} DAY
-          AND COALESCE(salary_max_eur, salary_min_eur, 0) <= 180000
-          AND (
-            is_featured = TRUE
-            OR COALESCE(salary_min_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_min * 0.92 WHEN 'GBP' THEN salary_min * 1.17 ELSE salary_min END) >= 45000
-            OR (
-              COALESCE(salary_max_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_max * 0.92 WHEN 'GBP' THEN salary_max * 1.17 ELSE salary_max END) >= 50000
-              AND COALESCE(salary_min_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_min * 0.92 WHEN 'GBP' THEN salary_min * 1.17 ELSE salary_min END) >= 35000
+const getBestJobsOfTheWeek = unstable_cache(
+  async (): Promise<{ jobs: any[]; windowDays: 7 | 14 }> => {
+    const client = await pool.connect();
+    try {
+      const queryWindow = async (days: number) => {
+        const sql = `
+          SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured
+          FROM jobs
+          WHERE ${ACTIVE_MODERATED_JOB_SQL}
+            AND ${RELEVANT_IT_SCOPE_SQL}
+            AND created_at >= NOW() - INTERVAL ${days} DAY
+            AND COALESCE(salary_max_eur, salary_min_eur, 0) <= 180000
+            AND (
+              is_featured = TRUE
+              OR COALESCE(salary_min_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_min * 0.92 WHEN 'GBP' THEN salary_min * 1.17 ELSE salary_min END) >= 45000
+              OR (
+                COALESCE(salary_max_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_max * 0.92 WHEN 'GBP' THEN salary_max * 1.17 ELSE salary_max END) >= 50000
+                AND COALESCE(salary_min_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_min * 0.92 WHEN 'GBP' THEN salary_min * 1.17 ELSE salary_min END) >= 35000
+              )
             )
-          )
-        ORDER BY is_featured DESC,
-          COALESCE(salary_min_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_min * 0.92 WHEN 'GBP' THEN salary_min * 1.17 ELSE salary_min END) DESC,
-          created_at DESC
-        LIMIT 96
-      `;
-      const res = await client.query(sql);
-      return res.rows;
-    };
+          ORDER BY is_featured DESC,
+            COALESCE(salary_min_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN salary_min * 0.92 WHEN 'GBP' THEN salary_min * 1.17 ELSE salary_min END) DESC,
+            created_at DESC
+          LIMIT 96
+        `;
+        const res = await client.query(sql);
+        return res.rows;
+      };
 
-    const weekJobs = await queryWindow(7);
-    if (weekJobs.length >= 6) {
-      return { jobs: weekJobs, windowDays: 7 };
+      const weekJobs = await queryWindow(7);
+      if (weekJobs.length >= 6) {
+        return { jobs: weekJobs, windowDays: 7 };
+      }
+      const twoWeekJobs = await queryWindow(14);
+      return { jobs: twoWeekJobs.length > weekJobs.length ? twoWeekJobs : weekJobs, windowDays: 14 };
+    } catch (error) {
+      console.error("Error loading best jobs of the week:", error);
+      return { jobs: [], windowDays: 7 };
+    } finally {
+      client.release();
     }
-    const twoWeekJobs = await queryWindow(14);
-    return { jobs: twoWeekJobs.length > weekJobs.length ? twoWeekJobs : weekJobs, windowDays: 14 };
-  } catch (error) {
-    console.error("Error loading best jobs of the week:", error);
-    return { jobs: [], windowDays: 7 };
-  } finally {
-    client.release();
-  }
-}
+  },
+  ['jobs-week-v1'],
+  { revalidate: 600, tags: ['jobs-week', 'jobs:list'] }
+);
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
   const resolved = await searchParams;
