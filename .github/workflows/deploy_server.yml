@@ -177,7 +177,7 @@ jobs:
           cd "${APP_DIR}/frontend"
           umask 0002
           npm ci
-          npm run build
+          timeout 300 env NEXT_TELEMETRY_DISABLED=1 NEXT_CLEAN_DIST_DIR=0 npm run build
           reload_frontend
 
           HEALTH_SECRET=""

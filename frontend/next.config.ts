@@ -3,6 +3,8 @@ import path from "path";
 
 const nextConfig: NextConfig = {
   outputFileTracingRoot: path.resolve(__dirname),
+  // Permite builds en vivo sin carrera ENOTEMPTY con route-cache (bug t++ en recursiveDelete de Next 15)
+  cleanDistDir: process.env.NEXT_CLEAN_DIST_DIR !== '0',
   // Le decimos a Next.js que 'mysql2' es una librería de servidor y no debe empaquetarla
   serverExternalPackages: ['mysql2'],
   // Habilitar compresión gzip/brotli en el servidor Next.js

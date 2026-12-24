@@ -86,7 +86,7 @@ echo "💻 Instalando dependencias completas y compilando Next.js (umask 0002)..
 cd frontend
 umask 0002
 npm ci
-npm run build
+timeout 300 env NEXT_TELEMETRY_DISABLED=1 NEXT_CLEAN_DIST_DIR=0 npm run build
 
 echo "🔄 Reiniciando servicio portal-web.service..."
 reload_web
