@@ -98,7 +98,9 @@ def generate_trends_post():
 
     # Datos generales de la semana
     try:
-        cur.execute("SELECT COUNT(*) FROM jobs WHERE is_active = 1 AND created_at >= %s", (seven_days_ago,))
+        from logic.subscriber_filters import ACTIVE_MODERATED_JOB_SQL
+
+        cur.execute(f"SELECT COUNT(*) FROM jobs WHERE {ACTIVE_MODERATED_JOB_SQL} AND created_at >= %s", (seven_days_ago,))
         total_weekly_jobs = cur.fetchone()[0]
     except Exception as weekly_err:
         print(f"⚠️ Error consultando total semanal de ofertas: {weekly_err}")
@@ -188,6 +190,11 @@ Basándonos en las cifras reales de reclutamiento de esta semana, te sugerimos l
         """, (slug, title, excerpt, content, now.strftime('%Y-%m-%d'), 'Sistema de Tendencias IT'))
         conn.commit()
         print(f"🎉 Artículo de tendencias publicado con éxito en la BD con slug: {slug}")
+        try:
+            from logic.revalidate import trigger_revalidate
+            trigger_revalidate(paths=[f"/noticias/{slug}", "/noticias", "/blog"], tags=["blog"])
+        except Exception:
+            pass
     except Exception as e:
         print(f"❌ Error al guardar el artículo en la base de datos: {e}")
         conn.rollback()

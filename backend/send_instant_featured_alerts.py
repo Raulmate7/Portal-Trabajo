@@ -2,9 +2,10 @@ import os
 import psycopg2
 import html as html_escape
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from logic.classifier import match_keywords_boundary, normalize_city
+from logic.subscriber_filters import ACTIVE_MODERATED_JOB_SQL, matches_min_salary_pref, parse_subscriber_keywords
 from logic.slug import get_job_slug
 from logic.privacy import mask_email
 from logic.legal import generate_unsubscribe_link
@@ -134,10 +135,10 @@ def send_instant_featured_alerts():
         print(f"❌ Error conectando a BD: {e}")
         return
 
-    cur.execute("""
-        SELECT id, title, company, location, salary, category, title_es, skills_json, work_mode
+    cur.execute(f"""
+        SELECT id, title, company, location, salary, category, title_es, skills_json, work_mode, salary_min_eur, salary_max_eur, created_at
         FROM jobs 
-        WHERE is_active = TRUE AND is_featured = TRUE
+        WHERE {ACTIVE_MODERATED_JOB_SQL} AND is_featured = TRUE
           AND (featured_expires_at IS NULL OR featured_expires_at > NOW())
           AND last_instant_alert_sent_at IS NULL
         ORDER BY created_at DESC
@@ -154,7 +155,7 @@ def send_instant_featured_alerts():
     print(f"⭐ Encontradas {len(featured_jobs)} ofertas destacadas nuevas.")
 
     cur.execute("""
-        SELECT email, tech_keywords, location_pref
+        SELECT email, tech_keywords, location_pref, tech_keywords_json, COALESCE(min_salary_pref, 0)
         FROM subscribers 
         WHERE email IS NOT NULL 
           AND email NOT LIKE '%@deleted.local'
@@ -209,34 +210,45 @@ def send_instant_featured_alerts():
             if r and r[0] and r[1]
         }
 
-    # Agrupar por destinatario aplicando match estricto de keywords + location_pref + anti-fatiga
+    # Agrupar por destinatario aplicando match estricto de keywords (AND/OR), location_pref, min_salary_pref y anti-fatiga
     recipient_jobs: dict[str, tuple[str, list[tuple]]] = {}
     job_had_any_match: set[str] = set()
+    job_skipped_by_cooldown: set[str] = set()
 
     for job in featured_jobs:
         job_id, title, _company, location, _salary, _category, title_es = job[:7]
         skills_json = job[7] if len(job) > 7 else None
         work_mode = job[8] if len(job) > 8 else None
+        s_min_eur = job[9] if len(job) > 9 else None
+        s_max_eur = job[10] if len(job) > 10 else None
         title_combined = f"{title or ''} {title_es or ''}"
 
         for sub in subscribers:
             email = sub[0]
             tech_keywords = sub[1] if len(sub) > 1 else ""
             location_pref = sub[2] if len(sub) > 2 else None
+            tech_keywords_json = sub[3] if len(sub) > 3 else None
+            min_salary_pref = sub[4] if len(sub) > 4 else 0
             norm_email = str(email or "").strip().lower()
-            if not norm_email or norm_email in cooldown_emails:
+            if not norm_email:
                 continue
             if (norm_email, str(job_id)) in already_notified_pairs:
                 continue
 
-            keywords = [
-                k.strip()
-                for k in (tech_keywords or "").split(",")
-                if k.strip() and k.strip().lower() not in _WILDCARD_VALUES
-            ]
-            if keywords and not match_keywords_boundary(title_combined, keywords, skills=skills_json):
-                continue
+            keywords, operator = parse_subscriber_keywords(tech_keywords, tech_keywords_json)
+            if keywords:
+                if operator == "AND":
+                    if not all(match_keywords_boundary(title_combined, [kw], skills=skills_json) for kw in keywords):
+                        continue
+                elif not match_keywords_boundary(title_combined, keywords, skills=skills_json):
+                    continue
             if not location_matches_preference(location, title_combined, location_pref, work_mode=work_mode):
+                continue
+            if not matches_min_salary_pref(s_min_eur, s_max_eur, min_salary_pref, include_unknown=False):
+                continue
+
+            if norm_email in cooldown_emails:
+                job_skipped_by_cooldown.add(str(job_id))
                 continue
 
             job_had_any_match.add(str(job_id))
@@ -295,7 +307,11 @@ def send_instant_featured_alerts():
     now_dt = datetime.now()
     for job in featured_jobs:
         jid = str(job[0])
-        if jid in jobs_delivered or jid not in job_had_any_match:
+        created_at = job[11] if len(job) > 11 else None
+        is_older_than_24h = isinstance(created_at, datetime) and (now_dt - created_at.replace(tzinfo=None)) >= timedelta(hours=24)
+        if (jid in jobs_delivered and jid not in job_skipped_by_cooldown) or (
+            jid not in job_had_any_match and jid not in job_skipped_by_cooldown
+        ) or is_older_than_24h:
             cur.execute("UPDATE jobs SET last_instant_alert_sent_at = %s WHERE id = %s", (now_dt, job[0]))
             conn.commit()
 

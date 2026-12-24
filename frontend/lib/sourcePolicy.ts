@@ -12,6 +12,8 @@ export interface JobSourcePolicy {
   allowThirdPartyFeeds: boolean;
   allowIndexingApi: boolean;
   requireRelNofollow: boolean;
+  requireSourceMention?: boolean;
+  nameShort?: string;
   maxSnippetChars: number;
 }
 
@@ -22,6 +24,8 @@ const SOURCE_POLICIES: Record<string, JobSourcePolicy> = {
     allowThirdPartyFeeds: false,
     allowIndexingApi: false,
     requireRelNofollow: true,
+    requireSourceMention: true,
+    nameShort: 'Himalayas',
     maxSnippetChars: 280,
   },
   remoteok: {
@@ -30,6 +34,8 @@ const SOURCE_POLICIES: Record<string, JobSourcePolicy> = {
     allowThirdPartyFeeds: true,
     allowIndexingApi: true,
     requireRelNofollow: false, // Link follow contractual RemoteOK
+    requireSourceMention: true,
+    nameShort: 'Remote OK',
     maxSnippetChars: 280,
   },
   remotive: {
@@ -38,6 +44,8 @@ const SOURCE_POLICIES: Record<string, JobSourcePolicy> = {
     allowThirdPartyFeeds: false,
     allowIndexingApi: false,
     requireRelNofollow: true,
+    requireSourceMention: true,
+    nameShort: 'Remotive',
     maxSnippetChars: 280,
   },
   wwr: {

@@ -67,6 +67,19 @@ class PostgresPipeline:
             log.error(f"❌ Error de conexión inicial a MySQL: {e}")
             raise e
 
+    def _mark_url_seen(self, url_source: str) -> None:
+        if not url_source:
+            return
+        try:
+            from logic.scraper_http import _get_shared_redis
+
+            r = _get_shared_redis()
+            if r is not None:
+                r.sadd("seen:tecnoempleo:urls", url_source)
+                r.expire("seen:tecnoempleo:urls", 14 * 86400)
+        except Exception:
+            pass
+
     def close_spider(self, spider=None):
         if hasattr(self, "cur") and self.cur:
             self.cur.close()
@@ -146,6 +159,7 @@ class PostgresPipeline:
                     ),
                 )
                 self.connection.commit()
+                self._mark_url_seen(url_source)
                 return item
 
             if is_duplicate_or_fuzzy_in_db(
@@ -159,12 +173,14 @@ class PostgresPipeline:
                 work_mode=rec["work_mode"],
                 touch_last_seen=True,
             ):
+                self._mark_url_seen(url_source)
                 log.info(f"🚫 Oferta duplicada/difusa omitida: {title} - {company}")
                 return item
 
             insert_job_record(self.cur, rec)
 
             self.connection.commit()
+            self._mark_url_seen(url_source)
             log.info(f"💾 Oferta procesada/guardada: {title}")
 
         except DropItem:

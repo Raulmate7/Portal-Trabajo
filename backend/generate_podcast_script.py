@@ -63,13 +63,23 @@ El guion debe incluir:
         if generated:
             clean_title = bleach.clean(generated.title.strip()[:220], tags=[], strip=True)
             clean_excerpt = bleach.clean(generated.excerpt.strip()[:350], tags=[], strip=True)
-            clean_content = bleach.clean(
-                generated.content,
-                tags=['p', 'br', 'strong', 'b', 'em', 'i', 'ul', 'ol', 'li', 'h2', 'h3', 'h4', 'blockquote', 'code', 'pre', 'a'],
-                attributes={'a': ['href', 'title', 'rel']},
-                protocols=['http', 'https', 'mailto'],
-                strip=True,
-            )
+            import re as _re
+
+            _code_stash: dict[str, str] = {}
+
+            def _stash_pc(m):
+                k = f"__MD_CODE_PC_{len(_code_stash)}__"
+                _code_stash[k] = m.group(0)
+                return k
+
+            clean_content = _re.sub(r"```[\s\S]*?```", _stash_pc, generated.content or "")
+            clean_content = _re.sub(r"`[^`\n]+`", _stash_pc, clean_content)
+            clean_content = _re.sub(r"(?is)<(script|iframe|object|embed|style)\b.*?>.*?</\1>", "", clean_content)
+            clean_content = _re.sub(r"(?is)\s+on[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", "", clean_content)
+            clean_content = _re.sub(r"(?i)(?:javascript|data\s*:\s*text/html)\s*:", "", clean_content)
+            for k, v in _code_stash.items():
+                clean_content = clean_content.replace(k, v)
+            clean_content = clean_content.strip()
             cur = conn.cursor()
             cur.execute("""
                 INSERT INTO blog_posts (slug, title, excerpt, content, date, author, is_evergreen, post_type)

@@ -178,7 +178,7 @@ def run_twitter_bot():
         query = """
             SELECT id, title, company, location, salary, category 
             FROM jobs 
-            WHERE is_active = TRUE AND last_tweeted_at IS NULL
+            WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')) AND last_tweeted_at IS NULL
             ORDER BY created_at DESC 
             LIMIT 10
         """
@@ -257,11 +257,11 @@ def run_twitter_bot():
         
         print(f"\n📝 Preparando Tweet {idx+1}/{len(jobs_to_tweet)}:\n{tweet_text}\n")
         
-        # Generar la imagen para adjuntar en directorio temporal seguro (SEC-053)
+        # Generar la imagen en runtime dir seguro (R3-M07-024: nunca /tmp)
         import re as _re
-        import tempfile as _tempfile
+        from logic.runtime_paths import get_runtime_dir
         safe_job_id = _re.sub(r"[^a-zA-Z0-9_-]", "", str(job_id)) or "job"
-        image_path = os.path.join(_tempfile.gettempdir(), f"temp_card_{safe_job_id}.jpg")
+        image_path = os.path.join(get_runtime_dir("cards"), f"temp_card_{safe_job_id}.jpg")
         has_image = False
         try:
             generate_job_card(

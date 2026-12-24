@@ -8,15 +8,11 @@ si no han recibido ya este recordatorio (tabla saved_jobs_reminders).
 """
 
 import os
-import hmac
-import hashlib
 import urllib.parse
-import smtplib
 import psycopg2
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
+from logic.legal import generate_unsubscribe_link
 from logic.privacy import mask_email
 from logic.email_renderer import render_email_html
 from logic.email_transport import EmailTransportClient
@@ -24,21 +20,7 @@ from logic.tracking import build_track_click_url, build_track_open_url
 
 load_dotenv()
 
-SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
-SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
-SMTP_USER = os.getenv("SMTP_USER", "") or os.getenv("EMAIL_USER", "")
-SMTP_PASS = os.getenv("SMTP_PASS", "") or os.getenv("EMAIL_PASSWORD", "")
-FROM_EMAIL = os.getenv("FROM_EMAIL", SMTP_USER)
 BASE_URL = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
-
-
-def generate_unsubscribe_link(email: str) -> str:
-    secret = os.getenv("UNSUBSCRIBE_SECRET") or os.getenv("CRON_SECRET")
-    if not secret:
-        raise ValueError("❌ Error crítico: Ni UNSUBSCRIBE_SECRET ni CRON_SECRET están definidos en el entorno.")
-    clean_email = email.strip().lower()
-    token = hmac.new(secret.encode(), clean_email.encode(), hashlib.sha256).hexdigest()
-    return f"{BASE_URL}/api/unsubscribe?email={urllib.parse.quote(clean_email)}&token={token}"
 
 HTML_TEMPLATE = """
       <div style="text-align:center;margin-bottom:20px;">
@@ -172,8 +154,11 @@ def send_reminder_email(
     inner_html = (
         HTML_TEMPLATE.replace("{saved_track_url}", saved_track_url)
         .replace("{resources_track_url}", resources_track_url)
-        .replace("{open_pixel_html}", f"{cards_block}{open_pixel_html}")
+        .replace("{cards_block}", cards_block)
+        .replace("{open_pixel_html}", open_pixel_html)
     )
+    if "{cards_block}" not in HTML_TEMPLATE and cards_block:
+        inner_html = f"{cards_block}{inner_html}"
     html_content = render_email_html(
         subject=subject,
         body_html=inner_html,
@@ -214,8 +199,9 @@ def get_pending_subscribers(conn):
                   AND u.email_notifications_enabled = FALSE
               )
               AND s.created_at BETWEEN %s AND %s
-              AND s.email NOT IN (
-                SELECT sr.email FROM saved_jobs_reminders sr
+              AND NOT EXISTS (
+                SELECT 1 FROM saved_jobs_reminders sr
+                WHERE LOWER(TRIM(sr.email)) = LOWER(TRIM(s.email))
               )
             LIMIT 300
         """, (cutoff_from, cutoff_to))

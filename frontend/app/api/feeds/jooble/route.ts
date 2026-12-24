@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
         return new Response(cachedXml, {
           headers: {
             'Content-Type': 'application/xml; charset=utf-8',
-            'Cache-Control': 'public, max-age=1800, s-maxage=1800',
+            'Cache-Control': 'public, max-age=600, s-maxage=600',
           },
         });
       }
@@ -64,14 +64,15 @@ export async function GET(request: NextRequest) {
   const client = await pool.connect();
   try {
     const res = await client.query(
-      `SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, url_source, created_at, salary, salary_min, salary_max, salary_currency, work_mode, source_key
+      `SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, url_source, created_at, salary, salary_min, salary_max, salary_currency, salary_min_eur, salary_max_eur, work_mode, contract_type, source_key
        FROM jobs
        WHERE ${ACTIVE_MODERATED_JOB_SQL}
-         AND (source_key IS NULL OR source_key NOT IN ('himalayas', 'remotive'))
+         AND (source_key IS NULL OR source_key NOT IN ('himalayas', 'remotive', 'workingnomads'))
          AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Himalayas]%'
          AND COALESCE(url_source, '') NOT LIKE '%himalayas.app%'
          AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Remotive]%'
          AND COALESCE(url_source, '') NOT LIKE '%remotive.com%'
+         AND COALESCE(url_source, '') NOT LIKE '%workingnomads.com%'
        ORDER BY created_at DESC LIMIT 500`
     );
     const jobs = res.rows.filter((job: any) => getJobSourcePolicy(job).allowThirdPartyFeeds);
@@ -87,13 +88,22 @@ export async function GET(request: NextRequest) {
       const formattedDate = `${day}.${month}.${year}`;
 
       const displayTitle = job.title_es || job.title;
+      const policy = getJobSourcePolicy(job);
       const rawDesc = job.description_snippet_es || job.description_snippet || '';
-      const cleanDesc = rawDesc
+      const strippedDesc = rawDesc
         ? rawDesc.replace(/\[Fuente:.*?\]/, '').trim()
         : 'Oferta de empleo tecnológica en Portal Trabajo IT.';
+      const cleanDesc =
+        policy.requireSourceMention && policy.nameShort
+          ? `${strippedDesc} (Fuente: ${policy.nameShort})`
+          : strippedDesc;
 
       let salaryText = '';
-      if (job.salary_min || job.salary_max) {
+      if (job.salary_min_eur || job.salary_max_eur) {
+        salaryText = job.salary_min_eur && job.salary_max_eur && job.salary_min_eur !== job.salary_max_eur
+          ? `${Math.round(Number(job.salary_min_eur))} - ${Math.round(Number(job.salary_max_eur))} EUR`
+          : `${Math.round(Number(job.salary_min_eur || job.salary_max_eur))} EUR`;
+      } else if (job.salary_min || job.salary_max) {
         const cur = job.salary_currency || 'EUR';
         salaryText = job.salary_min && job.salary_max && job.salary_min !== job.salary_max
           ? `${Math.round(Number(job.salary_min))} - ${Math.round(Number(job.salary_max))} ${cur}`
@@ -102,7 +112,21 @@ export async function GET(request: NextRequest) {
         salaryText = job.salary;
       }
 
-      const jobType = job.work_mode === 'remote' ? 'Remoto / Full-time' : 'Full-time';
+      const ct = String(job.contract_type || '').toLowerCase();
+      const baseType =
+        ct === 'freelance'
+          ? 'Contract'
+          : ct === 'internship'
+            ? 'Internship'
+            : ct === 'part_time'
+              ? 'Part-time'
+              : 'Full-time';
+      const jobType =
+        job.work_mode === 'remote'
+          ? `Remoto / ${baseType}`
+          : job.work_mode === 'hybrid'
+            ? `Híbrido / ${baseType}`
+            : baseType;
       return `
   <job id="${escapeXmlAttr(job.id)}">
     <link><![CDATA[${cleanCdata(`${BASE_URL}/job/${getJobSlug(job)}`)}]]></link>

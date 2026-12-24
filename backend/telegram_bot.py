@@ -119,6 +119,7 @@ def send_to_telegram():
         SELECT id, title, company, location, salary, category, title_es
         FROM jobs
         WHERE is_active = TRUE
+          AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected'))
           AND created_at > %s
           AND last_telegram_posted_at IS NULL
         ORDER BY created_at DESC

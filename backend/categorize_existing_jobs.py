@@ -81,7 +81,12 @@ def migrate_categories(
 
             if backfill_nlp:
                 final_cat = new_category if new_category != "Otros" else (current_cat or "Otros")
-                new_skills = cur_skills or json.dumps(extract_skills(title, desc, category=final_cat), ensure_ascii=False)
+                skills_empty = cur_skills is None or str(cur_skills).strip() in ("", "[]")
+                new_skills = (
+                    json.dumps(extract_skills(title, desc, category=final_cat), ensure_ascii=False)
+                    if skills_empty
+                    else cur_skills
+                )
                 new_seniority = cur_seniority or infer_seniority(title, desc)
                 new_contract = cur_contract or infer_contract_type(title, desc)
                 new_city = cur_city if cur_city is not None else normalize_city(location)

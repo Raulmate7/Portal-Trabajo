@@ -116,7 +116,7 @@ def run_linkedin_bot():
         query = """
             SELECT id, title, company, location, salary, category 
             FROM jobs 
-            WHERE is_active = TRUE AND last_linkedin_posted_at IS NULL
+            WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')) AND last_linkedin_posted_at IS NULL
             ORDER BY created_at DESC 
             LIMIT 5
         """
@@ -125,7 +125,7 @@ def run_linkedin_bot():
         
         # Consultar cuántas ofertas se han publicado en los últimos 7 días (formato compatible con MySQL via shim)
         try:
-            cur.execute("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)")
+            cur.execute("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')) AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)")
             recent_jobs_count = cur.fetchone()[0]
         except Exception as cnt_err:
             print(f"⚠️ Error al obtener contador de ofertas recientes: {cnt_err}")
@@ -229,18 +229,18 @@ def run_linkedin_bot():
 
         print(f"\n📝 [Post {idx+1}/{len(jobs_to_post)}] Preparando post:\n{title} en {company}\n")
 
-        # Generar imagen de la tarjeta de oferta
-        image_path = f"linkedin_card_{job_id}.jpg"
+        # Generar imagen de la tarjeta de oferta (usar ruta real devuelta por generate_job_card)
+        image_path = None
         has_image = False
         try:
-            generate_job_card(
+            image_path = generate_job_card(
                 title=title,
                 company=company,
                 location=location,
                 salary=salary,
-                output_path=image_path
+                output_path=f"linkedin_card_{job_id}.jpg",
             )
-            has_image = os.path.exists(image_path)
+            has_image = bool(image_path and os.path.exists(image_path))
         except Exception as img_err:
             print(f"⚠️ Error al generar imagen para la oferta {job_id}: {img_err}")
 

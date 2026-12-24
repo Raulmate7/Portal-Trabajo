@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from logic.classifier import classify_job, extract_skills, infer_seniority, is_it_job, normalize_city
 from logic.dedup import compute_dedup_hash, normalize_company, token_jaccard_similarity
 from logic.job_identity import canonicalize_job_url, infer_work_mode, new_job_id
-from logic.job_ingestor import build_prepared_job_record, insert_job_record, touch_existing_job_last_seen
+from logic.job_ingestor import build_prepared_job_record, insert_job_record, is_duplicate_or_fuzzy_in_db, touch_existing_job_last_seen
 from logic.salary_parser import parse_salary, extract_salary_from_text
 from logic.scraper_http import ScraperHttpClient
 from logic.ssrf import is_safe_public_url
@@ -101,22 +101,6 @@ def guardar_en_bd(ofertas) -> int:
             cur.execute(f"SELECT url_source FROM jobs WHERE url_source IN ({placeholders})", tuple(chunk))
             existing.update(row[0] for row in cur.fetchall())
 
-        existing_hashes = set()
-        try:
-            cur.execute("SELECT dedup_hash FROM jobs WHERE created_at > NOW() - INTERVAL 14 DAY AND dedup_hash IS NOT NULL")
-            existing_hashes.update(row[0] for row in cur.fetchall() if row[0])
-        except Exception:
-            pass
-
-        recent_by_company: list[tuple[str, str, str, str]] = []
-        try:
-            cur.execute(
-                "SELECT company, COALESCE(normalized_company, ''), COALESCE(work_mode, ''), title FROM jobs WHERE created_at > NOW() - INTERVAL 14 DAY LIMIT 400"
-            )
-            recent_by_company = list(cur.fetchall())
-        except Exception:
-            pass
-
         for o in ofertas:
             canon_url = canonicalize_job_url(o['url_source'])
             if canon_url in existing:
@@ -136,26 +120,24 @@ def guardar_en_bd(ofertas) -> int:
             if rec is None:
                 continue
 
-            if rec['company'] != 'Desconocida':
-                if rec['dedup_hash'] in existing_hashes:
-                    continue
-                comp_norm = rec['normalized_company'] or ''
-                wm = rec['work_mode'] or ''
-                if any(
-                    (c_name == rec['company'] or (comp_norm and c_norm == comp_norm))
-                    and c_wm == wm
-                    and token_jaccard_similarity(rec['title'], c_title) >= 0.85
-                    for c_name, c_norm, c_wm, c_title in recent_by_company
-                ):
-                    continue
+            if is_duplicate_or_fuzzy_in_db(
+                cur,
+                conn,
+                url_source=rec['url_source'],
+                dedup_hash=rec['dedup_hash'],
+                title=rec['title'],
+                company=rec['company'],
+                normalized_comp=rec['normalized_company'] or '',
+                work_mode=rec['work_mode'],
+            ):
+                continue
 
             try:
                 insert_job_record(cur, rec)
                 existing.add(rec['url_source'])
-                existing_hashes.add(rec['dedup_hash'])
-                recent_by_company.append((rec['company'], rec['normalized_company'] or '', rec['work_mode'] or '', rec['title']))
                 c += 1
-            except Exception:
+            except Exception as ins_err:
+                print(f"⚠️ Stratos error insertando oferta '{rec['title'][:60]}': {ins_err}")
                 conn.rollback()
                 continue
         conn.commit()
@@ -168,7 +150,7 @@ def guardar_en_bd(ofertas) -> int:
             except Exception:
                 pass
         print(f"❌ Error BD: {e}")
-        return 0
+        return -1
     finally:
         # BUG-007: cierre garantizado aunque falle a mitad del bucle
         if cur is not None:
@@ -183,5 +165,11 @@ def guardar_en_bd(ofertas) -> int:
                 pass
 
 if __name__ == "__main__":
-    scrape_stratos()
+    import sys
+
+    res = scrape_stratos()
+    if isinstance(res, dict) and res.get("status") == "error":
+        sys.exit(1)
+    if res == -1:
+        sys.exit(1)
 

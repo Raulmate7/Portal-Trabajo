@@ -107,21 +107,20 @@ def send_push_notification():
 
     print(f"🚀 Detectadas {total_jobs} nuevas ofertas. Preparando notificaciones segmentadas...")
 
-    # Obtener conteo real de ofertas por segmento buscando en title, description_snippet y category
+    # Conteo real por segmento usando build_keyword_sql_filter (evita LIKE '%ai%'/'%ml%' sobre description_snippet)
+    from logic.classifier import build_keyword_sql_filter
+    from logic.subscriber_filters import ACTIVE_MODERATED_JOB_SQL
+
     segment_counts = []
     for segment in TECH_SEGMENTS:
         try:
-            like_clauses = []
-            params = [time_window]
-            for kw in segment["keywords"]:
-                pat = f"%{kw.lower()}%"
-                like_clauses.append("(LOWER(title) LIKE %s OR LOWER(COALESCE(description_snippet, '')) LIKE %s OR LOWER(COALESCE(category, '')) LIKE %s)")
-                params.extend([pat, pat, pat])
+            kw_sql, kw_params = build_keyword_sql_filter(list(segment["keywords"]), operator="OR")
+            params = [time_window, *kw_params]
             cur.execute(f"""
                 SELECT COUNT(*)
                 FROM jobs
-                WHERE is_active = TRUE AND created_at > %s
-                  AND ({' OR '.join(like_clauses)})
+                WHERE {ACTIVE_MODERATED_JOB_SQL} AND created_at > %s
+                  {f'AND {kw_sql}' if kw_sql else ''}
             """, tuple(params))
             count = int(cur.fetchone()[0] or 0)
         except Exception as e:
@@ -163,6 +162,16 @@ def send_push_notification():
 
     for notif in notifications_to_send:
         targeting = build_onesignal_targeting(notif.get("slug"))
+        if notif.get("slug") is None:
+            # Excluir del push general a usuarios que ya tienen segmento tech_pref notificado en este ciclo
+            sent_slugs = [n["slug"] for n in notifications_to_send if n.get("slug")]
+            if sent_slugs:
+                excl_filters = []
+                for idx_s, s_slug in enumerate(sent_slugs):
+                    if idx_s > 0:
+                        excl_filters.append({"operator": "AND"})
+                    excl_filters.append({"field": "tag", "key": "tech_pref", "relation": "!=", "value": s_slug})
+                targeting = {"filters": excl_filters}
         payload = {
             "app_id": app_id if app_id else "mock-app-id",
             **targeting,

@@ -116,7 +116,7 @@ def run_bluesky_bot():
         query = """
             SELECT id, COALESCE(NULLIF(title_es, ''), title) AS display_title, company, location, salary, category 
             FROM jobs 
-            WHERE is_active = TRUE AND last_bluesky_posted_at IS NULL
+            WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')) AND last_bluesky_posted_at IS NULL
             ORDER BY created_at DESC 
             LIMIT 3
         """

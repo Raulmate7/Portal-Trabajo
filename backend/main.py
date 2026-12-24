@@ -166,21 +166,25 @@ def main():
         ("ATS Boards", get_ats_board_jobs),
     ]
 
-    results = {}
+    total_saved = 0
     with ThreadPoolExecutor(max_workers=4) as executor:
         future_map = {executor.submit(fn): name for name, fn in scrapers}
-        for future in as_completed(future_map):
+        for future in as_completed(future_map, timeout=480):
             name = future_map[future]
             try:
-                results[name] = future.result() or []
-                print(f"📡 {name}: {len(results[name])} ofertas obtenidas.")
+                batch = future.result(timeout=10) or []
+                print(f"📡 {name}: {len(batch)} ofertas obtenidas. Guardando en streaming...")
+                save_jobs(batch, name)
+                total_saved += len(batch)
             except Exception as exc:
-                print(f"❌ Error ejecutando scraper {name}: {exc}")
-                results[name] = []
+                print(f"❌ Error ejecutando/guardando scraper {name}: {exc}")
 
-    for name, _ in scrapers:
-        print(f"\n--- Guardando {name} ---")
-        save_jobs(results.get(name, []), name)
+    if total_saved > 0:
+        try:
+            from logic.revalidate import trigger_revalidate
+            trigger_revalidate(tags=["jobs", "sitemap"], paths=["/", "/trabajo-remoto"])
+        except Exception as rev_exc:
+            print(f"⚠️ Revalidación post-ingesta fallida: {rev_exc}")
 
     print("\n✅ Todo terminado con éxito.")
 

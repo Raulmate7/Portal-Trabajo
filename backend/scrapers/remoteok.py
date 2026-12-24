@@ -112,8 +112,18 @@ def get_remoteok_jobs_report() -> dict[str, Any]:
                 )
 
                 location_display = _normalize_spain_display_location(location_raw)
-                salary = item.get("salary_min")
-                salary_display = str(salary) if salary else "Competitivo"
+                raw_min = item.get("salary_min")
+                raw_max = item.get("salary_max")
+                s_min = int(raw_min) if isinstance(raw_min, (int, float)) and raw_min > 0 else None
+                s_max = int(raw_max) if isinstance(raw_max, (int, float)) and raw_max > 0 else None
+                if s_min and s_max and s_max >= s_min:
+                    salary_display = f"{s_min} - {s_max} USD"
+                elif s_min:
+                    salary_display = f"{s_min} USD"
+                elif s_max:
+                    salary_display = f"{s_max} USD"
+                else:
+                    salary_display = "Competitivo"
 
                 jobs.append(
                     {

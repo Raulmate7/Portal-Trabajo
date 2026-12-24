@@ -70,7 +70,7 @@ def run_telegram_digest():
         cur.execute("""
             SELECT id, title, company, location, salary, category, is_featured, title_es
             FROM jobs
-            WHERE is_active = TRUE AND created_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)
+            WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')) AND created_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)
             ORDER BY is_featured DESC, created_at DESC
         """)
         jobs = cur.fetchall()
@@ -81,7 +81,7 @@ def run_telegram_digest():
             cur.execute("""
                 SELECT id, title, company, location, salary, category, is_featured, title_es
                 FROM jobs
-                WHERE is_active = TRUE AND created_at >= DATE_SUB(NOW(), INTERVAL 3 DAY)
+                WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')) AND created_at >= DATE_SUB(NOW(), INTERVAL 3 DAY)
                 ORDER BY is_featured DESC, created_at DESC
             """)
             jobs = cur.fetchall()
@@ -92,7 +92,7 @@ def run_telegram_digest():
             cur.execute("""
                 SELECT id, title, company, location, salary, category, is_featured, title_es
                 FROM jobs
-                WHERE is_active = TRUE AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+                WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')) AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
                 ORDER BY is_featured DESC, created_at DESC
             """)
             jobs = cur.fetchall()
@@ -103,7 +103,7 @@ def run_telegram_digest():
             cur.execute("""
                 SELECT id, title, company, location, salary, category, is_featured, title_es
                 FROM jobs
-                WHERE is_active = TRUE
+                WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected'))
                 ORDER BY is_featured DESC, created_at DESC
                 LIMIT 10
             """)

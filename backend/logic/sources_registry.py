@@ -48,6 +48,8 @@ SOURCES_REGISTRY: dict[str, dict[str, object]] = {
         "name_short": "WorkingNomads",
         "legal_basis": "disabled_tos_3_1_d",
         "enabled": False,
+        "allow_ingestion": False,
+        "disabled_reason": "ToS 3.1(d) - commit 687e031",
         "allow_full_description": False,
         "max_snippet_chars": 280,
         "require_rel_nofollow": True,
@@ -173,3 +175,13 @@ def is_international_source(source_name_or_key: str) -> bool:
     if policy is not None:
         return bool(policy.get("is_international", False))
     return False
+
+
+def is_ingestion_allowed(source_name_or_key: str) -> bool:
+    """Fail-closed: impide ingesta accidental de fuentes deshabilitadas por ToS (ej. workingnomads)."""
+    key = resolve_source_key(source_name_or_key)
+    policy = SOURCES_REGISTRY.get(key)
+    if policy is not None:
+        if policy.get("enabled") is False or policy.get("allow_ingestion") is False:
+            return False
+    return True

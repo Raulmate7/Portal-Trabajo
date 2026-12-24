@@ -335,6 +335,7 @@ class TestErrorSentinel(unittest.TestCase):
              patch("agents.server_doctor.check_oom_kills", return_value=([], {})), \
              patch("agents.server_doctor.check_system_resources", return_value=([], {})), \
              patch("agents.server_doctor.check_mysql_health", return_value=([], {})), \
+             patch("agents.server_doctor._collect_llm_and_metrics_health", return_value=([], {})), \
              patch("agents.error_sentinel.save_sentinel_state") as mock_save, \
              patch("agents.error_sentinel.record_agent_event") as mock_rec:
             wd_inst = mock_wd_cls.return_value

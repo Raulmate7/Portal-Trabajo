@@ -21,45 +21,49 @@ def fetch_exclusive_data():
     conn = psycopg2.connect(db_url)
     cur = conn.cursor()
     try:
-        cur.execute("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE")
+        from logic.classifier import build_keyword_sql_filter
+        from logic.subscriber_filters import ACTIVE_MODERATED_JOB_SQL
+
+        cur.execute(f"SELECT COUNT(*) FROM jobs WHERE {ACTIVE_MODERATED_JOB_SQL}")
         total_active = int((cur.fetchone() or [0])[0] or 0)
         if total_active == 0:
             logger.warning("No hay vacantes activas para compilar nota de prensa.")
             return None
 
         tech_queries = [
-            ("Python", "%python%"),
-            ("React", "%react%"),
-            ("TypeScript", "%typescript%"),
-            ("Java", "%java%"),
-            ("AWS / Cloud", "%aws%"),
-            ("Node.js", "%node%"),
-            ("Docker / K8s", "%kubernetes%"),
+            ("Python", ["python"]),
+            ("React", ["react"]),
+            ("TypeScript", ["typescript"]),
+            ("Java", ["java"]),
+            ("AWS / Cloud", ["aws"]),
+            ("Node.js", ["node"]),
+            ("Docker / K8s", ["kubernetes"]),
         ]
         tech_ranks: list[tuple[str, int]] = []
-        for label, pat in tech_queries:
+        for label, kws in tech_queries:
+            kw_sql, kw_params = build_keyword_sql_filter(kws, operator="OR")
             cur.execute(
-                "SELECT COUNT(*) FROM jobs WHERE is_active = TRUE AND (LOWER(title) LIKE %s OR LOWER(COALESCE(description_snippet, '')) LIKE %s)",
-                (pat, pat),
+                f"SELECT COUNT(*) FROM jobs WHERE {ACTIVE_MODERATED_JOB_SQL} AND {kw_sql}",
+                tuple(kw_params),
             )
             cnt = int((cur.fetchone() or [0])[0] or 0)
             tech_ranks.append((label, cnt))
         tech_ranks.sort(key=lambda x: x[1], reverse=True)
         top_technologies = [t[0] for t in tech_ranks[:3] if t[1] > 0] or ["Tecnología IT"]
 
-        cur.execute("""
-            SELECT AVG((COALESCE(salary_min, salary_max) + COALESCE(salary_max, salary_min)) / 2)
+        cur.execute(f"""
+            SELECT AVG((COALESCE(salary_min_eur, salary_max_eur) + COALESCE(salary_max_eur, salary_min_eur)) / 2)
             FROM jobs
-            WHERE is_active = TRUE
-              AND (salary_min IS NOT NULL OR salary_max IS NOT NULL)
-              AND COALESCE(salary_min, salary_max) BETWEEN 15000 AND 180000
+            WHERE {ACTIVE_MODERATED_JOB_SQL}
+              AND (salary_min_eur IS NOT NULL OR salary_max_eur IS NOT NULL)
+              AND COALESCE(salary_min_eur, salary_max_eur) BETWEEN 15000 AND 180000
         """)
         avg_sal_row = cur.fetchone()
         avg_salary = round(float(avg_sal_row[0])) if avg_sal_row and avg_sal_row[0] else 0
 
-        cur.execute("""
+        cur.execute(f"""
             SELECT COUNT(*) FROM jobs
-            WHERE is_active = TRUE
+            WHERE {ACTIVE_MODERATED_JOB_SQL}
               AND (work_mode = 'remote' OR LOWER(location) LIKE '%remoto%' OR LOWER(location) LIKE '%remote%')
         """)
         remote_cnt = int((cur.fetchone() or [0])[0] or 0)

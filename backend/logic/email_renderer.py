@@ -1,5 +1,6 @@
-import os
+from functools import lru_cache
 from html import escape
+import os
 from typing import Optional
 
 from logic.legal import get_legal_footer_identity
@@ -17,6 +18,13 @@ except ImportError:
     _env = None
 
 
+@lru_cache(maxsize=1)
+def _load_base_template_cached() -> str:
+    base_path = os.path.join(TEMPLATES_DIR, "_base.html")
+    with open(base_path, "r", encoding="utf-8") as fh:
+        return fh.read()
+
+
 def _render_base_fallback(
     *,
     subject: str,
@@ -26,8 +34,7 @@ def _render_base_fallback(
     legal_footer: str,
     privacy_url: str,
 ) -> str:
-    base_path = os.path.join(TEMPLATES_DIR, "_base.html")
-    raw = open(base_path, "r", encoding="utf-8").read()
+    raw = _load_base_template_cached()
     preheader_block = (
         f'<p style="margin:6px 0 0;font-size:13px;color:#e0e7ff;">{escape(preheader, quote=True)}</p>'
         if preheader

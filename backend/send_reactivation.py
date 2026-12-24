@@ -115,11 +115,13 @@ def run_reactivation():
     sent_count = 0
     for (email, tech_keywords) in pending_reactivation:
         try:
-            # Obtener 3 ofertas recomendadas recientes para la reactivación
-            tech_keywords_str = tech_keywords or "programacion"
-            keywords = [k.strip() for k in tech_keywords_str.split(',') if k.strip()]
+            # Obtener 3 ofertas recomendadas recientes y moderadas para la reactivación
+            from logic.subscriber_filters import ACTIVE_MODERATED_JOB_SQL
 
-            sql = "SELECT id, title, company, location, salary, category, title_es FROM jobs WHERE is_active = TRUE"
+            tech_keywords_str = (tech_keywords or "").strip()
+            keywords = [k.strip() for k in tech_keywords_str.split(',') if k.strip()] if tech_keywords_str else []
+
+            sql = f"SELECT id, title, company, location, salary, category, title_es FROM jobs WHERE {ACTIVE_MODERATED_JOB_SQL}"
             params = []
             kw_sql, kw_params = build_keyword_sql_filter(keywords, operator="OR")
             if kw_sql:
@@ -131,7 +133,7 @@ def run_reactivation():
             jobs = cur.fetchall()
             
             # Construir email
-            tech_label = html.escape(tech_keywords_str.replace(',', ', ').title())
+            tech_label = html.escape((tech_keywords_str or "Tecnología IT").replace(',', ', ').title())
             unsubscribe_link = generate_unsubscribe_link(email)
             
             jobs_html = ""

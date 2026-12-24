@@ -13,6 +13,7 @@ def index_new_jobs(indexnow_only: bool = False):
     # 1. Verificar variables de entorno
     cron_secret = os.getenv("CRON_SECRET")
     frontend_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com").rstrip("/")
+    internal_index_url = os.getenv("INTERNAL_INDEX_JOB_URL", "http://127.0.0.1:3000/api/index-job").strip()
 
     if not indexnow_only and not cron_secret:
         print("❌ Error: Falta la variable CRON_SECRET en el entorno.")
@@ -111,7 +112,7 @@ def index_new_jobs(indexnow_only: bool = False):
             }
 
             try:
-                response = requests.post(f"{frontend_url}/api/index-job", json=payload, headers=headers, timeout=10)
+                response = requests.post(internal_index_url, json=payload, headers=headers, timeout=10)
                 if response.status_code == 200:
                     success_count += 1
                     print(f"✅ Google Indexada con éxito: {title} ({job_url})")
@@ -125,9 +126,12 @@ def index_new_jobs(indexnow_only: bool = False):
                         conn.commit()
                     except Exception as db_err:
                         print(f"⚠️ Error actualizando google_indexed_at para {job_id}: {db_err}")
-                elif response.status_code == 429:
+                elif response.status_code == 429 or (
+                    response.headers.get("content-type", "").startswith("application/json")
+                    and (response.json() or {}).get("skippedReason") == "quota_exhausted"
+                ):
                     error_count += 1
-                    print("⛔ Google Indexing API devolvió 429 Quota Exceeded; deteniendo envíos a Google y continuando con IndexNow.")
+                    print("⛔ Google Indexing API agotó cuota (429 / quota_exhausted); deteniendo envíos a Google y continuando con IndexNow.")
                     break
                 else:
                     error_count += 1
@@ -136,14 +140,25 @@ def index_new_jobs(indexnow_only: bool = False):
                 error_count += 1
                 print(f"❌ Error de red indexando {job_url}: {e}")
 
-    conn.close()
-    print(f"\n🎉 Google Indexing completado: {success_count} indexados, {error_count} fallidos.")
-
     # 4. Enviar a IndexNow (Bing/Yandex) en lote usando INDEXNOW_KEY de entorno (SEC-047)
     if indexnow_urls:
         print(f"\n🚀 Enviando {len(indexnow_urls)} URLs a IndexNow (Bing/Yandex)...")
         from logic.indexnow import submit_urls_to_indexnow
-        submit_urls_to_indexnow(indexnow_urls, frontend_url, timeout=10)
+        if submit_urls_to_indexnow(indexnow_urls, frontend_url, timeout=10):
+            try:
+                jids = [j[0] for j in jobs]
+                if jids:
+                    ph = ",".join(["%s"] * len(jids))
+                    cur.execute(f"UPDATE jobs SET indexnow_sent_at = NOW() WHERE id IN ({ph})", tuple(jids))
+                    conn.commit()
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+
+    conn.close()
+    print(f"\n🎉 Google Indexing completado: {success_count} indexados, {error_count} fallidos.")
 
 
 if __name__ == "__main__":

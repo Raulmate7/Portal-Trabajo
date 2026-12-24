@@ -208,10 +208,10 @@ def insert_editorial_articles():
                     title = VALUES(title),
                     excerpt = VALUES(excerpt),
                     content = VALUES(content),
-                    date = VALUES(date),
                     author = VALUES(author),
                     is_evergreen = VALUES(is_evergreen),
-                    post_type = VALUES(post_type)
+                    post_type = VALUES(post_type),
+                    updated_at = NOW()
             """, (art['slug'], art['title'], art['excerpt'], art['content'].strip(), today_str, art['author'], art['is_evergreen']))
             conn.commit()
             inserted += 1

@@ -25,12 +25,14 @@ def generate_blog_post():
         cur = conn.cursor()
 
         # 1. Obtener estadísticas reales del mercado laboral en una única consulta agregada (BUG-026)
-        cur.execute("""
+        from logic.subscriber_filters import ACTIVE_MODERATED_JOB_SQL
+
+        cur.execute(f"""
             SELECT
                 COUNT(*),
                 COALESCE(SUM(CASE WHEN location LIKE '%remoto%' OR location LIKE '%remote%' OR location LIKE '%teletrabajo%' THEN 1 ELSE 0 END), 0)
             FROM jobs
-            WHERE is_active = TRUE
+            WHERE {ACTIVE_MODERATED_JOB_SQL}
         """)
         counts_row = cur.fetchone()
         total_active_jobs = counts_row[0] or 0
@@ -135,6 +137,11 @@ El mercado laboral IT en España mantiene una salud excelente en {current_year}.
         """, (slug, title, excerpt, content, date_str))
         conn.commit()
         print("🎉 Proceso de generación de blog completado con éxito.")
+        try:
+            from logic.revalidate import trigger_revalidate
+            trigger_revalidate(paths=[f"/blog/{slug}", "/blog"], tags=["blog"])
+        except Exception:
+            pass
 
     except Exception as e:
         if conn is not None:

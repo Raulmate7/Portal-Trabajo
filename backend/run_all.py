@@ -21,7 +21,7 @@ PHASE_TIMEOUTS: dict[str, int] = {
     "migrations": 180,
     "ingest": 600,
     "ingest_national": 240,
-    "notify": 240,
+    "notify": 420,
     "social": 180,
     "seo": 300,
     "editorial": 420,
@@ -122,7 +122,13 @@ def build_execution_plan(
     plan.extend([
         {
             "phase": "seo",
-            "label": "[5] Indexación Google/IndexNow (index_new_jobs.py)",
+            "label": "[5] Limpieza de Expirados (deactivate_expired_jobs.py)",
+            "cmd": [python_bin, "deactivate_expired_jobs.py"],
+            "timeout": PHASE_TIMEOUTS["seo"],
+        },
+        {
+            "phase": "seo",
+            "label": "[5.5] Indexación Google/IndexNow (index_new_jobs.py)",
             "cmd": [python_bin, "index_new_jobs.py"],
             "timeout": PHASE_TIMEOUTS["seo"],
         },
@@ -130,12 +136,6 @@ def build_execution_plan(
             "phase": "seo",
             "label": "[5.6] Auditoría Indexación (monitor_search_console.py)",
             "cmd": [python_bin, "monitor_search_console.py", "--no-telegram"],
-            "timeout": PHASE_TIMEOUTS["seo"],
-        },
-        {
-            "phase": "seo",
-            "label": "[6] Limpieza de Expirados (deactivate_expired_jobs.py)",
-            "cmd": [python_bin, "deactivate_expired_jobs.py"],
             "timeout": PHASE_TIMEOUTS["seo"],
         },
         {

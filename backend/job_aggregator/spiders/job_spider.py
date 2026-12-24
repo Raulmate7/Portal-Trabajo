@@ -38,30 +38,26 @@ class JobSpider(scrapy.Spider):
         )
 
     @staticmethod
-    def _filter_unseen_urls(page_urls: list[str]) -> list[str]:
+    def _has_unseen_urls(page_urls: list[str]) -> bool:
         import os
         if not page_urls:
-            return []
+            return False
         redis_url = (os.getenv("REDIS_URL") or "").strip()
         if not redis_url:
-            return page_urls
+            return True
         try:
-            import redis
-            r = redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=1.0, socket_connect_timeout=1.0)
-            unseen = []
+            from logic.scraper_http import _get_shared_redis
+
+            r = _get_shared_redis()
+            if r is None:
+                return True
             pipe = r.pipeline()
             for u in page_urls:
                 pipe.sismember("seen:tecnoempleo:urls", u)
             results = pipe.execute()
-            for u, seen in zip(page_urls, results):
-                if not seen:
-                    unseen.append(u)
-            if unseen:
-                r.sadd("seen:tecnoempleo:urls", *unseen)
-                r.expire("seen:tecnoempleo:urls", 14 * 86400)
-            return unseen
+            return any(not seen for seen in results)
         except Exception:
-            return page_urls
+            return True
 
     def parse(self, response):
         statuses = getattr(self, "_http_statuses", None)
@@ -107,7 +103,7 @@ class JobSpider(scrapy.Spider):
             salary_val = salary_text.strip()[:80] if salary_text.strip() else "Consultar"
             snippet_parts = [
                 t.strip()
-                for t in container.css('p::text, div.d-none::text, span.badge::text, a.badge::text').getall()
+                for t in container.css('p::text, span.badge::text, a.badge::text').getall()
                 if t and t.strip()
             ]
             badge_text = " ".join(t.strip().lower() for t in container.css('span.badge::text, a.badge::text, span::text').getall() if t and t.strip())
@@ -167,7 +163,7 @@ class JobSpider(scrapy.Spider):
             page = int(meta.get("page") or 1)
             max_pages = int(meta.get("max_pages") or 8)
             url_base = str(meta.get("url_base") or "https://www.tecnoempleo.com/ofertas-trabajo/informatica-telecomunicaciones")
-            if page < max_pages and page_urls and self._filter_unseen_urls(page_urls):
+            if page < max_pages and page_urls and self._has_unseen_urls(page_urls):
                 next_page = page + 1
                 yield scrapy.Request(
                     url=f"{url_base}?pagina={next_page}",

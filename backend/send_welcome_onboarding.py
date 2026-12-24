@@ -35,8 +35,10 @@ def get_custom_udemy_link(tech_keywords):
 
 def get_onboarding_jobs(cur, tech_keywords):
     """Obtiene hasta 3 ofertas recientes que coincidan con las tecnologías del suscriptor."""
+    from logic.subscriber_filters import ACTIVE_MODERATED_JOB_SQL
+
     params = []
-    sql = "SELECT id, title, company, location, salary, category, title_es FROM jobs WHERE is_active = TRUE"
+    sql = f"SELECT id, title, company, location, salary, category, title_es FROM jobs WHERE {ACTIVE_MODERATED_JOB_SQL}"
     
     if tech_keywords and tech_keywords.strip():
         keywords = [k.strip() for k in tech_keywords.split(',') if k.strip()]

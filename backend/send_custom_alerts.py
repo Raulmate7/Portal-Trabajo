@@ -4,45 +4,79 @@ import html as html_escape
 import urllib.parse
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
-from logic.classifier import build_keyword_sql_filter
+from logic.classifier import build_keyword_sql_filter, location_matches_preference, match_keywords_boundary
+from logic.subscriber_filters import ACTIVE_MODERATED_JOB_SQL, matches_min_salary_pref, parse_subscriber_keywords
 from logic.slug import get_job_slug
 from logic.privacy import mask_email
 from logic.legal import generate_unsubscribe_link
 from logic.email_renderer import render_email_html
 from logic.email_transport import EmailTransportClient
-from logic.tracking import build_track_click_url
+from logic.tracking import build_track_click_url, build_track_open_url
 
 load_dotenv()
 
 BASE_URL = os.getenv("FRONTEND_URL", "https://portalempleoit.com")
 
 
-def get_jobs_for_subscriber(cur, keywords, operator, location_pref: str, hours: int = 24):
-    """Busca ofertas en la BD que coincidan con los filtros del suscriptor."""
-    params = []
-    sql = """
-        SELECT id, title, company, location, url_source, salary, category, title_es
+def _preload_recent_jobs(cur, days: int = 7) -> list[tuple]:
+    """Precarga una sola vez ofertas activas y moderadas para eliminar N+1 (R3-M07-028)."""
+    cur.execute(
+        f"""
+        SELECT id, title, company, location, url_source, salary, category, title_es,
+               skills_json, work_mode, salary_min_eur, salary_max_eur, created_at
         FROM jobs
-        WHERE created_at > %s AND is_active = TRUE
-    """
-    params.append(datetime.now() - timedelta(hours=hours))
+        WHERE created_at > %s AND {ACTIVE_MODERATED_JOB_SQL}
+        ORDER BY created_at DESC
+        LIMIT 1500
+        """,
+        (datetime.now() - timedelta(days=days),),
+    )
+    return list(cur.fetchall() or [])
 
-    # Filtro de tecnología sin falsos positivos por subcadena (M07-033)
-    kw_sql, kw_params = build_keyword_sql_filter(keywords or [], operator=operator)
-    if kw_sql:
-        sql += f" AND {kw_sql}"
-        params.extend(kw_params)
 
-    # Filtro de ubicación
-    wildcard_values = {"todas", "all", "cualquiera"}
-    clean_loc = (location_pref or "").strip()
-    if clean_loc and clean_loc.lower() not in wildcard_values:
-        sql += " AND location ILIKE %s"
-        params.append(f"%{clean_loc}%")
+def _match_jobs_in_memory(
+    all_jobs: list[tuple],
+    keywords: list[str],
+    operator: str,
+    location_pref: str,
+    hours: int,
+    min_salary_pref: int = 0,
+    limit: int = 8,
+) -> list[tuple]:
+    cutoff = datetime.now() - timedelta(hours=hours)
+    matched: list[tuple] = []
+    for row in all_jobs:
+        job_id, title, company, location, url_source, salary, category, title_es = row[:8]
+        skills_json = row[8] if len(row) > 8 else None
+        work_mode = row[9] if len(row) > 9 else None
+        s_min_eur = row[10] if len(row) > 10 else None
+        s_max_eur = row[11] if len(row) > 11 else None
+        created_at = row[12] if len(row) > 12 else None
 
-    sql += " ORDER BY created_at DESC LIMIT 8"
-    cur.execute(sql, params)
-    return cur.fetchall()
+        if isinstance(created_at, datetime) and created_at.replace(tzinfo=None) < cutoff:
+            continue
+        title_combined = f"{title or ''} {title_es or ''}"
+        if keywords:
+            if operator == "AND":
+                if not all(match_keywords_boundary(title_combined, [kw], skills=skills_json) for kw in keywords):
+                    continue
+            elif not match_keywords_boundary(title_combined, keywords, skills=skills_json):
+                continue
+        if not location_matches_preference(location, title_combined, location_pref, work_mode=work_mode):
+            continue
+        if not matches_min_salary_pref(s_min_eur, s_max_eur, min_salary_pref, include_unknown=False):
+            continue
+        matched.append((job_id, title, company, location, url_source, salary, category, title_es))
+        if len(matched) >= limit:
+            break
+    return matched
+
+
+def get_jobs_for_subscriber(cur, keywords, operator, location_pref: str, hours: int = 24, min_salary_pref: int = 0):
+    """Compatibilidad: filtra ofertas activas, moderadas, con ubicación remoto-inclusiva y salario mínimo."""
+    days = max(1, (hours + 23) // 24)
+    all_jobs = _preload_recent_jobs(cur, days=days)
+    return _match_jobs_in_memory(all_jobs, list(keywords or []), str(operator or "OR"), location_pref, hours, min_salary_pref=min_salary_pref)
 
 
 def build_job_html(jobs, subscriber_email):
@@ -100,6 +134,9 @@ def build_email_html(jobs, subscriber_email: str, tech_keywords: str, frequency:
         <a href="{bootcamp_track}" style="background:#f59e0b;color:#1f2937;padding:8px 20px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:13px;">Ver Cursos →</a>
       </div>"""
 
+    open_pixel_url = build_track_open_url(BASE_URL, subscriber_email, "custom_alert")
+    open_pixel_html = f'<img src="{open_pixel_url}" width="1" height="1" style="display:none;" alt="" />' if open_pixel_url else ""
+
     body_html = f"""
       <div style="text-align:center;margin-bottom:18px;">
         <p style="color:#4f46e5;font-size:11px;font-weight:bold;letter-spacing:1.5px;text-transform:uppercase;margin:0 0 6px;">Tu alerta {freq_text}</p>
@@ -113,7 +150,7 @@ def build_email_html(jobs, subscriber_email: str, tech_keywords: str, frequency:
           Ver Todas las Ofertas →
         </a>
       </div>
-      {marketing_block}
+      {marketing_block}{open_pixel_html}
     """
 
     return render_email_html(
@@ -135,9 +172,9 @@ def send_custom_alerts():
         print(f"❌ Error conectando a BD: {e}")
         return
 
-    # 2. Obtener suscriptores activos y confirmados (LEG-010: excluir frequency IS NULL, supresión y verificar confirmed_at)
+    # 2. Obtener suscriptores activos y confirmados (incluyendo min_salary_pref R3-M07-012)
     cur.execute("""
-        SELECT email, tech_keywords, location_pref, frequency, tech_keywords_json, COALESCE(marketing_accepted, FALSE)
+        SELECT email, tech_keywords, location_pref, frequency, tech_keywords_json, COALESCE(marketing_accepted, FALSE), COALESCE(min_salary_pref, 0)
         FROM subscribers
         WHERE email IS NOT NULL
           AND email NOT LIKE '%@deleted.local'
@@ -166,6 +203,17 @@ def send_custom_alerts():
         return
 
     print(f"👥 Procesando {len(subscribers)} suscriptores...")
+    all_recent_jobs = _preload_recent_jobs(cur, days=7)
+    campaign_key = f"custom_alert_{datetime.now().strftime('%Y-%m-%d')}"
+    already_delivered: set[str] = set()
+    try:
+        cur.execute(
+            "SELECT LOWER(TRIM(subscriber_email)) FROM email_deliveries WHERE campaign_key = %s",
+            (campaign_key,),
+        )
+        already_delivered = {r[0] for r in (cur.fetchall() or []) if r and r[0]}
+    except Exception:
+        conn.rollback()
 
     # 3. Inicializar transporte unificado (Resend + fallback SMTP por micro-lotes)
     transport = EmailTransportClient(batch_size=50, conn=conn, cur=cur)
@@ -189,31 +237,21 @@ def send_custom_alerts():
             frequency = sub[3] if len(sub) > 3 else "weekly"
             tech_keywords_json = sub[4] if len(sub) > 4 else None
             include_marketing = bool(sub[5]) if len(sub) > 5 else False
-            # Calcular ventana de tiempo según frecuencia
+            min_salary_pref = int(sub[6] or 0) if len(sub) > 6 else 0
+            if (email or "").strip().lower() in already_delivered:
+                skip_count += 1
+                continue
             hours = 24 if frequency == "daily" else 168
 
-            # Parsear keywords y operator de JSON o fallback a la columna plana
-            import json
-            keywords = []
-            operator = "OR"
-            if tech_keywords_json:
-                try:
-                    data = json.loads(tech_keywords_json)
-                    if isinstance(data, dict):
-                        raw_kws = data.get("keywords", [])
-                        if isinstance(raw_kws, list):
-                            keywords = [str(k).strip() for k in raw_kws if str(k).strip()]
-                        operator = str(data.get("operator", "OR") or "OR")
-                    elif isinstance(data, list):
-                        keywords = [str(k).strip() for k in data if str(k).strip()]
-                except Exception:
-                    pass
-            
-            if not keywords and tech_keywords:
-                keywords = [k.strip() for k in tech_keywords.split(',') if k.strip()]
-
-            # Buscar ofertas para este suscriptor
-            jobs = get_jobs_for_subscriber(cur, keywords, operator, location_pref or "", hours)
+            keywords, operator = parse_subscriber_keywords(tech_keywords, tech_keywords_json)
+            jobs = _match_jobs_in_memory(
+                all_recent_jobs,
+                keywords,
+                operator,
+                location_pref or "",
+                hours,
+                min_salary_pref=min_salary_pref,
+            )
 
             if not jobs:
                 skip_count += 1
@@ -234,6 +272,13 @@ def send_custom_alerts():
             )
 
             if delivered:
+                try:
+                    cur.execute(
+                        "INSERT IGNORE INTO email_deliveries (campaign_key, subscriber_email, status) VALUES (%s, %s, 'sent')",
+                        (campaign_key, email),
+                    )
+                except Exception:
+                    conn.rollback()
                 cur.execute("""
                     UPDATE subscribers
                     SET alert_last_sent_at = NOW(), last_sent_at = NOW()

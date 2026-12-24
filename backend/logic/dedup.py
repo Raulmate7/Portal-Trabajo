@@ -64,15 +64,26 @@ def normalize_company(company: str) -> str:
     return s
 
 
+_DISPOSABLE_PARENS_RE = re.compile(
+    r'\(\s*(?:[^)]*\b(?:remoto|remote|h[ií]brido|hybrid|presencial|onsite|madrid|barcelona|valencia|sevilla|m[aá]laga|bilbao|zaragoza|espana|españa|spain|h/m|m/f|m/f/d|f/m|100%|all\s+genders|full[\s-]?time|part[\s-]?time|indefinido|temporal)\b[^)]*)\)',
+    re.IGNORECASE,
+)
+
+
 def normalize_title_core(title: str) -> str:
     s = _strip_accents(title).lower().strip()
-    s = re.sub(r'\([^)]*\)', ' ', s)
+    # Solo eliminar paréntesis descartables (género/ubicación/modalidad), preservando stacks como (Python) vs (Java)
+    s = _DISPOSABLE_PARENS_RE.sub(' ', s)
     s = _TRAILING_QUALIFIER_RE.sub('', s)
     s = _GENDER_MARKER_RE.sub(' ', s)
     s = re.sub(r'\bfull[\s-]+stack\b', 'fullstack', s)
     s = re.sub(r'\bback[\s-]+end\b', 'backend', s)
     s = re.sub(r'\bfront[\s-]+end\b', 'frontend', s)
     s = re.sub(r'\bdev[\s-]+ops\b', 'devops', s)
+    s = re.sub(r'\bnode\.?\s*js\b', 'node', s)
+    s = re.sub(r'\bnext\.?\s*js\b', 'nextjs', s)
+    s = re.sub(r'\breact\.?\s*js\b', 'react', s)
+    s = re.sub(r'\bvue\.?\s*js\b', 'vue', s)
     s = re.sub(r'[^a-z0-9+#]+', ' ', s).strip()
 
     tokens: list[str] = []

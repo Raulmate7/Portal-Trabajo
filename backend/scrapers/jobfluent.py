@@ -54,12 +54,16 @@ def get_jobfluent_jobs():
                 if loc_icon:
                     location = loc_icon.get_text(strip=True)
 
+                summary_el = offer.find('p') or offer.find('div', class_='offer-description')
+                raw_summary = summary_el.get_text(' ', strip=True) if summary_el else ''
+                snippet_src = raw_summary or f"Oferta tecnológica en {company} ({location})."
+
                 jobs.append({
                     'title': title,
                     'company': company,
                     'location': location,
-                    'salary': 'Competitivo',
-                    'description_snippet': format_source_snippet('jobfluent', f"Oferta de startup en {location}."),
+                    'salary': 'Consultar',
+                    'description_snippet': format_source_snippet('jobfluent', snippet_src),
                     'url_source': url_source,
                     'source_key': 'jobfluent',
                 })

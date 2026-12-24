@@ -41,13 +41,58 @@ class NewsArticleOutput(BaseModel):
 
 
 def _sanitize_content(raw_content: str) -> str:
-    return bleach.clean(
-        raw_content or "",
-        tags=['p', 'br', 'strong', 'b', 'em', 'i', 'ul', 'ol', 'li', 'h2', 'h3', 'h4', 'blockquote', 'code', 'pre', 'a'],
-        attributes={'a': ['href', 'title', 'rel']},
-        protocols=['http', 'https', 'mailto'],
-        strip=True,
+    """Preserva bloques de código fenced/inline y blockquotes Markdown al limpiar HTML inseguro (R3-M07-016)."""
+    import re
+
+    text = raw_content or ""
+    placeholders: dict[str, str] = {}
+
+    def _stash(match: re.Match) -> str:
+        key = f"__MD_CODE_BLOCK_{len(placeholders)}__"
+        placeholders[key] = match.group(0)
+        return key
+
+    text = re.sub(r"```[\s\S]*?```", _stash, text)
+    text = re.sub(r"`[^`\n]+`", _stash, text)
+    text = re.sub(r"(?is)<(script|iframe|object|embed|style)\b.*?>.*?</\1>", "", text)
+    text = re.sub(r"(?is)\s+on[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", "", text)
+    text = re.sub(r"(?i)(?:javascript|data\s*:\s*text/html)\s*:", "", text)
+    for key, val in placeholders.items():
+        text = text.replace(key, val)
+    return text.strip()
+
+
+def _fetch_real_news_context(cur) -> dict | None:
+    """Obtiene métricas reales de MySQL para evitar noticias duplicadas con cifras inventadas."""
+    from logic.subscriber_filters import ACTIVE_MODERATED_JOB_SQL
+
+    cur.execute(f"SELECT COUNT(*) FROM jobs WHERE {ACTIVE_MODERATED_JOB_SQL}")
+    total_active = int((cur.fetchone() or [0])[0] or 0)
+    if total_active < 5:
+        return None
+    cur.execute(
+        f"""
+        SELECT category, COUNT(*) AS cnt
+        FROM jobs
+        WHERE {ACTIVE_MODERATED_JOB_SQL} AND category IS NOT NULL AND category != 'Otros'
+        GROUP BY category
+        ORDER BY cnt DESC
+        LIMIT 3
+        """
     )
+    top_cats = [(str(r[0]), int(r[1] or 0)) for r in (cur.fetchall() or [])]
+    cur.execute(
+        f"""
+        SELECT COALESCE(normalized_city, 'remoto') AS city, COUNT(*) AS cnt
+        FROM jobs
+        WHERE {ACTIVE_MODERATED_JOB_SQL}
+        GROUP BY COALESCE(normalized_city, 'remoto')
+        ORDER BY cnt DESC
+        LIMIT 3
+        """
+    )
+    top_cities = [(str(r[0]), int(r[1] or 0)) for r in (cur.fetchall() or [])]
+    return {"total_active": total_active, "top_cats": top_cats, "top_cities": top_cities}
 
 
 def generate_news_article():
@@ -63,24 +108,30 @@ def generate_news_article():
     cur = conn.cursor()
     now = datetime.now()
     date_str = now.strftime('%Y-%m-%d')
+    week_str = now.strftime('%G-W%V')
+    slug = f"tendencias-news-pulso-it-{week_str.lower()}"
 
-    topic_idx = now.day % len(NEWS_TOPICS)
-    topic = NEWS_TOPICS[topic_idx]
-    slug = f"tendencias-news-{topic['slug_suffix']}-{date_str}"
+    ctx = _fetch_real_news_context(cur)
+    if not ctx:
+        print("⏭️ Sin suficientes ofertas activas reales para generar noticia semanal.")
+        conn.close()
+        return
 
-    title = topic['title']
-    excerpt = topic['excerpt']
-    content = (
-        f"## {topic['title']}\n\n{topic['excerpt']}\n\n"
-        f"Para ver todas las ofertas de empleo relacionadas, visita [Vacantes IT](/trabajos/informatica-tecnologia) "
-        f"y consulta nuestra [Calculadora de Salarios](/salarios)."
-    )
+    top_cat_summary = ", ".join(f"{c} ({n})" for c, n in ctx["top_cats"]) or "Tecnología IT"
+    top_city_summary = ", ".join(f"{c} ({n})" for c, n in ctx["top_cities"]) or "Remoto"
+    topic_title = f"Pulso del mercado IT en España ({week_str}): {ctx['total_active']} vacantes activas"
+    generated_ok = False
+    title = topic_title
+    excerpt = ""
+    content = ""
 
     try:
         router = FreeLLMRouter(conn=conn, agent_key="seo_writer")
         prompt_text = f"""
-Escribe una síntesis analítica original y rigurosa en español para un portal de empleo de tecnología sobre: "{topic['title']}".
-{topic['prompt']}
+Escribe una síntesis analítica original y rigurosa en español (aprox. 600-800 palabras) para un portal de empleo IT basada EXCLUSIVAMENTE en estos datos agregados reales (prohibido inventar porcentajes o cifras adicionales):
+- Total de vacantes IT activas: {ctx['total_active']}
+- Categorías con más demanda: {top_cat_summary}
+- Focos geográficos principales: {top_city_summary}
 
 REGLAS LEGALES Y EDITORIALES OBLIGATORIAS:
 - Redacta contenido 100% original basado en hechos puros y datos agregados de empleo tecnológico (prohibido copiar o parafrasear artículos de prensa de terceros, Art. 15 Directiva 2019/790).
@@ -97,8 +148,14 @@ REGLAS LEGALES Y EDITORIALES OBLIGATORIAS:
             clean_md = _sanitize_content(generated.content)
             ai_notice = "\n\n> *Nota de transparencia (Art. 50 Reglamento UE 2024/1689 - AI Act): Este análisis ha sido asistido mediante Inteligencia Artificial a partir de datos agregados del mercado IT y revisado por el equipo editorial.*\n"
             content = f"{ai_notice}\n{clean_md}"
+            generated_ok = True
     except Exception as e:
-        print(f"⚠️ Error usando FreeLLMRouter para noticias: {e}. Usando plantilla fallback.")
+        print(f"⚠️ Error usando FreeLLMRouter para noticias: {e}.")
+
+    if not generated_ok:
+        print("⏭️ FreeLLMRouter no devolvió artículo válido; se omite publicación para evitar contenido thin/duplicado.")
+        conn.close()
+        return
 
     try:
         cur.execute("""
@@ -108,12 +165,16 @@ REGLAS LEGALES Y EDITORIALES OBLIGATORIAS:
                 title = VALUES(title),
                 excerpt = VALUES(excerpt),
                 content = VALUES(content),
-                date = VALUES(date),
                 author = VALUES(author),
                 post_type = VALUES(post_type)
         """, (slug, title, excerpt, content, date_str, 'Redacción Portal IT'))
         conn.commit()
-        print(f"🎉 Noticia publicada exitosamente con slug: {slug}")
+        print(f"🎉 Noticia semanal publicada exitosamente con slug: {slug}")
+        try:
+            from logic.revalidate import trigger_revalidate
+            trigger_revalidate(paths=[f"/noticias/{slug}", "/noticias", "/blog"], tags=["blog"])
+        except Exception:
+            pass
     except Exception as e:
         print(f"❌ Error guardando noticia en BD: {e}")
         conn.rollback()

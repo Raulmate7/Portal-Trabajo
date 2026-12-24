@@ -35,6 +35,7 @@ class TestStratosScraper(unittest.TestCase):
         mock_cursor = MagicMock()
         
         mock_cursor.fetchall.return_value = []
+        mock_cursor.fetchone.return_value = None
         mock_conn.cursor.return_value = mock_cursor
         mock_db_connect.return_value = mock_conn
 

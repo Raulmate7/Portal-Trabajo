@@ -31,11 +31,45 @@ def is_safe_social_job(title: str | None, company: str | None) -> bool:
 
 
 def notify_admin_auth_error(service: str, status_code: int, detail: str = "") -> None:
-    """Envía alerta inmediata por Telegram cuando un token OAuth/API devuelve 401/403 (SEC-055/SEC-061)."""
+    """Envía alerta inmediata por Telegram redactando posibles secretos/tokens (R3-M07-025)."""
     if status_code not in (401, 403):
         return
+    from logic.privacy import redact_secrets
+
+    safe_detail = redact_secrets(str(detail or ""))[:120]
     msg = (
         f"🔐 Alerta de credencial/token en {service} (HTTP {status_code}). "
-        f"Requiere renovación o revisión.\nDetalle: {str(detail)[:200]}"
+        f"Requiere renovación o revisión.\nDetalle: {safe_detail}"
     )
     notify_telegram_topic("security", msg, parse_mode=None, timeout=5)
+
+
+def truncate_for_platform(text: str, max_chars: int) -> str:
+    """Trunca texto respetando el límite de caracteres/grafemas de cada red social."""
+    clean = str(text or "").strip()
+    if len(clean) <= max_chars:
+        return clean
+    if max_chars <= 1:
+        return clean[:max_chars]
+    return clean[: max_chars - 1].rstrip() + "…"
+
+
+def get_random_published_blog_post(cur) -> dict | None:
+    """Obtiene un post publicado real desde blog_posts (evita listas estáticas desincronizadas R3-M07-030)."""
+    try:
+        cur.execute(
+            """
+            SELECT bp.slug, bp.title, COALESCE(bp.excerpt, '')
+            FROM blog_posts bp
+            LEFT JOIN blog_tombstones bt ON bt.slug COLLATE utf8mb4_unicode_ci = bp.slug COLLATE utf8mb4_unicode_ci
+            WHERE bt.slug IS NULL
+            ORDER BY RAND()
+            LIMIT 1
+            """
+        )
+        row = cur.fetchone()
+        if not row:
+            return None
+        return {"slug": str(row[0]), "title": str(row[1]), "excerpt": str(row[2] or "")}
+    except Exception:
+        return None

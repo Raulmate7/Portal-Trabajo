@@ -75,7 +75,7 @@ def _is_resend_recipient_bounce(status_code: int, body_text: str) -> bool:
 def html_to_plain_text(html_body: str, unsubscribe_url: str = "") -> str:
     """Convierte HTML de email a alternativa text/plain preservando enlaces útiles y baja (M07-035)."""
     soup = BeautifulSoup(html_body or "", "html.parser")
-    for tag in soup(["script", "style", "img"]):
+    for tag in soup(["script", "style", "img", "title"]):
         tag.decompose()
     for a in soup.find_all("a", href=True):
         label = a.get_text(" ", strip=True)
@@ -125,6 +125,7 @@ class EmailTransportClient:
         self._smtp: Optional[smtplib.SMTP] = None
         self._sent_in_batch = 0
         self._last_resend_ts = 0.0
+        self._http_session: requests.Session = requests.Session()
 
     def is_configured(self) -> bool:
         return bool(self.resend_api_key or (self.smtp_user and self.smtp_pass))
@@ -179,6 +180,10 @@ class EmailTransportClient:
                 pass
             self._smtp = None
             self._sent_in_batch = 0
+        try:
+            self._http_session.close()
+        except Exception:
+            pass
 
     def __enter__(self) -> "EmailTransportClient":
         return self
@@ -223,7 +228,7 @@ class EmailTransportClient:
                 if elapsed < 0.55:
                     time.sleep(0.55 - elapsed)
             try:
-                resp = requests.post(
+                resp = self._http_session.post(
                     "https://api.resend.com/emails",
                     data=data,
                     headers={

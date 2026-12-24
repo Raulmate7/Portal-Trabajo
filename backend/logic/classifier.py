@@ -57,16 +57,41 @@ _US_RESTRICT_IN_DESC_RE = re.compile(
     re.IGNORECASE,
 )
 
+_STRONG_NON_IT_VETO_RE = re.compile(
+    r"\b("
+    r"recruiter|talent\s*acquisition|hr\s*generalist|people\s*partner|"
+    r"sales\s*representative|account\s*executive|business\s*development|sdr|bdr|"
+    r"customer\s+support\s+(?:specialist|representative|agent)|atenci[oó]n\s+al\s+cliente"
+    r")\b",
+    re.IGNORECASE,
+)
+
 _OTHER_SINGLE_COUNTRY_ONLY_RE = re.compile(
-    r"\b(?:uk|united\s+kingdom|germany|deutschland|france|poland|australia)\s+only\b"
+    r"\b(?:uk|united\s+kingdom|germany|deutschland|france|poland|australia|ireland|netherlands|switzerland|italy|portugal|canada|india|brazil|mexico)\s+only\b"
+    r"|\bmust\s+(?:reside|be\s+(?:located|based))\s+in\s+(?:the\s+)?(?:uk|united\s+kingdom|us|usa|canada|australia)\b"
     r"|\b(?:est|pst|cst|mst)(?:\s*/\s*(?:est|pst|cst|mst))?\s+(?:hours\s+)?only\b",
     re.IGNORECASE,
 )
 
 _SPAIN_EXPLICIT_RE = re.compile(r"\b(?:spain|españa|espana|madrid|barcelona|valencia|sevilla|m[aá]laga|bilbao)\b", re.IGNORECASE)
 
+_GERMAN_CITY_DE_RE = re.compile(
+    r"\b(?:berlin|berl[ií]n|munich|m[uü]nchen|hamburg|frankfurt|cologne|k[oö]ln|stuttgart|d[uü]sseldorf|leipzig|dortmund|essen|bremen|dresden|hannover|nuremberg|n[uü]rnberg)\s*,\s*de\b",
+    re.IGNORECASE,
+)
+
+_EU_ISO_CODE_RE = re.compile(
+    r",\s*(?:fr|nl|ie|pt|it|pl|se|dk|fi|be|at|ch|es)\b",
+    re.IGNORECASE,
+)
+
 _US_CITY_STATE_RE = re.compile(
     r",\s*(?:al|ak|az|ar|ca|co|ct|de|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|vt|va|wa|wv|wi|wy)(?:\s*,?\s*(?:usa|us|united states))?\b",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_EU_SPAIN_RE = re.compile(
+    r"\b(?:spain|españa|espana|madrid|barcelona|valencia|sevilla|m[aá]laga|bilbao|zaragoza|europe|europa|eu\b|emea)\b",
     re.IGNORECASE,
 )
 
@@ -87,18 +112,20 @@ _EXCLUDED_LOC_TOKEN_RE = re.compile(
 
 def is_eligible_eu_location(location: str, title: str = "", description: str = "") -> bool:
     """
-    Rechaza ofertas restringidas a EE.UU./Canadá/APAC/LATAM o países únicos no-ES (M07-013),
-    permitiendo ofertas EMEA/Europa/Worldwide cuya empresa matriz mencione sede en EE.UU. en la descripción.
+    Rechaza ofertas restringidas a EE.UU./Canadá/APAC/LATAM o países únicos no-ES (R3-M07-006),
+    protegiendo ciudades europeas como 'Berlin, DE' y evitando que 'Worldwide' salte vetos US-only.
     """
     loc = (location or "").strip()
     title_s = (title or "").strip()
     desc_s = (description or "").strip()
-    loc_allow_eu = bool(_EU_SPAIN_ALLOW_RE.search(loc))
+    loc_explicit_eu = bool(_EXPLICIT_EU_SPAIN_RE.search(loc)) or bool(_GERMAN_CITY_DE_RE.search(loc)) or bool(_EU_ISO_CODE_RE.search(loc))
+    loc_allow_eu = bool(_EU_SPAIN_ALLOW_RE.search(loc)) or loc_explicit_eu
     loc_is_spain = bool(_SPAIN_EXPLICIT_RE.search(loc))
 
     if _US_RESTRICT_IN_DESC_RE.search(f"{loc}\n{title_s}"):
         return False
-    if _US_RESTRICT_IN_DESC_RE.search(desc_s) and not loc_allow_eu:
+    # "Worldwide"/"Anywhere" NO anulan restricciones explícitas US-only en la descripción
+    if _US_RESTRICT_IN_DESC_RE.search(desc_s) and not loc_explicit_eu:
         return False
 
     if _OTHER_SINGLE_COUNTRY_ONLY_RE.search(f"{loc}\n{title_s}\n{desc_s}") and not loc_is_spain:
@@ -266,6 +293,9 @@ def is_it_job(title: str, description: str = "") -> bool:
     if _ACADEMY_OR_BOOTCAMP_SPAM_RE.search(f"{title_str}\n{desc_str[:400]}"):
         return False
 
+    if _STRONG_NON_IT_VETO_RE.search(title_str):
+        return False
+
     has_strong_title = bool(_STRONG_IT_TITLE_RE.search(title_str))
     if _NON_IT_TITLE_BLACKLIST_RE.search(title_str) and not has_strong_title:
         return False
@@ -312,7 +342,7 @@ TECH_PATTERNS: dict[str, str] = {
     "csharp": r"(?:(?<![a-z0-9])c#|c-sharp|csharp|\b\.net\b|\bdotnet\b)",
     "cpp": r"(?:(?<![a-z0-9])c\+\+|cpp\b)",
     "ruby": r"\bruby(?:\s+on\s+rails)?\b",
-    "go": r"(?:\bgolang\b|\bgo\s+(?:developer|engineer|backend|software)\b|(?<![a-z0-9])go(?![a-z0-9]))",
+    "go": r"(?:\bgolang\b|\bgo\s+(?:developer|engineer|backend|software|programmer|lang)\b|(?<=/)go\b)",
     "javascript": r"\bjavascript\b",
     "typescript": r"\btypescript\b",
     "aws": r"\b(?:aws|amazon\s+web\s+services)\b",
@@ -368,7 +398,7 @@ TECH_PATTERNS: dict[str, str] = {
     "git": r"\bgit\b",
     "devops": r"\b(?:devops|devsecops|site\s+reliability|sre)\b",
     "fullstack": r"\b(?:fullstack|full\s*stack|full-stack)\b",
-    "qa-engineer": r"\b(?:qa|tester|test\s+engineer|calidad)\b",
+    "qa-engineer": r"\b(?:qa|tester|test\s+engineer|(?:ingeniero|t[eé]cnico|analista|responsable)\s+de\s+calidad|calidad\s+de\s+software)\b",
     "data-analyst": r"\b(?:data\s+analyst|analista\s+de\s+datos)\b",
     "product-manager": r"\bproduct\s+manager\b",
     "scrum-master": r"\bscrum\s+master\b",
@@ -377,27 +407,18 @@ TECH_PATTERNS: dict[str, str] = {
 
 COMPILED_TECHS = {k: re.compile(v, re.IGNORECASE) for k, v in TECH_PATTERNS.items()}
 
+from logic.job_identity import _SPAIN_CITY_ALIASES
+
 CITY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("madrid", re.compile(r"\bmadrid\b", re.IGNORECASE)),
-    ("barcelona", re.compile(r"\b(?:barcelona|bcn)\b", re.IGNORECASE)),
-    ("valencia", re.compile(r"\bvalencia\b", re.IGNORECASE)),
-    ("malaga", re.compile(r"\bm[aá]laga\b", re.IGNORECASE)),
-    ("sevilla", re.compile(r"\bsevilla\b", re.IGNORECASE)),
-    ("bilbao", re.compile(r"\b(?:bilbao|bizkaia|vizcaya)\b", re.IGNORECASE)),
-    ("zaragoza", re.compile(r"\bzaragoza\b", re.IGNORECASE)),
-    ("alicante", re.compile(r"\balicante\b", re.IGNORECASE)),
-    ("murcia", re.compile(r"\bmurcia\b", re.IGNORECASE)),
-    ("vigo", re.compile(r"\bvigo\b", re.IGNORECASE)),
-    ("coruna", re.compile(r"\bcoru[nñ]a\b", re.IGNORECASE)),
-    ("granada", re.compile(r"\bgranada\b", re.IGNORECASE)),
-    ("san-sebastian", re.compile(r"\b(?:san\s+sebasti[aá]n|donostia)\b", re.IGNORECASE)),
-    ("pamplona", re.compile(r"\bpamplona\b", re.IGNORECASE)),
-    ("valladolid", re.compile(r"\bvalladolid\b", re.IGNORECASE)),
-    ("santander", re.compile(r"\bsantander\b", re.IGNORECASE)),
-    ("palma", re.compile(r"\b(?:palma|mallorca)\b", re.IGNORECASE)),
-    ("las-palmas", re.compile(r"\blas\s+palmas\b", re.IGNORECASE)),
-    ("oviedo", re.compile(r"\boviedo\b", re.IGNORECASE)),
-    ("gijon", re.compile(r"\bgij[oó]n\b", re.IGNORECASE)),
+    (
+        name.lower()
+        .replace("á", "a").replace("é", "e").replace("í", "i").replace("ó", "o").replace("ú", "u").replace("ñ", "n")
+        .replace("a coruna", "coruna")
+        .replace(" ", "-"),
+        rx,
+    )
+    for name, rx in _SPAIN_CITY_ALIASES
+] + [
     ("remoto", re.compile(r"\b(?:remoto|teletrabajo|remote|worldwide)\b", re.IGNORECASE)),
 ]
 
@@ -434,14 +455,23 @@ def normalize_city(location: str | None) -> str | None:
 
 
 def infer_seniority(title: str, description: str = "") -> str:
-    """Infiere seniority ('junior' | 'mid' | 'senior' | 'lead') evitando falsos positivos por subcadena."""
-    text = f"{title or ''} {(description or '')[:240]}"
-    if _SENIORITY_LEAD_RE.search(text):
-        return "lead"
-    if _SENIORITY_SENIOR_RE.search(text):
-        return "senior"
-    if _SENIORITY_JUNIOR_RE.search(text):
-        return "junior"
+    """Infiere seniority ('junior' | 'mid' | 'senior' | 'lead') priorizando siempre el título (R3-M07-005)."""
+    title_s = (title or "").strip()
+    if title_s:
+        if _SENIORITY_LEAD_RE.search(title_s):
+            return "lead"
+        if _SENIORITY_SENIOR_RE.search(title_s):
+            return "senior"
+        if _SENIORITY_JUNIOR_RE.search(title_s):
+            return "junior"
+    desc_head = (description or "")[:240]
+    if desc_head:
+        if _SENIORITY_LEAD_RE.search(desc_head):
+            return "lead"
+        if _SENIORITY_SENIOR_RE.search(desc_head):
+            return "senior"
+        if _SENIORITY_JUNIOR_RE.search(desc_head):
+            return "junior"
     return "mid"
 
 

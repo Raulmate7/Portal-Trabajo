@@ -126,6 +126,8 @@ def _normalize_ats_entry(
     description_raw: str,
     pub_date: Any = None,
     work_mode_hint: str = "",
+    salary_display: str = "Consultar",
+    company_has_eu_hub: bool = False,
 ) -> dict[str, Any] | None:
     title_s = re.sub(r"\s+", " ", html.unescape(str(title or ""))).strip()
     url_s = str(url_source or "").strip()
@@ -136,18 +138,30 @@ def _normalize_ats_entry(
 
     loc_probe = " ".join(part for part in (location_raw, work_mode_hint) if part).strip()
     desc_decoded = html.unescape(str(description_raw or ""))
-    if not _is_es_eu_relevant(loc_probe, title_s, desc_decoded):
+    is_generic_remote = bool(re.search(r"\bremote\b", loc_probe, re.IGNORECASE)) and company_has_eu_hub
+    if is_generic_remote:
+        if not is_eligible_eu_location(loc_probe, title_s, desc_decoded):
+            return None
+    elif not _is_es_eu_relevant(loc_probe, title_s, desc_decoded):
         return None
     if not is_it_job(title_s, desc_decoded):
         return None
 
+    hint_lower = (work_mode_hint or "").strip().lower()
+    explicit_work_mode = (
+        "remote" if "remote" in hint_lower
+        else "hybrid" if "hybrid" in hint_lower
+        else "onsite" if ("on-site" in hint_lower or "onsite" in hint_lower or "office" in hint_lower)
+        else None
+    )
     location_display = normalize_location(loc_probe, default="España / EMEA")
     eng_level, visa_flag = extract_language_and_visa(title_s, desc_decoded)
     return {
         "title": title_s[:240],
         "company": company,
         "location": location_display,
-        "salary": "Consultar",
+        "salary": salary_display or "Consultar",
+        "work_mode": explicit_work_mode,
         "description_snippet": _format_ats_snippet(company, desc_decoded, location_display),
         "url_source": url_s,
         "english_level": eng_level,
@@ -194,6 +208,18 @@ def _extract_lever_items(payload: Any, company: str) -> list[dict[str, Any]]:
         if isinstance(created_ms, (int, float)) and created_ms > 0:
             pub_dt = datetime.fromtimestamp(created_ms / 1000.0, tz=timezone.utc).isoformat()
         desc = str(item.get("descriptionPlain") or item.get("description") or "")
+        sal_disp = "Consultar"
+        sal_range = item.get("salaryRange")
+        if isinstance(sal_range, dict):
+            s_min = sal_range.get("min")
+            s_max = sal_range.get("max")
+            s_cur = str(sal_range.get("currency") or "EUR").upper()
+            interval = str(sal_range.get("interval") or "").lower()
+            suffix = "/mes" if "month" in interval else "/h" if "hour" in interval else ""
+            if s_min and s_max:
+                sal_disp = f"{int(s_min)} - {int(s_max)} {s_cur}{suffix}"
+            elif s_min:
+                sal_disp = f"Desde {int(s_min)} {s_cur}{suffix}"
         item_out = _normalize_ats_entry(
             company=company,
             title=str(item.get("text") or ""),
@@ -202,6 +228,8 @@ def _extract_lever_items(payload: Any, company: str) -> list[dict[str, Any]]:
             description_raw=desc,
             pub_date=pub_dt,
             work_mode_hint=workplace_type,
+            salary_display=sal_disp,
+            company_has_eu_hub=True,
         )
         if item_out:
             results.append(item_out)
@@ -224,6 +252,8 @@ def _extract_ashby_items(payload: Any, company: str) -> list[dict[str, Any]]:
                 loc_name = f"{loc_name}, {extra}".strip(", ")
         is_remote = bool(item.get("isRemote"))
         desc = str(item.get("descriptionPlain") or item.get("descriptionHtml") or "")
+        comp = item.get("compensation") if isinstance(item.get("compensation"), dict) else {}
+        sal_disp = str(comp.get("compensationTierSummary") or "").strip() or "Consultar"
         item_out = _normalize_ats_entry(
             company=company,
             title=str(item.get("title") or ""),
@@ -232,6 +262,8 @@ def _extract_ashby_items(payload: Any, company: str) -> list[dict[str, Any]]:
             description_raw=desc,
             pub_date=item.get("publishedAt"),
             work_mode_hint="Remote" if is_remote else "",
+            salary_display=sal_disp,
+            company_has_eu_hub=True,
         )
         if item_out:
             results.append(item_out)
@@ -264,6 +296,7 @@ def _fetch_single_board(board: dict[str, str]) -> list[dict[str, Any]]:
     try:
         resp = client.get(url, http_get=safe_http_get, conditional=True)
         if getattr(resp, "status_code", 0) == 304:
+            print(f"ℹ️ ATS {ats}/{slug}: HTTP 304 Not Modified (sin cambios).")
             return []
         if not is_scraping_allowed(url, getattr(resp, "headers", None)):
             return []

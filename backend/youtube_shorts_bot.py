@@ -85,8 +85,8 @@ def generate_shorts_card(title, company, location, salary=None, output_path="sho
         print(f"⚠️ No se pudieron cargar las fuentes NotoSans ({e}). Usando fuentes por defecto.")
         font_header = font_title = font_company = font_details = font_footer = ImageFont.load_default()
         
-    # 5. Cabecera (centrada)
-    text_header = "🚀  PORTAL TRABAJO IT"
+    # 5. Cabecera (centrada, sin emojis bitmap incompatibles con NotoSans)
+    text_header = "PORTAL TRABAJO IT"
     bbox_header = font_header.getbbox(text_header)
     w_h = bbox_header[2] - bbox_header[0]
     draw.text(((width - w_h) // 2, 250), text_header, fill=(251, 191, 36), font=font_header)
@@ -106,21 +106,21 @@ def generate_shorts_card(title, company, location, salary=None, output_path="sho
         
     # 7. Empresa
     y_cursor = max(y_cursor + 60, 950)
-    company_text = f"🏢  {company}"
+    company_text = f"Empresa: {company}"
     bbox_c = font_company.getbbox(company_text)
     w_c = bbox_c[2] - bbox_c[0]
     draw.text(((width - w_c) // 2, y_cursor), company_text, fill=(243, 244, 246), font=font_company)
     
     # 8. Detalles (Ubicación y Salario)
     y_cursor += 120
-    details_text = f"📍 {location}"
+    details_text = f"Ubicación: {location}"
     bbox_d = font_details.getbbox(details_text)
     w_d = bbox_d[2] - bbox_d[0]
     draw.text(((width - w_d) // 2, y_cursor), details_text, fill=(156, 163, 175), font=font_details)
     
     if salary and salary != "Consultar" and salary.strip() != "":
         y_cursor += 70
-        sal_text = f"💰 {salary}"
+        sal_text = f"Salario: {salary}"
         bbox_s = font_details.getbbox(sal_text)
         w_s = bbox_s[2] - bbox_s[0]
         draw.text(((width - w_s) // 2, y_cursor), sal_text, fill=(52, 211, 153), font=font_details)
@@ -318,11 +318,11 @@ def run_youtube_shorts_bot():
 
         print(f"📣 Seleccionada oferta para YouTube Shorts: {title} en {company}")
 
-        # Paso 1: Generar la tarjeta de imagen vertical en directorio temporal seguro (SEC-053)
+        # Paso 1: Generar la tarjeta vertical en runtime dir seguro (R3-M07-024: nunca /tmp)
         import re as _re
-        import tempfile as _tempfile
+        from logic.runtime_paths import get_runtime_dir
         safe_job_id = _re.sub(r"[^a-zA-Z0-9_-]", "", str(job_id)) or "job"
-        tmp_dir = _tempfile.gettempdir()
+        tmp_dir = get_runtime_dir("cards")
         image_path = os.path.join(tmp_dir, f"shorts_card_{safe_job_id}.jpg")
         video_path = os.path.join(tmp_dir, f"shorts_video_{safe_job_id}.mp4")
 

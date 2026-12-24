@@ -25,6 +25,7 @@ def get_himalayas_jobs():
                 return jobs
             response = _HTTP_CLIENT.get(url, http_get=safe_http_get, conditional=True)
             if response.status_code == 304:
+                print("ℹ️ Himalayas API: HTTP 304 Not Modified (fuente sana sin cambios).")
                 break
             response.raise_for_status()
             if not is_scraping_allowed(url, response.headers):
@@ -60,12 +61,14 @@ def get_himalayas_jobs():
                     min_sal = item.get('minSalary')
                     max_sal = item.get('maxSalary')
                     currency = item.get('currency', 'USD')
+                    period_raw = str(item.get('salaryPeriod') or '').lower()
+                    period_sfx = '/h' if 'hour' in period_raw else '/mes' if 'month' in period_raw else ''
                     if min_sal and max_sal:
-                        salary = f"{int(min_sal)} - {int(max_sal)} {currency}"
+                        salary = f"{int(min_sal)} - {int(max_sal)} {currency}{period_sfx}"
                     elif min_sal:
-                        salary = f"Desde {int(min_sal)} {currency}"
+                        salary = f"Desde {int(min_sal)} {currency}{period_sfx}"
                     elif max_sal:
-                        salary = f"Hasta {int(max_sal)} {currency}"
+                        salary = f"Hasta {int(max_sal)} {currency}{period_sfx}"
                     else:
                         salary = "Ver en oferta"
 
@@ -100,7 +103,7 @@ def get_himalayas_jobs():
                     print(f"⚠️ Error procesando oferta individual de Himalayas: {e}")
                     continue
 
-            if len(raw_jobs) < 50 or recent_in_page < len(raw_jobs):
+            if len(raw_jobs) < 50 or recent_in_page == 0:
                 break
 
         print(f"✅ Encontradas {len(jobs)} ofertas en Himalayas.")

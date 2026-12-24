@@ -73,16 +73,33 @@ _TRANSLATE_TIMEOUT_SECONDS = 8.0
 _HTML_OR_BLOCK_MARKERS = ("<html", "<!doctype", "<script", "captcha", "too many requests", "429 error")
 
 
+_REDIS_SINGLETON_LOCK = threading.Lock()
+_REDIS_SINGLETON_CLIENT = None
+_REDIS_SINGLETON_URL = ""
+_SHARED_TRANSLATE_EXECUTOR = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+
+
 def _get_redis_client():
+    global _REDIS_SINGLETON_CLIENT, _REDIS_SINGLETON_URL
     redis_url = (os.getenv("REDIS_URL") or "").strip()
     if not redis_url:
         return None
-    try:
-        import redis
+    with _REDIS_SINGLETON_LOCK:
+        if _REDIS_SINGLETON_CLIENT is not None and _REDIS_SINGLETON_URL == redis_url:
+            return _REDIS_SINGLETON_CLIENT
+        try:
+            import redis
 
-        return redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=1.5, socket_connect_timeout=1.5)
-    except Exception:
-        return None
+            _REDIS_SINGLETON_CLIENT = redis.Redis.from_url(
+                redis_url,
+                decode_responses=True,
+                socket_timeout=1.5,
+                socket_connect_timeout=1.5,
+            )
+            _REDIS_SINGLETON_URL = redis_url
+            return _REDIS_SINGLETON_CLIENT
+        except Exception:
+            return None
 
 
 def _translation_cache_key(text: str, target_lang: str) -> str:
@@ -126,19 +143,35 @@ def _is_valid_translation(original: str, translated: str, *, check_placeholders:
 
 
 def _run_translate_once(text: str, target_lang: str) -> str:
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    future = _SHARED_TRANSLATE_EXECUTOR.submit(
+        GoogleTranslator(source="auto", target=target_lang).translate,
+        text,
+    )
+    return future.result(timeout=_TRANSLATE_TIMEOUT_SECONDS)
+
+
+def _consume_llm_translate_quota() -> bool:
+    """Tope diario gratuito en Redis cuando translator.py se ejecuta sin conexión BD."""
+    client = _get_redis_client()
+    if client is None:
+        return True
     try:
-        future = executor.submit(
-            GoogleTranslator(source="auto", target=target_lang).translate,
-            text,
-        )
-        return future.result(timeout=_TRANSLATE_TIMEOUT_SECONDS)
-    finally:
-        executor.shutdown(wait=False, cancel_futures=True)
+        from datetime import datetime, timezone
+
+        max_daily = int(os.getenv("LLM_TRANSLATE_MAX_PER_DAY", "40") or 40)
+        key = f"tr:llm_budget:{datetime.now(timezone.utc).strftime('%Y-%m-%d')}"
+        count = int(client.incr(key))
+        if count == 1:
+            client.expire(key, 86400)
+        return count <= max_daily
+    except Exception:
+        return True
 
 
 def _translate_via_free_llm(text: str, target_lang: str) -> str | None:
     if os.getenv("ENABLE_LLM_TRANSLATE_FALLBACK", "true").lower() != "true":
+        return None
+    if not _consume_llm_translate_quota():
         return None
     try:
         from agents.llm_router import PROFILE_FAST_STRUCTURED, FreeLLMRouter
@@ -146,13 +179,13 @@ def _translate_via_free_llm(text: str, target_lang: str) -> str | None:
         router = FreeLLMRouter(conn=None, agent_key="translator_fallback")
         prompt = (
             f"Traduce literalmente este texto técnico IT al idioma '{target_lang}' manteniendo nombres de tecnologías sin modificar "
-            f"y sin inventar datos:\n\n{text.strip()[:1200]}"
+            f"y sin inventar datos. Responde exclusivamente en JSON válido:\n\n{text.strip()[:1200]}"
         )
         parsed, _meta = router.generate_structured(
             profile=PROFILE_FAST_STRUCTURED,
             prompt=prompt,
             schema_model=_TranslationSchema,
-            system_instruction="Eres un traductor técnico conciso para ofertas de empleo IT.",
+            system_instruction="Eres un traductor técnico conciso para ofertas de empleo IT. Responde siempre en JSON válido.",
         )
         candidate = parsed.translation.strip() if parsed and parsed.translation else ""
         if candidate and _is_valid_translation(text, candidate):
@@ -163,17 +196,22 @@ def _translate_via_free_llm(text: str, target_lang: str) -> str | None:
 
 
 _SPANISH_WORDS_RE = re.compile(
-    r"\b(?:desarrollador(?:a)?|ingeniero(?:a)?|programador(?:a)?|remoto|presencial|h[ií]brido|experiencia|a[ñn]os|requisitos|salario|brutos|vacante|espana|españa|barcelona|madrid)\b",
+    r"\b(?:desarrollador(?:a)?|ingeniero(?:a)?|programador(?:a)?|experiencia|a[ñn]os|requisitos|salario|brutos|vacante)\b",
+    re.IGNORECASE,
+)
+_LOCATION_NOISE_RE = re.compile(
+    r"\b(?:madrid|barcelona|valencia|sevilla|m[aá]laga|bilbao|zaragoza|espa[ñn]a|espana|spain|remoto|presencial|h[ií]brido)\b",
     re.IGNORECASE,
 )
 
 
 def _looks_spanish(text: str) -> bool:
-    """Heurística ligera para omitir llamada externa si el texto ya está en español (M07-029)."""
+    """Heurística ligera para omitir llamada externa ignorando ubicaciones españolas (R3-M07-013)."""
     if not text:
         return False
-    has_diacritics = bool(re.search(r"[áéíóúüñ¿¡ÁÉÍÓÚÜÑ]", text))
-    sp_hits = len(_SPANISH_WORDS_RE.findall(text))
+    stripped = _LOCATION_NOISE_RE.sub(" ", text)
+    has_diacritics = bool(re.search(r"[áéíóúüñ¿¡ÁÉÍÓÚÜÑ]", stripped))
+    sp_hits = len(_SPANISH_WORDS_RE.findall(stripped))
     if sp_hits >= 2 or (has_diacritics and sp_hits >= 1):
         return True
     return False
@@ -217,15 +255,18 @@ def translate_text_strict(text: str, target_lang: str = "es") -> str | None:
         "FastAPI", "Laravel", "GraphQL", "PostgreSQL", "MySQL", "Redis", "Terraform",
         "SRE", "Site Reliability", "MLOps", "LLM", "C++", "C#", ".NET", "CI/CD",
         "Staff", "Principal", "Lead", "Senior", "Scrum Master", "QA", "SDET",
-        "Kafka", "Spark", "Snowflake", "PyTorch", "TensorFlow",
+        "Kafka", "Spark", "Snowflake", "PyTorch", "TensorFlow", "[[[SEP_TR]]]",
     ]
+    # Palabras ambiguas en inglés: proteger solo en mayúscula exacta para evitar bloquear verbos comunes
+    case_sensitive_set = {"Go", "Lead", "Staff", "Spring"}
     replacements: dict[str, str] = {}
     temp_text = text
 
     try:
         for i, word in enumerate(protected_words):
+            rx_flags = 0 if word in case_sensitive_set else re.IGNORECASE
             pattern = r"(?<![A-Za-z0-9_+#.])" + re.escape(word) + r"(?![A-Za-z0-9_+#])"
-            if re.search(pattern, temp_text, re.IGNORECASE):
+            if re.search(pattern, temp_text, rx_flags):
                 matched_originals: list[str] = []
 
                 def _replace_with_token(m: re.Match, idx=i, bucket=matched_originals) -> str:
@@ -233,7 +274,7 @@ def translate_text_strict(text: str, target_lang: str = "es") -> str | None:
                     bucket.append(m.group(0))
                     return token
 
-                temp_text = re.sub(pattern, _replace_with_token, temp_text, flags=re.IGNORECASE)
+                temp_text = re.sub(pattern, _replace_with_token, temp_text, flags=rx_flags)
                 for occ_idx, orig_word in enumerate(matched_originals):
                     replacements[f"PROTTECH{i}X{occ_idx}ZZ"] = orig_word
     except Exception as e:

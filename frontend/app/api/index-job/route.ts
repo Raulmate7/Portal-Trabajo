@@ -84,9 +84,16 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await requestGoogleIndexing(url, type);
-    
+    const httpStatus = result.success
+      ? 200
+      : result.skippedReason === 'quota_exhausted' || /\b429\b/.test(String(result.message || ''))
+        ? 429
+        : result.skippedReason === 'ineligible_url'
+          ? 400
+          : 500;
+
     return new Response(JSON.stringify(result), {
-      status: result.success ? 200 : 500,
+      status: httpStatus,
       headers: { 'Content-Type': 'application/json' }
     });
   } catch (error: any) {

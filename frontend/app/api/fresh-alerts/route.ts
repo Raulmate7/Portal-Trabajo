@@ -95,11 +95,17 @@ export async function GET(req: NextRequest) {
       ui: '(^|[^a-z0-9])(ui|ui/ux)([^a-z0-9]|$)',
       c: '(^|[^a-z0-9])c([^a-z0-9+#]|$)',
     };
+    const WORD_BOUNDARY_TECHS = new Set(['java', 'rust', 'node', 'data', 'react', 'vue', 'php', 'ruby', 'sql', 'aws', 'gcp', 'git']);
     for (const k of kws) {
       const skillSlug = k === 'golang' ? 'go' : (k === 'c#' || k === '.net' || k === 'dotnet' ? 'csharp' : (k === 'nodejs' || k === 'node.js' ? 'node' : k));
-      if (SHORT_REGEX_MAP[k] || k.length <= 3) {
-        const rx = SHORT_REGEX_MAP[k] || `(^|[^a-z0-9+#])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9+#]|$)`;
-        clauses.push(`(LOWER(title) REGEXP $${p} OR LOWER(COALESCE(title_es, '')) REGEXP $${p + 1} OR JSON_CONTAINS(LOWER(COALESCE(skills_json, '[]')), JSON_QUOTE($${p + 2})))`);
+      if (SHORT_REGEX_MAP[k] || k.length <= 3 || WORD_BOUNDARY_TECHS.has(k)) {
+        const rx =
+          SHORT_REGEX_MAP[k] ||
+          (k === 'java'
+            ? '(^|[^a-z0-9])java([^a-z0-9]|$)'
+            : `(^|[^a-z0-9+#])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9+#]|$)`);
+        const extraExclude = k === 'java' ? ` AND LOWER(title) NOT LIKE '%javascript%'` : '';
+        clauses.push(`((LOWER(title) REGEXP $${p} OR LOWER(COALESCE(title_es, '')) REGEXP $${p + 1})${extraExclude} OR JSON_CONTAINS(LOWER(COALESCE(skills_json, '[]')), JSON_QUOTE($${p + 2})))`);
         params.push(rx, rx, skillSlug);
         p += 3;
       } else {

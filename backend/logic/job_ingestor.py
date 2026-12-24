@@ -107,8 +107,8 @@ def translate_records_batch(
                 t_es, d_es = fut.result()
                 rec["title_es"] = t_es
                 rec["description_snippet_es"] = d_es
-            except Exception:
-                pass
+            except Exception as tr_exc:
+                print(f"⚠️ Error traduciendo oferta en lote ({type(tr_exc).__name__}): {str(tr_exc)[:120]}")
 
 
 def touch_existing_job_last_seen(cursor, conn, url_source: str) -> None:
@@ -172,16 +172,31 @@ def is_duplicate_or_fuzzy_in_db(
             return True
 
         try:
-            cursor.execute(
-                """
-                SELECT title FROM jobs
-                WHERE (company = %s OR normalized_company = %s)
-                  AND COALESCE(work_mode, '') = %s
-                  AND created_at > NOW() - INTERVAL 14 DAY
-                LIMIT 15
-                """,
-                (company, normalized_comp, work_mode or ""),
-            )
+            wm_val = work_mode or ""
+            if normalized_comp:
+                cursor.execute(
+                    """
+                    SELECT title FROM jobs
+                    WHERE (company = %s OR normalized_company = %s)
+                      AND (%s = '' OR COALESCE(work_mode, '') = '' OR work_mode = %s)
+                      AND created_at > NOW() - INTERVAL 14 DAY
+                    ORDER BY created_at DESC
+                    LIMIT 40
+                    """,
+                    (company, normalized_comp, wm_val, wm_val),
+                )
+            else:
+                cursor.execute(
+                    """
+                    SELECT title FROM jobs
+                    WHERE company = %s
+                      AND (%s = '' OR COALESCE(work_mode, '') = '' OR work_mode = %s)
+                      AND created_at > NOW() - INTERVAL 14 DAY
+                    ORDER BY created_at DESC
+                    LIMIT 40
+                    """,
+                    (company, wm_val, wm_val),
+                )
             if any(token_jaccard_similarity(title, row[0]) >= 0.85 for row in cursor.fetchall()):
                 return True
         except Exception:
@@ -210,7 +225,11 @@ def build_prepared_job_record(
     if not is_it_job(title, desc_snippet):
         return None
 
+    from logic.sources_registry import is_ingestion_allowed
+
     source_key = resolve_source_key(str(job.get("source_key") or source_name))
+    if not is_ingestion_allowed(source_key):
+        return None
     is_intl = is_international_source(source_key or source_name)
     if is_intl and not is_eligible_eu_location(location, title, desc_snippet):
         return None
@@ -228,8 +247,12 @@ def build_prepared_job_record(
 
     eng_level = job.get("english_level")
     visa_flag = job.get("visa_sponsorship")
-    if eng_level is None and visa_flag is None:
-        eng_level, visa_flag = extract_language_and_visa(title, desc_snippet)
+    if eng_level is None or visa_flag is None:
+        ext_eng, ext_visa = extract_language_and_visa(title, desc_snippet)
+        if eng_level is None:
+            eng_level = ext_eng
+        if visa_flag is None:
+            visa_flag = ext_visa
 
     salary_raw = str(job.get("salary") or "Consultar").strip()
     if not salary_raw or salary_raw.lower() in ("consultar", "sin especificar"):
@@ -279,14 +302,14 @@ def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None
             """
             INSERT INTO jobs (
                 id, title, company, normalized_company, location, salary, description_snippet,
-                url_source, created_at, sector_id, category,
+                url_source, created_at, sector_id, category, title_es, description_snippet_es,
                 salary_min, salary_max, salary_currency, dedup_hash, work_mode,
                 skills_json, seniority_level, contract_type, normalized_city, english_level, visa_sponsorship, source_key, last_seen_at, is_active
             )
             VALUES (
                 %s, %s, %s, %s, %s, %s, %s, %s, %s,
                 (SELECT id FROM sectors WHERE slug = %s LIMIT 1),
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), TRUE
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), TRUE
             )
             """,
             (
@@ -301,6 +324,8 @@ def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None
                 record["created_at"],
                 record["sector_slug"],
                 record["category"],
+                record.get("title_es"),
+                record.get("description_snippet_es"),
                 record["salary_min"],
                 record["salary_max"],
                 record["salary_currency"],

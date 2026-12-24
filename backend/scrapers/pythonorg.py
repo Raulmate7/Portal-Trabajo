@@ -16,7 +16,10 @@ def get_pythonorg_jobs():
         return []
 
     try:
-        response = _HTTP_CLIENT.get(url, http_get=safe_http_get)
+        response = _HTTP_CLIENT.get(url, http_get=safe_http_get, conditional=True)
+        if getattr(response, "status_code", 0) == 304:
+            print("ℹ️ Python.org RSS: HTTP 304 Not Modified.")
+            return []
         if not is_scraping_allowed(url, response.headers):
             print("⛔ Python.org Jobs reserva derechos TDM/X-Robots-Tag en cabeceras.")
             return []
@@ -47,8 +50,8 @@ def get_pythonorg_jobs():
                         company = ", ".join(parts[-2:])
                         job_title = ", ".join(parts[:-2])
                     elif parts[-1].lower() in corp_suffixes:
-                        company = ", ".join(parts)
-                        job_title = title_raw
+                        # Descartar ítems malformados que solo contienen el nombre legal de la empresa (ej. "Acme, Inc.")
+                        continue
                     else:
                         company = parts[-1]
                         job_title = ", ".join(parts[:-1])

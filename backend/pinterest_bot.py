@@ -35,7 +35,7 @@ def run_pinterest_bot():
         query = """
             SELECT id, title, company, location, salary, category, description_snippet 
             FROM jobs 
-            WHERE is_active = TRUE AND last_pinterest_posted_at IS NULL
+            WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')) AND last_pinterest_posted_at IS NULL
             ORDER BY created_at DESC 
             LIMIT 5
         """

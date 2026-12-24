@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
         return new Response(cachedXml, {
           headers: {
             'Content-Type': 'application/xml; charset=utf-8',
-            'Cache-Control': 'public, max-age=1800, s-maxage=1800',
+            'Cache-Control': 'public, max-age=600, s-maxage=600',
           },
         });
       }
@@ -53,14 +53,15 @@ export async function GET(request: NextRequest) {
   const client = await pool.connect();
   try {
     const res = await client.query(
-      `SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, url_source, created_at, salary, salary_min, salary_max, salary_currency, work_mode, source_key
+      `SELECT id, title, title_es, company, location, description_snippet, description_snippet_es, url_source, created_at, salary, salary_min, salary_max, salary_currency, salary_min_eur, salary_max_eur, work_mode, source_key
        FROM jobs
        WHERE ${ACTIVE_MODERATED_JOB_SQL}
-         AND (source_key IS NULL OR source_key NOT IN ('himalayas', 'remotive'))
+         AND (source_key IS NULL OR source_key NOT IN ('himalayas', 'remotive', 'workingnomads'))
          AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Himalayas]%'
          AND COALESCE(url_source, '') NOT LIKE '%himalayas.app%'
          AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Remotive]%'
          AND COALESCE(url_source, '') NOT LIKE '%remotive.com%'
+         AND COALESCE(url_source, '') NOT LIKE '%workingnomads.com%'
        ORDER BY created_at DESC LIMIT 500`
     );
     const jobs = res.rows.filter((job: any) => getJobSourcePolicy(job).allowThirdPartyFeeds);
@@ -75,29 +76,34 @@ export async function GET(request: NextRequest) {
         formattedDate = new Date().toISOString().split('T')[0];
       }
 
-      // Priorizar ubicación española antes de inferir US/EU/Global (M07-048)
+      // Priorizar ubicación española y solo emitir códigos ISO 3166-1 alpha-2 válidos (R3-M07-020)
       const locLower = (job.location || '').toLowerCase();
       let country = 'ES';
-      const hasSpainSignal = /\b(españa|spain|madrid|barcelona|valencia|sevilla|málaga|malaga|bilbao|zaragoza|alicante|murcia)\b/i.test(locLower);
-      if (!hasSpainSignal) {
+      const hasSpainSignal = /\b(españa|espana|spain|madrid|barcelona|valencia|sevilla|málaga|malaga|bilbao|zaragoza|alicante|murcia|san sebastián|san sebastian|donostia|coruña|coruna|palma|oviedo|gijón|gijon|pamplona|santander|valladolid|vigo|granada|córdoba|cordoba)\b/i.test(locLower);
+      if (!hasSpainSignal && job.work_mode !== 'remote') {
         if (/\b(usa|united states|u\.s\.|north america|us only)\b/i.test(locLower)) {
           country = 'US';
-        } else if (/\b(europe|europa|eu|emea)\b/i.test(locLower)) {
-          country = 'EU';
-        } else if (/\b(worldwide|anywhere|global|mundial)\b/i.test(locLower)) {
-          country = 'Worldwide';
         }
       }
       const remoteWorkTag = job.work_mode === 'remote' ? '\n    <remotework>yes</remotework>' : '';
 
+      const policy = getJobSourcePolicy(job);
       const displayTitle = job.title_es || job.title;
       const rawDesc = job.description_snippet_es || job.description_snippet || '';
-      const cleanDesc = rawDesc
+      const strippedDesc = rawDesc
         ? rawDesc.replace(/\[Fuente:.*?\]/, '').trim()
         : 'Oferta de empleo tecnológica en Portal Trabajo IT.';
+      const cleanDesc =
+        policy.requireSourceMention && policy.nameShort
+          ? `${strippedDesc} (Fuente: ${policy.nameShort})`
+          : strippedDesc;
 
       let salaryText = '';
-      if (job.salary_min || job.salary_max) {
+      if (job.salary_min_eur || job.salary_max_eur) {
+        salaryText = job.salary_min_eur && job.salary_max_eur && job.salary_min_eur !== job.salary_max_eur
+          ? `${Math.round(Number(job.salary_min_eur))} - ${Math.round(Number(job.salary_max_eur))} EUR`
+          : `${Math.round(Number(job.salary_min_eur || job.salary_max_eur))} EUR`;
+      } else if (job.salary_min || job.salary_max) {
         const cur = job.salary_currency || 'EUR';
         salaryText = job.salary_min && job.salary_max && job.salary_min !== job.salary_max
           ? `${Math.round(Number(job.salary_min))} - ${Math.round(Number(job.salary_max))} ${cur}`

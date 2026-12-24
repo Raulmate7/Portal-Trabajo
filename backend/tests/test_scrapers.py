@@ -16,6 +16,7 @@ class TestScrapers(unittest.TestCase):
     @patch('scrapers.wwr.is_scraping_allowed', return_value=True)
     def test_get_wwr_jobs(self, _mock_tdm, mock_get):
         mock_response = MagicMock()
+        mock_response.status_code = 200
         mock_response.headers = {}
         mock_response.status_code = 200
         mock_response.content = b"""
@@ -41,6 +42,7 @@ class TestScrapers(unittest.TestCase):
     @patch('scrapers.remotive.is_scraping_allowed', return_value=True)
     def test_get_remotive_jobs(self, _mock_tdm, mock_get):
         mock_response = MagicMock()
+        mock_response.status_code = 200
         mock_response.headers = {}
         mock_response.status_code = 200
         mock_response.json.return_value = {
@@ -69,6 +71,7 @@ class TestScrapers(unittest.TestCase):
     @patch('scrapers.jobfluent.is_scraping_allowed', return_value=True)
     def test_get_jobfluent_jobs(self, _mock_tdm, _mock_ssrf, mock_get):
         mock_response = MagicMock()
+        mock_response.status_code = 200
         mock_response.headers = {}
         mock_response.status_code = 200
         mock_response.text = """
@@ -92,6 +95,7 @@ class TestScrapers(unittest.TestCase):
     def test_get_remoteok_jobs(self, mock_get, _mock_tdm):
         from scrapers.remoteok import get_remoteok_jobs_report
         mock_response = MagicMock()
+        mock_response.status_code = 200
         mock_response.headers = {}
         mock_response.json.return_value = [
             {"legal": "info"},
@@ -160,6 +164,7 @@ class TestScrapers(unittest.TestCase):
     @patch('scrapers.himalayas.is_scraping_allowed', return_value=True)
     def test_get_himalayas_jobs(self, _mock_tdm, mock_get):
         mock_response = MagicMock()
+        mock_response.status_code = 200
         mock_response.headers = {}
         mock_response.status_code = 200
         mock_response.json.return_value = {
@@ -189,6 +194,7 @@ class TestScrapers(unittest.TestCase):
     @patch('scrapers.pythonorg.is_scraping_allowed', return_value=True)
     def test_get_pythonorg_jobs(self, _mock_tdm, mock_get):
         mock_response = MagicMock()
+        mock_response.status_code = 200
         mock_response.headers = {}
         mock_response.status_code = 200
         mock_response.content = b"""
@@ -215,6 +221,7 @@ class TestScrapers(unittest.TestCase):
     @patch('scrapers.workingnomads.is_scraping_allowed', return_value=True)
     def test_get_workingnomads_jobs(self, _mock_tdm, mock_get):
         mock_response = MagicMock()
+        mock_response.status_code = 200
         mock_response.headers = {}
         mock_response.status_code = 200
         mock_response.json.return_value = [
@@ -280,10 +287,10 @@ class TestScrapers(unittest.TestCase):
         r200.json.return_value = {"jobs": []}
 
         with patch('scrapers.remotive.is_scraping_allowed', return_value=True), \
-             patch('scrapers.remotive.safe_http_get', side_effect=[r429, r503, r200]) as mock_get:
+             patch('scrapers.remotive.safe_http_get', side_effect=[r429, r503, r200, r200, r200, r200]) as mock_get:
             jobs = get_remotive_jobs()
         self.assertEqual(jobs, [])
-        self.assertEqual(mock_get.call_count, 3)
+        self.assertEqual(mock_get.call_count, 6)
 
         # Propagar circuit_open en RemoteOK como status="error"
         remoteok._HTTP_CLIENT.circuit_open_until = 9999999999.0

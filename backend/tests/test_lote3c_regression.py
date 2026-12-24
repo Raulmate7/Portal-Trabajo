@@ -65,7 +65,7 @@ class TestLote3CM07(unittest.TestCase):
         plan_default = run_all.build_execution_plan("python3", "scrapy", with_migrations=False)
         self.assertTrue(all(s["phase"] != "migrations" for s in plan_default))
         self.assertEqual(run_all.PHASE_TIMEOUTS["ingest"], 600)
-        self.assertEqual(run_all.PHASE_TIMEOUTS["notify"], 240)
+        self.assertEqual(run_all.PHASE_TIMEOUTS["notify"], 420)
 
         plan_mig = run_all.build_execution_plan("python3", "scrapy", with_migrations=True)
         self.assertEqual(plan_mig[0]["phase"], "migrations")
@@ -83,7 +83,8 @@ class TestLote3CM07(unittest.TestCase):
             os.utime(stale, (old_ts, old_ts))
 
             out_card = Path(tmp) / "fresh_card.jpg"
-            generate_job_card("Python Engineer", "Acme", "Madrid", "50.000€", str(out_card))
+            with patch("logic.image_generator.get_runtime_dir", return_value=tmp):
+                generate_job_card("Python Engineer", "Acme", "Madrid", "50.000€", str(out_card))
             self.assertTrue(out_card.is_file())
             self.assertFalse(stale.exists())
             self.assertEqual(cleanup_old_cards(tmp, max_age_hours=24.0), 0)

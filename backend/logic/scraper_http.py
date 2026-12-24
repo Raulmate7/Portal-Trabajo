@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import os
 import random
@@ -11,6 +13,43 @@ USER_AGENTS = [
     "PortalTrabajoITBot/1.1 (+https://portalempleoit.com/bot)",
 ]
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+_SHARED_REDIS_LOCK = threading.Lock()
+_SHARED_REDIS_CLIENT = None
+_SHARED_REDIS_URL = ""
+_MAX_COND_CACHE_ENTRIES = 256
+
+
+def _get_shared_redis():
+    global _SHARED_REDIS_CLIENT, _SHARED_REDIS_URL
+    redis_url = (os.getenv("REDIS_URL") or "").strip()
+    if not redis_url:
+        return None
+    with _SHARED_REDIS_LOCK:
+        if _SHARED_REDIS_CLIENT is not None and _SHARED_REDIS_URL == redis_url:
+            return _SHARED_REDIS_CLIENT
+        try:
+            import redis
+
+            _SHARED_REDIS_CLIENT = redis.Redis.from_url(
+                redis_url,
+                decode_responses=True,
+                socket_timeout=1.0,
+                socket_connect_timeout=1.0,
+            )
+            _SHARED_REDIS_URL = redis_url
+            return _SHARED_REDIS_CLIENT
+        except Exception:
+            return None
+
+
+def _get_header_ci(headers, name: str) -> str | None:
+    if not headers:
+        return None
+    target = name.lower()
+    for k, v in headers.items():
+        if str(k).lower() == target:
+            return str(v)
+    return None
 
 
 def _parse_retry_after(header_value: str | None) -> float | None:
@@ -21,6 +60,14 @@ def _parse_retry_after(header_value: str | None) -> float | None:
         secs = float(raw)
         return min(60.0, max(1.0, secs))
     except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = (dt - datetime.now(timezone.utc)).total_seconds()
+        return min(60.0, max(1.0, delta))
+    except Exception:
         return None
 
 
@@ -74,11 +121,9 @@ class ScraperHttpClient:
             if cached.get("last_modified"):
                 out["If-Modified-Since"] = cached["last_modified"]
             return out
-        redis_url = (os.getenv("REDIS_URL") or "").strip()
-        if redis_url:
+        r = _get_shared_redis()
+        if r is not None:
             try:
-                import redis
-                r = redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=1.0, socket_connect_timeout=1.0)
                 etag = r.get(f"etag:{key}")
                 last_mod = r.get(f"last_mod:{key}")
                 if isinstance(etag, str) and etag:
@@ -99,12 +144,13 @@ class ScraperHttpClient:
             return
         key = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
         with self._lock:
+            if len(self._cond_cache) >= _MAX_COND_CACHE_ENTRIES and key not in self._cond_cache:
+                oldest = next(iter(self._cond_cache))
+                self._cond_cache.pop(oldest, None)
             self._cond_cache[key] = {"etag": etag, "last_modified": last_mod}
-        redis_url = (os.getenv("REDIS_URL") or "").strip()
-        if redis_url:
+        r = _get_shared_redis()
+        if r is not None:
             try:
-                import redis
-                r = redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=1.0, socket_connect_timeout=1.0)
                 if etag:
                     r.setex(f"etag:{key}", 86400, etag)
                 if last_mod:
@@ -152,19 +198,23 @@ class ScraperHttpClient:
                 resp = fetch_fn(url, headers=headers, timeout=self.timeout)
                 last_resp = resp
                 if resp.status_code not in _RETRYABLE_STATUS_CODES:
-                    self._reset_failures()
+                    if 200 <= resp.status_code < 300 or resp.status_code == 304:
+                        self._reset_failures()
                     if conditional and resp.status_code == 200:
                         self._store_cond_headers(url, getattr(resp, "headers", None))
                     return resp
 
                 if resp.status_code in (429, 503):
-                    retry_after = _parse_retry_after(getattr(resp, "headers", {}).get("Retry-After"))
+                    retry_after = _parse_retry_after(_get_header_ci(getattr(resp, "headers", None), "Retry-After"))
                     if retry_after is not None:
                         next_delay_override = retry_after
 
                 if attempt == self.max_retries:
                     self._record_failure()
                     return resp
+            except ValueError:
+                # Bloqueo SSRF / URL inválida: no reintentar ni abrir circuit breaker de toda la fuente
+                raise
             except Exception as exc:
                 last_exc = exc
                 if attempt == self.max_retries:

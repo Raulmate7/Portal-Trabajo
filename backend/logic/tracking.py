@@ -46,10 +46,8 @@ def sign_opaque_tracking_token(email: str, campaign: str, redirect_url: str = ""
 
         return f"v2.{_b64u(iv)}.{_b64u(ct)}.{_b64u(tag)}"
     except ImportError:
-        # Fallback solo si cryptography no está instalado en el entorno local
-        b64 = base64.urlsafe_b64encode(raw_json).decode("ascii").rstrip("=")
-        sig = hmac.new(secret.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
-        return f"{b64}.{sig}"
+        # Fail-closed RGPD (R3-M07-025): nunca emitir email PII en base64 si falta cryptography
+        return ""
 
 
 def build_track_click_url(

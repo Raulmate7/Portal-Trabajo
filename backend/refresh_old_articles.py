@@ -56,22 +56,25 @@ def apply_market_pulse_update(content: str, pulse_block: str) -> tuple[str, bool
 
 
 def _fetch_live_market_snapshot(cur) -> tuple[int, int | None, list[tuple[str, int]]]:
-    cur.execute("SELECT COUNT(*) FROM jobs WHERE is_active = TRUE")
+    import statistics
+    from logic.subscriber_filters import ACTIVE_MODERATED_JOB_SQL
+
+    cur.execute(f"SELECT COUNT(*) FROM jobs WHERE {ACTIVE_MODERATED_JOB_SQL}")
     active_jobs = int((cur.fetchone() or [0])[0] or 0)
 
     median_salary = None
     try:
         cur.execute(
-            """
-            SELECT ROUND(AVG((COALESCE(salary_min_eur, salary_max_eur) + COALESCE(salary_max_eur, salary_min_eur)) / 2))
+            f"""
+            SELECT (COALESCE(salary_min_eur, salary_max_eur) + COALESCE(salary_max_eur, salary_min_eur)) / 2
             FROM jobs
-            WHERE is_active = TRUE
+            WHERE {ACTIVE_MODERATED_JOB_SQL}
               AND (salary_min_eur BETWEEN 12000 AND 250000 OR salary_max_eur BETWEEN 12000 AND 250000)
             """
         )
-        raw_med = (cur.fetchone() or [None])[0]
-        if raw_med:
-            median_salary = int(raw_med)
+        vals = [float(r[0]) for r in (cur.fetchall() or []) if r and r[0] is not None]
+        if vals:
+            median_salary = int(round(statistics.median(vals)))
     except Exception:
         pass
 
@@ -115,8 +118,8 @@ def refresh_old_articles():
             FROM blog_posts
             WHERE post_type = 'evergreen'
               AND is_evergreen = 1
-              AND date <= %s
-            ORDER BY date ASC
+              AND COALESCE(updated_at, date) <= %s
+            ORDER BY COALESCE(updated_at, date) ASC
             LIMIT 3
         """, (six_months_ago,))
 
@@ -144,11 +147,10 @@ def refresh_old_articles():
             print(f"✏️ Actualizando cifras reales de '{title}' ({slug}) de {old_date} a {today_str}...")
             cur.execute("""
                 UPDATE blog_posts
-                SET date = %s,
-                    content = %s,
+                SET content = %s,
                     updated_at = NOW()
                 WHERE slug = %s
-            """, (today_str, updated_content, slug))
+            """, (updated_content, slug))
             refreshed_slugs.append(slug)
 
         conn.commit()

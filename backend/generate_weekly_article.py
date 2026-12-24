@@ -251,13 +251,14 @@ def select_next_topic(conn):
         for row_slug, tech_slug, city_slug, active_cnt in cur.fetchall():
             label_tech = (tech_slug or row_slug).replace("-", " ").title()
             label_city = city_slug.replace("-", " ").title() if city_slug else "España"
-            dyn_slug = f"guia-mercado-it-{row_slug}-2026"[:120]
+            current_year = datetime.now().year
+            dyn_slug = f"guia-mercado-it-{row_slug}-{current_year}"[:120]
             if dyn_slug in published_slugs:
                 continue
             cur.close()
             return {
                 "slug": dyn_slug,
-                "title": f"Mercado laboral de {label_tech} en {label_city} (2026): demanda, salarios y habilidades clave",
+                "title": f"Mercado laboral de {label_tech} en {label_city} ({current_year}): demanda, salarios y habilidades clave",
                 "excerpt": f"Análisis actualizado del empleo IT para {label_tech} en {label_city} basado en {active_cnt} vacantes activas verificadas.",
                 "keywords": [label_tech.lower(), f"empleo {label_tech.lower()}", f"salario {label_tech.lower()}"],
                 "prompt_outline": f"Analiza demanda actual ({active_cnt} ofertas activas), habilidades clave, rangos salariales y consejos prácticos para profesionales de {label_tech} en {label_city}.",
@@ -313,13 +314,24 @@ Instrucciones de formato e interlinking para maximizar el SEO y AdSense (E-E-A-T
 
     safe_title = bleach.clean(generated.title.strip()[:280], tags=[], strip=True)
     safe_excerpt = bleach.clean(generated.excerpt.strip()[:420], tags=[], strip=True)
-    safe_content = bleach.clean(
-        raw_content,
-        tags=['p', 'br', 'strong', 'b', 'em', 'i', 'ul', 'ol', 'li', 'h2', 'h3', 'h4', 'blockquote', 'code', 'pre', 'a', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
-        attributes={'a': ['href', 'title', 'rel']},
-        protocols=['http', 'https', 'mailto'],
-        strip=True,
-    )
+    # Preservar bloques de código y genéricos TypeScript/Java (Array<string>, Promise<Response>)
+    import re as _re
+
+    _stash_map: dict[str, str] = {}
+
+    def _stash_code(m):
+        k = f"__MD_CODE_GWA_{len(_stash_map)}__"
+        _stash_map[k] = m.group(0)
+        return k
+
+    protected_md = _re.sub(r"```[\s\S]*?```", _stash_code, raw_content or "")
+    protected_md = _re.sub(r"`[^`\n]+`", _stash_code, protected_md)
+    protected_md = _re.sub(r"(?is)<(script|iframe|object|embed|style)\b.*?>.*?</\1>", "", protected_md)
+    protected_md = _re.sub(r"(?is)\s+on[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", "", protected_md)
+    protected_md = _re.sub(r"(?i)(?:javascript|data\s*:\s*text/html)\s*:", "", protected_md)
+    for k, v in _stash_map.items():
+        protected_md = protected_md.replace(k, v)
+    safe_content = protected_md.strip()
     return {"title": safe_title, "excerpt": safe_excerpt, "content": safe_content}
 
 def run_weekly_generator():
@@ -385,6 +397,12 @@ def run_weekly_generator():
                 date = VALUES(date),
                 post_type = VALUES(post_type)
         """, (topic['slug'], article['title'], article['excerpt'], article['content'], date_str))
+        conn.commit()
+        try:
+            from logic.revalidate import trigger_revalidate
+            trigger_revalidate(paths=[f"/blog/{topic['slug']}", "/blog"], tags=["blog"])
+        except Exception:
+            pass
         
         conn.commit()
         cur.close()

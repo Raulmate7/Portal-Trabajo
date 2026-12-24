@@ -133,6 +133,7 @@ def _run_migration_steps(execute):
         ('last_youtube_posted_at', 'TIMESTAMP NULL'),
         ('last_instant_alert_sent_at', 'TIMESTAMP NULL'),
         ('google_indexed_at', 'TIMESTAMP NULL'),
+        ('indexnow_sent_at', 'TIMESTAMP NULL'),
     ]
     for col, col_def in job_columns:
         try:

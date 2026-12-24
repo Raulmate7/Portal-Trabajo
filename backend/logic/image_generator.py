@@ -62,12 +62,15 @@ def wrap_text(text, font, max_width):
 
 def generate_job_card(title, company, location, salary=None, output_path=None):
     """
-    Genera una imagen de tarjeta de oferta de 1200x630 píxeles en runtime dir si no se especifica ruta absoluta.
+    Genera una imagen de tarjeta de oferta de 1200x630 píxeles en runtime dir con nombre único si no se especifica ruta.
     """
+    import uuid
+
+    cards_dir = get_runtime_dir("cards")
     if not output_path:
-        output_path = os.path.join(get_runtime_dir("cards"), "card.jpg")
+        output_path = os.path.join(cards_dir, f"card_{uuid.uuid4().hex[:12]}.jpg")
     elif not os.path.isabs(output_path) and os.path.dirname(output_path) == "":
-        output_path = os.path.join(get_runtime_dir("cards"), output_path)
+        output_path = os.path.join(cards_dir, output_path)
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     width, height = 1200, 630
     
@@ -166,9 +169,10 @@ def generate_job_card(title, company, location, salary=None, output_path=None):
     text_y = btn_y1 + (btn_y2 - btn_y1 - btn_h) // 2 - 2
     draw.text((text_x, text_y), btn_text, fill=(255, 255, 255), font=font_footer)
     
-    # 10. Guardar la imagen y purgar tarjetas expiradas (>24h) en runtime
+    # 10. Guardar la imagen y purgar tarjetas expiradas (>24h) SOLO dentro del runtime dir de cards
     img.save(output_path, "JPEG", quality=85, optimize=True)
-    cleanup_old_cards(os.path.dirname(output_path), max_age_hours=24.0, keep_path=output_path)
+    if os.path.abspath(os.path.dirname(output_path)) == os.path.abspath(cards_dir):
+        cleanup_old_cards(cards_dir, max_age_hours=24.0, keep_path=output_path)
     print(f"📸 Tarjeta generada con éxito y guardada en {output_path}")
     return output_path
 
