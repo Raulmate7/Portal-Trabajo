@@ -62,5 +62,6 @@ Imagen pegada.png
 frontend/create_table.js
 frontend/test_db.js
 
-# Antigravity artifacts
+# Antigravity artifacts & Graphify generated output
 brain/
+graphify-out/
