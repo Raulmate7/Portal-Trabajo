@@ -456,9 +456,14 @@ class MessengerAgent(BaseAgentRunner):
                         "info",
                         "manual_run_requested",
                         f"Ejecución manual solicitada vía Telegram: {arg}",
-                        details={"source": "telegram_admin", "agent_key": str(arg)},
+                        details={
+                            "component": f"manual_run:{arg}",
+                            "trigger": "manual_telegram",
+                            "agent_key": str(arg),
+                            "force": False,
+                        },
                         run_id=context.run_id,
-                        requires_human_review=True,
+                        requires_human_review=False,
                         telegram_delivery="not_needed",
                     )
                     self._send_to_topic(
@@ -747,17 +752,37 @@ class MessengerAgent(BaseAgentRunner):
                 else:
                     header = f"📬 <b>Resumen de eventos en cola ({slot_label} · Oficina 24/7)</b>"
 
-                digest_lines = [header]
+                # R3-M08-025: mapear ev_ids exactos a cada chunk para que no se sobrescriban telegram_message_id previos
+                line_entries: list[tuple[str, list[int]]] = [(header, [])]
                 for gkey in bucket["grouped_order"]:
                     sev, ag, ttl = gkey
                     count = bucket["grouped"][gkey]
                     icon = "🔴" if sev == "error" else ("⚠️" if sev == "warn" else "ℹ️")
                     suffix = f" (×{count})" if count > 1 else ""
-                    digest_lines.append(f"{icon} <code>{html.escape(ag)}</code>: {html.escape(ttl)}{suffix}")
+                    line_entries.append(
+                        (f"{icon} <code>{html.escape(ag)}</code>: {html.escape(ttl)}{suffix}", list(bucket["grouped_ev_ids"][gkey]))
+                    )
 
-                chunks = split_telegram_html_chunks("\n".join(digest_lines), max_len=3800)
+                chunk_items: list[tuple[str, list[int]]] = []
+                cur_lines: list[str] = []
+                cur_ids: list[int] = []
+                cur_len = 0
+                for line_txt, line_ev_ids in line_entries:
+                    add_len = len(line_txt) + (1 if cur_lines else 0)
+                    if cur_lines and cur_len + add_len > 3800:
+                        chunk_items.append(("\n".join(cur_lines), cur_ids))
+                        cur_lines = [line_txt]
+                        cur_ids = list(line_ev_ids)
+                        cur_len = len(line_txt)
+                    else:
+                        cur_lines.append(line_txt)
+                        cur_ids.extend(line_ev_ids)
+                        cur_len += add_len
+                if cur_lines:
+                    chunk_items.append(("\n".join(cur_lines), cur_ids))
+
                 bucket_ok = True
-                for c_idx, chunk_html in enumerate(chunks):
+                for c_idx, (chunk_html, chunk_ev_ids) in enumerate(chunk_items):
                     if c_idx > 0:
                         time.sleep(0.15)
                     ok_send, sent_chat, sent_msg_id = _send_telegram_with_ref(
@@ -767,12 +792,14 @@ class MessengerAgent(BaseAgentRunner):
                         **kwargs_send,
                     )
                     if ok_send:
-                        if sent_chat and sent_msg_id is not None:
-                            sent_refs.append((bucket["ev_ids"], sent_chat, sent_msg_id))
+                        if chunk_ev_ids:
+                            delivered_ev_ids.extend(chunk_ev_ids)
+                            if sent_chat and sent_msg_id is not None:
+                                sent_refs.append((chunk_ev_ids, sent_chat, sent_msg_id))
                     else:
                         bucket_ok = False
                         all_ok = False
-                if bucket_ok:
+                if bucket_ok and not delivered_ev_ids and bucket["ev_ids"]:
                     delivered_ev_ids.extend(bucket["ev_ids"])
 
         if delivered_ev_ids:
@@ -1176,6 +1203,11 @@ class MessengerAgent(BaseAgentRunner):
 
     def _run_user_channels_if_due(self, context: AgentContext, now_madrid: datetime) -> dict[str, Any]:
         """Ejecuta canales activos de usuarios según horario o evento de scout."""
+        # R3-M08-013: nunca lanzar emails masivos en manual_admin/manual_telegram genérico sin source_filter
+        is_manual_generic = context.trigger_type in ("manual_admin", "manual_telegram") and not context.source_filter
+        if is_manual_generic:
+            return {"dispatched": [], "skipped_reason": "manual_generic_no_mass_email"}
+
         if context.trigger_type not in ("event", "manual_admin", "manual_telegram") and not context.source_filter:
             # En polling de 60s normal no dispara envíos masivos salvo que sea franja programada
             run_channels = now_madrid.hour == 8 and now_madrid.minute == 5
@@ -1195,7 +1227,7 @@ class MessengerAgent(BaseAgentRunner):
             "send_instant_featured_alerts.py",
             "send_push_notifications.py",
         ]
-        if now_madrid.hour == 8 or context.trigger_type in ("manual_admin", "manual_telegram"):
+        if now_madrid.hour == 8 or bool(context.source_filter):
             active_scripts.extend(
                 [
                     "telegram_digest.py",
@@ -1207,7 +1239,7 @@ class MessengerAgent(BaseAgentRunner):
                     "send_referral_notifications.py",
                 ]
             )
-            if now_madrid.weekday() == 0:  # Lunes
+            if now_madrid.weekday() == 0 or context.source_filter == "mailer":  # Lunes o explícito
                 active_scripts.append("mailer.py")
 
         dispatched: list[str] = []

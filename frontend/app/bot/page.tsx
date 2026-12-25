@@ -52,7 +52,7 @@ export default function BotPage() {
               <strong>Cumplimiento riguroso de Robots.txt y TDMRep:</strong> El rastreador consulta y obedece las directivas de exclusión de <code>robots.txt</code>, cabeceras <code>TDM-Reservation: 1</code> (Directiva UE 2019/790) y <code>X-Robots-Tag</code> con carácter previo a cualquier descarga, priorizando APIs y feeds públicos autorizados.
             </li>
             <li>
-              <strong>Limitación estricta de velocidad y concurrencia:</strong> Aplica retardos mínimos de cortesía entre peticiones (entre 3 y 5 segundos por dominio) y mantiene una concurrencia máxima de 1 sola petición simultánea por host.
+              <strong>Limitación estricta de velocidad y concurrencia:</strong> Aplica retardos mínimos de cortesía entre peticiones (mínimo 1,5 segundos por dominio en verificaciones de frescura, priorizando APIs/feeds autorizados) y mantiene una concurrencia máxima de 1 sola petición simultánea por host.
             </li>
             <li>
               <strong>Identificación transparente:</strong> Todas las peticiones HTTP viajan acompañadas de la cabecera <code>User-Agent</code> oficial que identifica al bot, facilitando este enlace informativo y el correo de contacto para administradores de sistemas.

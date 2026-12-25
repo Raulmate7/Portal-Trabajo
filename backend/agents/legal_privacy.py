@@ -316,6 +316,16 @@ class LegalPrivacyAgent(SecLegalAgent):
 
         return findings, {"pii_leak_log", "pii_leak_agent_events"}
 
+    @staticmethod
+    def _get_with_transient_retry(client: httpx.Client, url: str) -> httpx.Response:
+        resp = client.get(url, headers={"User-Agent": DEFAULT_USER_AGENT})
+        if resp.status_code in (502, 503, 504):
+            import time as _time
+
+            _time.sleep(1.5)
+            resp = client.get(url, headers={"User-Agent": DEFAULT_USER_AGENT})
+        return resp
+
     def _check_legal_pages(self, context: AgentContext) -> tuple[list[Finding], set[str]]:
         base = str(context.config.get("public_site_url") or PUBLIC_SITE_URL).rstrip("/")
         required_routes = ("/aviso-legal", "/privacy", "/cookies", "/terminos")
@@ -323,11 +333,11 @@ class LegalPrivacyAgent(SecLegalAgent):
         findings: list[Finding] = []
 
         with httpx.Client(timeout=10.0, follow_redirects=True) as client:
-            home_resp = client.get(f"{base}/", headers={"User-Agent": DEFAULT_USER_AGENT})
+            home_resp = self._get_with_transient_retry(client, f"{base}/")
             home_html = home_resp.text or ""
 
             for route in required_routes:
-                resp = client.get(f"{base}{route}", headers={"User-Agent": DEFAULT_USER_AGENT})
+                resp = self._get_with_transient_retry(client, f"{base}{route}")
                 if resp.status_code != 200:
                     findings.append(
                         Finding(
@@ -340,7 +350,12 @@ class LegalPrivacyAgent(SecLegalAgent):
                             remediation=f"Restaurar disponibilidad HTTP 200 de {route}.",
                         )
                     )
-                if f'href="{route}"' not in home_html and f"href='{route}'" not in home_html:
+                # Soportar href relativo o absoluto (R3-M08-028)
+                route_re = re.compile(
+                    rf"""href\s*=\s*["'](?:https?://[^/"']+)?{re.escape(route)}(?:[/?#]["']|["'])""",
+                    re.IGNORECASE,
+                )
+                if not route_re.search(home_html):
                     findings.append(
                         Finding(
                             check_id="legal_page_unlinked",

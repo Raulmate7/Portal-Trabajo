@@ -45,6 +45,8 @@ DEFAULT_JOURNAL_UNITS: tuple[str, ...] = (
 
 DEFAULT_SMOKE_ROUTES: tuple[str, ...] = (
     "/",
+    "/api/health",
+    "/salarios",
     "/trabajo-remoto",
     "/blog",
     "/ofertas-hoy",
@@ -52,6 +54,7 @@ DEFAULT_SMOKE_ROUTES: tuple[str, ...] = (
     "/robots.txt",
     "/feed.xml",
 )
+APP_ERROR_SPIKE_CLEAN_RUNS_TO_RESOLVE = 4
 
 MANAGED_EVENT_TYPES: dict[str, tuple[str, ...]] = {
     "app_logs": ("app_error_spike", "log_unreadable"),
@@ -248,6 +251,17 @@ def _resolve_default_app_logs() -> list[Path]:
     return paths
 
 
+def _parse_log_line_timestamp(line: str) -> Optional[datetime]:
+    """Extrae timestamp ISO-8601 o syslog básico del inicio de una línea de log si existe (R3-M08-027)."""
+    m_iso = re.match(r"^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})", line)
+    if m_iso:
+        try:
+            return datetime.fromisoformat(m_iso.group(1).replace(" ", "T")).replace(tzinfo=MADRID_TZ)
+        except Exception:
+            return None
+    return None
+
+
 def check_app_logs(
     log_paths: Optional[list[Path]] = None,
     state: Optional[dict[str, Any]] = None,
@@ -255,6 +269,8 @@ def check_app_logs(
     max_bytes: int = MAX_LOG_READ_BYTES,
     tail_only: bool = False,
     min_spike_count: int = 5,
+    since_seconds: Optional[float] = None,
+    now: Optional[datetime] = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """1. Detecta picos de error o tracebacks/unhandled en logs PM2 y /var/log/portal_empleo/*.log."""
     paths = log_paths if log_paths is not None else _resolve_default_app_logs()
@@ -263,6 +279,10 @@ def check_app_logs(
     scanned: list[str] = []
     missing: list[str] = []
     unreadable: list[str] = []
+    cutoff_dt: Optional[datetime] = None
+    if since_seconds is not None and since_seconds > 0:
+        ref_now = now or datetime.now(MADRID_TZ)
+        cutoff_dt = ref_now - timedelta(seconds=float(since_seconds))
 
     for path in paths:
         lines, status, err_name = read_log_incremental(
@@ -284,6 +304,10 @@ def check_app_logs(
             idx_line += 1
             if not raw_line or _APP_IGNORED_RE.search(raw_line) or not _APP_ERROR_RE.search(raw_line):
                 continue
+            if cutoff_dt is not None:
+                line_dt = _parse_log_line_timestamp(raw_line)
+                if line_dt is not None and line_dt < cutoff_dt:
+                    continue
             combined_line = raw_line
             if "Traceback (most recent call last):" in raw_line:
                 tb_frames: list[str] = [raw_line]
@@ -488,13 +512,13 @@ def check_journal_errors(
         base_cmd.extend(["-u", u])
     prev_cursor = str((state or {}).get("journal_cursor") or "").strip() if state is not None else ""
     if prev_cursor:
-        cmd = [*base_cmd, "-p", "err", "--after-cursor", prev_cursor, "--no-pager", "-o", "json"]
+        cmd = [*base_cmd, "-p", "err", "--after-cursor", prev_cursor, "-n", "1000", "--no-pager", "-o", "json"]
     else:
-        cmd = [*base_cmd, "-p", "err", "--since", since, "--no-pager", "-o", "json"]
+        cmd = [*base_cmd, "-p", "err", "--since", since, "-n", "1000", "--no-pager", "-o", "json"]
 
     proc = runner(cmd)
     if proc.returncode != 0 and prev_cursor:
-        cmd = [*base_cmd, "-p", "err", "--since", since, "--no-pager", "-o", "json"]
+        cmd = [*base_cmd, "-p", "err", "--since", since, "-n", "1000", "--no-pager", "-o", "json"]
         proc = runner(cmd)
     if proc.returncode != 0:
         err_text = (proc.stderr or "").lower()
@@ -798,31 +822,45 @@ def check_route_smoke(
     get_fn: Optional[Callable[..., Any]] = None,
     timeout_sec: float = 10.0,
     slow_ms: float = 3000.0,
+    expected_statuses: Optional[dict[str, set[int]]] = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """8. Comprueba respuestas 2xx/3xx y latencia (<3s) de las rutas públicas críticas en local."""
+    """8. Comprueba respuestas 2xx/3xx (fallando en >=400) y latencia (<3s) reutilizando requests.Session."""
     root = (base_url or os.getenv("LOCAL_BASE_URL", "http://127.0.0.1:3000")).rstrip("/")
-    getter = get_fn or requests.get
+    session = None if get_fn is not None else requests.Session()
+    getter = get_fn or session.get
     results: dict[str, dict[str, Any]] = {}
     failed_routes: list[tuple[str, str]] = []
     slow_routes: list[tuple[str, float]] = []
 
-    for route in routes:
-        url = f"{root}{route}"
-        started = time.monotonic()
-        try:
-            resp = getter(url, timeout=timeout_sec, allow_redirects=True)
-            elapsed_ms = round((time.monotonic() - started) * 1000.0, 1)
-            code = int(getattr(resp, "status_code", 0))
-            results[route] = {"status": code, "ms": elapsed_ms}
-            if code >= 500 or code == 0:
-                failed_routes.append((route, f"http_{code}"))
-            elif elapsed_ms > slow_ms:
-                slow_routes.append((route, elapsed_ms))
-        except Exception as exc:
-            elapsed_ms = round((time.monotonic() - started) * 1000.0, 1)
-            err = redact_log_text(type(exc).__name__)
-            results[route] = {"status": "error", "error": err, "ms": elapsed_ms}
-            failed_routes.append((route, err))
+    try:
+        for route in routes:
+            url = f"{root}{route}"
+            started = time.monotonic()
+            try:
+                resp = getter(url, timeout=timeout_sec, allow_redirects=True)
+                elapsed_ms = round((time.monotonic() - started) * 1000.0, 1)
+                code = int(getattr(resp, "status_code", 0))
+                results[route] = {"status": code, "ms": elapsed_ms}
+                allowed = (expected_statuses or {}).get(route)
+                if allowed is not None:
+                    is_bad = code not in allowed
+                else:
+                    is_bad = code >= 400 or code == 0
+                if is_bad:
+                    failed_routes.append((route, f"http_{code}"))
+                elif elapsed_ms > slow_ms:
+                    slow_routes.append((route, elapsed_ms))
+            except Exception as exc:
+                elapsed_ms = round((time.monotonic() - started) * 1000.0, 1)
+                err = redact_log_text(type(exc).__name__)
+                results[route] = {"status": "error", "error": err, "ms": elapsed_ms}
+                failed_routes.append((route, err))
+    finally:
+        if session is not None:
+            try:
+                session.close()
+            except Exception:
+                pass
 
     findings: list[dict[str, Any]] = []
     if failed_routes and len(failed_routes) == len(routes):
@@ -973,6 +1011,10 @@ class ErrorSentinelAgent(BaseAgentRunner):
             )
 
         # Auto-resolución de eventos ya sanados (excepto OOM que requiere revisión humana explícita)
+        # R3-M08-018: app_error_spike requiere N=4 corridas limpias consecutivas para evitar flapping
+        spike_clean_raw = state.get("app_error_spike_clean_runs")
+        spike_clean_map: dict[str, int] = dict(spike_clean_raw) if isinstance(spike_clean_raw, dict) else {}
+
         allowed_resolve_types: set[str] = set()
         for chk_name in succeeded_checks:
             allowed_resolve_types.update(MANAGED_EVENT_TYPES.get(chk_name, ()))
@@ -987,13 +1029,30 @@ class ErrorSentinelAgent(BaseAgentRunner):
         for ev_type, comp in pending_pairs:
             if ev_type in NON_AUTO_RESOLVE_EVENT_TYPES:
                 continue
-            if ev_type in allowed_resolve_types and (ev_type, comp) not in active_pairs:
-                resolve_pending_agent_events(
-                    context.conn,
-                    agent_key=self.agent_key,
-                    event_types=(ev_type,),
-                    target_name=comp,
-                )
+            if ev_type not in allowed_resolve_types:
+                continue
+            if (ev_type, comp) in active_pairs:
+                if ev_type == "app_error_spike":
+                    spike_clean_map.pop(comp, None)
+                continue
+            if ev_type == "app_error_spike":
+                clean_cnt = int(spike_clean_map.get(comp, 0)) + 1
+                if clean_cnt < APP_ERROR_SPIKE_CLEAN_RUNS_TO_RESOLVE:
+                    spike_clean_map[comp] = clean_cnt
+                    continue
+                spike_clean_map.pop(comp, None)
+            resolve_pending_agent_events(
+                context.conn,
+                agent_key=self.agent_key,
+                event_types=(ev_type,),
+                target_name=comp,
+            )
+
+        state["app_error_spike_clean_runs"] = spike_clean_map
+        try:
+            save_sentinel_state(state, state_path)
+        except Exception:
+            pass
 
         has_severe = any(f["severity"] in ("error", "critical_p0") for f in all_findings) or failed_checks > 0
         return AgentRunResult(

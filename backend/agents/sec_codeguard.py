@@ -441,6 +441,8 @@ class SecCodeguardAgent(SecLegalAgent):
                 title=pr_title,
                 body=pr_body,
                 mutate=_mutate_requirements,
+                conn=context.conn,
+                component=pkg,
             )
             if pr_url:
                 opened_today += 1

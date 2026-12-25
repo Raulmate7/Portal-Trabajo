@@ -60,9 +60,8 @@ export async function POST(req: NextRequest) {
           [agentKey]
         );
         if (isEnabled) {
-          await client.query(
-            `UPDATE agent_events
-             SET review_status = 'approved'
+          const evRes = await client.query(
+            `SELECT id FROM agent_events
              WHERE requires_human_review = TRUE
                AND review_status = 'pending'
                AND (
@@ -78,6 +77,18 @@ export async function POST(req: NextRequest) {
                )`,
             [agentKey]
           );
+          const evIds = (evRes.rows || [])
+            .map((r: { id?: number | string }) => Number(r.id))
+            .filter((n: number) => Number.isFinite(n) && n > 0);
+          if (evIds.length > 0) {
+            await client.query(
+              `UPDATE agent_events
+               SET review_status = 'approved'
+               WHERE id IN (${evIds.map((_v: number, i: number) => `$${i + 1}`).join(', ')})`,
+              evIds
+            );
+            await cleanupResolvedTelegramMessages(client, evIds);
+          }
         }
         await recordAdminAuditLog({
           eventType: `oficina_${action}`,
@@ -122,11 +133,22 @@ export async function POST(req: NextRequest) {
           `UPDATE agent_registry SET is_enabled = TRUE, status = 'idle', consecutive_failures = 0, last_error_message = NULL WHERE agent_key = $1`,
           [agentKey]
         );
-        await client.query(
-          `UPDATE agent_events SET review_status = 'approved'
+        const cbRes = await client.query(
+          `SELECT id FROM agent_events
            WHERE requires_human_review = TRUE AND review_status = 'pending' AND agent_key = $1 AND event_type = 'circuit_breaker_tripped'`,
           [agentKey]
         );
+        const cbEvIds = (cbRes.rows || [])
+          .map((r: { id?: number | string }) => Number(r.id))
+          .filter((n: number) => Number.isFinite(n) && n > 0);
+        if (cbEvIds.length > 0) {
+          await client.query(
+            `UPDATE agent_events SET review_status = 'approved'
+             WHERE id IN (${cbEvIds.map((_v: number, i: number) => `$${i + 1}`).join(', ')})`,
+            cbEvIds
+          );
+          await cleanupResolvedTelegramMessages(client, cbEvIds);
+        }
         await recordAdminAuditLog({
           eventType: 'oficina_reset_circuit_breaker',
           clientIp: ip,

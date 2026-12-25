@@ -43,3 +43,47 @@ def redact_secrets(text: str) -> str:
     cleaned = re.sub(r"\bre_[A-Za-z0-9_]{16,}\b", "[RESEND_KEY_REDACTED]", cleaned)
     cleaned = re.sub(r"\bAIza[0-9A-Za-z\-_]{25,}\b", "[GOOGLE_API_KEY_REDACTED]", cleaned)
     return cleaned
+
+
+_DANGEROUS_MD_BLOCK_RE = None
+_FENCED_OR_INLINE_CODE_RE = None
+
+
+def sanitize_markdown_draft(md: str) -> str:
+    """Elimina etiquetas/esquemas HTML peligrosos preservando bloques de código y citas Markdown (R3-M08-012)."""
+    if not md:
+        return ""
+    import re
+
+    global _DANGEROUS_MD_BLOCK_RE, _FENCED_OR_INLINE_CODE_RE
+    if _FENCED_OR_INLINE_CODE_RE is None:
+        _FENCED_OR_INLINE_CODE_RE = re.compile(r"(```[\s\S]*?```|`[^`\n]+`)")
+    if _DANGEROUS_MD_BLOCK_RE is None:
+        _DANGEROUS_MD_BLOCK_RE = re.compile(
+            r"<\s*(script|style|iframe|object|embed|svg|math)\b[^>]*>[\s\S]*?<\s*/\s*\1\s*>",
+            re.IGNORECASE,
+        )
+
+    parts = _FENCED_OR_INLINE_CODE_RE.split(str(md))
+    out: list[str] = []
+    for idx, part in enumerate(parts):
+        if idx % 2 == 1:
+            # Bloque fenced o código inline: conservar literalmente sin escapar <, >, &
+            out.append(part)
+            continue
+        cleaned = _DANGEROUS_MD_BLOCK_RE.sub("", part)
+        # Eliminar etiquetas peligrosas sueltas sin cerrar (ej. <script>, <img onerror=...>)
+        cleaned = re.sub(
+            r"<\s*/?\s*(?:script|style|iframe|object|embed|applet|form|input|button|textarea|select|link|meta|base|svg|math)\b[^>]*>",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+        # Eliminar manejadores inline on*= y esquemas javascript:/data:text/html
+        cleaned = re.sub(r"\s+on[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"(?:javascript|vbscript)\s*:", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"data\s*:\s*text/html", "", cleaned, flags=re.IGNORECASE)
+        # Quitar otras etiquetas HTML genéricas dejando intactas citas Markdown '>' y comparaciones 'a < b'
+        cleaned = re.sub(r"</?[a-zA-Z][a-zA-Z0-9-]*(?:\s+[^<>]*)?/?>", "", cleaned)
+        out.append(cleaned)
+    return "".join(out)

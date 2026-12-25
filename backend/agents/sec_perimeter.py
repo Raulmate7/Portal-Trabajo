@@ -41,7 +41,7 @@ SENSITIVE_EXPOSED_PATHS = (
     "/.env.local",
     "/package-lock.json",
     "/server.js.map",
-    "/_next/static/../../.env",
+    "/_next/static/%2e%2e/%2e%2e/.env",
 )
 
 
@@ -325,10 +325,29 @@ class SecPerimeterAgent(SecLegalAgent):
         indicators = ("DATABASE_URL", "MYSQL_", "SECRET", "[core]", "repositoryformatversion", "\"lockfileVersion\"", "mappings")
         with httpx.Client(timeout=8.0, follow_redirects=False) as client:
             for path in SENSITIVE_EXPOSED_PATHS:
-                resp = client.get(f"{base}{path}", headers={"User-Agent": "PortalSecPerimeter/1.0"})
-                if resp.status_code == 200:
-                    body_sample = (resp.text or "")[:1500]
-                    if any(ind in body_sample for ind in indicators):
+                if "%" in path:
+                    # Evitar normalización RFC 3986 del cliente usando URL raw en http.client (R3-M08-023)
+                    parsed = urlparse(base)
+                    if not parsed.hostname:
+                        continue
+                    import http.client
+
+                    conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+                    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+                    hc = conn_cls(parsed.hostname, port, timeout=8.0)
+                    try:
+                        hc.request("GET", path, headers={"User-Agent": "PortalSecPerimeter/1.0"})
+                        hresp = hc.getresponse()
+                        raw_body = hresp.read(1500).decode("utf-8", errors="ignore")
+                        status_code = hresp.status
+                    finally:
+                        hc.close()
+                else:
+                    resp = client.get(f"{base}{path}", headers={"User-Agent": "PortalSecPerimeter/1.0"})
+                    status_code = resp.status_code
+                    raw_body = (resp.text or "")[:1500]
+                if status_code == 200:
+                    if any(ind in raw_body for ind in indicators):
                         findings.append(
                             Finding(
                                 check_id="exposed_sensitive_path",
@@ -336,7 +355,7 @@ class SecPerimeterAgent(SecLegalAgent):
                                 severity="critical",
                                 complexity="low",
                                 title=f"Archivo sensible accesible públicamente en {path}",
-                                details={"path": path, "status_code": resp.status_code},
+                                details={"path": path, "status_code": status_code},
                                 remediation="Bloquear acceso en Nginx (location ~ /\\.) y revisar despliegue.",
                             )
                         )

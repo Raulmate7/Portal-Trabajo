@@ -447,8 +447,11 @@ def export_complex_markdown(conn: Any) -> str:
     return "\n".join(lines) + "\n"
 
 
+COMPLEX_TS_PREFIXES = ("Generado automáticamente:", "Última actualización:")
+
+
 def _strip_complex_timestamp(md_text: str) -> str:
-    return "\n".join(ln for ln in (md_text or "").splitlines() if not ln.startswith("Última actualización:"))
+    return "\n".join(ln for ln in (md_text or "").splitlines() if not ln.startswith(COMPLEX_TS_PREFIXES))
 
 
 def write_complex_file(conn: Any) -> Path:

@@ -75,6 +75,8 @@ export interface OficinaPayload {
   timestamp: string;
   dbLatencyMs: number;
   activeJobsCount: number;
+  lastRollupAt?: string | null;
+  lastRollupStatus?: string | null;
   systemHealth: {
     web?: { local_ok?: boolean; deep_status?: string; db_latency_ms?: number };
     public_ok?: boolean;

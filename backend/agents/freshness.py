@@ -23,8 +23,22 @@ from logic.ssrf import async_safe_http_get, async_safe_http_head, is_safe_public
 MADRID_TZ = ZoneInfo("Europe/Madrid")
 DEFAULT_CHECK_BATCH = 250
 MAX_CONCURRENT_CHECKS = 5
-PER_DOMAIN_MIN_DELAY_SEC = 0.5
+PER_DOMAIN_MIN_DELAY_SEC = 1.5
+BATCH_TIME_BUDGET_SEC = 240.0
 BOT_UA = DEFAULT_USER_AGENT
+_KNOWN_ATS_HOSTS = (
+    "greenhouse.io",
+    "lever.co",
+    "ashbyhq.com",
+    "workable.com",
+    "myworkdayjobs.com",
+    "smartrecruiters.com",
+    "teamtailor.com",
+    "recruitee.com",
+    "breezy.hr",
+    "personio.de",
+    "personio.com",
+)
 _SOFT_404_RE = re.compile(
     r"\b(?:job\s+(?:not\s+found|expired|closed|removed|no\s+longer\s+available)|"
     r"position\s+(?:closed|filled)|this\s+job\s+is\s+no\s+longer|"
@@ -47,46 +61,66 @@ async def check_single_url_status(
     domain_locks: dict[str, asyncio.Lock],
     domain_last_ts: dict[str, float],
     sem: asyncio.Semaphore | None = None,
+    *,
+    deep_soft_404: bool = False,
 ) -> str:
-    """Verifica el estado HTTP de una URL externa respetando anti-SSRF y rate-limit por dominio sin retener el semáforo global.
+    """Verifica el estado HTTP de una URL externa respetando anti-SSRF, semáforo y rate-limit por dominio.
 
+    Adquiere `sem` antes de dormir/bloquear por dominio (evita ráfagas simultáneas tras espera, R3-M08-016).
     Retorna: 'alive' | 'dead' | 'dead_soft_404' | 'unknown'.
     """
     if not is_safe_public_url(url, resolve_dns=True):
         return "unknown"
 
     domain = (urlparse(url).hostname or "").lower()
-    lock = domain_locks.setdefault(domain, asyncio.Lock())
-    async with lock:
-        elapsed = time.monotonic() - domain_last_ts.get(domain, 0.0)
-        if elapsed < PER_DOMAIN_MIN_DELAY_SEC:
-            await asyncio.sleep(PER_DOMAIN_MIN_DELAY_SEC - elapsed)
-        domain_last_ts[domain] = time.monotonic()
+    is_known_ats = any(domain == h or domain.endswith(f".{h}") for h in _KNOWN_ATS_HOSTS)
 
     async def _probe() -> str:
-        try:
-            resp = await async_safe_http_head(client, url, headers={"User-Agent": DEFAULT_USER_AGENT}, max_redirects=3)
-            if resp.status_code in (404, 410):
-                return "dead"
-            if resp.status_code in (403, 405, 501):
-                get_resp = await async_safe_http_get(
-                    client,
-                    url,
-                    headers={"User-Agent": DEFAULT_USER_AGENT, "Range": "bytes=0-4095"},
-                    max_redirects=3,
-                )
-                if get_resp.status_code in (404, 410):
+        lock = domain_locks.setdefault(domain, asyncio.Lock())
+        async with lock:
+            elapsed = time.monotonic() - domain_last_ts.get(domain, 0.0)
+            if elapsed < PER_DOMAIN_MIN_DELAY_SEC:
+                await asyncio.sleep(PER_DOMAIN_MIN_DELAY_SEC - elapsed)
+            try:
+                resp = await async_safe_http_head(client, url, headers={"User-Agent": DEFAULT_USER_AGENT}, max_redirects=3)
+                if resp.status_code in (404, 410):
                     return "dead"
-                if 200 <= get_resp.status_code < 400:
-                    return "dead_soft_404" if _is_soft_404_response(get_resp) else "alive"
+                if resp.status_code in (403, 405, 501):
+                    get_resp = await async_safe_http_get(
+                        client,
+                        url,
+                        headers={"User-Agent": DEFAULT_USER_AGENT, "Range": "bytes=0-4095"},
+                        max_redirects=3,
+                    )
+                    if get_resp.status_code in (404, 410):
+                        return "dead"
+                    if 200 <= get_resp.status_code < 400:
+                        return "dead_soft_404" if _is_soft_404_response(get_resp) else "alive"
+                    return "unknown"
+                if 200 <= resp.status_code < 400:
+                    if _is_soft_404_response(resp):
+                        return "dead_soft_404"
+                    # HEAD devuelve cuerpo vacío: hacer GET parcial solo en ATS conocidos o >21d (R3-M08-016)
+                    if deep_soft_404 or is_known_ats:
+                        try:
+                            get_resp = await async_safe_http_get(
+                                client,
+                                url,
+                                headers={"User-Agent": DEFAULT_USER_AGENT, "Range": "bytes=0-4095"},
+                                max_redirects=3,
+                            )
+                            if get_resp.status_code in (404, 410):
+                                return "dead"
+                            if 200 <= get_resp.status_code < 400 and _is_soft_404_response(get_resp):
+                                return "dead_soft_404"
+                        except Exception:
+                            pass
+                    return "alive"
                 return "unknown"
-            if 200 <= resp.status_code < 400:
-                if _is_soft_404_response(resp):
-                    return "dead_soft_404"
-                return "alive"
-            return "unknown"
-        except Exception:
-            return "unknown"
+            except Exception:
+                return "unknown"
+            finally:
+                domain_last_ts[domain] = time.monotonic()
 
     if sem is not None:
         async with sem:
@@ -94,22 +128,45 @@ async def check_single_url_status(
     return await _probe()
 
 
-async def verify_urls_batch(rows: list[tuple[str, str]]) -> dict[str, str]:
-    """Comprueba hasta 250 URLs concurrentemente (máx. 5 conexiones simultáneas)."""
+async def verify_urls_batch(
+    rows: list[tuple[Any, ...]],
+    *,
+    time_budget_sec: float = BATCH_TIME_BUDGET_SEC,
+) -> dict[str, str]:
+    """Comprueba hasta 250 URLs concurrentemente (máx. 5 conexiones simultáneas) con presupuesto temporal."""
     sem = asyncio.Semaphore(MAX_CONCURRENT_CHECKS)
     domain_locks: dict[str, asyncio.Lock] = {}
     domain_last_ts: dict[str, float] = {}
     results: dict[str, str] = {}
+    deadline = time.monotonic() + max(1.0, float(time_budget_sec))
 
     limits = httpx.Limits(max_connections=MAX_CONCURRENT_CHECKS, max_keepalive_connections=MAX_CONCURRENT_CHECKS)
     timeout = httpx.Timeout(connect=4.0, read=6.0, write=4.0, pool=4.0)
 
     async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=False) as client:
 
-        async def _worker(job_id: str, url: str) -> None:
-            results[job_id] = await check_single_url_status(client, url, domain_locks, domain_last_ts, sem=sem)
+        async def _worker(row_item: tuple[Any, ...]) -> None:
+            if time.monotonic() >= deadline:
+                return
+            job_id = str(row_item[0])
+            url = str(row_item[1])
+            deep = bool(row_item[2]) if len(row_item) >= 3 else False
+            results[job_id] = await check_single_url_status(
+                client,
+                url,
+                domain_locks,
+                domain_last_ts,
+                sem=sem,
+                deep_soft_404=deep,
+            )
 
-        await asyncio.gather(*(_worker(str(jid), str(u)) for jid, u in rows))
+        tasks = [asyncio.create_task(_worker(r)) for r in rows]
+        remaining = max(1.0, deadline - time.monotonic())
+        done, pending = await asyncio.wait(tasks, timeout=remaining)
+        for p in pending:
+            p.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
 
     return results
 
@@ -192,10 +249,29 @@ class FreshnessAgent(BaseAgentRunner):
                 except Exception:
                     pass
 
-            # 3. Chequeo asíncrono rotativo de enlaces (250/día empezando por los menos verificados)
+            # 3. Retención diaria RGPD ANTES del chequeo HTTP masivo (R3-M08-016: garantiza ejecución sin truncar por timeout)
+        context.touch_lock()
+        try:
+            import cleanup_retention
+
+            cleanup_retention.run_retention_cleanup(conn=conn)
+            rgpd_ran = True
+        except Exception as rgpd_exc:
+            record_agent_event(
+                conn,
+                self.agent_key,
+                "warn",
+                "rgpd_cleanup_failed",
+                f"Error en cleanup_retention: {str(rgpd_exc)[:140]}",
+                run_id=context.run_id,
+                telegram_delivery="queued_window",
+            )
+
+        with conn.cursor() as cur:
+            # 4. Chequeo asíncrono rotativo de enlaces (250/día empezando por los menos verificados)
             cur.execute(
                 """
-                SELECT id, url_source
+                SELECT id, url_source, (created_at < NOW() - INTERVAL 21 DAY) AS is_old
                 FROM jobs
                 WHERE is_active = 1
                   AND url_source IS NOT NULL
@@ -206,12 +282,13 @@ class FreshnessAgent(BaseAgentRunner):
                 """,
                 (batch_limit,),
             )
-            to_check = [(str(r[0]), str(r[1])) for r in cur.fetchall()]
+            to_check = [(str(r[0]), str(r[1]), bool(r[2]) if len(r) >= 3 else False) for r in cur.fetchall()]
 
         if to_check:
             context.touch_lock()
-            checked_urls = len(to_check)
-            outcomes = asyncio.run(verify_urls_batch(to_check))
+            batch_budget = float(context.config.get("batch_time_budget_sec", BATCH_TIME_BUDGET_SEC))
+            outcomes = asyncio.run(verify_urls_batch(to_check, time_budget_sec=batch_budget))
+            checked_urls = len(outcomes)
             dead_http_ids = [jid for jid, st in outcomes.items() if st == "dead"]
             dead_soft_ids = [jid for jid, st in outcomes.items() if st == "dead_soft_404"]
             dead_ids = dead_http_ids + dead_soft_ids
@@ -393,23 +470,6 @@ class FreshnessAgent(BaseAgentRunner):
                 """
             )
             purged_total += cur.rowcount or 0
-
-        # 5. Ciclo diario RGPD (evita dejar tokens caducados >24h hasta el domingo y falsos avisos legal_privacy)
-        try:
-            import cleanup_retention
-
-            cleanup_retention.run_retention_cleanup(conn=conn)
-            rgpd_ran = True
-        except Exception as rgpd_exc:
-            record_agent_event(
-                conn,
-                self.agent_key,
-                "warn",
-                "rgpd_cleanup_failed",
-                f"Error en cleanup_retention: {str(rgpd_exc)[:140]}",
-                run_id=context.run_id,
-                telegram_delivery="queued_window",
-            )
 
         revalidated = False
         if deactivated_dead > 0 or expired_45d > 0 or purged_total > 0:

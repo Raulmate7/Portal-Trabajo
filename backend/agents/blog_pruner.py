@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
-from agents.db import build_agent_database_url, record_agent_event
+from agents.db import build_agent_database_url, enqueue_agent_trigger, record_agent_event
 from agents.gsc_client import fetch_gsc_editorial_metrics, fetch_gsc_spain_opportunities
 from agents.scout import trigger_internal_revalidate
 from logic.runtime_paths import get_runtime_dir
@@ -76,7 +76,7 @@ class BlogPrunerAgent(BaseAgentRunner):
                 with open(tmp_path, "w", encoding="utf-8") as fh:
                     json.dump(
                         {
-                            "updated_at": datetime.utcnow().isoformat() + "Z",
+                            "updated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                             "country": "esp",
                             "items": spain_opps,
                         },
@@ -204,13 +204,26 @@ class BlogPrunerAgent(BaseAgentRunner):
                         cur.execute(
                             """
                             SELECT 1 FROM agent_content_drafts
-                            WHERE slug = %s AND status IN ('pending_judge', 'rewrite_requested')
+                            WHERE slug = %s
+                              AND (
+                                status IN ('pending_judge', 'rewrite_requested')
+                                OR (status = 'rejected_quality' AND created_at >= NOW() - INTERVAL 35 DAY)
+                              )
                             LIMIT 1
                             """,
                             (s_slug,),
                         )
                         already_queued = cur.fetchone() is not None
-                        if not already_queued:
+                        cur.execute(
+                            """
+                            SELECT COUNT(*) FROM agent_content_drafts
+                            WHERE slug = %s AND content_kind = 'refresh_rewrite'
+                            """,
+                            (s_slug,),
+                        )
+                        prior_cnt_row = cur.fetchone()
+                        prior_refresh_attempts = int(prior_cnt_row[0] or 0) if prior_cnt_row else 0
+                        if not already_queued and prior_refresh_attempts < 3:
                             cur.execute(
                                 """
                                 INSERT INTO agent_content_drafts (
@@ -283,15 +296,21 @@ class BlogPrunerAgent(BaseAgentRunner):
                                 """
                                 INSERT IGNORE INTO blog_tombstones (
                                     slug, route_prefix, http_action, redirect_to, pruned_reason, pruned_stage
-                                ) VALUES (%s, %s, '301', %s, %s, 1)
+                                ) VALUES (%s, %s, '301', %s, %s, %s)
                                 """,
-                                (loser["slug"], lose_prefix, target_url, f"cannibalization_merge_into:{winner['slug']}"),
+                                (loser["slug"], lose_prefix, target_url, f"cannibalization_merge_into:{winner['slug']}", stage),
                             )
                             cur.execute("DELETE FROM blog_posts WHERE slug = %s", (loser["slug"],))
                             if cur.rowcount:
                                 merged_301 += 1
                                 removed_dups.add(loser["slug"])
                                 revalidate_paths.extend([f"/{lose_prefix}/{loser['slug']}", "/blog", "/noticias", "/sitemaps/editorial.xml"])
+
+        if refreshed_requested > 0 and context.trigger_type != "autofix_dryrun":
+            try:
+                enqueue_agent_trigger(conn, "seo_writer", self.agent_key, reason="pruner_refresh_requested")
+            except Exception:
+                pass
 
         if to_mark_eval:
             ph = ", ".join(["%s"] * len(to_mark_eval))

@@ -436,7 +436,7 @@ class TestPhase3Agents(unittest.TestCase):
 
         with patch.dict(os.environ, {"GSC_CREDENTIALS": creds_json, "GSC_SITE_URL": "https://portalempleoit.com/"}), \
              patch("agents.gsc_client._build_signed_jwt", return_value="jwt"), \
-             patch("agents.gsc_client.httpx.post", side_effect=fake_post):
+             patch("agents.gsc_client._gsc_post_with_retry", side_effect=fake_post):
             res = fetch_gsc_editorial_metrics(days=28)
 
         self.assertIsNotNone(res)

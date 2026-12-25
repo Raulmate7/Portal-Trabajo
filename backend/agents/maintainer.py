@@ -41,12 +41,11 @@ MAX_AUTOFIX_PER_COMPONENT_PER_DAY = 2
 SCRAPER_SOURCE_MAP: dict[str, tuple[str, str, str]] = {
     "JobFluent": ("scrapers/jobfluent.py", "get_jobfluent_jobs", "https://www.jobfluent.com/jobs-spain"),
     "RemoteOK": ("scrapers/remoteok.py", "get_remoteok_jobs", "https://remoteok.com/api"),
-    "WorkingNomads": ("scrapers/workingnomads.py", "get_workingnomads_jobs", "https://www.workingnomads.com/api/exposed_jobs/"),
     "WeWorkRemotely": ("scrapers/wwr.py", "get_wwr_jobs", "https://weworkremotely.com/categories/remote-programming-jobs.rss"),
     "Remotive": ("scrapers/remotive.py", "get_remotive_jobs", "https://remotive.com/api/remote-jobs?category=software-dev"),
     "Himalayas": ("scrapers/himalayas.py", "get_himalayas_jobs", "https://himalayas.app/jobs/api?limit=50"),
     "Python.org": ("scrapers/pythonorg.py", "get_pythonorg_jobs", "https://www.python.org/jobs/feed/rss/"),
-    "Stratos": ("scraper_infoempleo.py", "scrape_stratos", "https://www.stratos-ad.com/empleo"),
+    "Stratos": ("scraper_infoempleo.py", "scrape_stratos", "https://www.stratos-ad.com/trabajo"),
 }
 
 
@@ -181,8 +180,8 @@ _FORBIDDEN_AST_ATTRS = frozenset({
 })
 
 
-def _validate_patched_python(code: str, fn_name: str) -> tuple[bool, str]:
-    """SEC-2026-054: Valida sintaxis AST mediante lista blanca estricta de imports y bloqueo de escapes."""
+def _validate_patched_python(code: str, fn_name: str, *, original_code: Optional[str] = None) -> tuple[bool, str]:
+    """SEC-2026-054: Valida sintaxis AST mediante lista blanca estricta de imports, bloqueo de escapes e invariante TDM."""
     if not isinstance(code, str) or len(code) > 25000:
         return False, "Parche vacío o supera 25000 caracteres"
     try:
@@ -194,7 +193,13 @@ def _validate_patched_python(code: str, fn_name: str) -> tuple[bool, str]:
     if fn_name not in fn_names:
         return False, f"Falta la función esperada '{fn_name}'"
 
+    called_names: set[str] = set()
     for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name):
+                called_names.add(node.func.id)
+            elif isinstance(node.func, ast.Attribute):
+                called_names.add(node.func.attr)
         if isinstance(node, ast.AsyncFunctionDef):
             return False, f"Definición async no permitida en scraper sandbox: {node.name}"
         elif isinstance(node, ast.Import):
@@ -220,6 +225,12 @@ def _validate_patched_python(code: str, fn_name: str) -> tuple[bool, str]:
             if node.id.startswith("__") or node.id in _FORBIDDEN_AST_NAMES:
                 return False, f"Llamada o identificador peligroso prohibido: {node.id}"
 
+    # R3-M08-024: Exigir invariante TDM/SSRF si el código original la usaba
+    if original_code:
+        for guard_fn in ("is_scraping_allowed", "safe_http_get"):
+            if f"{guard_fn}(" in original_code and guard_fn not in called_names:
+                return False, f"El parche elimina la guarda obligatoria '{guard_fn}'"
+
     return True, "ok"
 
 
@@ -236,6 +247,7 @@ def _build_clean_sandbox_env(tmp_dir: str, tmp_backend: Path) -> dict[str, str]:
         "TMPDIR": tmp_dir,
         "PORTAL_RUNTIME_DIR": str(runtime_tmp),
         "PYTHONDONTWRITEBYTECODE": "1",
+        "SCRAPER_DRY_RUN": "1",
     }
 
 
@@ -395,12 +407,18 @@ def _capture_scraper_sample(sample_url: str) -> str:
         return f"Sample fetch failed: {redact_secrets(str(exc))[:300]}"
 
 
-def run_sandbox_dryrun_and_tests(rel_path: str, fn_name: str, patched_code: str) -> tuple[bool, str]:
+def run_sandbox_dryrun_and_tests(
+    rel_path: str,
+    fn_name: str,
+    patched_code: str,
+    *,
+    original_code: Optional[str] = None,
+) -> tuple[bool, str]:
     """Prueba el parche en directorio temporal aislado (sin BD) + pytest de contratos."""
     if not _is_safe_scraper_relpath(rel_path):
         return False, f"Ruta fuera de ámbito permitido: {rel_path}"
 
-    valid_ast, ast_msg = _validate_patched_python(patched_code, fn_name)
+    valid_ast, ast_msg = _validate_patched_python(patched_code, fn_name, original_code=original_code)
     if not valid_ast:
         return False, ast_msg
 
@@ -564,7 +582,7 @@ def execute_mode_b_for_scraper(
     )
 
     if dry_run_only:
-        ok, dry_info = run_sandbox_dryrun_and_tests(rel_path, fn_name, original_code)
+        ok, dry_info = run_sandbox_dryrun_and_tests(rel_path, fn_name, original_code, original_code=original_code)
         return ok, {"mode": "dry_run_only", "forensics": str(forensics_file), "detail": dry_info}
 
     router = FreeLLMRouter(conn=conn, agent_key="watchdog_maintainer")
@@ -585,7 +603,7 @@ def execute_mode_b_for_scraper(
     if patch_obj is None:
         return False, {"reason": "no_llm_patch", "forensics": str(forensics_file)}
 
-    ok, detail = run_sandbox_dryrun_and_tests(rel_path, fn_name, patch_obj.patched_code)
+    ok, detail = run_sandbox_dryrun_and_tests(rel_path, fn_name, patch_obj.patched_code, original_code=original_code)
     if not ok:
         return False, {"reason": "sandbox_failed", "detail": detail, "forensics": str(forensics_file)}
 
@@ -956,6 +974,7 @@ def run_maintenance_cycle(conn: Any, trigger_type: str = "schedule", source_filt
             SELECT agent_key, status, consecutive_failures, COALESCE(last_error_message, '')
             FROM agent_registry
             WHERE agent_key != 'watchdog_maintainer'
+              AND is_enabled = 1
               AND (status IN ('error', 'paused') OR consecutive_failures >= 2)
             """
         )

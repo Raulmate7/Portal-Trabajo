@@ -71,10 +71,30 @@ _RUNBOOK_HINTS: dict[str, str] = {
 }
 
 
+def _parse_since_seconds(since: str) -> float:
+    m = _SINCE_RE.match((since or "60m").strip())
+    if not m:
+        return 3600.0
+    val = int(m.group(1))
+    unit = m.group(2).lower()
+    if unit == "m":
+        return float(val * 60)
+    if unit == "h":
+        return float(val * 3600)
+    if unit == "d":
+        return float(val * 86400)
+    return 3600.0
+
+
 def _collect_llm_and_metrics_health(conn: Any, now: datetime) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Evalúa salud de FreeLLMRouter (presupuestos + proveedores deshabilitados) y frescura de metrics_rollup (M08-038)."""
+    """Evalúa salud de FreeLLMRouter (presupuestos + proveedores deshabilitados/cooldowns) y frescura de metrics_rollup (M08-038)."""
     findings: list[dict[str, Any]] = []
-    meta: dict[str, Any] = {"disabled_providers": [], "budget_findings": 0, "seo_metrics_age_hours": None}
+    meta: dict[str, Any] = {
+        "disabled_providers": [],
+        "cooldown_providers": [],
+        "budget_findings": 0,
+        "seo_metrics_age_hours": None,
+    }
 
     disabled_file = Path(get_runtime_dir("llm")) / "disabled_providers.json"
     if not disabled_file.is_file():
@@ -92,6 +112,27 @@ def _collect_llm_and_metrics_health(conn: Any, now: datetime) -> tuple[list[dict
                         "component": "llm_router",
                         "title": f"Proveedores LLM deshabilitados temporalmente: {', '.join(active_disabled)}",
                         "details": {"disabled_providers": active_disabled},
+                    })
+        except Exception:
+            pass
+
+    # R3-M08-027: incluir cooldowns activos en cooldowns.json
+    cooldowns_file = Path(get_runtime_dir("llm")) / "cooldowns.json"
+    if cooldowns_file.is_file():
+        try:
+            raw_cd = json.loads(cooldowns_file.read_text(encoding="utf-8"))
+            if isinstance(raw_cd, dict):
+                active_cd = sorted(
+                    k for k, v in raw_cd.items() if isinstance(v, dict) and float(v.get("until_ts") or 0) > now.timestamp()
+                )
+                meta["cooldown_providers"] = active_cd
+                if active_cd:
+                    findings.append({
+                        "event_type": "llm_router_degraded",
+                        "severity": "info",
+                        "component": "llm_router:cooldown",
+                        "title": f"Proveedores LLM en cooldown: {', '.join(active_cd)}",
+                        "details": {"cooldown_providers": active_cd},
                     })
         except Exception:
             pass
@@ -274,8 +315,8 @@ def run_diagnosis(*, since: str = "60m") -> dict[str, Any]:
         }
         all_findings.extend(route_findings)
 
-        # 3. Servicios systemd / PM2
-        svc_findings, svc_meta = check_services(None)
+        # 3. Servicios systemd / PM2 (R3-M08-009: pasar conn read-only para delta de reinicios PM2)
+        svc_findings, svc_meta = check_services(conn)
         areas["services"] = {
             "label": "Servicios (systemd / PM2)",
             "status": _area_status(svc_findings),
@@ -284,8 +325,9 @@ def run_diagnosis(*, since: str = "60m") -> dict[str, Any]:
         }
         all_findings.extend(svc_findings)
 
-        # 4. Logs (App / Nginx / Journal / OOM) — read-only tail_only=True
-        app_f, app_m = check_app_logs(tail_only=True)
+        # 4. Logs (App / Nginx / Journal / OOM) — read-only tail_only=True con filtro temporal --since (R3-M08-027)
+        since_sec = _parse_since_seconds(since)
+        app_f, app_m = check_app_logs(tail_only=True, since_seconds=since_sec, now=now)
         ngx_err_f, ngx_err_m = check_nginx_error_log(tail_only=True)
         ngx_5xx_f, ngx_5xx_m = check_nginx_5xx_rate(tail_only=True)
         jrn_f, jrn_m = check_journal_errors(since=journal_since)
@@ -413,8 +455,13 @@ def run_diagnosis(*, since: str = "60m") -> dict[str, Any]:
         }
         all_findings.extend(storage_findings)
 
-        # Top 10 huellas de error (ya redactadas)
-        top_fingerprints = list(app_m.get("top_fingerprints") or [])[:10]
+        # Top 10 huellas de error (app_logs + nginx_error + journal, ya redactadas)
+        combined_fps: list[dict[str, Any]] = list(app_m.get("top_fingerprints") or [])
+        for extra_meta in (ngx_err_m, jrn_m):
+            if isinstance(extra_meta, dict) and isinstance(extra_meta.get("top_fingerprints"), list):
+                combined_fps.extend(extra_meta["top_fingerprints"])
+        combined_fps.sort(key=lambda x: int(x.get("count") or 0) if isinstance(x, dict) else 0, reverse=True)
+        top_fingerprints = combined_fps[:10]
 
         # Acciones sugeridas únicas
         suggestions: list[str] = []

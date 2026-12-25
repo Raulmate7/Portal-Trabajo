@@ -49,6 +49,10 @@ def resolve_topic_for_agent(agent_key: str, severity: str = "info", event_type: 
         or ev in ("portal_outage_p0", "security_critical", "credential_error")
     ):
         return "security"
+    if ev.startswith("deploy_"):
+        return "deploy"
+    if ev.startswith(("b2b_", "lead_", "payment_")):
+        return "business"
     if ag in ("seo_writer", "seo_pruner", "blog_pruner") or ag.startswith("seo_") or "seo" in ev:
         return "seo"
     if ev in ("daily_digest_sent", "weekly_metrics_digest_sent"):
@@ -107,6 +111,19 @@ def split_telegram_html_chunks(text_html: str, max_len: int = 3800) -> list[str]
     return chunks
 
 
+def _truncate_html_safe(text: str, max_len: int = 4000) -> str:
+    raw = str(text or "")
+    if len(raw) <= max_len:
+        return raw
+    cut = raw[:max_len]
+    # Evitar partir una etiqueta HTML (<... sin >) al truncar (R3-M08-025)
+    last_lt = cut.rfind("<")
+    last_gt = cut.rfind(">")
+    if last_lt > last_gt:
+        cut = cut[:last_lt]
+    return cut
+
+
 def send_telegram_admin_message_with_id(
     token: str,
     chat_id: str,
@@ -121,9 +138,10 @@ def send_telegram_admin_message_with_id(
     if not token or not chat_id:
         return False, None
 
+    safe_text = _truncate_html_safe(str(text_html), 4000) if parse_mode == "HTML" else str(text_html)[:4000]
     payload: dict[str, Any] = {
         "chat_id": str(chat_id).strip(),
-        "text": str(text_html)[:4000],
+        "text": safe_text,
         "disable_web_page_preview": True,
     }
     if parse_mode:
@@ -255,12 +273,22 @@ def notify_telegram_topic(
     if topic == "security" and "/admin/oficina" not in final_html:
         base_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com").rstrip("/")
         final_html = f"{final_html}\n🔗 <a href=\"{base_url}/admin/oficina\">Abrir La Oficina Admin</a>"
-    return send_telegram_admin_message(
-        bot_token,
-        target_chat_id,
-        final_html,
-        reply_markup=reply_markup,
-        message_thread_id=thread_id,
-        parse_mode=parse_mode,
-        timeout=timeout,
-    )
+    chunks = split_telegram_html_chunks(final_html, max_len=3800) if parse_mode == "HTML" else [final_html]
+    if not chunks:
+        return False
+    all_ok = True
+    for idx, chunk in enumerate(chunks):
+        if idx > 0:
+            time.sleep(0.15)
+        ok = send_telegram_admin_message(
+            bot_token,
+            target_chat_id,
+            chunk,
+            reply_markup=(reply_markup if idx == len(chunks) - 1 else None),
+            message_thread_id=thread_id,
+            parse_mode=parse_mode,
+            timeout=timeout,
+        )
+        if not ok:
+            all_ok = False
+    return all_ok

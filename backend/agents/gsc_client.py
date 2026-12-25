@@ -8,7 +8,30 @@ import json
 import os
 import time
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+MADRID_TZ = ZoneInfo("Europe/Madrid")
+_GSC_CLIENT: Optional[httpx.Client] = None
+
+
+def _get_gsc_http_client() -> httpx.Client:
+    global _GSC_CLIENT
+    if _GSC_CLIENT is None or _GSC_CLIENT.is_closed:
+        _GSC_CLIENT = httpx.Client(
+            limits=httpx.Limits(max_keepalive_connections=4, max_connections=8),
+            follow_redirects=False,
+        )
+    return _GSC_CLIENT
+
+
+def _gsc_post_with_retry(url: str, *, timeout: float = 25.0, **kwargs: Any) -> httpx.Response:
+    client = _get_gsc_http_client()
+    resp = client.post(url, timeout=timeout, **kwargs)
+    if resp.status_code in (429, 502, 503, 504):
+        time.sleep(1.0)
+        resp = client.post(url, timeout=timeout, **kwargs)
+    return resp
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote, urlparse
@@ -109,7 +132,7 @@ def _get_access_token_and_candidates() -> Optional[tuple[str, list[str]]]:
         access_token = cached_tok[0]
     else:
         assertion = _build_signed_jwt(creds)
-        token_resp = httpx.post(
+        token_resp = _gsc_post_with_retry(
             TOKEN_URI,
             data={
                 "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
@@ -147,7 +170,7 @@ def _query_gsc_with_fallback(payload_base: dict[str, Any], *, max_pages: int = 1
                 "rowLimit": row_limit,
                 "startRow": page_idx * row_limit,
             }
-            gsc_resp = httpx.post(
+            gsc_resp = _gsc_post_with_retry(
                 query_url,
                 headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
                 json=payload,
@@ -178,7 +201,7 @@ def _query_gsc_with_fallback(payload_base: dict[str, Any], *, max_pages: int = 1
 
 def fetch_gsc_site_daily_trend(days: int = 14) -> Optional[list[dict[str, Any]]]:
     """Devuelve serie diaria agregada (sin PII) de impresiones/clics/posición del sitio."""
-    end_dt = date.today() - timedelta(days=2)  # Solo días cerrados en GSC
+    end_dt = datetime.now(MADRID_TZ).date() - timedelta(days=2)  # Solo días cerrados en GSC
     start_dt = end_dt - timedelta(days=max(1, days - 1))
     rows = _query_gsc_with_fallback(
         {
@@ -215,7 +238,7 @@ def fetch_gsc_spain_opportunities(
     max_pos: float = 30.0,
 ) -> Optional[list[dict[str, Any]]]:
     """Devuelve URLs en España (país 'esp') con impresiones altas y posición 4–30 (sin PII)."""
-    end_dt = date.today() - timedelta(days=2)
+    end_dt = datetime.now(MADRID_TZ).date() - timedelta(days=2)
     start_dt = end_dt - timedelta(days=max(1, days))
     rows = _query_gsc_with_fallback(
         {
@@ -271,7 +294,7 @@ def fetch_gsc_editorial_metrics(days: int = 28) -> Optional[dict[str, GscPageMet
     Si la propiedad configurada devuelve 403/404 o vacío, prueba automáticamente el formato alternativo
     (`sc-domain:` vs URL-prefix). Devuelve None si las credenciales aún no están configuradas.
     """
-    end_dt = date.today()
+    end_dt = datetime.now(MADRID_TZ).date()
     start_dt = end_dt - timedelta(days=max(1, days))
 
     rows = _query_gsc_with_fallback(

@@ -11,8 +11,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Optional
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
-import bleach
 import httpx
 from pydantic import BaseModel, Field, field_validator
 
@@ -24,8 +24,11 @@ from agents.llm_router import (
     wrap_untrusted_input,
 )
 from agents.scout import trigger_internal_revalidate
+from logic.privacy import sanitize_markdown_draft
 from logic.slug import get_job_slug
 from logic.ssrf import is_safe_public_url, safe_http_get, safe_http_head
+
+MADRID_TZ = ZoneInfo("Europe/Madrid")
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
@@ -92,7 +95,7 @@ def deterministic_article_checks(
                 if sec in active_sector_slugs:
                     verified_links.append(base_path)
 
-        cur.execute("SELECT slug, title FROM blog_posts WHERE slug != %s LIMIT 400", (slug,))
+        cur.execute("SELECT slug, title FROM blog_posts WHERE slug != %s ORDER BY date DESC LIMIT 400", (slug,))
         existing_posts = cur.fetchall()
 
     max_sim = 0.0
@@ -291,7 +294,9 @@ class QualityGateAgent(BaseAgentRunner):
         succeeded = 0
         flagged = 0
         published_urls: list[str] = []
+        published_articles_count = 0
         revalidate_paths: list[str] = []
+        llm_exhausted = False
 
         # A) Evaluar borradores editoriales en agent_content_drafts
         with conn.cursor() as cur:
@@ -308,13 +313,16 @@ class QualityGateAgent(BaseAgentRunner):
 
         for draft_id, c_kind, slug, title, excerpt, content_md, attempts in draft_rows:
             processed += 1
-            clean_md = bleach.clean(content_md or "", tags=[], strip=True)
-            det_ok, det_info = deterministic_article_checks(conn, c_kind, slug, title, clean_md)
+            raw_md = content_md or ""
+            # Evaluar patrones peligrosos (<script>, etc.) ANTES de sanitizar (R3-M08-012)
+            det_ok, det_info = deterministic_article_checks(conn, c_kind, slug, title, raw_md)
+            clean_md = sanitize_markdown_draft(raw_md)
 
             score, rubric_details = self._evaluate_article_score(router, title, clean_md)
             if score is None:
-                # Sin API key configurada -> dejar en pending_judge para revisión o siguiente ciclo
-                continue
+                # Corte temprano si el router IA está agotado (R3-M08-019)
+                llm_exhausted = True
+                break
 
             final_score = score if det_ok else min(score, 74)
             rubric_blob = json.dumps({"deterministic": det_info, "judge": rubric_details, "final_score": final_score}, ensure_ascii=False)
@@ -322,7 +330,7 @@ class QualityGateAgent(BaseAgentRunner):
             if final_score >= MIN_PUBLISH_SCORE and det_ok:
                 post_type = "news" if c_kind == "news_post" else ("trends" if c_kind == "trends_report" else "evergreen")
                 is_evergreen = 0 if post_type == "news" else 1
-                today_iso = datetime.now().strftime("%Y-%m-%d")
+                today_iso = datetime.now(MADRID_TZ).strftime("%Y-%m-%d")
                 with conn.cursor() as cur:
                     cur.execute(
                         """
@@ -350,8 +358,9 @@ class QualityGateAgent(BaseAgentRunner):
                         """,
                         (final_score, rubric_blob, draft_id),
                     )
-                route_prefix = "noticias" if slug.startswith("tendencias-") else "blog"
+                route_prefix = "noticias" if (post_type == "news" or slug.startswith("tendencias-")) else "blog"
                 published_urls.append(f"{frontend_url}/{route_prefix}/{slug}")
+                published_articles_count += 1
                 revalidate_paths.extend([f"/{route_prefix}/{slug}", "/blog", "/noticias", "/sitemaps/editorial.xml"])
                 succeeded += 1
             elif final_score >= REWRITE_MIN_SCORE and int(attempts or 0) < 1:
@@ -410,10 +419,13 @@ class QualityGateAgent(BaseAgentRunner):
             if det_state != "ok":
                 approved, note = False, det_reason
             else:
+                if llm_exhausted:
+                    # Ya falló el router en este ciclo: no repetir llamadas agotadas (R3-M08-019)
+                    break
                 ia_ok, ia_note = self._evaluate_free_job(router, j_title or "", j_company or "", j_desc or "")
                 if ia_ok is None:
-                    # Sin clave IA -> no marcar falso positivo ni negativo, dejar pending_ai para humano
-                    continue
+                    llm_exhausted = True
+                    break
                 approved, note = ia_ok, ia_note
 
             if approved:
@@ -490,10 +502,12 @@ class QualityGateAgent(BaseAgentRunner):
             items_succeeded=succeeded,
             items_failed=0,
             metrics={
-                "articles_published": len(published_urls),
+                "articles_published": published_articles_count,
+                "urls_indexed": len(published_urls),
                 "jobs_approved": approved_jobs,
                 "enricher_triggered": enricher_triggered,
                 "flagged_for_review": flagged,
                 "revalidated": revalidated,
+                "llm_exhausted": llm_exhausted,
             },
         )

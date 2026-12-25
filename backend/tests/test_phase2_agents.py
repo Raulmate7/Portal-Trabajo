@@ -639,7 +639,8 @@ class TestMessengerAndWatchdogAndScout(unittest.TestCase):
         self.assertEqual(res.status, "success")
         self.assertEqual(res.items_succeeded, 3)
         mock_tec.assert_called_once()
-        mock_rev.assert_called_once()
+        # R3-M08-021: si enricher fue encolado, no duplicar trigger_internal_revalidate en scout
+        mock_rev.assert_not_called()
         mock_enqueue.assert_called_once()
 
     def test_scout_records_remoteok_healthy_filtered_empty_without_failing(self):

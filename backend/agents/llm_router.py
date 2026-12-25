@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
 import re
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional, Type, TypeVar
+from typing import Any, Callable, Optional, Type, TypeVar
 from zoneinfo import ZoneInfo
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from agents.base import record_active_llm_usage
 from agents.db import record_agent_event
@@ -312,6 +314,82 @@ def resolve_chain(profile: str) -> list[tuple[str, str]]:
     return parsed
 
 
+_HTTP_STATUS_TOKEN_RE = re.compile(r"\b(?:HTTP|status|code|error)\s*[:=]?\s*(401|402|403|429)\b", re.IGNORECASE)
+
+
+def _classify_llm_error(exc: Exception) -> str:
+    """Clasifica errores LLM usando status_code real (R3-M08-005), evitando falsos bans por dígitos en JSON/validación."""
+    if isinstance(exc, (ValidationError, ValueError, json.JSONDecodeError)):
+        return "validation"
+
+    status_code = getattr(getattr(exc, "response", None), "status_code", None)
+    if status_code is None:
+        raw_code = getattr(exc, "status_code", None)
+        if raw_code is None:
+            raw_code = getattr(exc, "code", None)
+        if isinstance(raw_code, int):
+            status_code = raw_code
+
+    err_txt = str(exc)
+    err_low = err_txt.lower()
+
+    if status_code == 402 or "prepayment" in err_low:
+        return "billing_402"
+    if status_code in (401, 403):
+        return f"auth_{int(status_code)}"
+    if status_code == 429 or "RESOURCE_EXHAUSTED" in err_txt:
+        return "rate_limit_429"
+    if "timeout" in err_low or "timed out" in err_low:
+        return "timeout"
+
+    m = _HTTP_STATUS_TOKEN_RE.search(err_txt)
+    if m:
+        code = int(m.group(1))
+        if code == 402:
+            return "billing_402"
+        if code in (401, 403):
+            return f"auth_{code}"
+        if code == 429:
+            return "rate_limit_429"
+
+    return "transient"
+
+
+def _update_json_state_atomic(path: Path, mutator: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+    """Actualiza un JSON de estado compartido bajo flock exclusivo + mkstemp + os.replace (R3-M08-007)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_suffix(".lock")
+    with lock_path.open("a+", encoding="utf-8") as lock_f:
+        fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
+        try:
+            data: dict[str, Any] = {}
+            if path.is_file():
+                try:
+                    loaded = json.loads(path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        data = loaded
+                except Exception:
+                    data = {}
+            updated = mutator(data)
+            if not isinstance(updated, dict):
+                updated = data
+            fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.stem}.", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as tmp_f:
+                    json.dump(updated, tmp_f, ensure_ascii=False, indent=2)
+                    tmp_f.flush()
+                    os.fsync(tmp_f.fileno())
+                os.replace(tmp_name, path)
+            except Exception:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
+                raise
+        finally:
+            fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+
+
 class FreeLLMRouter:
     """Enrutador multi-proveedor a coste 0,00 € con control duro de cuotas en agent_daily_budgets."""
 
@@ -342,6 +420,12 @@ class FreeLLMRouter:
             except Exception:
                 pass
         self._http_client = None
+        if self._redis_cached not in (False, None):
+            try:
+                self._redis_cached.close()
+            except Exception:
+                pass
+        self._redis_cached = False
         self._genai_clients.clear()
 
     def __enter__(self) -> "FreeLLMRouter":
@@ -399,16 +483,22 @@ class FreeLLMRouter:
     def _cooldowns_path() -> Path:
         return Path(get_runtime_dir("llm")) / "cooldowns.json"
 
-    @staticmethod
-    def _redis_client():
+    def _redis_client(self):
+        if self._redis_cached is not False:
+            return self._redis_cached
         redis_url = (os.getenv("REDIS_URL") or "").strip()
         if not redis_url:
+            self._redis_cached = None
             return None
         try:
             import redis
 
-            return redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=1.5, socket_connect_timeout=1.5)
+            self._redis_cached = redis.Redis.from_url(
+                redis_url, decode_responses=True, socket_timeout=1.5, socket_connect_timeout=1.5
+            )
+            return self._redis_cached
         except Exception:
+            self._redis_cached = None
             return None
 
     def _set_provider_cooldown(
@@ -432,12 +522,11 @@ class FreeLLMRouter:
 
         path = self._cooldowns_path()
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-            if not isinstance(data, dict):
-                data = {}
-            data[provider] = {"until_ts": until_ts, "reason": reason}
-            path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            def _mutate(data: dict[str, Any]) -> dict[str, Any]:
+                data[provider] = {"until_ts": until_ts, "reason": reason}
+                return data
+
+            _update_json_state_atomic(path, _mutate)
         except Exception:
             pass
 
@@ -472,8 +561,9 @@ class FreeLLMRouter:
         providers = list(dict.fromkeys(p for p, _m in chain))
         health_map: dict[str, dict[str, Any]] = {}
         try:
-            for prov in providers:
-                raw = client.get(f"llm_health:{prov}")
+            keys = [f"llm_health:{prov}" for prov in providers]
+            raw_vals = client.mget(keys)
+            for prov, raw in zip(providers, raw_vals):
                 if raw:
                     parsed = json.loads(raw)
                     if isinstance(parsed, dict):
@@ -674,18 +764,17 @@ class FreeLLMRouter:
         self._rate_limited_providers.add(provider)
         try:
             path = self._disabled_providers_path()
-            data: dict[str, Any] = {}
-            if path.is_file():
-                loaded = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    data = loaded
-            data[provider] = {
-                "until_ts": time.time() + 7 * 86400,
-                "key_hash": self._provider_key_hash(provider),
-                "reason": "http_402_billing_depleted",
-            }
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            key_hash = self._provider_key_hash(provider)
+
+            def _mutate(data: dict[str, Any]) -> dict[str, Any]:
+                data[provider] = {
+                    "until_ts": time.time() + 7 * 86400,
+                    "key_hash": key_hash,
+                    "reason": "http_402_billing_depleted",
+                }
+                return data
+
+            _update_json_state_atomic(path, _mutate)
         except Exception:
             pass
 
@@ -982,21 +1071,27 @@ class FreeLLMRouter:
                 msg = f"{provider}:{model} -> {type(exc).__name__}: {err_txt}"
                 errors.append(msg)
                 print(f"⚠️ [FreeLLMRouter] {msg}", file=sys.stderr)
-                status_code = getattr(getattr(exc, "response", None), "status_code", None)
-                if "402" in err_txt or "prepayment" in err_txt.lower():
+                err_kind = _classify_llm_error(exc)
+                if err_kind == "billing_402":
                     self._mark_provider_exhausted_today(provider)
-                elif status_code in (401, 403) or "401" in err_txt or "403" in err_txt:
+                elif err_kind in ("auth_401", "auth_403"):
+                    auth_code = 403 if err_kind == "auth_403" else 401
                     self._refund_request_budget(provider)
-                    self._handle_auth_failure(provider, int(status_code or 401), err_txt)
-                elif "RESOURCE_EXHAUSTED" in err_txt:
-                    self._set_provider_cooldown(provider, 900, reason="resource_exhausted")
-                elif "429" in err_txt or "timeout" in err_txt.lower() or "timed out" in err_txt.lower():
+                    self._handle_auth_failure(provider, auth_code, err_txt)
+                elif err_kind == "rate_limit_429":
+                    self._refund_request_budget(provider)
+                    ttl = 900 if "RESOURCE_EXHAUSTED" in err_txt else 120
+                    reason = "resource_exhausted" if "RESOURCE_EXHAUSTED" in err_txt else "rate_limit_or_timeout"
+                    self._set_provider_cooldown(provider, ttl, reason=reason)
+                    self._record_provider_health(provider, latency_ms, ok=False)
+                elif err_kind == "timeout":
                     self._refund_request_budget(provider)
                     self._set_provider_cooldown(provider, 120, reason="rate_limit_or_timeout")
                     self._record_provider_health(provider, latency_ms, ok=False)
                 else:
                     self._refund_request_budget(provider)
-                    self._record_provider_health(provider, latency_ms, ok=False)
+                    if err_kind != "validation":
+                        self._record_provider_health(provider, latency_ms, ok=False)
                 continue
 
         self.last_errors = list(errors)
@@ -1047,15 +1142,19 @@ class FreeLLMRouter:
                 err_txt = redact_secrets(str(exc))[:220]
                 errors.append(f"{provider}:{model} -> {type(exc).__name__}: {err_txt}")
                 print(f"⚠️ [FreeLLMRouter.decide] {provider}:{model} -> {type(exc).__name__}: {err_txt}", file=sys.stderr)
-                status_code = getattr(getattr(exc, "response", None), "status_code", None)
-                if "402" in err_txt or "prepayment" in err_txt.lower():
+                err_kind = _classify_llm_error(exc)
+                if err_kind == "billing_402":
                     self._mark_provider_exhausted_today(provider)
-                elif status_code in (401, 403) or "401" in err_txt or "403" in err_txt:
+                elif err_kind in ("auth_401", "auth_403"):
+                    auth_code = 403 if err_kind == "auth_403" else 401
                     self._refund_request_budget(provider)
-                    self._handle_auth_failure(provider, int(status_code or 401), err_txt)
-                elif "RESOURCE_EXHAUSTED" in err_txt:
-                    self._set_provider_cooldown(provider, 900, reason="resource_exhausted")
-                elif "429" in err_txt or "timeout" in err_txt.lower() or "timed out" in err_txt.lower():
+                    self._handle_auth_failure(provider, auth_code, err_txt)
+                elif err_kind == "rate_limit_429":
+                    self._refund_request_budget(provider)
+                    ttl = 900 if "RESOURCE_EXHAUSTED" in err_txt else 120
+                    reason = "resource_exhausted" if "RESOURCE_EXHAUSTED" in err_txt else "rate_limit_or_timeout"
+                    self._set_provider_cooldown(provider, ttl, reason=reason)
+                elif err_kind == "timeout":
                     self._refund_request_budget(provider)
                     self._set_provider_cooldown(provider, 120, reason="rate_limit_or_timeout")
                 else:

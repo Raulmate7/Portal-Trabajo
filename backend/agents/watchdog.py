@@ -112,9 +112,6 @@ class WatchdogAgent(BaseAgentRunner):
 
     def _check_redis(self) -> bool:
         try:
-            import socket
-            from urllib.parse import urlparse
-
             redis_url = os.getenv("REDIS_URL", "").strip()
             if not redis_url:
                 fe_env = Path(__file__).resolve().parents[2] / "frontend" / ".env.local"
@@ -127,6 +124,34 @@ class WatchdogAgent(BaseAgentRunner):
             host = os.getenv("REDIS_HOST", "127.0.0.1")
             port = int(os.getenv("REDIS_PORT", "6379"))
             password = os.getenv("REDIS_PASSWORD", "").strip()
+
+            # Preferir redis-py (soporta rediss://, ACL user:pass y RESP3, R3-M08-029)
+            try:
+                import redis as _redis_mod
+
+                if redis_url:
+                    client = _redis_mod.Redis.from_url(redis_url, socket_timeout=2.0, socket_connect_timeout=2.0)
+                else:
+                    client = _redis_mod.Redis(
+                        host=host,
+                        port=port,
+                        password=(password or None),
+                        socket_timeout=2.0,
+                        socket_connect_timeout=2.0,
+                    )
+                try:
+                    return bool(client.ping())
+                finally:
+                    try:
+                        client.close()
+                    except Exception:
+                        pass
+            except ImportError:
+                pass
+
+            import socket
+            from urllib.parse import urlparse
+
             if redis_url:
                 parsed = urlparse(redis_url)
                 if parsed.hostname:
@@ -598,24 +623,47 @@ class WatchdogAgent(BaseAgentRunner):
         except Exception:
             pass
 
-    def _check_affiliate_links(self) -> list[dict[str, Any]]:
-        """Verifica con safe_http_head las URLs estáticas de afiliados en frontend/lib/affiliates.ts."""
+    def _check_affiliate_links(self, *, time_budget_sec: float = 40.0) -> list[dict[str, Any]]:
+        """Verifica con safe_http_head las URLs estáticas de afiliados en frontend/lib/affiliates.ts (acotado <=40s)."""
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
         affiliates_path = Path(__file__).resolve().parents[2] / "frontend" / "lib" / "affiliates.ts"
         if not affiliates_path.exists():
             return []
         raw_text = affiliates_path.read_text(encoding="utf-8", errors="ignore")
         urls = sorted(
-            u for u in set(re.findall(r"https://[^\s'\"`]+", raw_text))
+            u.rstrip(",);.]")
+            for u in set(re.findall(r"https://[^\s'\"`]+", raw_text))
             if "${" not in u
-        )
-        broken: list[dict[str, Any]] = []
-        for url in urls[:40]:
-            if not is_safe_public_url(url):
-                continue
+        )[:40]
+        safe_urls = [u for u in urls if is_safe_public_url(u)]
+        if not safe_urls:
+            return []
+
+        def _probe(url: str) -> dict[str, Any] | None:
             try:
-                resp = safe_http_head(url, timeout=6.0)
+                resp = safe_http_head(url, timeout=3.5)
                 if resp.status_code in (404, 410):
-                    broken.append({"url": url, "status": resp.status_code})
+                    return {"url": url, "status": resp.status_code}
             except Exception:
-                continue
+                return None
+            return None
+
+        broken: list[dict[str, Any]] = []
+        pool = ThreadPoolExecutor(max_workers=3)
+        timed_out = False
+        try:
+            futs = [pool.submit(_probe, u) for u in safe_urls]
+            try:
+                for fut in as_completed(futs, timeout=time_budget_sec):
+                    item = fut.result()
+                    if item is not None:
+                        broken.append(item)
+            except TimeoutError:
+                timed_out = True
+                for f in futs:
+                    if not f.done():
+                        f.cancel()
+        finally:
+            pool.shutdown(wait=not timed_out, cancel_futures=timed_out)
         return broken

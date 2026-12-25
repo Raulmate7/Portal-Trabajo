@@ -47,6 +47,22 @@ function formatStatusBadge(agent: AgentRecord): { label: string; cls: string } {
   }
 }
 
+const madridDateTimeFmt = new Intl.DateTimeFormat('es-ES', {
+  timeZone: 'Europe/Madrid',
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+function formatMadridTimestamp(raw: string | null | undefined): string {
+  if (!raw) return '—';
+  const normalized = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return String(raw).slice(0, 16);
+  return madridDateTimeFmt.format(d);
+}
+
 export default function OficinaClient({ initialData }: { initialData: OficinaPayload | null }) {
   const [data, setData] = useState<OficinaPayload | null>(initialData);
   const [viewMode, setViewMode] = useState<'ops' | 'pixel'>('ops');
@@ -54,6 +70,8 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; isError: boolean } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [severityFilter, setSeverityFilter] = useState<'all' | 'critical_p0' | 'error' | 'warn'>('all');
+  const [eventSearch, setEventSearch] = useState<string>('');
 
   const refreshData = useCallback(async () => {
     try {
@@ -136,13 +154,40 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
     }
   };
 
+  const triggerRunNow = async (agent: AgentRecord, busyId: string) => {
+    if (!agent.is_enabled) {
+      setToast({
+        text: `El agente ${agent.display_name} está pausado (kill-switch activo). Reactívalo antes de ejecutarlo.`,
+        isError: true,
+      });
+      return;
+    }
+    if (agent.agent_key === 'messenger' && typeof window !== 'undefined') {
+      const ok = window.confirm(
+        '¿Ejecutar messenger manualmente ahora? Procesará la cola de Telegram Admin (sin emails masivos genéricos).'
+      );
+      if (!ok) return;
+    }
+    await triggerAction({ action: 'run_now', agentKey: agent.agent_key }, busyId);
+  };
+
   const selectedAgent = data?.agents.find((a) => a.agent_key === selectedAgentKey) || null;
   const selectedAgentRuns: AgentRunRecord[] = (data?.recentRuns || []).filter(
     (r) => r.agent_key === selectedAgentKey
   );
-  const reviewEvents = (data?.events || []).filter(
+  const allReviewEvents = (data?.events || []).filter(
     (ev) => Boolean(ev.requires_human_review) && ev.review_status === 'pending'
   );
+  const normalizedSearch = eventSearch.trim().toLowerCase();
+  const reviewEvents = allReviewEvents.filter((ev) => {
+    if (severityFilter !== 'all' && ev.severity !== severityFilter) return false;
+    if (!normalizedSearch) return true;
+    return (
+      String(ev.title || '').toLowerCase().includes(normalizedSearch) ||
+      String(ev.agent_key || '').toLowerCase().includes(normalizedSearch) ||
+      String(ev.event_type || '').toLowerCase().includes(normalizedSearch)
+    );
+  });
 
   const health = data?.systemHealth;
 
@@ -268,6 +313,12 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
             <span className="font-mono text-[12px] text-[var(--text-muted)] uppercase">Gasto APIs IA</span>
             <p className="font-mono text-[15px] font-medium text-[var(--status-emerald)]">0,00 €</p>
           </div>
+          <div className="ledger-card p-4 space-y-1 col-span-2 sm:col-span-3 lg:col-span-6 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[12px] text-[var(--text-muted)] uppercase">Último Metrics Rollup (Europe/Madrid)</span>
+            <span className="font-mono text-[13px] font-medium text-[var(--text-primary)] tabular-nums">
+              {formatMadridTimestamp(data?.lastRollupAt)} · {data?.lastRollupStatus || 'sin registro'}
+            </span>
+          </div>
         </section>
 
         {/* Vista 2: La Oficina Pixel-Art (cargada con next/dynamic) */}
@@ -285,8 +336,14 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
             {(data?.agents || []).map((agent) => {
               const badge = formatStatusBadge(agent);
               const enabled = Boolean(agent.is_enabled);
-              const nextLvlXp = Math.pow(agent.level, 2) * 100;
-              const xpPct = Math.min(100, Math.round((Number(agent.total_xp || 0) / Math.max(100, nextLvlXp)) * 100));
+              const levelNum = Math.max(1, Number(agent.level || 1));
+              const prevLvlXp = Math.pow(levelNum - 1, 2) * 100;
+              const nextLvlXp = Math.pow(levelNum, 2) * 100;
+              const totalXpNum = Number(agent.total_xp || 0);
+              const xpPct = Math.max(
+                0,
+                Math.min(100, Math.round(((totalXpNum - prevLvlXp) / Math.max(100, nextLvlXp - prevLvlXp)) * 100))
+              );
 
               return (
                 <div key={agent.agent_key} className="ledger-card p-5 flex flex-col justify-between gap-4">
@@ -313,6 +370,9 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
                       </div>
                     </div>
 
+                    <p className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                      Último OK: {formatMadridTimestamp(agent.last_success_at)}
+                    </p>
                     {agent.current_task && (
                       <p className="font-mono text-[12px] text-[var(--accent-primary)] truncate">
                         ▸ {agent.current_task}
@@ -341,11 +401,10 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
                     </button>
                     <button
                       type="button"
-                      disabled={busyKey === `run:${agent.agent_key}`}
-                      onClick={() =>
-                        triggerAction({ action: 'run_now', agentKey: agent.agent_key }, `run:${agent.agent_key}`)
-                      }
-                      className="min-h-[44px] px-2 rounded-[var(--r-sm)] bg-[var(--accent-primary)] text-white text-[13px] font-medium cursor-pointer"
+                      disabled={!enabled || busyKey === `run:${agent.agent_key}`}
+                      title={!enabled ? 'Agente pausado por kill-switch' : 'Ejecutar agente manualmente'}
+                      onClick={() => triggerRunNow(agent, `run:${agent.agent_key}`)}
+                      className="min-h-[44px] px-2 rounded-[var(--r-sm)] bg-[var(--accent-primary)] text-white text-[13px] font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Ejecutar
                     </button>
@@ -367,11 +426,34 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Cuarentena + Incidencias Modo A */}
           <div className="ledger-card overflow-hidden">
-            <div className="p-5 border-b border-[var(--border-subtle)] flex items-center justify-between">
-              <h2 className="text-lg font-medium">Bandeja de Cuarentena y Modo A</h2>
-              <span className="font-mono text-[13px] text-[var(--text-muted)]">
-                {(data?.quarantineJobs.length || 0) + reviewEvents.length} pendientes
-              </span>
+            <div className="p-5 border-b border-[var(--border-subtle)] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-medium">Bandeja de Cuarentena y Modo A</h2>
+                <span className="font-mono text-[13px] text-[var(--text-muted)]">
+                  {(data?.quarantineJobs.length || 0) + reviewEvents.length} pendientes
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Filtrar eventos por severidad"
+                  value={severityFilter}
+                  onChange={(e) => setSeverityFilter(e.target.value as 'all' | 'critical_p0' | 'error' | 'warn')}
+                  className="min-h-[38px] px-2.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[13px]"
+                >
+                  <option value="all">Todas las severidades</option>
+                  <option value="critical_p0">Solo P0</option>
+                  <option value="error">Solo Error</option>
+                  <option value="warn">Solo Warn</option>
+                </select>
+                <input
+                  type="search"
+                  value={eventSearch}
+                  onChange={(e) => setEventSearch(e.target.value)}
+                  placeholder="Buscar agente o evento..."
+                  aria-label="Buscar en la bandeja de incidencias"
+                  className="flex-1 min-w-[160px] min-h-[38px] px-3 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[13px]"
+                />
+              </div>
             </div>
 
             <div className="divide-y divide-[var(--border-subtle)]">
@@ -554,6 +636,14 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
                 <span className="text-[var(--text-muted)] block text-[12px]">Ejecuciones</span>
                 <span className="font-medium">{selectedAgent.total_runs}</span>
               </div>
+              <div className="p-3 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                <span className="text-[var(--text-muted)] block text-[12px]">Última ejecución</span>
+                <span className="font-medium tabular-nums">{formatMadridTimestamp(selectedAgent.last_run_at)}</span>
+              </div>
+              <div className="p-3 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                <span className="text-[var(--text-muted)] block text-[12px]">Último OK</span>
+                <span className="font-medium tabular-nums">{formatMadridTimestamp(selectedAgent.last_success_at)}</span>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -576,11 +666,9 @@ export default function OficinaClient({ initialData }: { initialData: OficinaPay
               </button>
               <button
                 type="button"
-                disabled={busyKey !== null}
-                onClick={() =>
-                  triggerAction({ action: 'run_now', agentKey: selectedAgent.agent_key }, `drawer-run:${selectedAgent.agent_key}`)
-                }
-                className="min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--accent-primary)] text-white font-medium text-[14px] cursor-pointer disabled:opacity-50"
+                disabled={!Boolean(selectedAgent.is_enabled) || busyKey !== null}
+                onClick={() => triggerRunNow(selectedAgent, `drawer-run:${selectedAgent.agent_key}`)}
+                className="min-h-[44px] px-4 rounded-[var(--r-md)] bg-[var(--accent-primary)] text-white font-medium text-[14px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Ejecutar ahora
               </button>

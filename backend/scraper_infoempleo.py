@@ -19,8 +19,10 @@ load_dotenv()
 
 STRATOS_JOBS_URL = "https://www.stratos-ad.com/trabajo"
 
-def scrape_stratos():
+def scrape_stratos(*, dry_run: bool = False):
     print("🇪🇸 Iniciando robot Stratos HTML Scraper (scraper_infoempleo.py)...")
+    env_dry = os.getenv("SCRAPER_DRY_RUN", "").strip().lower() in ("1", "true", "yes")
+    effective_dry_run = bool(dry_run or env_dry)
     
     url = STRATOS_JOBS_URL
     if not is_scraping_allowed(url):
@@ -78,6 +80,8 @@ def scrape_stratos():
     if not nuevas_ofertas:
         print("⚠️ ALERTA FUNC-041: Stratos devolvió 0 ofertas; posible cambio en estructura HTML <tr>.")
         return {"count": 0, "status": "error", "error": "zero_offers_found"}
+    if effective_dry_run:
+        return {"count": len(nuevas_ofertas), "saved": 0, "status": "ok", "dry_run": True, "jobs": nuevas_ofertas, "error": None}
     saved_count = int(guardar_en_bd(nuevas_ofertas) or 0)
     return {"count": len(nuevas_ofertas), "saved": saved_count, "status": "ok", "error": None}
 

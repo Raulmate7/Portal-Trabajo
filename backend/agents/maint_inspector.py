@@ -13,13 +13,14 @@ from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
-from agents.db import record_agent_event, resolve_pending_agent_events
+from agents.db import _extract_event_scope, record_agent_event, resolve_pending_agent_events
 from agents.orchestrator import SCHEDULE_RULES
 
 
 MADRID_TZ = ZoneInfo("Europe/Madrid")
 
 DEFAULT_SYSTEMD_UNITS: tuple[str, ...] = (
+    "portal-web",
     "portal-agents",
     "nginx",
     "cloudflared",
@@ -497,8 +498,14 @@ def _extract_scope_label(raw_details: Any) -> str:
         det = json.loads(raw_details) if isinstance(raw_details, str) else dict(raw_details)
     except Exception:
         return "general"
-    val = det.get("component") or det.get("source") or "general"
-    return str(val).strip()[:120] or "general"
+    # Priorizar component/source exacto para compatibilidad con issue_flapping y dedup histórica (R3-M08-022)
+    direct = det.get("component") or det.get("source")
+    if direct is not None and str(direct).strip():
+        return str(direct).strip()[:120] or "general"
+    scope = _extract_event_scope(det)
+    if scope:
+        return str(scope).strip()[:120] or "general"
+    return "general"
 
 
 def check_flapping(
@@ -524,6 +531,8 @@ def check_flapping(
                   AND review_status IN ('approved', 'rejected')
                 )
               )
+            ORDER BY id DESC
+            LIMIT 2000
             """
         )
         rows = cur.fetchall()
@@ -606,14 +615,26 @@ def check_flapping(
     )
     if seclegal_pairs:
         try:
+            pair_set = set(seclegal_pairs)
+            ag_list = sorted({ag for ag, _chk in seclegal_pairs})
+            ph = ", ".join(["%s"] * len(ag_list))
             with conn.cursor() as cur:
-                for ag_k, chk_id in seclegal_pairs:
-                    cur.execute(
-                        "SELECT COUNT(*) FROM security_legal_findings WHERE agent_key = %s AND check_id = %s AND status = 'open'",
-                        (ag_k, chk_id),
-                    )
-                    cnt_row = cur.fetchone()
-                    seclegal_open_counts[(ag_k, chk_id)] = int(cnt_row[0] or 0) if cnt_row else -1
+                cur.execute(
+                    f"""
+                    SELECT agent_key, check_id, COUNT(*)
+                    FROM security_legal_findings
+                    WHERE status = 'open'
+                      AND agent_key IN ({ph})
+                    GROUP BY agent_key, check_id
+                    """,
+                    tuple(ag_list),
+                )
+                for row in cur.fetchall() or []:
+                    pair = (str(row[0]), str(row[1]))
+                    if pair in pair_set:
+                        seclegal_open_counts[pair] = int(row[2] or 0)
+            for pair in pair_set:
+                seclegal_open_counts.setdefault(pair, 0)
         except Exception:
             seclegal_open_counts.clear()
 
@@ -854,6 +875,22 @@ def check_llm_budgets(conn: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         )
         rows = cur.fetchall()
 
+    # Leer proveedores ya deshabilitados en runtime para no inflar severidad 'error' (R3-M08-022)
+    disabled_llm_scopes: set[str] = set()
+    try:
+        from logic.runtime_paths import get_runtime_dir
+
+        dis_path = Path(get_runtime_dir("llm")) / "disabled_providers.json"
+        if dis_path.is_file():
+            dis_data = json.loads(dis_path.read_text(encoding="utf-8"))
+            now_ts = datetime.now(timezone.utc).timestamp()
+            if isinstance(dis_data, dict):
+                for prov, meta in dis_data.items():
+                    if isinstance(meta, dict) and float(meta.get("until_ts") or 0) > now_ts:
+                        disabled_llm_scopes.add(f"llm:{prov}")
+    except Exception:
+        disabled_llm_scopes = set()
+
     findings: list[dict[str, Any]] = []
     exhausted_scopes: list[str] = []
     max_utilization = 0.0
@@ -871,7 +908,14 @@ def check_llm_budgets(conn: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         max_utilization = max(max_utilization, util_pct)
         if util_pct >= 100.0:
             exhausted_scopes.append(scope)
-        sev = "error" if util_pct >= 100.0 else "warn"
+        is_agent_scope = scope.startswith("agent:")
+        is_known_disabled = scope in disabled_llm_scopes
+        if is_agent_scope:
+            sev = "info" if util_pct < 100.0 else "warn"
+        elif is_known_disabled:
+            sev = "info"
+        else:
+            sev = "error" if util_pct >= 100.0 else "warn"
         findings.append(
             {
                 "event_type": "llm_budget_near_limit",
@@ -885,6 +929,7 @@ def check_llm_budgets(conn: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
                     "used_tokens": u_tok,
                     "max_tokens": m_tok,
                     "utilization_pct": util_pct,
+                    "known_disabled": is_known_disabled,
                 },
             }
         )

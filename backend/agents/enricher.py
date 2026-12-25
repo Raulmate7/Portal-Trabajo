@@ -33,6 +33,12 @@ MAX_JOBS_PER_RUN = 50
 LLM_BATCH_SIZE = 5
 
 ALLOWED_WORK_MODES = {"remote", "hybrid", "onsite"}
+# Tasas FX documentadas solo para monedas soportadas (R3-M08-020); resto queda NULL en salary_*_eur
+SUPPORTED_FX_TO_EUR: dict[str, float] = {
+    "EUR": 1.0,
+    "USD": float(os.getenv("FX_USD_TO_EUR", "0.92") or 0.92),
+    "GBP": float(os.getenv("FX_GBP_TO_EUR", "1.17") or 1.17),
+}
 ALLOWED_SENIORITY = {"junior", "mid", "senior", "lead"}
 
 
@@ -182,7 +188,7 @@ class EnricherAgent(BaseAgentRunner):
                 or build_seo_metrics.detect_work_mode(title or "", location or "", snippet or "", raw_mode)
             )
             if det_mode not in ALLOWED_WORK_MODES:
-                det_mode = "remote" if det_city == "remoto" else "onsite"
+                det_mode = "remote" if det_city == "remoto" else None
 
             det_s_min, det_s_max = s_min, s_max
             det_currency = s_curr
@@ -228,7 +234,7 @@ class EnricherAgent(BaseAgentRunner):
         # Paso 2 (LLM rápido en lotes de hasta 5 ofertas)
         router = FreeLLMRouter(conn=conn, agent_key=self.agent_key)
         llm_batches = 0
-        last_meta = None
+        llm_unavailable = False
         total_tok_in = 0
         total_tok_out = 0
         needs_llm_ids = {str(item["id"]) for item in needs_llm}
@@ -269,10 +275,10 @@ class EnricherAgent(BaseAgentRunner):
             )
             if parsed is None:
                 # Sin API key o cuotas agotadas: conservar preprocesado determinista sin sellar enrichment_version=1
+                llm_unavailable = True
                 break
 
             llm_batches += 1
-            last_meta = meta
             total_tok_in += meta.tokens_in
             total_tok_out += meta.tokens_out
 
@@ -319,9 +325,18 @@ class EnricherAgent(BaseAgentRunner):
                 s_min_val = item["salary_min"]
                 s_max_val = item["salary_max"]
                 s_curr_val = str(item.get("salary_currency") or "EUR").upper().strip()
-                fx_rate = 0.92 if s_curr_val == "USD" else (1.17 if s_curr_val == "GBP" else 1.0)
-                s_min_eur = round(s_min_val * fx_rate) if isinstance(s_min_val, (int, float)) and 0 < s_min_val <= 300000 else None
-                s_max_eur = round(s_max_val * fx_rate) if isinstance(s_max_val, (int, float)) and 0 < s_max_val <= 300000 else None
+                fx_rate = SUPPORTED_FX_TO_EUR.get(s_curr_val)
+                s_min_eur = (
+                    round(s_min_val * fx_rate)
+                    if fx_rate is not None and isinstance(s_min_val, (int, float)) and 0 < s_min_val <= 300000
+                    else None
+                )
+                s_max_eur = (
+                    round(s_max_val * fx_rate)
+                    if fx_rate is not None and isinstance(s_max_val, (int, float)) and 0 < s_max_val <= 300000
+                    else None
+                )
+                final_work_mode = item["work_mode"] if item["work_mode"] in ALLOWED_WORK_MODES else "onsite"
                 cur.execute(
                     """
                     UPDATE jobs
@@ -344,7 +359,7 @@ class EnricherAgent(BaseAgentRunner):
                     (
                         item["category"],
                         json.dumps(item["skills"], ensure_ascii=False),
-                        item["work_mode"],
+                        final_work_mode,
                         item["seniority_level"],
                         item["normalized_city"],
                         item["title_es"],
@@ -360,20 +375,6 @@ class EnricherAgent(BaseAgentRunner):
                     ),
                 )
                 updated += cur.rowcount or 0
-
-        if context.run_id and last_meta and last_meta.provider:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    UPDATE agent_runs
-                    SET llm_provider = %s,
-                        llm_model = %s,
-                        tokens_in = %s,
-                        tokens_out = %s
-                    WHERE id = %s
-                    """,
-                    (last_meta.provider, last_meta.model, total_tok_in, total_tok_out, context.run_id),
-                )
 
         seo_metrics_updated = False
         if updated > 0:
@@ -410,7 +411,7 @@ class EnricherAgent(BaseAgentRunner):
                     )
                     rem_row = cur.fetchone()
                     remaining = int(rem_row[0] or 0) if rem_row else 0
-                if remaining > 0 and updated > 0:
+                if remaining > 0 and len(llm_completed_ids) > 0 and not llm_unavailable:
                     queue_drain_enqueued = enqueue_agent_trigger(
                         conn, "enricher", self.agent_key, reason="queue_drain"
                     )
@@ -426,6 +427,7 @@ class EnricherAgent(BaseAgentRunner):
                 "enriched_jobs": updated,
                 "llm_candidates": len(needs_llm),
                 "llm_batches": llm_batches,
+                "llm_unavailable": llm_unavailable,
                 "queue_drain_enqueued": queue_drain_enqueued,
                 "pending_llm_retry": pending_llm_retry,
                 "tokens_in": total_tok_in,

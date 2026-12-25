@@ -25,6 +25,7 @@ from agents.llm_router import (
     wrap_untrusted_input,
 )
 from agents.quality_gate import CONTENT_MIN_WORDS
+from logic.privacy import sanitize_markdown_draft
 from logic.runtime_paths import get_runtime_dir
 from logic.ssrf import is_safe_public_url, safe_http_get
 from logic.slug import slugify
@@ -306,7 +307,7 @@ class SeoWriterAgent(BaseAgentRunner):
 
         clean_title = bleach.clean(payload.title, tags=[], strip=True)[:220]
         clean_excerpt = bleach.clean(payload.excerpt, tags=[], strip=True)[:350]
-        clean_content = bleach.clean(payload.content_md, tags=[], strip=True)
+        clean_content = sanitize_markdown_draft(payload.content_md)
         if "2024/1689" not in clean_content:
             clean_content += (
                 "\n\n---\n*Nota de transparencia (Art. 50 Reglamento UE 2024/1689): "
@@ -347,20 +348,6 @@ class SeoWriterAgent(BaseAgentRunner):
                     (content_kind, target_slug, clean_title, clean_excerpt, clean_content, facts_json),
                 )
                 draft_id = cur.lastrowid
-
-        if context.run_id and meta.provider:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    UPDATE agent_runs
-                    SET llm_provider = %s,
-                        llm_model = %s,
-                        tokens_in = %s,
-                        tokens_out = %s
-                    WHERE id = %s
-                    """,
-                    (meta.provider, meta.model, meta.tokens_in, meta.tokens_out, context.run_id),
-                )
 
         judge_triggered = False
         if context.trigger_type != "autofix_dryrun":

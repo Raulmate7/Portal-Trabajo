@@ -322,42 +322,72 @@ class SecThreatwatchAgent(SecLegalAgent):
                 )
 
         if (REPO_DIR / ".git").exists():
-            diff_res = subprocess.run(
-                [
-                    "git",
-                    "-C",
-                    str(REPO_DIR),
-                    "-c",
-                    f"safe.directory={REPO_DIR}",
-                    "log",
-                    "-p",
-                    "--since=48.hours",
-                    "--no-color",
-                    "--",
-                    ".",
-                    ":(exclude)frontend/package-lock.json",
-                    ":(exclude)backend/tests/",
-                    ":(exclude)frontend/tests/",
-                ],
-                capture_output=True,
+            max_diff_bytes = 2 * 1024 * 1024
+            git_cmd = [
+                "git",
+                "-C",
+                str(REPO_DIR),
+                "-c",
+                f"safe.directory={REPO_DIR}",
+                "log",
+                "-p",
+                "--max-count=30",
+                "--since=48.hours",
+                "--no-color",
+                "--",
+                ".",
+                ":(exclude)frontend/package-lock.json",
+                ":(exclude)backend/tests/",
+                ":(exclude)frontend/tests/",
+                ":(exclude)graphify-out/",
+                ":(exclude)*.map",
+                ":(exclude)*.sql",
+            ]
+            proc = subprocess.Popen(
+                git_cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
-                timeout=25,
-                check=False,
+                errors="replace",
             )
-            if diff_res.returncode != 0:
+            diff_chunks: list[str] = []
+            read_bytes = 0
+            timed_out = False
+            try:
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    diff_chunks.append(line)
+                    read_bytes += len(line.encode("utf-8", errors="ignore"))
+                    if read_bytes >= max_diff_bytes:
+                        proc.terminate()
+                        break
+                proc.wait(timeout=25)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                proc.kill()
+                proc.wait(timeout=5)
+            finally:
+                stderr_txt = ""
+                try:
+                    if proc.stderr is not None:
+                        stderr_txt = proc.stderr.read()[:200]
+                except Exception:
+                    pass
+            diff_stdout = "".join(diff_chunks)
+            if timed_out or (proc.returncode not in (0, -15) and read_bytes < max_diff_bytes):
                 findings.append(
                     Finding(
                         check_id="git_log_scan_failed",
                         target="git_log_48h",
                         severity="warn",
                         complexity="low",
-                        title=f"No se pudo inspeccionar historial git 48h (exit={diff_res.returncode})",
-                        details={"stderr": (diff_res.stderr or "")[:200]},
+                        title=f"No se pudo inspeccionar historial git 48h (exit={proc.returncode})",
+                        details={"stderr": stderr_txt, "timed_out": timed_out},
                         remediation="Verificar permisos / safe.directory de git en el servidor.",
                     )
                 )
-            elif diff_res.stdout:
-                findings.extend(self._scan_git_diff_added_lines(diff_res.stdout))
+            elif diff_stdout:
+                findings.extend(self._scan_git_diff_added_lines(diff_stdout))
 
         return findings, {"repo_secret_leak", "repo_tracked_env", "git_log_scan_failed"}
 

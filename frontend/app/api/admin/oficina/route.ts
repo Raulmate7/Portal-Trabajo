@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
         agentsRes,
         runsRes,
         eventsRes,
+        recentEventsRes,
         quarantineRes,
         budgetsRes,
         blogAggRes,
@@ -67,8 +68,17 @@ export async function GET(req: NextRequest) {
           `SELECT id, agent_key, severity, event_type, title, details_json,
                   requires_human_review, review_status, telegram_delivery, created_at
            FROM agent_events
-           ORDER BY (requires_human_review = TRUE AND review_status = 'pending') DESC, id DESC
-           LIMIT 40`
+           WHERE requires_human_review = TRUE AND review_status = 'pending'
+           ORDER BY FIELD(severity, 'critical_p0', 'error', 'warn', 'info'), id DESC
+           LIMIT 50`
+        ),
+        client.query(
+          `SELECT id, agent_key, severity, event_type, title, details_json,
+                  requires_human_review, review_status, telegram_delivery, created_at
+           FROM agent_events
+           WHERE NOT (requires_human_review = TRUE AND review_status = 'pending')
+           ORDER BY id DESC
+           LIMIT 30`
         ),
         client.query(
           `SELECT id, title, company, location, salary, url_source, moderation_status, moderation_notes, created_at
@@ -127,7 +137,10 @@ export async function GET(req: NextRequest) {
         systemHealth: latestWatchdog?.metrics || null,
         agents: agentsRes.rows || [],
         recentRuns: runs.map(({ metrics_json: _mj, ...rest }: any) => rest),
-        events: (eventsRes.rows || []).map((ev: any) => ({
+        events: [
+          ...(eventsRes.rows || []),
+          ...(recentEventsRes.rows || []),
+        ].map((ev: any) => ({
           ...ev,
           details: parseJsonSafe(ev.details_json),
         })),

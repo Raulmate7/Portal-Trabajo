@@ -116,9 +116,10 @@ class AgentOrchestrator:
         load_agent_environment()
         self.running = True
         self.active_procs: dict[str, tuple[subprocess.Popen[str], float, int]] = {}
-        self.pending_heavy_queue: deque[tuple[str, str, int, Optional[str]]] = deque()
+        self.pending_heavy_queue: deque[tuple[str, str, int, Optional[str], bool]] = deque()
         self.last_slot_dispatched: dict[str, str] = self._load_persisted_slots()
         self._last_messenger_dispatch_ts: float = 0.0
+        self._tick_has_pending_messenger: bool = False
         venv_py = BACKEND_DIR / "venv" / "bin" / "python3"
         self.python_bin = str(venv_py) if venv_py.exists() else sys.executable
 
@@ -378,14 +379,30 @@ class AgentOrchestrator:
         for k in done_keys:
             self.active_procs.pop(k, None)
 
-    def _poll_manual_requests(self) -> None:
-        """Lanza ejecuciones manuales (/admin/oficina) y eventos encadenados (event_run_requested, M08-019)."""
+    def _poll_manual_requests(self, *, check_messenger_pending: bool = False) -> None:
+        """Lanza ejecuciones manuales (/admin/oficina) y eventos encadenados (event_run_requested, M08-019).
+
+        Unifica en 1 única conexión por tick el chequeo opcional de cola Telegram de messenger (R3-M08-015),
+        amplía LIMIT 50 con TTL 24h y evita head-of-line blocking de agentes ligeros por cola pesada.
+        """
+        if check_messenger_pending:
+            self._tick_has_pending_messenger = False
         try:
             conn = get_agents_db_connection(autocommit=True)
         except Exception:
             return
         try:
             with conn.cursor() as cur:
+                # Expirar solicitudes manuales atascadas > 24h (evita head-of-line eterno)
+                cur.execute(
+                    """
+                    UPDATE agent_events
+                    SET review_status = 'rejected'
+                    WHERE event_type IN ('manual_run_requested', 'event_run_requested')
+                      AND review_status = 'pending'
+                      AND created_at < NOW() - INTERVAL 24 HOUR
+                    """
+                )
                 cur.execute(
                     """
                     SELECT id, agent_key, event_type, details_json
@@ -393,7 +410,7 @@ class AgentOrchestrator:
                     WHERE event_type IN ('manual_run_requested', 'event_run_requested')
                       AND review_status = 'pending'
                     ORDER BY id ASC
-                    LIMIT 10
+                    LIMIT 50
                     """
                 )
                 rows = cur.fetchall()
@@ -437,6 +454,16 @@ class AgentOrchestrator:
                             self._spawn(key_str, trigger_mode, rule_to, force=True)
                         else:
                             self._spawn(key_str, trigger_mode, rule_to)
+                if check_messenger_pending:
+                    cur.execute(
+                        """
+                        SELECT 1 FROM agent_events
+                        WHERE telegram_delivery IN ('immediate', 'queued_window')
+                          AND telegram_sent_at IS NULL
+                        LIMIT 1
+                        """
+                    )
+                    self._tick_has_pending_messenger = cur.fetchone() is not None
         except Exception:
             pass
         finally:
@@ -452,10 +479,14 @@ class AgentOrchestrator:
         timeout_sec: int,
         module: Optional[str] = None,
         is_heavy: bool = False,
+        *,
+        force: bool = False,
     ) -> None:
         if not is_heavy:
             if module:
                 self._spawn_module(proc_key, module, ["--once"], timeout_sec)
+            elif force:
+                self._spawn(proc_key, trigger, timeout_sec, force=True)
             else:
                 self._spawn(proc_key, trigger, timeout_sec)
             return
@@ -466,10 +497,12 @@ class AgentOrchestrator:
         if self._heavy_active_count() < MAX_HEAVY_CONCURRENT and self._get_loadavg_1m() <= MAX_LOADAVG_1M:
             if module:
                 self._spawn_module(proc_key, module, ["--once"], timeout_sec)
+            elif force:
+                self._spawn(proc_key, trigger, timeout_sec, force=True)
             else:
                 self._spawn(proc_key, trigger, timeout_sec)
         else:
-            self.pending_heavy_queue.append((proc_key, trigger, timeout_sec, module))
+            self.pending_heavy_queue.append((proc_key, trigger, timeout_sec, module, force))
 
     def _flush_heavy_queue(self) -> None:
         while (
@@ -477,15 +510,29 @@ class AgentOrchestrator:
             and self._heavy_active_count() < MAX_HEAVY_CONCURRENT
             and self._get_loadavg_1m() <= MAX_LOADAVG_1M
         ):
-            proc_key, trigger, timeout_sec, module = self.pending_heavy_queue.popleft()
+            item = self.pending_heavy_queue.popleft()
+            proc_key, trigger, timeout_sec, module = item[0], item[1], item[2], item[3]
+            force = bool(item[4]) if len(item) >= 5 else False
             if proc_key in self.active_procs:
                 continue
             if module:
                 self._spawn_module(proc_key, module, ["--once"], timeout_sec)
+            elif force:
+                self._spawn(proc_key, trigger, timeout_sec, force=True)
             else:
                 self._spawn(proc_key, trigger, timeout_sec)
 
-    def _should_dispatch_messenger(self, current: datetime) -> bool:
+    def _needs_messenger_db_check(self, current: datetime) -> bool:
+        if self._last_messenger_dispatch_ts <= 0:
+            return False
+        if current.hour == 8 and current.minute <= 15:
+            return False
+        idle_interval = max(60, int(os.getenv("MESSENGER_IDLE_INTERVAL_SEC", "180") or 180))
+        if (time.monotonic() - self._last_messenger_dispatch_ts) >= idle_interval:
+            return False
+        return True
+
+    def _should_dispatch_messenger(self, current: datetime, *, cached_pending: Optional[bool] = None) -> bool:
         """Reduce ejecuciones ociosas de messenger a cada ~3m salvo ventana activa o eventos pendientes (M08-012)."""
         if self._last_messenger_dispatch_ts <= 0:
             return True
@@ -494,6 +541,8 @@ class AgentOrchestrator:
         idle_interval = max(60, int(os.getenv("MESSENGER_IDLE_INTERVAL_SEC", "180") or 180))
         if (time.monotonic() - self._last_messenger_dispatch_ts) >= idle_interval:
             return True
+        if cached_pending is not None:
+            return bool(cached_pending)
         conn = None
         try:
             conn = get_agents_db_connection(autocommit=True)
@@ -519,15 +568,19 @@ class AgentOrchestrator:
     def tick(self, now: datetime | None = None) -> None:
         self._reap_finished()
         self._flush_heavy_queue()
-        self._poll_manual_requests()
         current = now or datetime.now(MADRID_TZ)
+        check_msg_in_poll = self._needs_messenger_db_check(current)
+        self._poll_manual_requests(check_messenger_pending=check_msg_in_poll)
         dispatched_any = False
 
         for idx, rule in enumerate(SCHEDULE_RULES):
             slot = self._slot_key(rule, current)
             rule_key = f"{idx}:{rule.agent_key}"
             if slot and self.last_slot_dispatched.get(rule_key) != slot:
-                if rule.agent_key == "messenger" and not self._should_dispatch_messenger(current):
+                if rule.agent_key == "messenger" and not self._should_dispatch_messenger(
+                    current,
+                    cached_pending=(self._tick_has_pending_messenger if check_msg_in_poll else None),
+                ):
                     continue
                 self.last_slot_dispatched[rule_key] = slot
                 dispatched_any = True

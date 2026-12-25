@@ -178,24 +178,41 @@ class ScoutAgent(BaseAgentRunner):
             return item_name, cnt, err_msg, dur_ms, rep
 
         context.touch_lock()
-        with ThreadPoolExecutor(max_workers=min(3, max(1, len(filtered_items)))) as pool:
-            futures = [pool.submit(_timed_python_source, name, fn) for name, fn in filtered_items]
-            for fut in as_completed(futures):
-                name, count, err, dur_ms, report = fut.result()
-                source_durations_ms[name] = dur_ms
-                if name == "RemoteOK" and report:
-                    source_raw_counts[name] = int(report.get("raw_count") or 0)
-                    rep_status = str(report.get("status") or "")
-                    if rep_status == "error" and not err:
-                        err = str(report.get("error") or "remoteok_error")[:200]
-                    elif rep_status in ("ok_filtered_empty", "blocked_tdm"):
-                        source_statuses[name] = rep_status
-                source_counts[name] = count
-                if err:
-                    sources_failed[name] = err
-                else:
-                    sources_ok.append(name)
-                    fetched_total += count
+        python_timeout_sec = max(1, int(context.config.get("python_sources_timeout_sec", 180)))
+        pool = ThreadPoolExecutor(max_workers=min(3, max(1, len(filtered_items))))
+        timed_out_pool = False
+        try:
+            future_to_name = {pool.submit(_timed_python_source, name, fn): name for name, fn in filtered_items}
+            try:
+                for fut in as_completed(future_to_name, timeout=python_timeout_sec):
+                    name = future_to_name[fut]
+                    try:
+                        name, count, err, dur_ms, report = fut.result(timeout=5)
+                    except Exception as fut_exc:
+                        sources_failed[name] = str(fut_exc)[:200]
+                        continue
+                    source_durations_ms[name] = dur_ms
+                    if name == "RemoteOK" and report:
+                        source_raw_counts[name] = int(report.get("raw_count") or 0)
+                        rep_status = str(report.get("status") or "")
+                        if rep_status == "error" and not err:
+                            err = str(report.get("error") or "remoteok_error")[:200]
+                        elif rep_status in ("ok_filtered_empty", "blocked_tdm"):
+                            source_statuses[name] = rep_status
+                    source_counts[name] = count
+                    if err:
+                        sources_failed[name] = err
+                    else:
+                        sources_ok.append(name)
+                        fetched_total += count
+            except TimeoutError:
+                timed_out_pool = True
+                for fut, pending_name in future_to_name.items():
+                    if not fut.done():
+                        fut.cancel()
+                        sources_failed[pending_name] = f"timeout_{python_timeout_sec}s"
+        finally:
+            pool.shutdown(wait=not timed_out_pool, cancel_futures=timed_out_pool)
 
         context.touch_lock()
         if not context.source_filter or context.source_filter.lower() == "stratos":
@@ -283,13 +300,15 @@ class ScoutAgent(BaseAgentRunner):
                 indexed = True
             except Exception as idx_exc:
                 sources_failed["indexing"] = str(idx_exc)[:150]
-            revalidated = trigger_internal_revalidate()
             if context.trigger_type != "autofix_dryrun":
                 try:
                     enqueue_agent_trigger(context.conn, "enricher", self.agent_key, reason="scout_completed")
                     enriched_triggered = True
                 except Exception:
                     enriched_triggered = False
+            # Evitar revalidación ISR duplicada si enricher ya revalidará al terminar (R3-M08-021)
+            if not enriched_triggered:
+                revalidated = trigger_internal_revalidate()
 
         if sources_failed:
             record_agent_event(
