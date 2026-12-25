@@ -14,6 +14,7 @@ export async function GET(request: NextRequest) {
   }
 
   const sessionId = (request.nextUrl.searchParams.get('session_id') || '').trim();
+  const expectedType = (request.nextUrl.searchParams.get('expected_type') || '').trim();
   if (!sessionId || !sessionId.startsWith('cs_')) {
     return NextResponse.json(
       { paid: false, error: 'Identificador de sesión de pago no válido.' },
@@ -23,9 +24,19 @@ export async function GET(request: NextRequest) {
 
   try {
     const session = await stripe.checkout.sessions.retrieve(sessionId);
+    const metaType = String(session.metadata?.type || 'sponsored_job');
+    // R3-M03-018: Validar metadata.type cuando se solicita expected_type
+    if (expectedType && metaType !== expectedType) {
+      return NextResponse.json(
+        { paid: false, status: 'type_mismatch', type: metaType },
+        { headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+
     const paid = session.payment_status === 'paid';
     const resolvedJobId = session.metadata?.jobId || session.metadata?.job_id || null;
     let jobSlug: string | null = null;
+    let jobActive = false;
 
     if (paid && resolvedJobId) {
       const client = await pool.connect();
@@ -36,6 +47,7 @@ export async function GET(request: NextRequest) {
         );
         const row = res.rows?.[0];
         if (row && row.is_active) {
+          jobActive = true;
           jobSlug = getJobSlug({
             id: row.id,
             title: row.title,
@@ -50,13 +62,21 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const creditsTotal =
+      metaType === 'job_pack' && session.metadata?.credits_total
+        ? Number(session.metadata.credits_total)
+        : null;
+
     return NextResponse.json(
       {
         paid,
         status: session.payment_status,
+        type: metaType,
         plan: session.metadata?.plan || null,
         jobId: resolvedJobId,
         jobSlug,
+        jobActive,
+        creditsTotal,
       },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );

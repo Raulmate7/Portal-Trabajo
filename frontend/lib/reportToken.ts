@@ -47,7 +47,7 @@ export function generateReportToken(email: string, plan: string, sessionId: stri
 /**
  * Verifica la firma y la fecha de expiración del token de descarga del informe (estricto JSON base64url).
  */
-export function verifyReportToken(token: string): { valid: boolean; email?: string; plan?: string; sessionId?: string; jti?: string } {
+export function verifyReportToken(token: string): { valid: boolean; email?: string; plan?: string; sessionId?: string; jti?: string; expiresAt?: number } {
   if (!token || typeof token !== 'string') {
     return { valid: false };
   }
@@ -89,6 +89,7 @@ export function verifyReportToken(token: string): { valid: boolean; email?: stri
       plan,
       sessionId,
       jti,
+      expiresAt,
     };
   } catch {
     return { valid: false };

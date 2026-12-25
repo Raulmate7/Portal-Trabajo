@@ -342,3 +342,32 @@ export function getAmazonBookUrl(asin: string): string {
   const tag = isValidAffiliateId(envTag) ? envTag.trim() : DEFAULT_AMAZON_TAG;
   return `https://www.amazon.es/dp/${encodeURIComponent(cleanAsin)}?tag=${encodeURIComponent(tag)}`;
 }
+
+/**
+ * R3-M03-023: Centraliza la inyección de UTM (incluido dentro de ulp= para wrappers de afiliados).
+ */
+export function getUtmUrl(url: string, id: string, mediumOrVariant: string): string {
+  try {
+    const parsedUrl = new URL(url);
+    const innerUlp = parsedUrl.searchParams.get('ulp');
+    if (innerUlp) {
+      try {
+        const inner = new URL(innerUlp);
+        inner.searchParams.set('utm_source', 'portalempleoit');
+        inner.searchParams.set('utm_medium', 'banner');
+        inner.searchParams.set('utm_campaign', id);
+        inner.searchParams.set('utm_content', mediumOrVariant);
+        parsedUrl.searchParams.set('ulp', inner.toString());
+        return parsedUrl.toString();
+      } catch {}
+    }
+    parsedUrl.searchParams.set('utm_source', 'portalempleoit');
+    parsedUrl.searchParams.set('utm_medium', 'banner');
+    parsedUrl.searchParams.set('utm_campaign', id);
+    parsedUrl.searchParams.set('utm_content', mediumOrVariant);
+    return parsedUrl.toString();
+  } catch {
+    const separator = url.includes('?') ? '&' : '?';
+    return `${url}${separator}utm_source=portalempleoit&utm_medium=banner&utm_campaign=${encodeURIComponent(id)}&utm_content=${encodeURIComponent(mediumOrVariant)}`;
+  }
+}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, Suspense } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { isSafeStripeRedirectUrl } from '@/lib/urlSafety';
@@ -16,7 +16,33 @@ function PreciosContent() {
   const searchParams = useSearchParams();
   const checkoutCanceled = searchParams.get('checkout_canceled') === 'true';
   const packSuccess = searchParams.get('pack_success') === 'true';
+  const packSessionId = searchParams.get('session_id') || '';
   const packCanceled = searchParams.get('pack_canceled') === 'true';
+  const [packVerifyState, setPackVerifyState] = useState<'idle' | 'checking' | 'paid' | 'unpaid'>('idle');
+
+  // R3-M03-017: Verificar ?pack_success=true contra Stripe
+  useEffect(() => {
+    if (!packSuccess) return;
+    if (!packSessionId || !packSessionId.startsWith('cs_')) {
+      setPackVerifyState('unpaid');
+      return;
+    }
+    let active = true;
+    setPackVerifyState('checking');
+    fetch(`/api/checkout/verify?expected_type=job_pack&session_id=${encodeURIComponent(packSessionId)}`, { cache: 'no-store' })
+      .then((r) => r.json().catch(() => ({})))
+      .then((d) => {
+        if (!active) return;
+        setPackVerifyState(d?.paid ? 'paid' : 'unpaid');
+      })
+      .catch(() => {
+        if (!active) return;
+        setPackVerifyState('unpaid');
+      });
+    return () => {
+      active = false;
+    };
+  }, [packSuccess, packSessionId]);
 
   const [selectedPack, setSelectedPack] = useState<JobPackConfig | null>(null);
   const [packCompanyName, setPackCompanyName] = useState('');
@@ -43,6 +69,18 @@ function PreciosContent() {
     setPackLoading(true);
     setPackError('');
     try {
+      let affiliateCode = '';
+      try {
+        const fromUrl = (searchParams.get('ref') || '').trim().toUpperCase();
+        const fromStore = (sessionStorage.getItem('portal_b2b_affiliate_ref') || '').trim().toUpperCase();
+        if (/^RECR-[A-Z0-9]{4,12}$/.test(fromUrl)) {
+          affiliateCode = fromUrl;
+          sessionStorage.setItem('portal_b2b_affiliate_ref', fromUrl);
+        } else if (/^RECR-[A-Z0-9]{4,12}$/.test(fromStore)) {
+          affiliateCode = fromStore;
+        }
+      } catch {}
+
       const res = await fetch('/api/checkout/pack', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -55,6 +93,7 @@ function PreciosContent() {
           privacy_accepted: true,
           waiver_accepted: true,
           turnstileToken: packTurnstileToken,
+          ...(affiliateCode ? { affiliate_code: affiliateCode } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -350,7 +389,18 @@ function PreciosContent() {
             </Link>
           </div>
 
-          {packSuccess && (
+          {packSuccess && packVerifyState === 'checking' && (
+            <div role="status" className="p-4 rounded-[var(--r-md)] bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[14px] text-[var(--accent-primary)] font-medium">
+              Verificando el estado del pago de tu Pack B2B con Stripe...
+            </div>
+          )}
+          {packSuccess && packVerifyState === 'unpaid' && (
+            <div role="alert" className="p-4 rounded-[var(--r-md)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-[14px] text-[var(--status-amber)] font-medium">
+              No hemos podido confirmar el pago de este pack todavía. Si acabas de completar la transferencia o pago, recarga en unos segundos o revisa tu{' '}
+              <Link href="/empresa-dashboard" className="underline">Panel de Empresa</Link>.
+            </div>
+          )}
+          {packSuccess && packVerifyState === 'paid' && (
             <div role="status" className="p-4 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--status-emerald)]/25 text-[14px] text-[var(--status-emerald)] font-medium">
               Pack B2B activado correctamente. Hemos abonado los créditos a tu correo corporativo: inicia sesión en{' '}
               <Link href="/empresa-dashboard" className="underline">Panel de Empresa</Link> para publicarlos.
@@ -416,7 +466,7 @@ function PreciosContent() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-[17px] font-medium text-[var(--text-primary)] m-0">
-                  Finalizar compra: {selectedPack.name} ({selectedPack.priceEur}€ + IVA)
+                  Finalizar compra: {selectedPack.name} ({selectedPack.priceEur.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€ + {(selectedPack.priceEur * 0.21).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€ IVA = {(selectedPack.priceEur * 1.21).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€)
                 </h3>
                 <button
                   type="button"
@@ -521,7 +571,7 @@ function PreciosContent() {
               >
                 {packLoading
                   ? 'Redirigiendo a Stripe...'
-                  : `Pagar ${selectedPack.name} (${selectedPack.priceEur}€ + IVA) →`}
+                  : `Pagar con obligación de pago (${(selectedPack.priceEur * 1.21).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€ IVA incl.) →`}
               </button>
             </form>
           )}
@@ -596,7 +646,7 @@ function PreciosContent() {
 
               <div className="flex items-baseline gap-1.5">
                 <span className="text-4xl font-medium font-mono tabular-nums text-[var(--accent-primary)]">
-                  {candidateInterval === 'yearly' ? '39.90€' : '4.99€'}
+                  {candidateInterval === 'yearly' ? '39,90€' : '4,99€'}
                 </span>
                 <span className="text-[var(--text-muted)] font-mono text-[13px] font-medium">
                   {candidateInterval === 'yearly' ? '/ año (IVA incluido · ahorra 33%)' : '/ mes (IVA incluido)'}

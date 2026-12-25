@@ -80,12 +80,18 @@ export default function PublishForm() {
             ? 'destacado_enterprise'
             : 'destacado_pro';
           setCreditTargetPlan(firstTarget);
-          setUseCreditMode(true);
-          setSelectedPlan(firstTarget);
+          // R3-M03-005: Respetar ?plan= explícito en la URL sobre la auto-selección de crédito
+          const normalizedUrlPlan = (urlPlan || '').trim().toLowerCase();
+          if (!normalizedUrlPlan || normalizedUrlPlan === firstTarget) {
+            setUseCreditMode(true);
+            setSelectedPlan(firstTarget);
+          } else {
+            setUseCreditMode(false);
+          }
         }
       })
       .catch(() => {});
-  }, []);
+  }, [urlPlan]);
 
   // VULN-22: Validación estricta del plan seleccionado vía parámetro de consulta y persistencia de código de afiliado B2B
   useEffect(() => {
@@ -116,18 +122,30 @@ export default function PublishForm() {
       return;
     }
     let active = true;
+    let attempts = 0;
     setPaymentVerified("checking");
-    fetch(`/api/checkout/verify?session_id=${encodeURIComponent(sessionId)}`, { cache: "no-store" })
-      .then((r) => r.json().catch(() => ({})))
-      .then((d) => {
-        if (!active) return;
-        setPaymentVerified(d?.paid ? "paid" : "unpaid");
-        setVerifiedJobSlug(typeof d?.jobSlug === "string" && d.jobSlug ? d.jobSlug : null);
-      })
-      .catch(() => {
-        if (!active) return;
-        setPaymentVerified("unpaid");
-      });
+    const verify = () => {
+      attempts += 1;
+      fetch(`/api/checkout/verify?expected_type=sponsored_job&session_id=${encodeURIComponent(sessionId)}`, { cache: "no-store" })
+        .then((r) => r.json().catch(() => ({})))
+        .then((d) => {
+          if (!active) return;
+          setPaymentVerified(d?.paid ? "paid" : "unpaid");
+          const slug = typeof d?.jobSlug === "string" && d.jobSlug ? d.jobSlug : null;
+          setVerifiedJobSlug(slug);
+          // R3-M03-018: Reintentar brevemente si el webhook aún está propagando el jobSlug
+          if (d?.paid && !slug && attempts < 3) {
+            setTimeout(() => {
+              if (active) verify();
+            }, 1500);
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          setPaymentVerified("unpaid");
+        });
+    };
+    verify();
     return () => {
       active = false;
     };
@@ -173,7 +191,8 @@ export default function PublishForm() {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === "object") {
-          if (parsed.selectedPlan && (parsed.selectedPlan === "basico" || VALID_JOB_PLAN_IDS.has(parsed.selectedPlan))) {
+          // R3-M03-005: No sobrescribir ?plan= explícito con el borrador guardado
+          if (!urlPlan && parsed.selectedPlan && (parsed.selectedPlan === "basico" || VALID_JOB_PLAN_IDS.has(parsed.selectedPlan))) {
             setSelectedPlan(parsed.selectedPlan);
           }
           if (parsed.values && typeof parsed.values === "object") {
@@ -182,15 +201,30 @@ export default function PublishForm() {
         }
       }
     } catch {}
-  }, [cloneJobId, free, paymentVerified, reset, success]);
+  }, [cloneJobId, free, paymentVerified, reset, success, urlPlan]);
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const subscription = watch((values) => {
-      try {
-        sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ selectedPlan, values }));
-      } catch {}
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        try {
+          // R3-M03-025: Excluir PII/datos fiscales del borrador en sessionStorage (RGPD Art. 5.1.c)
+          const {
+            company_nif: _nif,
+            company_fiscal_address: _addr,
+            company_email: _email,
+            company_phone: _phone,
+            ...safeValues
+          } = values as Record<string, unknown>;
+          sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ selectedPlan, values: safeValues }));
+        } catch {}
+      }, 400);
     });
-    return () => subscription.unsubscribe();
+    return () => {
+      if (timer) clearTimeout(timer);
+      subscription.unsubscribe();
+    };
   }, [watch, selectedPlan]);
 
   useEffect(() => {
@@ -251,7 +285,7 @@ export default function PublishForm() {
       formData.append("turnstileToken", turnstileToken);
     }
 
-    if (useCreditMode && availableCredits > 0) {
+    if (useCreditMode && selectedPlan === creditTargetPlan && availableCredits > 0) {
       if (!waiverAccepted) {
         setStatus("error");
         setMessage("Debes aceptar las condiciones de publicación inmediata para canjear tu crédito B2B.");
@@ -534,7 +568,12 @@ export default function PublishForm() {
               <button
                 key={option.id}
                 type="button"
-                onClick={() => setSelectedPlan(option.id)}
+                onClick={() => {
+                  setSelectedPlan(option.id);
+                  if (option.id !== creditTargetPlan) {
+                    setUseCreditMode(false);
+                  }
+                }}
                 className={`p-3 rounded-[var(--r-md)] border text-left transition-colors cursor-pointer relative ${
                   isSelected
                     ? "border-[var(--accent-primary)] bg-[var(--accent-tint)] text-[var(--text-primary)]"
@@ -742,7 +781,7 @@ export default function PublishForm() {
                 />
               </div>
             </div>
-            {selectedPlan !== "basico" && (
+            {selectedPlan !== "basico" && !useCreditMode && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-[var(--border-subtle)]">
                 <div>
                   <label htmlFor="company_nif" className="block text-[14px] font-medium text-[var(--text-primary)] mb-1.5">
@@ -752,7 +791,7 @@ export default function PublishForm() {
                     id="company_nif"
                     {...register("company_nif")}
                     type="text"
-                    required
+                    required={!useCreditMode}
                     disabled={isLoading}
                     aria-invalid={errors.company_nif ? 'true' : undefined}
                     placeholder="Ej: B12345678"
@@ -768,7 +807,7 @@ export default function PublishForm() {
                     id="company_fiscal_address"
                     {...register("company_fiscal_address")}
                     type="text"
-                    required
+                    required={!useCreditMode}
                     disabled={isLoading}
                     aria-invalid={errors.company_fiscal_address ? 'true' : undefined}
                     placeholder="Calle, Nº, CP, Ciudad, País"
@@ -828,7 +867,7 @@ export default function PublishForm() {
                   disabled={isLoading}
                   aria-invalid={errors.job_salary ? 'true' : undefined}
                   placeholder="Ej: 40.000€ - 55.000€"
-                  className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors disabled:opacity-50"
+                  className={`w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none transition-colors disabled:opacity-50 ${errors.job_salary ? 'border-[var(--status-danger)]' : 'border-[var(--border-subtle)] focus:border-[var(--accent-primary)]'}`}
                 />
                 <div className="flex flex-wrap gap-1.5 mt-1.5">
                   {["30.000€ - 40.000€", "40.000€ - 55.000€", "55.000€ - 75.000€"].map((preset) => (

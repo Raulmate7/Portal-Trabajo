@@ -1,4 +1,7 @@
-export type LedgerProvider = 'stripe' | 'paypal' | 'adsense' | 'affiliate' | 'manual';
+/**
+ * R3-M03-030: `'paypal'` se mantiene exclusivamente como `@deprecated` para lectura histórica (PayPal PDT retirado).
+ */
+export type LedgerProvider = 'stripe' | /** @deprecated solo lectura histórica */ 'paypal' | 'adsense' | 'affiliate' | 'manual';
 
 export const LEDGER_PRODUCT_LINES = [
   'sponsored_job',

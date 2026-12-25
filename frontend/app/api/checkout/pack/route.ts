@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import crypto from 'crypto';
 import stripe from '@/lib/stripe';
 import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
 import { BASE_URL } from '@/lib/constants';
@@ -37,7 +38,12 @@ export async function POST(request: Request) {
       company_fiscal_address,
       privacy_accepted,
       waiver_accepted,
+      affiliate_code,
     } = body;
+    const cleanAffiliateCode =
+      typeof affiliate_code === 'string' && /^RECR-[A-Z0-9]{4,12}$/i.test(affiliate_code.trim())
+        ? affiliate_code.trim().toUpperCase()
+        : '';
 
     const packConfig = getJobPackConfig(typeof pack_id === 'string' ? pack_id : null);
     if (!packConfig) {
@@ -77,44 +83,55 @@ export async function POST(request: Request) {
       );
     }
 
-    const session = await stripe.checkout.sessions.create({
-      allow_promotion_codes: true,
-      billing_address_collection: 'required',
-      tax_id_collection: { enabled: true },
-      invoice_creation: { enabled: true },
-      consent_collection: { terms_of_service: 'required' },
-      ...(process.env.STRIPE_AUTOMATIC_TAX === 'true' ? { automatic_tax: { enabled: true } } : {}),
-      line_items: [
-        {
-          price_data: {
-            currency: 'eur',
-            product_data: {
-              name: `${packConfig.name} — Portal Trabajo IT`,
-              description: `${packConfig.description} (+21% IVA aplicable).`,
+    // R3-M03-020: Clave de idempotencia anti-doble-clic por minuto
+    const minuteBucket = Math.floor(Date.now() / 60000);
+    const idempotencyKey = crypto
+      .createHash('sha256')
+      .update(`pack:${cleanEmail}:${packConfig.id}:${minuteBucket}`)
+      .digest('hex');
+
+    const session = await stripe.checkout.sessions.create(
+      {
+        allow_promotion_codes: true,
+        billing_address_collection: 'required',
+        tax_id_collection: { enabled: true },
+        invoice_creation: { enabled: true },
+        consent_collection: { terms_of_service: 'required' },
+        ...(process.env.STRIPE_AUTOMATIC_TAX === 'true' ? { automatic_tax: { enabled: true } } : {}),
+        line_items: [
+          {
+            price_data: {
+              currency: 'eur',
+              product_data: {
+                name: `${packConfig.name} — Portal Trabajo IT`,
+                description: `${packConfig.description} (+21% IVA aplicable).`,
+              },
+              unit_amount: packConfig.unitAmountCents,
+              tax_behavior: 'exclusive',
             },
-            unit_amount: packConfig.unitAmountCents,
-            tax_behavior: 'exclusive',
+            quantity: 1,
+            ...(process.env.STRIPE_AUTOMATIC_TAX !== 'true' && b2bTaxRateId ? { tax_rates: [b2bTaxRateId] } : {}),
           },
-          quantity: 1,
-          ...(process.env.STRIPE_AUTOMATIC_TAX !== 'true' && b2bTaxRateId ? { tax_rates: [b2bTaxRateId] } : {}),
+        ],
+        mode: 'payment',
+        customer_email: cleanEmail,
+        success_url: `${BASE_URL}/precios?pack_success=true&pack=${encodeURIComponent(packConfig.id)}&session_id={CHECKOUT_SESSION_ID}#packs-b2b`,
+        cancel_url: `${BASE_URL}/precios?pack_canceled=true#packs-b2b`,
+        metadata: {
+          type: 'job_pack',
+          pack_id: packConfig.id,
+          plan: packConfig.id,
+          target_job_plan: packConfig.targetJobPlan,
+          credits_total: String(packConfig.creditsTotal),
+          company_name: cleanCompany.slice(0, 120),
+          company_email: cleanEmail,
+          company_nif: cleanNif.slice(0, 64),
+          company_fiscal_address: cleanFiscalAddress.slice(0, 200),
+          ...(cleanAffiliateCode ? { affiliate_code: cleanAffiliateCode } : {}),
         },
-      ],
-      mode: 'payment',
-      customer_email: cleanEmail,
-      success_url: `${BASE_URL}/precios?pack_success=true&pack=${encodeURIComponent(packConfig.id)}#packs-b2b`,
-      cancel_url: `${BASE_URL}/precios?pack_canceled=true#packs-b2b`,
-      metadata: {
-        type: 'job_pack',
-        pack_id: packConfig.id,
-        plan: packConfig.id,
-        target_job_plan: packConfig.targetJobPlan,
-        credits_total: String(packConfig.creditsTotal),
-        company_name: cleanCompany.slice(0, 120),
-        company_email: cleanEmail,
-        company_nif: cleanNif.slice(0, 64),
-        company_fiscal_address: cleanFiscalAddress.slice(0, 200),
       },
-    });
+      { idempotencyKey }
+    );
 
     return NextResponse.json({ url: session.url });
   } catch (error) {

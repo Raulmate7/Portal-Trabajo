@@ -53,9 +53,10 @@ export async function POST(request: Request) {
     const cleanEmail = typeof company_email === 'string' ? company_email.trim().toLowerCase().slice(0, 150) : '';
     const cleanNif = typeof company_nif === 'string' ? company_nif.trim().slice(0, 64) : '';
     const cleanFiscalAddress = typeof company_fiscal_address === 'string' ? company_fiscal_address.trim().slice(0, 255) : '';
-    const cleanHeadline = typeof headline === 'string' ? headline.trim().slice(0, 140) : '';
+    // R3-M03-010: Alinear límites exactamente con display_sponsors (VARCHAR 120/280/60)
+    const cleanHeadline = typeof headline === 'string' ? headline.trim().slice(0, 120) : '';
     const cleanDescription = typeof description === 'string' ? description.trim().slice(0, 280) : '';
-    const cleanCta = typeof cta_text === 'string' && cta_text.trim() ? cta_text.trim().slice(0, 64) : 'Ver más';
+    const cleanCta = typeof cta_text === 'string' && cta_text.trim() ? cta_text.trim().slice(0, 60) : 'Ver más';
     const cleanTargetUrl = typeof target_url === 'string' ? target_url.trim().slice(0, 500) : '';
     const ALLOWED_SLOTS = new Set(['leaderboard', 'sidebar', 'inline', 'all']);
     const cleanSlot = ALLOWED_SLOTS.has(String(slot_type || '')) ? String(slot_type) : 'leaderboard';

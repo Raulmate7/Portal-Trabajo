@@ -630,6 +630,16 @@ def _run_migration_steps(execute):
     except Exception as err:
         if "1061" not in str(err) and "duplicate key" not in str(err).lower():
             raise
+    # R3-M03-007 / R3-M03-012 / R3-M03-016: columnas aditivas Stripe/B2B/facturación/afiliados
+    ensure_column("subscribers", "subscription_status", "VARCHAR(32) NULL")
+    ensure_column("subscribers", "cancel_at_period_end", "BOOLEAN NOT NULL DEFAULT FALSE")
+    ensure_column("subscribers", "current_period_end", "TIMESTAMP NULL")
+    ensure_column("display_sponsors", "subscription_status", "VARCHAR(32) NULL")
+    ensure_column("display_sponsors", "cancel_at_period_end", "BOOLEAN NOT NULL DEFAULT FALSE")
+    ensure_column("display_sponsors", "current_period_end", "TIMESTAMP NULL")
+    ensure_column("recruiter_credits", "stripe_invoice_id", "VARCHAR(255) NULL")
+    ensure_column("newsletter_sponsors", "stripe_invoice_id", "VARCHAR(255) NULL")
+    ensure_column("recruiter_affiliates", "commission_status", "ENUM('pending','paid','reverted') NOT NULL DEFAULT 'pending'")
     ensure_column("newsletter_sponsors", "ad_copy", "VARCHAR(280) NULL")
     ensure_column("newsletter_sponsors", "target_url", "VARCHAR(500) NULL")
     ensure_column("newsletter_sponsors", "scheduled_edition_date", "DATE NULL")

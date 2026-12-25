@@ -159,8 +159,13 @@ export async function POST(request: Request) {
           // VULN-03: Bloque transaccional explícito START TRANSACTION / COMMIT para que FOR UPDATE sea efectivo
           await client.query('START TRANSACTION');
           const sponsorRes = await client.query(
-            "SELECT status, company_name, company_email FROM newsletter_sponsors WHERE id = $1 LIMIT 1 FOR UPDATE",
+            "SELECT status, company_name, company_email, headline, ad_copy, target_url, scheduled_edition_date FROM newsletter_sponsors WHERE id = $1 LIMIT 1 FOR UPDATE",
             [sponsorId]
+          ).catch(async () =>
+            client.query(
+              "SELECT status, company_name, company_email FROM newsletter_sponsors WHERE id = $1 LIMIT 1 FOR UPDATE",
+              [sponsorId]
+            )
           );
           const sponsorRow = sponsorRes.rows?.[0];
           const wasAlreadyApproved = sponsorRow?.status === 'aprobado';
@@ -178,14 +183,20 @@ export async function POST(request: Request) {
           if (!wasAlreadyApproved) {
             const sponsorEmail = (sponsorRow?.company_email || session.customer_details?.email || '').toLowerCase().trim();
             const sponsorCompany = String(sponsorRow?.company_name || 'Patrocinador');
+            const hasCreative = Boolean(sponsorRow?.headline && sponsorRow?.ad_copy && sponsorRow?.target_url);
+            const schedDate = sponsorRow?.scheduled_edition_date ? String(sponsorRow.scheduled_edition_date).slice(0, 10) : '';
             if (sponsorEmail) {
               await sendTransactionalEmail({
                 to: sponsorEmail,
                 from: process.env.EMAIL_FROM || 'Portal Trabajo IT <alertas@portalempleoit.com>',
-                subject: 'Patrocinio de Newsletter confirmado — Envía tu creatividad',
+                subject: hasCreative
+                  ? 'Patrocinio de Newsletter confirmado — Creatividad recibida'
+                  : 'Patrocinio de Newsletter confirmado — Envía tu creatividad',
                 context: 'stripe_webhook_newsletter_sponsor',
                 timeoutMs: 4000,
-                html: `<p>Hola ${escapeHtml(sponsorCompany)},</p><p>Hemos confirmado tu pago para patrocinar la próxima edición del boletín semanal de <strong>Portal Trabajo IT</strong>. Tu marca aparecerá en el bloque oficial de patrocinio del próximo envío.</p><p>Para maquetar tu bloque a tiempo, responde a este correo o escribe a <strong>contacto@portalempleoit.com</strong> adjuntando:</p><ul><li>Logotipo en alta resolución (PNG/SVG, fondo transparente).</li><li>Titular breve y texto descriptivo (2-3 líneas, máx. 240 caracteres).</li><li>URL de destino final con parámetros UTM si lo deseas.</li></ul>`,
+                html: hasCreative
+                  ? `<p>Hola ${escapeHtml(sponsorCompany)},</p><p>Hemos confirmado tu pago y recibido la creatividad para tu patrocinio de la edición${schedDate ? ` del <strong>${escapeHtml(schedDate)}</strong>` : ' semanal'} en <strong>Portal Trabajo IT</strong>.</p><p><strong>Titular:</strong> ${escapeHtml(String(sponsorRow.headline))}<br/><strong>Texto:</strong> ${escapeHtml(String(sponsorRow.ad_copy))}<br/><strong>URL:</strong> ${escapeHtml(String(sponsorRow.target_url))}</p><p>Si deseas adjuntar un logotipo adicional o hacer algún ajuste, responde a <strong>contacto@portalempleoit.com</strong>.</p>`
+                  : `<p>Hola ${escapeHtml(sponsorCompany)},</p><p>Hemos confirmado tu pago para patrocinar la próxima edición del boletín semanal de <strong>Portal Trabajo IT</strong>. Tu marca aparecerá en el bloque oficial de patrocinio del próximo envío.</p><p>Para maquetar tu bloque a tiempo, responde a este correo o escribe a <strong>contacto@portalempleoit.com</strong> adjuntando:</p><ul><li>Logotipo en alta resolución (PNG/SVG, fondo transparente).</li><li>Titular breve y texto descriptivo (2-3 líneas, máx. 240 caracteres).</li><li>URL de destino final con parámetros UTM si lo deseas.</li></ul>`,
               }).catch(() => {});
             }
             await sendTelegramAdminMessage(
@@ -492,6 +503,40 @@ export async function POST(request: Request) {
               session.id,
             ]
           );
+          // R3-M03-015: Acreditar comisión de afiliado B2B (20%) en compras de Packs Multi-Vacante
+          const packAffiliateCode = (session.metadata?.affiliate_code || '').trim();
+          if (packAffiliateCode && /^RECR-[A-Z0-9]{4,12}$/i.test(packAffiliateCode)) {
+            const recRes = await client.query(
+              'SELECT recruiter_email FROM recruiter_affiliates WHERE affiliate_code = $1 LIMIT 1 FOR UPDATE',
+              [packAffiliateCode.toUpperCase()]
+            ).catch(() => ({ rows: [] as any[] }));
+            if (recRes.rows && recRes.rows.length > 0) {
+              const recEmail = String(recRes.rows[0].recruiter_email || '').toLowerCase().trim();
+              const publicDomains = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'proton.me', 'protonmail.com']);
+              const recDomain = recEmail.split('@')[1] || '';
+              const payDomain = payerEmail.split('@')[1] || '';
+              const recLocal = (recEmail.split('@')[0] || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+              const payLocal = (payerEmail.split('@')[0] || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+              const isSelf =
+                getCanonicalEmail(recEmail) === getCanonicalEmail(payerEmail) ||
+                Boolean(recDomain && !publicDomains.has(recDomain) && recDomain === payDomain) ||
+                Boolean(recLocal && payLocal && recLocal === payLocal);
+              if (!isSelf) {
+                const commissionCents = Math.round(Number(session.amount_total || expectedPackAmount || 0) * 0.20);
+                const existsAff = await client.query(
+                  'SELECT id FROM recruiter_affiliates WHERE affiliate_code = $1 AND stripe_session_id = $2 LIMIT 1',
+                  [packAffiliateCode.toUpperCase(), session.id]
+                ).catch(() => ({ rows: [] as any[] }));
+                if (!existsAff.rows || existsAff.rows.length === 0) {
+                  await client.query(
+                    `INSERT INTO recruiter_affiliates (recruiter_email, affiliate_code, referred_company_name, plan, commission_cents, stripe_session_id, commission_paid, created_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, FALSE, NOW())`,
+                    [recEmail, packAffiliateCode.toUpperCase(), companyName, packConfig.id, commissionCents, session.id]
+                  ).catch(() => {});
+                }
+              }
+            }
+          }
         } finally {
           client.release();
         }
@@ -547,7 +592,7 @@ export async function POST(request: Request) {
 
           // Idempotencia y exclusión mutua contra race conditions (FOR UPDATE)
           const checkJobRes = await client.query(
-            "SELECT id, is_active, is_featured, company, title, title_es, location, category, salary, description_snippet, url_source, source_key FROM jobs WHERE id = $1 LIMIT 1 FOR UPDATE",
+            "SELECT id, is_active, is_featured, featured_expires_at, company, title, title_es, location, category, salary, description_snippet, url_source, source_key, plan FROM jobs WHERE id = $1 LIMIT 1 FOR UPDATE",
             [jobId]
           );
 
@@ -577,6 +622,20 @@ export async function POST(request: Request) {
           if (sessionAlreadyApplied) {
             console.log(`ℹ️ Sesión ${session.id} ya aplicada previamente sobre oferta ID ${jobId}. Omitiendo recálculo de días.`);
           } else {
+            // R3-M03-006: No degradar un plan superior aún vigente al renovar por un plan inferior
+            const planRank: Record<string, number> = {
+              basico: 0,
+              destacado_basico: 1,
+              destacado_pro: 2,
+              destacado_30d: 2,
+              destacado_enterprise: 3,
+            };
+            const curExpMs = existingJob.featured_expires_at ? new Date(existingJob.featured_expires_at).getTime() : 0;
+            const currentPlan = String(existingJob.plan || '');
+            const effectivePlan =
+              curExpMs > Date.now() && (planRank[currentPlan] ?? 0) > (planRank[plan] ?? 0)
+                ? currentPlan
+                : plan;
             // Activar o extender la oferta destacada manteniendo la misma URL SEO (M03-003)
             const query = `
               UPDATE jobs 
@@ -587,7 +646,7 @@ export async function POST(request: Request) {
                   plan = $2
               WHERE id = $1
             `;
-            await client.query(query, [jobId, plan]);
+            await client.query(query, [jobId, effectivePlan]);
             try {
               revalidateTag('jobs:list');
               revalidateTag('salaries:stats');
@@ -810,8 +869,8 @@ export async function POST(request: Request) {
       }
     }
 
-    // Libro contable M3 (idempotente por event.id y sin almacenar PII)
-    await recordPaymentLedgerEntry({
+    // Libro contable M3 (idempotente por event.id y sin almacenar PII, R3-M03-008)
+    const checkoutLedgerOk = await recordPaymentLedgerEntry({
       provider: 'stripe',
       providerEventId: event.id,
       productLine: mapStripeMetadataToProductLine(type),
@@ -827,6 +886,11 @@ export async function POST(request: Request) {
         fee_estimated: feeEstimated,
       },
     });
+    if (!checkoutLedgerOk && process.env.REDIS_URL) {
+      await execLocalRedisCommands(process.env.REDIS_URL, [
+        ['LPUSH', 'ledger:failed_events', JSON.stringify({ eventId: event.id, type: event.type, productLine: mapStripeMetadataToProductLine(type), amountGrossCents: Number(session.amount_total || 0), status: 'succeeded' })],
+      ]).catch(() => {});
+    }
   }
 
   // 1b. M03-006: Sesiones Checkout expiradas tras 24h sin completar el pago
@@ -861,7 +925,7 @@ export async function POST(request: Request) {
   // 2. Manejo de fallos en pagos asíncronos (Asegurar que la oferta permanezca inactiva)
   else if (event.type === 'checkout.session.async_payment_failed') {
     const session = event.data.object as Stripe.Checkout.Session;
-    await recordPaymentLedgerEntry({
+    const failedLedgerOk = await recordPaymentLedgerEntry({
       provider: 'stripe',
       providerEventId: event.id,
       productLine: mapStripeMetadataToProductLine(session.metadata?.type),
@@ -872,6 +936,11 @@ export async function POST(request: Request) {
       customerRef: session.customer_details?.email || (typeof session.customer === 'string' ? session.customer : null),
       metadata: { stripe_event_type: event.type },
     });
+    if (!failedLedgerOk && process.env.REDIS_URL) {
+      await execLocalRedisCommands(process.env.REDIS_URL, [
+        ['LPUSH', 'ledger:failed_events', JSON.stringify({ eventId: event.id, type: event.type, productLine: mapStripeMetadataToProductLine(session.metadata?.type), amountGrossCents: Number(session.amount_total || 0), status: 'failed' })],
+      ]).catch(() => {});
+    }
     const jobId = session.metadata?.jobId;
     if (jobId) {
       console.warn(`❌ Pago asíncrono fallido para la oferta ID: ${jobId}. Asegurando desactivación.`);
@@ -889,8 +958,9 @@ export async function POST(request: Request) {
     }
   }
 
-  // 3. SEC-033 + R3-M03-001: Ciclo de vida de suscripción (premium_candidate y display_sponsor)
+  // 3. SEC-033 + R3-M03-001 + R3-M03-012: Ciclo de vida de suscripción (premium_candidate y display_sponsor)
   else if (
+    event.type === 'customer.subscription.updated' ||
     event.type === 'customer.subscription.deleted' ||
     event.type === 'invoice.payment_failed' ||
     event.type === 'invoice.payment_succeeded'
@@ -944,6 +1014,59 @@ export async function POST(request: Request) {
         await execLocalRedisCommands(process.env.REDIS_URL, [['DEL', 'cache:ads:active_sponsors:v1']]).catch(() => {});
       }
     };
+
+    // R3-M03-012: Reflejar past_due, cancel_at_period_end y current_period_end sin revocar acceso antes de fin de periodo
+    if (event.type === 'customer.subscription.updated') {
+      const subscription = event.data.object as Stripe.Subscription;
+      const subMeta = await resolveSubscriptionMeta(subscription);
+      const subStatus = String(subscription.status || 'active').slice(0, 32);
+      const cancelAtEnd = Boolean(subscription.cancel_at_period_end);
+      const periodEndUnix = Number((subscription as any).current_period_end || 0);
+      const periodEndSql = periodEndUnix > 0 ? new Date(periodEndUnix * 1000).toISOString().slice(0, 19).replace('T', ' ') : null;
+      const displayExpSql = periodEndUnix > 0 ? new Date((periodEndUnix + 2 * 86400) * 1000).toISOString().slice(0, 19).replace('T', ' ') : null;
+
+      const client = await pool.connect();
+      try {
+        if (subMeta.type === 'display_sponsor') {
+          await client.query(
+            `UPDATE display_sponsors
+             SET subscription_status = $1,
+                 cancel_at_period_end = $2,
+                 current_period_end = COALESCE($3, current_period_end),
+                 expires_at = COALESCE($4, expires_at),
+                 status = CASE WHEN $1 IN ('canceled', 'unpaid') THEN 'expirado' ELSE status END
+             WHERE stripe_subscription_id = $5`,
+            [subStatus, cancelAtEnd, periodEndSql, displayExpSql, subMeta.subscriptionId]
+          ).catch(() => {});
+          if (subStatus === 'canceled' || subStatus === 'unpaid') {
+            await invalidateActiveSponsorsCache();
+          }
+        } else {
+          if (subMeta.customerId) {
+            await client.query(
+              `UPDATE subscribers
+               SET subscription_status = $1,
+                   cancel_at_period_end = $2,
+                   current_period_end = COALESCE($3, current_period_end)
+               WHERE stripe_customer_id = $4`,
+              [subStatus, cancelAtEnd, periodEndSql, subMeta.customerId]
+            ).catch(() => {});
+          } else if (subMeta.email) {
+            await client.query(
+              `UPDATE subscribers
+               SET subscription_status = $1,
+                   cancel_at_period_end = $2,
+                   current_period_end = COALESCE($3, current_period_end)
+               WHERE email = $4`,
+              [subStatus, cancelAtEnd, periodEndSql, subMeta.email]
+            ).catch(() => {});
+          }
+        }
+      } finally {
+        client.release();
+      }
+      return NextResponse.json({ received: true });
+    }
 
     if (event.type === 'customer.subscription.deleted') {
       const subscription = event.data.object as Stripe.Subscription;
@@ -1050,7 +1173,7 @@ export async function POST(request: Request) {
           client.release();
         }
         if (invoice.billing_reason !== 'subscription_create') {
-          await recordPaymentLedgerEntry({
+          const dispLedgerOk = await recordPaymentLedgerEntry({
             provider: 'stripe',
             providerEventId: event.id,
             productLine: 'display_sponsor',
@@ -1064,6 +1187,11 @@ export async function POST(request: Request) {
               fee_estimated: true,
             },
           });
+          if (!dispLedgerOk && process.env.REDIS_URL) {
+            await execLocalRedisCommands(process.env.REDIS_URL, [
+              ['LPUSH', 'ledger:failed_events', JSON.stringify({ eventId: event.id, type: event.type, productLine: 'display_sponsor', amountGrossCents: Number(invoice.amount_paid || 0), status: 'succeeded' })],
+            ]).catch(() => {});
+          }
         }
         return NextResponse.json({ received: true });
       }
@@ -1229,19 +1357,40 @@ export async function POST(request: Request) {
         const client = await pool.connect();
         try {
           if ((resolvedMetaType === 'sponsored_job' || !resolvedMetaType) && session?.metadata?.jobId) {
-            await client.query(
-              "UPDATE jobs SET is_active = FALSE, is_featured = FALSE, archived_reason = $2 WHERE id = $1",
-              [session.metadata.jobId, statusLabel]
-            );
-            await client.query(
-              "UPDATE sponsored_jobs SET status = $2 WHERE job_id = $1",
-              [session.metadata.jobId, statusLabel]
-            );
+            // R3-M03-016: Filtrar sponsored_jobs por stripe_session_id y no desactivar vacante previa vigente en reembolso de renovación
+            if (session.metadata?.renewal === 'true') {
+              const revDays = session.metadata?.plan === 'destacado_basico' ? 15 : 30;
+              await client.query(
+                `UPDATE jobs
+                 SET featured_expires_at = DATE_SUB(featured_expires_at, INTERVAL ${revDays === 15 ? 15 : 30} DAY),
+                     is_featured = IF(DATE_SUB(featured_expires_at, INTERVAL ${revDays === 15 ? 15 : 30} DAY) > NOW(), is_featured, FALSE),
+                     is_active = IF(DATE_SUB(featured_expires_at, INTERVAL ${revDays === 15 ? 15 : 30} DAY) > NOW(), is_active, FALSE),
+                     archived_reason = IF(DATE_SUB(featured_expires_at, INTERVAL ${revDays === 15 ? 15 : 30} DAY) > NOW(), archived_reason, $2)
+                 WHERE id = $1`,
+                [session.metadata.jobId, statusLabel]
+              );
+            } else {
+              await client.query(
+                "UPDATE jobs SET is_active = FALSE, is_featured = FALSE, archived_reason = $2 WHERE id = $1",
+                [session.metadata.jobId, statusLabel]
+              );
+            }
             if (session.id) {
               await client.query(
-                "DELETE FROM recruiter_affiliates WHERE stripe_session_id = $1 AND referred_company_name IS NOT NULL AND commission_paid = FALSE",
-                [session.id]
+                "UPDATE sponsored_jobs SET status = $2 WHERE stripe_session_id = $3 AND job_id = $1",
+                [session.metadata.jobId, statusLabel, session.id]
               );
+              await client
+                .query(
+                  "UPDATE recruiter_affiliates SET commission_status = 'reverted' WHERE stripe_session_id = $1 AND referred_company_name IS NOT NULL AND commission_paid = FALSE",
+                  [session.id]
+                )
+                .catch(async () => {
+                  await client.query(
+                    "DELETE FROM recruiter_affiliates WHERE stripe_session_id = $1 AND referred_company_name IS NOT NULL AND commission_paid = FALSE",
+                    [session.id]
+                  );
+                });
             }
           } else if (resolvedMetaType === 'newsletter_sponsor' && session?.metadata?.sponsorId) {
             await client.query("UPDATE newsletter_sponsors SET status = $2 WHERE id = $1", [session.metadata.sponsorId, statusLabel]);
@@ -1324,7 +1473,7 @@ export async function POST(request: Request) {
           ? Number(targetCharge.amount_refunded || targetCharge.amount || 0)
           : Number(targetCharge.amount || 0);
       if (reversedCents > 0) {
-        await recordPaymentLedgerEntry({
+        const revLedgerOk = await recordPaymentLedgerEntry({
           provider: 'stripe',
           providerEventId: event.id,
           productLine: mapStripeMetadataToProductLine(resolvedMetaType),
@@ -1338,6 +1487,11 @@ export async function POST(request: Request) {
             partial_refund: !shouldRevoke && event.type === 'charge.refunded',
           },
         });
+        if (!revLedgerOk && process.env.REDIS_URL) {
+          await execLocalRedisCommands(process.env.REDIS_URL, [
+            ['LPUSH', 'ledger:failed_events', JSON.stringify({ eventId: event.id, type: event.type, productLine: mapStripeMetadataToProductLine(resolvedMetaType), amountGrossCents: -Math.abs(reversedCents), status: event.type === 'charge.dispute.created' ? 'disputed' : 'refunded' })],
+          ]).catch(() => {});
+        }
       }
     }
   }

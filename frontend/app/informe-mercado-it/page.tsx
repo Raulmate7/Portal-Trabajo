@@ -90,6 +90,47 @@ function InformeMercadoContent() {
 
   // Paid report states
   const [paidEmail, setPaidEmail] = useState('');
+  const [companyNif, setCompanyNif] = useState('');
+  const [companyFiscalAddress, setCompanyFiscalAddress] = useState('');
+  const [paidPrivacyAccepted, setPaidPrivacyAccepted] = useState(false);
+  const [liveSampleRows, setLiveSampleRows] = useState<Array<{ label: string; p25: number; p50: number; p75: number }>>([]);
+  const [liveSampleCount, setLiveSampleCount] = useState<number | null>(null);
+
+  // R3-M03-022: Cargar muestra salarial real desde MySQL (/api/salarios)
+  useEffect(() => {
+    let active = true;
+    const techs = [
+      { key: 'python', label: 'Python / Data AI' },
+      { key: 'react', label: 'React / Frontend' },
+      { key: 'aws', label: 'Cloud / AWS' },
+    ];
+    Promise.all(
+      techs.map(async (t) => {
+        const res = await fetch(`/api/salarios?tech=${encodeURIComponent(t.key)}`).catch(() => null);
+        if (!res || !res.ok) return null;
+        const d = await res.json().catch(() => null);
+        if (!d || typeof d.median !== 'number' || d.median <= 0) return null;
+        return {
+          label: t.label,
+          p25: Number(d.p25 || 0),
+          p50: Number(d.median || 0),
+          p75: Number(d.p75 || 0),
+          count: Number(d.sampleSize || d.count || 0),
+        };
+      })
+    ).then((results) => {
+      if (!active) return;
+      const valid = results.filter((r): r is { label: string; p25: number; p50: number; p75: number; count: number } => Boolean(r));
+      if (valid.length > 0) {
+        setLiveSampleRows(valid);
+        const total = valid.reduce((acc, r) => acc + r.count, 0);
+        if (total > 0) setLiveSampleCount(total);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [reportType, setReportType] = useState<'full' | 'enterprise'>(
     initialPlanParam === 'enterprise' ? 'enterprise' : 'full'
   );
@@ -154,8 +195,18 @@ function InformeMercadoContent() {
     e.preventDefault();
     if (!paidEmail.trim()) return;
 
+    if (!paidPrivacyAccepted) {
+      setPaidError('Debes aceptar la Política de Privacidad antes de continuar.');
+      return;
+    }
+
     if (!waiverAccepted) {
       setPaidError('Debes aceptar expresamente la renuncia al derecho de desistimiento de 14 días para la descarga de contenido digital (Art. 103.m TRLGDCU).');
+      return;
+    }
+
+    if (reportType === 'enterprise' && (companyNif.trim().length < 5 || companyFiscalAddress.trim().length < 5)) {
+      setPaidError('Para el informe Enterprise debes indicar NIF/CIF y domicilio fiscal válidos (RD 1619/2012).');
       return;
     }
 
@@ -174,7 +225,11 @@ function InformeMercadoContent() {
         body: JSON.stringify({
           email: paidEmail.trim(),
           type: reportType,
+          privacy_accepted: true,
           waiver_accepted: true,
+          ...(reportType === 'enterprise'
+            ? { company_nif: companyNif.trim(), company_fiscal_address: companyFiscalAddress.trim() }
+            : {}),
           turnstileToken: paidTurnstileToken,
         }),
       });
@@ -212,7 +267,7 @@ function InformeMercadoContent() {
             Salarios y Tendencias de Contratación Tech en España
           </h1>
           <p className="text-[16px] text-[var(--text-secondary)] max-w-2xl leading-relaxed">
-            Analizamos datos agregados de más de 12.000 ofertas de empleo tecnológicas en España para ofrecerte un mapa detallado del sector: salarios reales, demanda de stacks, teletrabajo y hubs de contratación.
+            Analizamos datos agregados de {liveSampleCount ? `cientos de ofertas IT activas (${liveSampleCount.toLocaleString('es-ES')} muestras en los stacks destacados)` : 'nuestra base de datos activa de empleo tecnológico'} en España para ofrecerte un mapa real del sector: salarios verificados, demanda de stacks, teletrabajo y hubs de contratación.
           </p>
         </div>
       </header>
@@ -309,7 +364,7 @@ function InformeMercadoContent() {
                   <p><strong>Derechos:</strong> Baja inmediata en cada email o en <a href="mailto:contacto@portalempleoit.com" className="text-[var(--accent-primary)] underline">contacto@portalempleoit.com</a> (+ info en <Link href="/privacy" className="text-[var(--accent-primary)] underline">Política de Privacidad</Link>).</p>
                 </div>
 
-                <TurnstileWidget onTokenChange={setFreeTurnstileToken} className="flex justify-center" />
+                <TurnstileWidget onTokenChange={setFreeTurnstileToken} resetKey={freeTurnstileResetKey} className="flex justify-center" />
 
                 <button
                   type="submit"
@@ -442,26 +497,27 @@ function InformeMercadoContent() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--text-secondary)]">
-                          <tr>
-                            <td className="py-1.5 pr-2 text-[var(--text-primary)]">Rust / Systems</td>
-                            <td className="py-1.5 px-2">42.000€</td>
-                            <td className="py-1.5 px-2 text-[var(--status-emerald)]">58.000€</td>
-                            <td className="py-1.5 pl-2 text-right">79.500€</td>
-                          </tr>
-                          <tr>
-                            <td className="py-1.5 pr-2 text-[var(--text-primary)]">Kubernetes / SRE</td>
-                            <td className="py-1.5 px-2">40.500€</td>
-                            <td className="py-1.5 px-2 text-[var(--status-emerald)]">54.000€</td>
-                            <td className="py-1.5 pl-2 text-right">74.000€</td>
-                          </tr>
-                          <tr>
-                            <td className="py-1.5 pr-2 text-[var(--text-primary)]">Python / Data AI</td>
-                            <td className="py-1.5 px-2">36.000€</td>
-                            <td className="py-1.5 px-2 text-[var(--status-emerald)]">48.500€</td>
-                            <td className="py-1.5 pl-2 text-right">68.000€</td>
-                          </tr>
+                          {liveSampleRows.length > 0 ? (
+                            liveSampleRows.map((row) => (
+                              <tr key={row.label}>
+                                <td className="py-1.5 pr-2 text-[var(--text-primary)]">{row.label}</td>
+                                <td className="py-1.5 px-2">{row.p25 > 0 ? `${Math.round(row.p25).toLocaleString('es-ES')}€` : '—'}</td>
+                                <td className="py-1.5 px-2 text-[var(--status-emerald)]">{Math.round(row.p50).toLocaleString('es-ES')}€</td>
+                                <td className="py-1.5 pl-2 text-right">{row.p75 > 0 ? `${Math.round(row.p75).toLocaleString('es-ES')}€` : '—'}</td>
+                              </tr>
+                            ))
+                          ) : (
+                            <tr>
+                              <td colSpan={4} className="py-2 text-center text-[var(--text-muted)]">
+                                Cargando muestra real verificada desde la base de datos...
+                              </td>
+                            </tr>
+                          )}
                         </tbody>
                       </table>
+                      <p className="text-[11px] text-[var(--text-muted)] mt-1.5 mb-0">
+                        Muestra real verificada (EUR bruto anual) calculada en tiempo real desde Portal Trabajo IT.
+                      </p>
                     </div>
                   )}
                 </div>
@@ -478,6 +534,46 @@ function InformeMercadoContent() {
                   onChange={(e) => setPaidEmail(e.target.value)}
                   className="w-full min-h-[48px] px-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors text-[16px]"
                 />
+
+                {reportType === 'enterprise' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      required
+                      minLength={5}
+                      placeholder="NIF / CIF (ej. B12345678)"
+                      value={companyNif}
+                      onChange={(e) => setCompanyNif(e.target.value)}
+                      className="w-full min-h-[44px] px-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[14px]"
+                    />
+                    <input
+                      type="text"
+                      required
+                      minLength={5}
+                      placeholder="Domicilio fiscal completo"
+                      value={companyFiscalAddress}
+                      onChange={(e) => setCompanyFiscalAddress(e.target.value)}
+                      className="w-full min-h-[44px] px-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[14px]"
+                    />
+                  </div>
+                )}
+
+                <label className="flex items-start gap-2.5 text-left text-[13px] text-[var(--text-secondary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={paidPrivacyAccepted}
+                    onChange={(e) => setPaidPrivacyAccepted(e.target.checked)}
+                    className="mt-1 h-4 w-4 rounded accent-[var(--accent-primary)] shrink-0"
+                  />
+                  <span>
+                    He leído y acepto la <Link href="/privacy" target="_blank" className="text-[var(--accent-primary)] underline">Política de Privacidad</Link> (Art. 13 RGPD).
+                  </span>
+                </label>
+
+                <div className="p-3 bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-[12px] text-[var(--text-muted)] text-left leading-snug">
+                  <strong>Responsable:</strong> Portal Trabajo IT · <strong>Finalidad:</strong> Entrega del informe y facturación (Art. 6.1.b RGPD). <strong>Derechos:</strong> contacto@portalempleoit.com.
+                </div>
 
                 {/* Cláusula y renuncia al desistimiento conforme al Art. 103.m TRLGDCU */}
                 <div className="flex items-start gap-2.5 text-left bg-[var(--bg-canvas)] p-3.5 rounded-[var(--r-md)] border border-[var(--border-subtle)]">

@@ -127,6 +127,16 @@ function drawTextOp(font: '/F1' | '/F2', size: number, x: number, y: number, tex
   return `BT ${rgb} rg ${font} ${size} Tf 1 0 0 1 ${x} ${y} Tm (${encodeWinAnsiPdfText(text)}) Tj ET`;
 }
 
+/**
+ * R3-M03-026: Trunca texto proporcionalmente al ancho real de columna/caja en puntos PDF.
+ */
+function fitTextToWidth(text: string, maxWidthPt: number, fontSize: number): string {
+  const maxChars = Math.max(4, Math.floor(maxWidthPt / (fontSize * 0.54)));
+  const clean = String(text || '');
+  if (clean.length <= maxChars) return clean;
+  return `${clean.slice(0, Math.max(1, maxChars - 3))}...`;
+}
+
 export function buildStructuredReportPdfBuffer(input: StructuredPdfReportInput): Buffer {
   const pages: string[][] = [];
   let ops: string[] = [];
@@ -145,11 +155,18 @@ export function buildStructuredReportPdfBuffer(input: StructuredPdfReportInput):
         ops.push(drawTextOp('/F2', 15, 40, y, line));
         y -= 20;
       }
-      ops.push(drawTextOp('/F1', 9.5, 40, y, input.subtitle, '0.32 0.37 0.46'));
-      y -= 16;
-      ops.push('q 0.93 0.95 0.98 rg 40 ' + (y - 16) + ' 515 20 re f Q');
-      ops.push(drawTextOp('/F1', 8.5, 46, y - 10, input.licenseText, '0.22 0.27 0.35'));
-      y -= 34;
+      for (const subLine of wrapLines([input.subtitle], 92)) {
+        ops.push(drawTextOp('/F1', 9.5, 40, y, subLine, '0.32 0.37 0.46'));
+        y -= 13;
+      }
+      y -= 4;
+      const licenseLines = wrapLines([input.licenseText], 98);
+      const licBoxH = Math.max(20, licenseLines.length * 12 + 8);
+      ops.push('q 0.93 0.95 0.98 rg 40 ' + (y - licBoxH) + ' 515 ' + licBoxH + ' re f Q');
+      licenseLines.forEach((licLine, i) => {
+        ops.push(drawTextOp('/F1', 8.5, 46, y - 12 - i * 12, licLine, '0.22 0.27 0.35'));
+      });
+      y -= licBoxH + 16;
     } else {
       y = 766;
     }
@@ -177,8 +194,8 @@ export function buildStructuredReportPdfBuffer(input: StructuredPdfReportInput):
       const kx = 40 + idx * (cardW + 10);
       ops.push(`q 0.96 0.97 0.99 rg ${kx} ${y - 38} ${cardW} 40 re f Q`);
       ops.push(`q 0.86 0.89 0.94 RG 0.6 w ${kx} ${y - 38} ${cardW} 40 re S Q`);
-      ops.push(drawTextOp('/F1', 8, kx + 8, y - 12, kpi.label.toUpperCase(), '0.39 0.45 0.54'));
-      ops.push(drawTextOp('/F2', 12, kx + 8, y - 29, kpi.value, '0.15 0.39 0.92'));
+      ops.push(drawTextOp('/F1', 8, kx + 8, y - 12, fitTextToWidth(kpi.label.toUpperCase(), cardW - 16, 8), '0.39 0.45 0.54'));
+      ops.push(drawTextOp('/F2', 12, kx + 8, y - 29, fitTextToWidth(kpi.value, cardW - 16, 12), '0.15 0.39 0.92'));
     });
     y -= 56;
   }
@@ -205,7 +222,7 @@ export function buildStructuredReportPdfBuffer(input: StructuredPdfReportInput):
       ensureSpace(20);
       const ratio = item.maxValue > 0 ? Math.max(0.05, Math.min(1, item.value / item.maxValue)) : 0;
       const barW = Math.round(ratio * 240);
-      ops.push(drawTextOp('/F1', 9, 40, y, item.label.slice(0, 26)));
+      ops.push(drawTextOp('/F1', 9, 40, y, fitTextToWidth(item.label, 145, 9)));
       ops.push(`q 0.92 0.94 0.97 rg 195 ${y - 2} 240 9 re f Q`);
       ops.push(`q 0.23 0.51 0.96 rg 195 ${y - 2} ${barW} 9 re f Q`);
       ops.push(drawTextOp('/F2', 9, 445, y, item.formattedValue));
@@ -224,8 +241,9 @@ export function buildStructuredReportPdfBuffer(input: StructuredPdfReportInput):
       ops.push(`q 0.12 0.16 0.24 rg 40 ${y - 4} 515 16 re f Q`);
       let cx = 46;
       tbl.headers.forEach((h, i) => {
-        ops.push(drawTextOp('/F2', 8.5, cx, y, h, '1 1 1'));
-        cx += tbl.colWidths[i] || 100;
+        const colW = tbl.colWidths[i] || 100;
+        ops.push(drawTextOp('/F2', 8.5, cx, y, fitTextToWidth(h, colW - 8, 8.5), '1 1 1'));
+        cx += colW;
       });
       y -= 18;
     };
@@ -245,8 +263,9 @@ export function buildStructuredReportPdfBuffer(input: StructuredPdfReportInput):
       let cx = 46;
       row.forEach((cell, i) => {
         const font = i === 0 ? '/F2' : '/F1';
-        ops.push(drawTextOp(font, 8.8, cx, y, String(cell).slice(0, 34)));
-        cx += tbl.colWidths[i] || 100;
+        const colW = tbl.colWidths[i] || 100;
+        ops.push(drawTextOp(font, 8.8, cx, y, fitTextToWidth(String(cell), colW - 8, 8.8)));
+        cx += colW;
       });
       y -= 15;
     });

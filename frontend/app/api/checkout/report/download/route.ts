@@ -94,15 +94,44 @@ async function getOrComputeReportBundle(): Promise<CachedReportBundle> {
   return bundle;
 }
 
+const REDIS_CSV_KEY = 'cache:report:csv:v1';
+
 async function getOrComputeCsvPayload(): Promise<CachedCsvPayload> {
   const now = Date.now();
   if (cachedCsv && now - cachedCsv.cachedAt < CACHE_REPORT_TTL) {
     return cachedCsv;
   }
 
+  // R3-M03-021: Cachear CSV en Redis (TTL 15 min) para reducir presión de heap en portal-web
+  const redisUrl = (process.env.REDIS_URL || '').trim();
+  if (redisUrl) {
+    try {
+      const [raw] = await execLocalRedisCommands(redisUrl, [['GET', REDIS_CSV_KEY]]);
+      if (typeof raw === 'string' && raw) {
+        const parsed = JSON.parse(raw) as CachedCsvPayload;
+        if (parsed?.header && typeof parsed?.body === 'string') {
+          cachedCsv = { ...parsed, cachedAt: now };
+          return cachedCsv;
+        }
+      }
+    } catch {}
+  }
+
   const histClient = await pool.connect();
   let histRows: any[] = [];
+  let totalMatching = 0;
   try {
+    const countRes = await histClient
+      .query(
+        `SELECT COUNT(*) AS total
+         FROM jobs
+         WHERE (is_active = TRUE OR expired_at >= DATE_SUB(NOW(), INTERVAL 12 MONTH) OR created_at >= DATE_SUB(NOW(), INTERVAL 12 MONTH))
+           AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
+           AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))`
+      )
+      .catch(() => ({ rows: [] as any[] }));
+    totalMatching = Number(countRes.rows?.[0]?.total || 0);
+
     const histRes = await histClient.query(
       `SELECT id, title_es, title, company, location, work_mode, category, salary, salary_min, salary_max, salary_currency, created_at, is_active, expired_at
        FROM jobs
@@ -117,19 +146,22 @@ async function getOrComputeCsvPayload(): Promise<CachedCsvPayload> {
     histClient.release();
   }
 
-  const header = [
-    'job_id',
-    'titulo',
-    'empresa',
-    'ubicacion',
-    'modalidad',
-    'categoria',
-    'salario_publicado',
-    'salario_anual_eur_estimado',
-    'divisa',
-    'fecha_publicacion',
-    'estado',
-  ].join(',');
+  const truncNote = totalMatching > histRows.length ? `# Filas: ${histRows.length} / Total: ${totalMatching} (muestra truncada a las 5.000 más recientes)\n` : '';
+  const header =
+    truncNote +
+    [
+      'job_id',
+      'titulo',
+      'empresa',
+      'ubicacion',
+      'modalidad',
+      'categoria',
+      'salario_publicado',
+      'salario_anual_eur_estimado',
+      'divisa',
+      'fecha_publicacion',
+      'estado',
+    ].join(',');
 
   const lines: string[] = new Array(histRows.length);
   for (let i = 0; i < histRows.length; i++) {
@@ -150,8 +182,14 @@ async function getOrComputeCsvPayload(): Promise<CachedCsvPayload> {
     ].join(',');
   }
 
-  cachedCsv = { header, body: lines.join('\n'), cachedAt: now };
-  return cachedCsv;
+  const payload: CachedCsvPayload = { header, body: lines.join('\n'), cachedAt: now };
+  cachedCsv = payload;
+  if (redisUrl && Buffer.byteLength(payload.body, 'utf8') < 4 * 1024 * 1024) {
+    await execLocalRedisCommands(redisUrl, [
+      ['SET', REDIS_CSV_KEY, JSON.stringify({ header: payload.header, body: payload.body }), 'EX', '900'],
+    ]).catch(() => {});
+  }
+  return payload;
 }
 
 export async function GET(request: NextRequest) {

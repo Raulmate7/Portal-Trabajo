@@ -24,17 +24,17 @@ const getUdemyLink = (techKey: string | null) => {
 };
 
 const COURSE_MAP: Record<string, { name: string; emoji: string; desc: string }> = {
-  python:   { name: "Bootcamp Data Science & Machine Learning", emoji: "🤖", desc: "Domina Python y AI en 12 semanas. Pago a plazos disponible." },
-  react:    { name: "Bootcamp Fullstack Web Developer", emoji: "⚛️", desc: "De cero a Fullstack con React y Node.js. Alta empleabilidad." },
-  java:     { name: "Máster en Desarrollo Backend (Java/Spring)", emoji: "☕", desc: "Fórmate en las tecnologías más demandadas por grandes empresas." },
-  data:     { name: "Bootcamp Data Analytics", emoji: "📊", desc: "Aprende SQL, Python y Tableau con casos reales." },
-  devops:   { name: "Bootcamp Cloud & DevOps", emoji: "☁️", desc: "Despliega infraestructuras con AWS, Docker y Kubernetes." },
+  python:   { name: "Cursos de Data Science y Machine Learning", emoji: "🤖", desc: "Explora cursos online de Python y AI en Udemy a tu ritmo." },
+  react:    { name: "Cursos de Desarrollo Fullstack (React y Node.js)", emoji: "⚛️", desc: "Encuentra formación práctica en React, TypeScript y Node.js en Udemy." },
+  java:     { name: "Cursos de Desarrollo Backend (Java / Spring)", emoji: "☕", desc: "Refuerza tus habilidades en Spring Boot, APIs y microservicios con Udemy." },
+  data:     { name: "Cursos de Data Analytics y SQL", emoji: "📊", desc: "Aprende SQL, Python y visualización de datos con proyectos reales en Udemy." },
+  devops:   { name: "Cursos de Cloud & DevOps (AWS, Docker, K8s)", emoji: "☁️", desc: "Fórmate en contenedores, CI/CD e infraestructuras cloud en Udemy." },
 };
 
 const DEFAULT_COURSE = { 
-  name: "Bootcamp Fullstack Developer Intensivo", 
+  name: "Cursos recomendados de desarrollo software", 
   emoji: "🚀", 
-  desc: "Acelera tu carrera tech. Aprende haciendo proyectos y consigue empleo." 
+  desc: "Actualiza tu stack técnico con cursos online prácticos en Udemy." 
 };
 
 export default function CourseAffiliate({ title }: { title: string }) {

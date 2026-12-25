@@ -9,6 +9,7 @@ import {
   getLinkedinLearningUrl,
   getPlatziUrl,
   getUdemyUrl,
+  getUtmUrl,
   TECH_AFFILIATE_COURSE_DEFS,
 } from '@/lib/affiliates';
 
@@ -22,10 +23,14 @@ interface DirectDisplaySponsor {
   slotType: string;
 }
 
+const DIRECT_SPONSORS_TTL_MS = 5 * 60 * 1000;
 let cachedDirectSponsorsPromise: Promise<DirectDisplaySponsor[]> | null = null;
+let cachedDirectSponsorsAt = 0;
 function fetchActiveDirectSponsors(): Promise<DirectDisplaySponsor[]> {
   if (typeof window === 'undefined') return Promise.resolve([]);
-  if (!cachedDirectSponsorsPromise) {
+  const now = Date.now();
+  if (!cachedDirectSponsorsPromise || now - cachedDirectSponsorsAt > DIRECT_SPONSORS_TTL_MS) {
+    cachedDirectSponsorsAt = now;
     cachedDirectSponsorsPromise = fetch('/api/ads/active-sponsors', { cache: 'default' })
       .then((r) => (r.ok ? r.json() : { sponsors: [] }))
       .then((d) => (Array.isArray(d?.sponsors) ? d.sponsors : []))
@@ -144,33 +149,6 @@ const ADS = [
   },
 ];
 
-// M03-042: Inyecta UTM dentro de ulp= cuando la URL es un wrapper de afiliados
-const getUtmUrl = (url: string, id: string, variant: string): string => {
-  try {
-    const parsedUrl = new URL(url);
-    const innerUlp = parsedUrl.searchParams.get('ulp');
-    if (innerUlp) {
-      try {
-        const inner = new URL(innerUlp);
-        inner.searchParams.set('utm_source', 'portalempleoit');
-        inner.searchParams.set('utm_medium', 'banner');
-        inner.searchParams.set('utm_campaign', id);
-        inner.searchParams.set('utm_content', variant);
-        parsedUrl.searchParams.set('ulp', inner.toString());
-        return parsedUrl.toString();
-      } catch {}
-    }
-    parsedUrl.searchParams.set('utm_source', 'portalempleoit');
-    parsedUrl.searchParams.set('utm_medium', 'banner');
-    parsedUrl.searchParams.set('utm_campaign', id);
-    parsedUrl.searchParams.set('utm_content', variant);
-    return parsedUrl.toString();
-  } catch {
-    const separator = url.includes('?') ? '&' : '?';
-    return `${url}${separator}utm_source=portalempleoit&utm_medium=banner&utm_campaign=${id}&utm_content=${variant}`;
-  }
-};
-
 declare global {
   interface Window {
     adsbygoogle: any[];
@@ -263,7 +241,7 @@ export default function AdBanner({
     setHourAdIndex(new Date().getHours() % ADS.length);
   }, []);
 
-  // M03-047: Prioridad 1 a patrocinadores Display directos activos (inmune a ad-blockers)
+  // M03-047 + R3-M03-029: Rotación por variante para repartir impresiones entre patrocinadores activos
   useEffect(() => {
     let active = true;
     fetchActiveDirectSponsors().then((sponsors) => {
@@ -274,23 +252,53 @@ export default function AdBanner({
           s.slotType === variant ||
           (variant === 'infeed' && s.slotType === 'inline')
       );
-      const pool = matching.length > 0 ? matching : [];
-      if (pool.length > 0) {
-        const chosen = pool[new Date().getMinutes() % pool.length];
+      if (matching.length > 0) {
+        const variantOffset: Record<string, number> = {
+          leaderboard: 0,
+          sidebar: 1,
+          inline: 2,
+          infeed: 3,
+          multiplex: 4,
+        };
+        const offset = variantOffset[variant] ?? 0;
+        const chosen = matching[(new Date().getMinutes() + offset) % matching.length];
         setDirectSponsor(chosen);
-        if (!sponsorImpressionTracked.current) {
-          sponsorImpressionTracked.current = true;
-          trackPortalMetric({
-            eventType: 'ad_impression',
-            entitySlug: `sponsor_impression:${chosen.id}`,
-          });
-        }
       }
     });
     return () => {
       active = false;
     };
   }, [variant]);
+
+  // R3-M03-011: Registrar impresión real de patrocinador únicamente al entrar en viewport
+  useEffect(() => {
+    if (!directSponsor || sponsorImpressionTracked.current) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      sponsorImpressionTracked.current = true;
+      trackPortalMetric({
+        eventType: 'ad_impression',
+        entitySlug: `sponsor_impression:${directSponsor.id}`,
+      });
+      return;
+    }
+    const el = insRef.current?.parentElement ?? document.querySelector(`[data-direct-sponsor-id="${directSponsor.id}"]`);
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting) && !sponsorImpressionTracked.current) {
+          sponsorImpressionTracked.current = true;
+          trackPortalMetric({
+            eventType: 'ad_impression',
+            entitySlug: `sponsor_impression:${directSponsor.id}`,
+          });
+          io.disconnect();
+        }
+      },
+      { threshold: 0.25 }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [directSponsor]);
   
   const insRef = useRef<HTMLModElement>(null);
   const initializedRef = useRef(false);
@@ -759,7 +767,10 @@ export default function AdBanner({
           target="_blank"
           rel="noopener noreferrer sponsored"
           className="ui-card ui-card-interactive block p-3.5 rounded-xl text-[13px] text-center"
-          onClick={() => sendGAEvent({ event: 'click_affiliate', value: ad.id })}
+          onClick={() => {
+            trackPortalMetric({ eventType: 'cta_click', entitySlug: `affiliate:banner:${ad.id}` });
+            sendGAEvent({ event: 'click_affiliate', value: ad.id });
+          }}
         >
           <span className="block font-semibold text-[var(--text-primary)] mb-2">{ad.title}</span>
           <span className="block w-full py-1.5 rounded-md bg-[var(--accent-primary)] text-white text-[13px] font-medium">
@@ -783,7 +794,10 @@ export default function AdBanner({
           target="_blank"
           rel="noopener noreferrer sponsored"
           className="ui-btn-press flex items-center justify-center w-full text-center px-4 min-h-[44px] text-[13px] font-medium rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white transition-colors"
-          onClick={() => sendGAEvent({ event: 'click_affiliate', value: ad.id })}
+          onClick={() => {
+            trackPortalMetric({ eventType: 'cta_click', entitySlug: `affiliate:banner:${ad.id}` });
+            sendGAEvent({ event: 'click_affiliate', value: ad.id });
+          }}
         >
           {ad.cta}
         </a>

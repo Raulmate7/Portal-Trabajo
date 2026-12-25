@@ -8,22 +8,36 @@ const EXCLUDED_PREFIXES = [
   '/publicar-oferta',
   '/precios',
   '/publicidad',
+  '/comparar-ofertas',
+  '/job',
   '/empresa-dashboard',
   '/afiliados-empresa',
   '/informe-mercado-it',
   '/gracias',
   '/mi-perfil',
+  '/privacy',
+  '/aviso-legal',
+  '/terminos',
+  '/darse-de-baja',
+  '/login',
+  '/registro',
 ];
 
 const DISMISS_STORAGE_KEY = 'sticky_desktop_ad_dismissed';
+const DUMMY_SLOTS = new Set(['', '3344556677', '1122334455']);
 
 export default function StickyDesktopAd() {
   const [isVisible, setIsVisible] = useState(false);
   const pathname = usePathname();
-  const adsenseClientId = process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID;
-  const slotId = process.env.NEXT_PUBLIC_ADSENSE_SLOT_STICKY_SIDEBAR;
+  const adsenseClientId = (process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || '').trim();
+  const slotId = (process.env.NEXT_PUBLIC_ADSENSE_SLOT_STICKY_SIDEBAR || '').trim();
+  const hasRealInventory = Boolean(adsenseClientId && slotId && !DUMMY_SLOTS.has(slotId));
 
   useEffect(() => {
+    if (!hasRealInventory) {
+      setIsVisible(false);
+      return;
+    }
     const checkAdConsent = (): boolean => {
       if (typeof window === 'undefined') return false;
       try {
@@ -88,13 +102,13 @@ export default function StickyDesktopAd() {
       window.removeEventListener('cookie_consent_updated', onConsent);
       window.removeEventListener('cookie_banner_visibility', onBannerVisibility);
     };
-  }, [pathname]);
+  }, [pathname, hasRealInventory]);
 
   useEffect(() => {
     setIsVisible(false);
   }, [pathname]);
 
-  if (!isVisible || !adsenseClientId) return null;
+  if (!hasRealInventory || !isVisible) return null;
 
   return (
     <div className="fixed right-4 top-24 z-40 hidden xl:flex flex-col items-center w-[176px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-lg rounded-[var(--r-lg)] p-2 transition-opacity duration-300">

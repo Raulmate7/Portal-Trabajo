@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
     } catch {}
 
     const session = await stripe.checkout.sessions.create({
-      payment_method_types: ['card'],
+      allow_promotion_codes: true,
       billing_address_collection: 'required',
       tax_id_collection: { enabled: true },
       invoice_creation: { enabled: true },

@@ -1,10 +1,19 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { getRecruiterSessionEmail } from '@/lib/recruiterSession';
+import { getClientIp, jobsApiLimiter } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  // R3-M03-024: Rate limiting en consulta de créditos B2B
+  const rl = await jobsApiLimiter.limitKeyAsync(`recruiter_credits:${getClientIp(request)}`);
+  if (!rl.success) {
+    return NextResponse.json(
+      { authenticated: false, creditsRemaining: 0, packs: [], error: 'Demasiadas peticiones.' },
+      { status: 429, headers: { 'Cache-Control': 'private, no-store, max-age=0' } }
+    );
+  }
   const email = await getRecruiterSessionEmail();
   if (!email) {
     return NextResponse.json(

@@ -15,6 +15,12 @@ const EXCLUDED_PREFIXES = [
   '/informe-mercado-it',
   '/gracias',
   '/mi-perfil',
+  '/privacy',
+  '/aviso-legal',
+  '/terminos',
+  '/darse-de-baja',
+  '/login',
+  '/registro',
 ];
 const DISMISS_STORAGE_KEY = 'sticky_mobile_ad_dismissed';
 

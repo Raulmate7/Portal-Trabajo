@@ -94,11 +94,30 @@ export async function POST(request: Request) {
       );
     }
 
-    // 1. Insertar registro pendiente en newsletter_sponsors con ref única
+    // 1. Validar anti-overbooking de scheduled_edition_date (R3-M03-019) e insertar registro pendiente
     const client = await pool.connect();
     let sponsorId: number;
     const clientRef = `pending_${crypto.randomUUID()}`;
     try {
+      if (cleanScheduledDate) {
+        const slotCheck = await client
+          .query(
+            `SELECT id FROM newsletter_sponsors
+             WHERE scheduled_edition_date = $1
+               AND (status = 'aprobado' OR (status = 'pendiente' AND created_at > DATE_SUB(NOW(), INTERVAL 30 MINUTE)))
+             LIMIT 1`,
+            [cleanScheduledDate]
+          )
+          .catch(() => ({ rows: [] as any[] }));
+        if (slotCheck.rows && slotCheck.rows.length > 0) {
+          return NextResponse.json(
+            {
+              error: `La edición del ${cleanScheduledDate} ya está reservada por otro patrocinador. Elige otro jueves disponible.`,
+            },
+            { status: 409 }
+          );
+        }
+      }
       try {
         await client.query(
           `INSERT INTO newsletter_sponsors (

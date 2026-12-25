@@ -43,6 +43,11 @@ export interface RecordLedgerParams {
 }
 
 export async function recordPaymentLedgerEntry(params: RecordLedgerParams): Promise<boolean> {
+  // R3-M03-030: Bloquear nuevas escrituras accidentales de proveedor 'paypal' retirado
+  if (params.provider === 'paypal' && params.metadata?.historicalMigration !== true) {
+    console.warn('[paymentsLedger] Rechazada escritura nueva con proveedor paypal deprecado:', params.providerEventId);
+    return false;
+  }
   const gross = Math.round(params.amountGrossCents);
   const fee =
     typeof params.feeCents === 'number' && Number.isFinite(params.feeCents)

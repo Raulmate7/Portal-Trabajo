@@ -64,7 +64,7 @@ function EmpresaDashboardContent() {
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [renewPlans, setRenewPlans] = useState<Record<string, string>>({});
-  const [renewingJobId, setRenewingJobId] = useState<string | null>(null);
+  const [renewingAction, setRenewingAction] = useState<{ jobId: string; kind: 'boost' | 'renew' } | null>(null);
   const [togglingJobId, setTogglingJobId] = useState<string | null>(null);
   const [renewBanner, setRenewBanner] = useState<'idle' | 'checking' | 'paid' | 'unpaid'>('idle');
   const [rangeFilter, setRangeFilter] = useState<'7d' | '30d' | 'all'>('30d');
@@ -122,9 +122,9 @@ function EmpresaDashboardContent() {
     };
   }, [renewedParam, renewSessionId]);
 
-  async function handleOneClickRenew(jobId: string, overridePlan?: string) {
+  async function handleOneClickRenew(jobId: string, overridePlan?: string, kind: 'boost' | 'renew' = 'renew') {
     const chosenPlan = overridePlan || renewPlans[jobId] || 'destacado_pro';
-    setRenewingJobId(jobId);
+    setRenewingAction({ jobId, kind });
     setErrorMsg('');
     try {
       const res = await fetch('/api/checkout/renew', {
@@ -141,7 +141,7 @@ function EmpresaDashboardContent() {
     } catch {
       setErrorMsg('Error de red al iniciar la renovación.');
     } finally {
-      setRenewingJobId(null);
+      setRenewingAction(null);
     }
   }
 
@@ -632,16 +632,23 @@ function EmpresaDashboardContent() {
                                 {!Boolean(job.is_featured) && Boolean(job.is_active) && (
                                   <button
                                     type="button"
-                                    onClick={() => handleOneClickRenew(job.id, 'destacado_basico')}
-                                    disabled={renewingJobId === job.id}
+                                    onClick={() => handleOneClickRenew(job.id, 'destacado_basico', 'boost')}
+                                    disabled={renewingAction?.jobId === job.id}
                                     className="min-h-[32px] px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] font-mono text-[11px] font-medium text-[var(--status-amber)] hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
                                   >
-                                    {renewingJobId === job.id ? 'Abriendo Stripe...' : 'Impulsar esta oferta ahora (9€ / 15 días) →'}
+                                    {renewingAction?.jobId === job.id && renewingAction.kind === 'boost'
+                                      ? 'Abriendo Stripe...'
+                                      : 'Impulsar esta oferta ahora (9€ / 15 días) →'}
                                   </button>
                                 )}
                                 <select
                                   aria-label={`Plan de renovación para ${job.title_es || job.title}`}
-                                  value={renewPlans[job.id] || 'destacado_pro'}
+                                  value={
+                                    renewPlans[job.id] ||
+                                    (['destacado_basico', 'destacado_pro', 'destacado_enterprise'].includes(String(job.plan || ''))
+                                      ? String(job.plan)
+                                      : 'destacado_pro')
+                                  }
                                   onChange={(e) => setRenewPlans((prev) => ({ ...prev, [job.id]: e.target.value }))}
                                   className="min-h-[32px] px-2 py-1 rounded-[var(--r-sm)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] font-mono text-[11px] text-[var(--text-primary)]"
                                 >
@@ -651,11 +658,22 @@ function EmpresaDashboardContent() {
                                 </select>
                                 <button
                                   type="button"
-                                  onClick={() => handleOneClickRenew(job.id)}
-                                  disabled={renewingJobId === job.id}
+                                  onClick={() =>
+                                    handleOneClickRenew(
+                                      job.id,
+                                      renewPlans[job.id] ||
+                                        (['destacado_basico', 'destacado_pro', 'destacado_enterprise'].includes(String(job.plan || ''))
+                                          ? String(job.plan)
+                                          : 'destacado_pro'),
+                                      'renew'
+                                    )
+                                  }
+                                  disabled={renewingAction?.jobId === job.id}
                                   className="min-h-[32px] px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-accent)] font-mono text-[11px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
                                 >
-                                  {renewingJobId === job.id ? 'Abriendo Stripe...' : 'Renovar 1 clic →'}
+                                  {renewingAction?.jobId === job.id && renewingAction.kind === 'renew'
+                                    ? 'Abriendo Stripe...'
+                                    : 'Renovar 1 clic →'}
                                 </button>
                                 <button
                                   type="button"

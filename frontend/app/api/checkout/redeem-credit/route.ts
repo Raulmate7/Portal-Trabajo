@@ -8,7 +8,10 @@ import { isValidApiOrigin } from '@/lib/urlSafety';
 import { isSafePublicUrlWithDns } from '@/lib/urlSafetyServer';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 import { getRecruiterSessionEmail } from '@/lib/recruiterSession';
-import { getJobSlug } from '@/lib/slug';
+import { getJobSlug, slugify } from '@/lib/slug';
+import { requestGoogleIndexing } from '@/lib/googleIndexing';
+import { submitUrlsToIndexNow } from '@/lib/indexNow';
+import { sendTelegramAdminMessage } from '@/lib/telegramAdmin';
 
 const ALLOWED_CATEGORIES = new Set([
   'Backend',
@@ -213,6 +216,24 @@ export async function POST(request: Request) {
       location: cleanLocation,
       company: company.trim(),
     });
+
+    // R3-M03-014: Indexación Google/IndexNow y alerta Telegram al canjear créditos de Packs B2B
+    const jobUrl = `${BASE_URL}/job/${jobSlug}`;
+    const indexNowUrls = [jobUrl];
+    if (company.trim()) indexNowUrls.push(`${BASE_URL}/empresas/${slugify(company.trim())}`);
+    if (cleanCategory) indexNowUrls.push(`${BASE_URL}/trabajos/${slugify(cleanCategory)}`);
+    await Promise.allSettled([
+      requestGoogleIndexing(jobUrl, 'URL_UPDATED').then((gRes) => {
+        if (gRes.success) {
+          pool.query('UPDATE jobs SET google_indexed_at = NOW() WHERE id = $1', [jobId]).catch(() => {});
+        }
+      }),
+      submitUrlsToIndexNow(indexNowUrls),
+      sendTelegramAdminMessage(
+        `🎫 <b>OFERTA PUBLICADA CON CRÉDITO B2B</b>\n\n🏢 <b>Empresa:</b> ${company.trim().replace(/[<>]/g, '')}\n📌 <b>Plan:</b> ${targetPlan}${targetPlan === 'destacado_enterprise' ? ' (difusión multicanal)' : ''}\n🔗 ${jobUrl}`,
+        { topic: 'business', parseMode: 'HTML' }
+      ),
+    ]);
 
     return NextResponse.json({
       success: true,

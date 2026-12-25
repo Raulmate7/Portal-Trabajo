@@ -25,7 +25,15 @@ export async function POST(request: Request) {
     if (!turnstileOk) {
       return NextResponse.json({ error: 'Verificación anti-bot fallida. Recarga e inténtalo de nuevo.' }, { status: 400 });
     }
-    const { email, type = 'full', waiver_accepted } = body;
+    const { email, type = 'full', waiver_accepted, privacy_accepted, company_nif, company_fiscal_address } = body;
+
+    // R3-M03-009: Exigir privacy_accepted y datos fiscales B2B (RD 1619/2012) en plan Enterprise
+    if (privacy_accepted !== true) {
+      return NextResponse.json(
+        { error: 'Debes aceptar la Política de Privacidad antes de continuar.' },
+        { status: 400 }
+      );
+    }
 
     if (waiver_accepted !== true) {
       return NextResponse.json(
@@ -42,6 +50,14 @@ export async function POST(request: Request) {
     }
 
     const selectedType = type === 'enterprise' ? 'enterprise' : 'full';
+    const cleanNif = typeof company_nif === 'string' ? company_nif.trim().slice(0, 64) : '';
+    const cleanFiscalAddress = typeof company_fiscal_address === 'string' ? company_fiscal_address.trim().slice(0, 200) : '';
+    if (selectedType === 'enterprise' && (cleanNif.length < 5 || cleanFiscalAddress.length < 5)) {
+      return NextResponse.json(
+        { error: 'Para el informe Enterprise debes indicar un NIF/CIF y domicilio fiscal válidos (RD 1619/2012).' },
+        { status: 400 }
+      );
+    }
     
     let unitAmount: number = MARKET_REPORT_PLANS.full.unitAmountCents; // 9,99€ IVA incluido (Reporte Completo)
     let productName = 'Informe de Mercado IT Completo - Portal Trabajo IT';
@@ -92,6 +108,9 @@ export async function POST(request: Request) {
         email: cleanEmail,
         plan: selectedType,
         type: 'market_report',
+        ...(selectedType === 'enterprise'
+          ? { company_nif: cleanNif, company_fiscal_address: cleanFiscalAddress }
+          : {}),
       },
     });
 

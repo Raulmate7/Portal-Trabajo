@@ -90,6 +90,12 @@ function AfiliadosEmpresaContent() {
       return;
     }
 
+    // R3-M03-024: Validar token Turnstile cuando el widget está configurado
+    if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !turnstileToken) {
+      setErrorMsg('Completa la verificación de seguridad anti-bot antes de continuar.');
+      return;
+    }
+
     setLoading(true);
     setErrorMsg('');
     setResult(null);
@@ -120,12 +126,20 @@ function AfiliadosEmpresaContent() {
     return `${baseUrl}/publicar-oferta?ref=${result.code}`;
   }
 
-  function handleCopy() {
+  async function handleCopy() {
     const link = getAffiliateLink();
     if (!link) return;
-    navigator.clipboard.writeText(link);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(link);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+        return;
+      }
+      throw new Error('clipboard unavailable');
+    } catch {
+      setErrorMsg('No se pudo copiar automáticamente. Selecciona y copia el enlace manualmente.');
+    }
   }
 
   return (
@@ -289,6 +303,17 @@ function AfiliadosEmpresaContent() {
                           const r = await requestAffiliatePayout(payoutMethod);
                           setPayoutMsg(r.message || r.error || '');
                           setPayoutLoading(false);
+                          // R3-M03-024: Refrescar estado de comisiones tras solicitar liquidación
+                          if (r.success) {
+                            const refreshed = await getRecruiterAffiliateSession().catch(() => null);
+                            if (refreshed?.authenticated && refreshed.code) {
+                              setResult({
+                                code: refreshed.code,
+                                referrals: refreshed.referrals || [],
+                                authenticated: true,
+                              });
+                            }
+                          }
                         }}
                         className="p-4 rounded-[var(--r-md)] bg-[var(--accent-tint)] border border-[var(--border-accent)] flex flex-col sm:flex-row items-stretch sm:items-center gap-2 text-left"
                       >

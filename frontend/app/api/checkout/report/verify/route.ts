@@ -62,7 +62,10 @@ export async function GET(request: NextRequest) {
         downloadsUsed: count,
         maxDownloads: maxDl,
         remainingDownloads: Math.max(0, maxDl - count),
-        expiresAtIso: null,
+        expiresAtIso:
+          typeof verified.expiresAt === 'number' && Number.isFinite(verified.expiresAt)
+            ? new Date(verified.expiresAt).toISOString()
+            : null,
         downloadUrl: `/api/checkout/report/download?token=${encodeURIComponent(tokenParam)}`,
       });
     } finally {

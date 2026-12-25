@@ -41,41 +41,58 @@ export async function GET(request: NextRequest) {
 
   const client = await pool.connect();
   try {
-    let sponRow: { stripe_invoice_id?: string | null; status?: string | null } | null = null;
-    try {
-      const res = await client.query(
-        `SELECT stripe_invoice_id, status
-         FROM sponsored_jobs
-         WHERE company_email = $1 AND stripe_session_id = $2
-         LIMIT 1`,
-        [recruiterEmail, sessionId]
-      );
-      sponRow = res.rows?.[0] || null;
-    } catch {
-      const res = await client.query(
-        `SELECT status
-         FROM sponsored_jobs
-         WHERE company_email = $1 AND stripe_session_id = $2
-         LIMIT 1`,
-        [recruiterEmail, sessionId]
-      );
-      sponRow = res.rows?.[0] || null;
+    // R3-M03-007: Buscar factura en todos los SKUs B2B (sponsored_jobs, recruiter_credits, newsletter_sponsors, display_sponsors)
+    let matchedTable: 'sponsored_jobs' | 'recruiter_credits' | 'newsletter_sponsors' | 'display_sponsors' | null = null;
+    let invoiceId: string | null = null;
+    let subscriptionId: string | null = null;
+
+    const lookupTables: Array<{
+      table: 'sponsored_jobs' | 'recruiter_credits' | 'newsletter_sponsors' | 'display_sponsors';
+      hasSub: boolean;
+    }> = [
+      { table: 'sponsored_jobs', hasSub: false },
+      { table: 'recruiter_credits', hasSub: false },
+      { table: 'newsletter_sponsors', hasSub: false },
+      { table: 'display_sponsors', hasSub: true },
+    ];
+
+    for (const item of lookupTables) {
+      const sql = item.hasSub
+        ? `SELECT stripe_subscription_id FROM ${item.table} WHERE LOWER(company_email) = $1 AND stripe_session_id = $2 LIMIT 1`
+        : `SELECT stripe_invoice_id FROM ${item.table} WHERE LOWER(company_email) = $1 AND stripe_session_id = $2 LIMIT 1`;
+      const rowRes = await client
+        .query(sql, [recruiterEmail, sessionId])
+        .catch(async () =>
+          client.query(
+            `SELECT id FROM ${item.table} WHERE LOWER(company_email) = $1 AND stripe_session_id = $2 LIMIT 1`,
+            [recruiterEmail, sessionId]
+          ).catch(() => ({ rows: [] as any[] }))
+        );
+      if (rowRes.rows && rowRes.rows.length > 0) {
+        matchedTable = item.table;
+        invoiceId = rowRes.rows[0]?.stripe_invoice_id ? String(rowRes.rows[0].stripe_invoice_id) : null;
+        subscriptionId = rowRes.rows[0]?.stripe_subscription_id ? String(rowRes.rows[0].stripe_subscription_id) : null;
+        break;
+      }
     }
 
-    if (!sponRow) {
+    if (!matchedTable) {
       return NextResponse.json({ error: 'Factura no encontrada para esta empresa.' }, { status: 404 });
     }
 
-    let invoiceId = sponRow.stripe_invoice_id || null;
     if (!invoiceId) {
       const checkoutSession = await stripe.checkout.sessions.retrieve(sessionId);
       invoiceId =
         typeof checkoutSession.invoice === 'string'
           ? checkoutSession.invoice
           : checkoutSession.invoice?.id || null;
-      if (invoiceId) {
+      if (!invoiceId && subscriptionId) {
+        const invList = await stripe.invoices.list({ subscription: subscriptionId, limit: 1 }).catch(() => null);
+        invoiceId = invList?.data?.[0]?.id || null;
+      }
+      if (invoiceId && matchedTable !== 'display_sponsors') {
         await client
-          .query('UPDATE sponsored_jobs SET stripe_invoice_id = $1 WHERE stripe_session_id = $2', [
+          .query(`UPDATE ${matchedTable} SET stripe_invoice_id = $1 WHERE stripe_session_id = $2`, [
             invoiceId,
             sessionId,
           ])

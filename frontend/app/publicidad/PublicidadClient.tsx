@@ -587,7 +587,7 @@ function PublicidadContent({ metrics, availableDates }: PublicidadClientProps) {
             Escríbenos directamente para paquetes multi-mes, patrocinio anual o campañas por tecnología. Te responderemos en menos de 24 horas.
           </p>
           <a
-            href="mailto:publicidad@portalempleoit.com?subject=Solicitud%20de%20Media%20Kit%20Portal%20Trabajo%20IT"
+            href="mailto:contacto@portalempleoit.com?subject=Solicitud%20de%20Media%20Kit%20Portal%20Trabajo%20IT"
             className="inline-flex items-center justify-center min-h-[44px] px-7 bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] font-medium rounded-[var(--r-btn)] transition-colors text-[14px] cursor-pointer"
           >
             Solicitar Dossier de Tarifas →

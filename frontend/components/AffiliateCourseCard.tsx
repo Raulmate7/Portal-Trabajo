@@ -45,9 +45,17 @@ const TECH_COURSES: Record<string, { title: string; desc: string; url: string }>
   }
 };
 
+function pickDeterministicVariant(key: string): 'A' | 'B' {
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash + key.charCodeAt(i)) % 2;
+  }
+  return hash === 0 ? 'A' : 'B';
+}
+
 export default function AffiliateCourseCard({ technology }: { technology: string }) {
-  const [ctaVariant, setCtaVariant] = useState<'A' | 'B'>('A');
   const techLower = technology.toLowerCase().trim();
+  const [ctaVariant, setCtaVariant] = useState<'A' | 'B'>(() => pickDeterministicVariant(techLower));
   
   // Buscar coincidencia de curso o fallback genérico
   const course = TECH_COURSES[techLower] || {
@@ -57,27 +65,22 @@ export default function AffiliateCourseCard({ technology }: { technology: string
   };
 
   useEffect(() => {
-    const pickDeterministicVariant = (): 'A' | 'B' => {
-      let hash = 0;
-      for (let i = 0; i < techLower.length; i++) {
-        hash = (hash + techLower.charCodeAt(i)) % 2;
-      }
-      return hash === 0 ? 'A' : 'B';
-    };
-
     const syncVariant = () => {
-      // Asignación determinista cuando no hay consentimiento para evitar parpadeo en hidratación (M03-046)
-      if (hasAnalyticsConsent()) {
-        const savedVariant = localStorage.getItem('affiliate_cta_variant');
-        if (savedVariant === 'A' || savedVariant === 'B') {
-          setCtaVariant(savedVariant);
+      try {
+        if (hasAnalyticsConsent()) {
+          const savedVariant = localStorage.getItem('affiliate_cta_variant');
+          if (savedVariant === 'A' || savedVariant === 'B') {
+            setCtaVariant(savedVariant);
+          } else {
+            const chosenVariant = pickDeterministicVariant(techLower);
+            localStorage.setItem('affiliate_cta_variant', chosenVariant);
+            setCtaVariant(chosenVariant);
+          }
         } else {
-          const chosenVariant = pickDeterministicVariant();
-          localStorage.setItem('affiliate_cta_variant', chosenVariant);
-          setCtaVariant(chosenVariant);
+          setCtaVariant(pickDeterministicVariant(techLower));
         }
-      } else {
-        setCtaVariant(pickDeterministicVariant());
+      } catch {
+        setCtaVariant(pickDeterministicVariant(techLower));
       }
     };
 
