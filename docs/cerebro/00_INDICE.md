@@ -1,7 +1,7 @@
 ---
 title: Índice Maestro del Cerebro — Portal Empleo IT
 tags: [moc, cerebro, arquitectura, indice]
-updated: 2026-12-12
+updated: 2026-12-25
 status: activo
 ---
 
@@ -12,7 +12,7 @@ status: activo
 ## 📍 Verdad Actual de Producción (Resumen 10 segundos)
 - **Dominio:** `https://portalempleoit.com`
 - **Servidor único:** `ecosierraserver` (`100.121.196.18` vía Tailscale) — Ubuntu Server nativo (`i3-7100`, 2C/4T, 16 GB RAM, NVMe 1 TB).
-- **Topología activa:** Cloudflare DNS/CDN → `cloudflared.service` → `nginx.service` → `PM2` (`portal-trabajo`, Next.js 15 en `127.0.0.1:3000`) ↔ MySQL 8 (`localhost:3306`) + Redis (`localhost:6379`).
+- **Topología activa:** Cloudflare DNS/CDN → `cloudflared.service` → `nginx.service` (`deploy/nginx/proyecto_empleo.conf`) → `portal-web.service` (systemd, usuario/grupo `portal-web`, `umask 0002`, `g+s` en `.next/{cache,server}`, Next.js 15 en `127.0.0.1:3000`) ↔ MySQL 8 (`localhost:3306`) + Redis 7 (`localhost:6379`). *(Fallback legado PM2: `portal-trabajo`.)*
 - **Sin Vercel ni Coolify:** Vercel está retirado. Raiola Networks solo conserva el registro del dominio.
 
 > [!NOTE] **Respaldo LLM gratuito (`0 €`) activo:** `GROQ_API_KEY`, `NVIDIA_API_KEY` (NIM) y `OPENROUTER_API_KEY` activos en producción. Opcional pendiente: añadir **Cloudflare Workers AI** (`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`, 10.000 neurons/día gratis) en `/var/www/proyecto_empleo/backend/.env`. Ver [[03_OFICINA_AGENTES/router_ia_coste_cero]].
@@ -22,7 +22,7 @@ status: activo
 ## 🗺️ Mapa del Vault (Obsidian / Antigravity)
 
 ### 1. Arquitectura e Infraestructura
-- [[01_ARQUITECTURA/topologia_ecosierraserver|Topología Real de ecosierraserver]] — Hardware, LVM, Nginx, Cloudflared, PM2, systemd y Tailscale.
+- [[01_ARQUITECTURA/topologia_ecosierraserver|Topología Real de ecosierraserver]] — Hardware, LVM, Nginx, Cloudflared, `portal-web.service`, systemd y Tailscale.
 - [[01_ARQUITECTURA/modelo_datos_mysql|Modelo de Datos MySQL]] — Inventario de tablas (negocio, agentes, métricas y seguridad/legal), índices y usuarios de mínimo privilegio.
 - [[01_ARQUITECTURA/contratos_endpoints_y_acciones|Contratos Endpoints y Server Actions]] — Rutas `/api/*`, webhooks Stripe, sitemaps XML y acciones en `frontend/app/actions.ts`.
 - [[01_ARQUITECTURA/cicd_y_backups_r2|CI/CD y Backups 3-2-1 en R2]] — Pipeline GitHub Actions → Tailscale con Auto-Rollback y backups cifrados con `age` hacia Cloudflare R2.
@@ -43,7 +43,7 @@ status: activo
 - [[03_OFICINA_AGENTES/protocolo_mantenimiento_ab|Protocolo de Mantenimiento Modo A/B]] — Sandbox `--dry-run` + `pytest` (Modo B) vs PR `autofix/*` en GitHub (Modo A).
 
 ### 4. Memoria Operativa, ADRs y Auditorías
-- [[04_MEMORIA_OPERATIVA/runbooks_emergencia|Runbooks de Emergencia]] — Recuperación ante caída MySQL/PM2, disco lleno, rotación de secretos y restauración R2.
+- [[04_MEMORIA_OPERATIVA/runbooks_emergencia|Runbooks de Emergencia]] — Recuperación ante caída MySQL/`portal-web.service`, disco lleno, rotación de secretos y restauración R2.
 - [[04_MEMORIA_OPERATIVA/decisiones_adr/_PLANTILLA_ADR|Plantilla ADR]] · [[04_MEMORIA_OPERATIVA/decisiones_adr/ADR-001-stack-nativo-vs-coolify|ADR-001 Stack Nativo]] · [[04_MEMORIA_OPERATIVA/decisiones_adr/ADR-002-subprocesos-vs-docker|ADR-002 Subprocesos]]
 - [[04_MEMORIA_OPERATIVA/post_mortems/_PLANTILLA_POSTMORTEM|Plantilla Post-Mortem]]
 

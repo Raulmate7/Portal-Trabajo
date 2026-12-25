@@ -81,6 +81,16 @@ jobs:
         working-directory: frontend
         run: npm run test:e2e
 
+      - name: Upload Playwright report & traces on failure (R3-M10-015)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 7
+
   backend-tests:
     runs-on: ubuntu-latest
     steps:
@@ -100,10 +110,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
 
-      - name: Audit Python dependencies
+      - name: Audit Python dependencies (with CVE-2026-137940 review date, R3-M10-017)
         working-directory: backend
-        # CVE-2026-137940: Pillow 13.0.0 es la última en PyPI; solo afecta ImageMath DIV_I/MOD_I (no usado aquí). Retirar al publicar Pillow 13.1.0.
-        run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
+        run: |
+          if [ "$(date -u +%Y-%m-%d)" \> "2027-01-31" ]; then
+            echo "::warning::Revisión caducada para --ignore-vuln CVE-2026-137940 (Pillow 13.0.0); comprobar Pillow >= 13.1.0 en PyPI."
+          fi
+          pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
       - name: Python static typecheck (pyrefly M10-028)
         run: pyrefly check --python-interpreter-path "$(which python)" || true

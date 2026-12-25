@@ -10,27 +10,6 @@ function TrackerInner() {
   const q = searchParams?.get('q')?.trim() || '';
   const utmSourceUrl = searchParams?.get('utm_source')?.trim() || '';
   const utmMediumUrl = searchParams?.get('utm_medium')?.trim() || '';
-  let utmSource = utmSourceUrl;
-  let utmMedium = utmMediumUrl;
-  if (typeof window !== 'undefined') {
-    try {
-      if (utmSourceUrl || utmMediumUrl) {
-        if (!sessionStorage.getItem('portal:utm')) {
-          sessionStorage.setItem(
-            'portal:utm',
-            JSON.stringify({ utmSource: utmSourceUrl, utmMedium: utmMediumUrl })
-          );
-        }
-      } else {
-        const savedUtm = sessionStorage.getItem('portal:utm');
-        if (savedUtm) {
-          const parsed = JSON.parse(savedUtm);
-          utmSource = typeof parsed?.utmSource === 'string' ? parsed.utmSource : '';
-          utmMedium = typeof parsed?.utmMedium === 'string' ? parsed.utmMedium : '';
-        }
-      }
-    } catch {}
-  }
 
   const lastPageviewRef = useRef<string>('');
   const lastSearchRef = useRef<string>('');
@@ -44,14 +23,33 @@ function TrackerInner() {
     if (lastPageviewRef.current === viewKey) return;
     lastPageviewRef.current = viewKey;
 
+    // R3-M10-022: sessionStorage solo dentro de useEffect con atribución last-touch
+    let effectiveUtmSource = utmSourceUrl;
+    let effectiveUtmMedium = utmMediumUrl;
+    try {
+      if (utmSourceUrl || utmMediumUrl) {
+        sessionStorage.setItem(
+          'portal:utm',
+          JSON.stringify({ utmSource: utmSourceUrl, utmMedium: utmMediumUrl })
+        );
+      } else {
+        const savedUtm = sessionStorage.getItem('portal:utm');
+        if (savedUtm) {
+          const parsed = JSON.parse(savedUtm);
+          effectiveUtmSource = typeof parsed?.utmSource === 'string' ? parsed.utmSource : '';
+          effectiveUtmMedium = typeof parsed?.utmMedium === 'string' ? parsed.utmMedium : '';
+        }
+      }
+    } catch {}
+
     trackPortalMetric({
       eventType: 'pageview',
       path: pathname,
       referrer: typeof document !== 'undefined' ? document.referrer : '',
-      utmSource,
-      utmMedium,
+      utmSource: effectiveUtmSource,
+      utmMedium: effectiveUtmMedium,
     });
-  }, [pathname, searchParams, utmSource, utmMedium]);
+  }, [pathname, searchParams, utmSourceUrl, utmMediumUrl]);
 
   useEffect(() => {
     if (!q || pathname.startsWith('/admin')) return;
@@ -63,10 +61,20 @@ function TrackerInner() {
     let observer: MutationObserver | null = null;
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const tryFlush = (): boolean => {
+    const tryFlush = (forceSend = false): boolean => {
       if (sent) return true;
       const marker = document.querySelector<HTMLElement>('[data-search-results-count]');
-      if (!marker) return false;
+      if (!marker) {
+        if (!forceSend) return false;
+        sent = true;
+        lastSearchRef.current = key;
+        trackPortalMetric({
+          eventType: 'search',
+          path: pathname,
+          query: q,
+        });
+        return true;
+      }
       const markerQuery = marker.getAttribute('data-search-query');
       if (markerQuery !== null && markerQuery !== normalizedQ) return false;
       const countAttr = marker.getAttribute('data-search-results-count');
@@ -96,9 +104,9 @@ function TrackerInner() {
         attributeFilter: ['data-search-results-count', 'data-search-query'],
       });
       fallbackTimer = setTimeout(() => {
-        tryFlush();
+        tryFlush(true);
         observer?.disconnect();
-      }, 2500);
+      }, 5000);
     }
 
     return () => {

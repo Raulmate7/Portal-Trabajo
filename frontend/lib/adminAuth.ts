@@ -203,8 +203,12 @@ export async function verifyAdminSessionTokenAsync(token: string | undefined | n
       await cacheSetJson(`admin:revoked_jti:${jti.slice(0, 64)}`, true, 8 * 60 * 60);
       return false;
     }
-  } catch {
-    // Si falla consulta secundaria tras validar firma, se mantiene el chequeo en memoria
+  } catch (err: any) {
+    // R3-M10-011: Fail-closed en producción cuando falla la comprobación de revocación en MySQL
+    if (process.env.NODE_ENV === 'production') {
+      console.warn('[adminAuth] Fallo verificando revocación de sesión en MySQL (fail-closed):', err?.code || err?.name || 'db_error');
+      return false;
+    }
   }
   return true;
 }
@@ -451,7 +455,7 @@ export async function revokeAdminTrustedDeviceByIdAsync(deviceId: string): Promi
   if (!/^[a-fA-F0-9_-]{6,64}$/.test(cleanId)) return false;
   try {
     const res = await pool.query(
-      'UPDATE admin_trusted_devices SET revoked = TRUE WHERE device_id = $1',
+      'UPDATE admin_trusted_devices SET revoked = TRUE WHERE device_id = $1 AND revoked = FALSE',
       [cleanId]
     );
     const redisUrl = (process.env.REDIS_URL || '').trim();

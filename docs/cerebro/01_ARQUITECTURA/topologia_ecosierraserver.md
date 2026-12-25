@@ -26,7 +26,7 @@ Internet → Cloudflare DNS/CDN → cloudflared.service (Túnel) → nginx.servi
 
 - **Frontend (`portal-web.service`):** Next.js 15 ejecutado bajo servicio `systemd` endurecido con usuario/grupo dedicados `portal-web` (manteniendo fallback a PM2 `portal-trabajo` en entornos heredados).
 - **Orquestador autónomo (`portal-agents.service`):** Supervisor Python (`backend/agents/orchestrator.py`) activo 24/7 que gobierna los 16 agentes autónomos (`scout` con `ats_boards` + feeds clásicos, `enricher`, `freshness`, `seo_writer`, `quality_gate`, `blog_pruner`, `watchdog_maintainer`, `maint_inspector`, `error_sentinel`, `messenger`, `sec_*`, `legal_*`) y el rollup diario `metrics_rollup`.
-- **Proxy inverso:** **Nginx** (`nginx.conf.template`), con Real-IP de Cloudflare (`CF-Connecting-IP`) y rate limiting.
+- **Proxy inverso:** **Nginx** (`deploy/nginx/proyecto_empleo.conf`), con Real-IP de Cloudflare (`CF-Connecting-IP`), `upstream portal_nextjs` (`keepalive 16`) y rate limiting.
 - **Base de datos y caché:** `mysql.service` local directo con usuarios de mínimo privilegio (`portal_user`, `portal_agents`, `portal_migrator`, `portal_analyst`) + `redis-server.service`. La inspección puntual de esquema se realiza vía `SHOW COLUMNS` con `portal_analyst` o `backend/consolidate_production_schema.py` (retirado el script legado `backend/check_db.py`).
 - **Correo y dominio:** Raiola Networks solo actúa como registrador del dominio `portalempleoit.com`; el correo saliente usa Gmail SMTP / Resend (`RESEND_API_KEY`).
 

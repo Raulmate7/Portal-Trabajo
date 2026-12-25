@@ -63,19 +63,25 @@ def connect(dsn=None, **kwargs):
             ssl_ctx.verify_mode = ssl.CERT_REQUIRED
             ssl_config = ssl_ctx
 
-        conn = pymysql.connect(
-            host=host,
+        unix_socket = kwargs.get('unix_socket') or os.getenv("MYSQL_SOCKET_PATH") or None
+        use_socket = bool(unix_socket and host in ('localhost', '127.0.0.1') and os.path.exists(unix_socket))
+        conn_kwargs = dict(
             user=user,
             password=password,
             database=database,
-            port=port,
             charset='utf8mb4',
             autocommit=False,  # Mantener control de transacciones con commit/rollback
             connect_timeout=connect_timeout,
             read_timeout=connect_timeout,
             write_timeout=connect_timeout,
-            ssl=ssl_config
         )
+        if use_socket:
+            conn_kwargs["unix_socket"] = unix_socket
+        else:
+            conn_kwargs["host"] = host
+            conn_kwargs["port"] = port
+            conn_kwargs["ssl"] = ssl_config
+        conn = pymysql.connect(**conn_kwargs)
         return ConnectionWrapper(conn)
     except Exception as e:
         raise OperationalError(f"❌ Error de conexión a MySQL vía psycopg2-shim: {e}")
@@ -241,7 +247,8 @@ class CursorWrapper:
         if not query or not seq_of_params:
             return
         self._returning_id = None
-        mysql_query, _, _ = self._translate_sql(query, None)
+        # R3-M10-025: Pasar dummy truthy para que _translate_sql escape '%' literales (LIKE '%foo%')
+        mysql_query, _, _ = self._translate_sql(query, (1,))
         return self._run_with_mapped_errors(self.cursor.executemany, mysql_query, seq_of_params)
 
     def fetchone(self):

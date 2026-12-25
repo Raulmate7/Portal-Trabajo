@@ -167,6 +167,9 @@ export function isExcludedMetricsPath(rawPath: string | null | undefined): boole
   return false;
 }
 
+const MAX_FALLBACK_ENTRIES = 10_000;
+let lastFallbackWarnAt = 0;
+
 export async function isDuplicateEphemeralKey(
   prefix: string,
   dedupKey: string,
@@ -186,14 +189,24 @@ export async function isDuplicateEphemeralKey(
     }
   }
   const now = Date.now();
+  if (now - lastFallbackWarnAt > 60_000) {
+    lastFallbackWarnAt = now;
+    console.warn(`[metricsCollect] Fallback RAM activo para dedup (${prefix}) sin Redis.`);
+  }
   const prevExp = fallbackMap.get(dedupKey);
   if (prevExp && prevExp > now) {
     return true;
   }
-  if (fallbackMap.size > 4000) {
+  if (fallbackMap.size >= 4000) {
     for (const [k, exp] of fallbackMap.entries()) {
       if (exp <= now) fallbackMap.delete(k);
     }
+  }
+  // R3-M10-018: Cota dura FIFO para evitar OOM kill si Redis cae durante pico de tráfico
+  while (fallbackMap.size >= MAX_FALLBACK_ENTRIES) {
+    const oldestKey = fallbackMap.keys().next().value;
+    if (oldestKey === undefined) break;
+    fallbackMap.delete(oldestKey);
   }
   fallbackMap.set(dedupKey, now + ttlSeconds * 1000);
   return false;
@@ -292,8 +305,10 @@ export function isSameSiteBrowserOrigin(request: Request): boolean {
   if (origin) {
     try {
       const originHost = new URL(origin).host.toLowerCase();
+      // R3-M10-010: Priorizar Host (sobrescrito por Nginx) sobre X-Forwarded-Host para evitar spoofing
+      const hostHeader = request.headers.get('host')?.split(',')[0]?.trim().toLowerCase();
       const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim().toLowerCase();
-      const reqHost = (forwardedHost || request.headers.get('host') || new URL(request.url).host).toLowerCase();
+      const reqHost = (hostHeader || forwardedHost || new URL(request.url).host).toLowerCase();
       const reqIsProdDomain = reqHost === 'portalempleoit.com' || reqHost.endsWith('.portalempleoit.com');
       const originIsProdDomain = originHost === 'portalempleoit.com' || originHost.endsWith('.portalempleoit.com');
       if (originHost !== reqHost && !(reqIsProdDomain && originIsProdDomain)) {

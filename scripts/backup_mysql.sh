@@ -40,14 +40,15 @@ notify_backup_error() {
             mv "$tmp_err" "$STATUS_FILE"
         fi
     fi
-    if [ -n "${TELEGRAM_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+    local tg_chat_id="${TELEGRAM_ADMIN_GROUP_ID:-${TELEGRAM_ADMIN_ID:-${TELEGRAM_CHAT_ID:-}}}"
+    if [ -n "${TELEGRAM_TOKEN:-}" ] && [ -n "$tg_chat_id" ]; then
         local topic_arg=()
-        if [ -n "${TELEGRAM_TOPIC_DEPLOY:-}" ]; then
+        if [ -n "${TELEGRAM_ADMIN_GROUP_ID:-}" ] && [ -n "${TELEGRAM_TOPIC_DEPLOY:-}" ]; then
             topic_arg=(-d "message_thread_id=${TELEGRAM_TOPIC_DEPLOY}")
         fi
         curl -fsS -m 5 "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
-            -d "chat_id=${TELEGRAM_CHAT_ID}" \
-            "${topic_arg[@]}" \
+            -d "chat_id=${tg_chat_id}" \
+            ${topic_arg[@]+"${topic_arg[@]}"} \
             --data-urlencode "text=⚠️ Fallo en backup MySQL de ecosierraserver (línea ${line_no}). Revisar logs." >/dev/null 2>&1 || true
     fi
 }
@@ -209,9 +210,15 @@ if [ -n "${BACKUP_REMOTE_DEST:-}" ]; then
         echo "⚠️ Error consultando cuota rclone size en ${BACKUP_REMOTE_DEST}."
         R2_BYTES="-1"
     fi
-    if [ "${R2_BYTES:-0}" -gt 8589934592 ] && [ -n "${TELEGRAM_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+    R2_TG_CHAT_ID="${TELEGRAM_ADMIN_GROUP_ID:-${TELEGRAM_ADMIN_ID:-${TELEGRAM_CHAT_ID:-}}}"
+    if [ "${R2_BYTES:-0}" -gt 8589934592 ] && [ -n "${TELEGRAM_TOKEN:-}" ] && [ -n "$R2_TG_CHAT_ID" ]; then
+        r2_topic_arg=()
+        if [ -n "${TELEGRAM_ADMIN_GROUP_ID:-}" ] && [ -n "${TELEGRAM_TOPIC_DEPLOY:-}" ]; then
+            r2_topic_arg=(-d "message_thread_id=${TELEGRAM_TOPIC_DEPLOY}")
+        fi
         curl -fsS -m 5 "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
-            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            -d "chat_id=${R2_TG_CHAT_ID}" \
+            ${r2_topic_arg[@]+"${r2_topic_arg[@]}"} \
             --data-urlencode "text=⚠️ Bucket Cloudflare R2 de backups supera 8 GB (>80% de la cuota gratuita de 10 GB)." >/dev/null 2>&1 || true
     fi
 fi

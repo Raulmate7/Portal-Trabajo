@@ -79,7 +79,13 @@ try {
 
   const existingNodePath = process.env.NODE_PATH ? `${path.join(FRONTEND_DIR, 'node_modules')}${path.delimiter}${process.env.NODE_PATH}` : path.join(FRONTEND_DIR, 'node_modules');
   const testArgs = withCoverage
-    ? ['--test', '--experimental-test-coverage', ...compiledTests]
+    ? [
+        '--test',
+        '--experimental-test-coverage',
+        '--test-coverage-exclude=**/tests/**',
+        '--test-coverage-include=**/lib/**',
+        ...compiledTests,
+      ]
     : ['--test', ...compiledTests];
   const testRes = spawnSync(process.execPath, testArgs, {
     cwd: FRONTEND_DIR,

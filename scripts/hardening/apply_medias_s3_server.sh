@@ -133,7 +133,7 @@ fi
 
 cat > /etc/logrotate.d/portal_empleo <<'EOF'
 /var/log/portal_empleo/*.log {
-    su ecosierra ecosierra
+    su ecosierra portal-web
     daily
     rotate 14
     compress
@@ -141,7 +141,7 @@ cat > /etc/logrotate.d/portal_empleo <<'EOF'
     missingok
     notifempty
     copytruncate
-    create 0640 ecosierra ecosierra
+    create 0640 ecosierra portal-web
 }
 EOF
 chmod 0644 /etc/logrotate.d/portal_empleo
@@ -172,7 +172,8 @@ fi
 if "${MYSQL_CMD[@]}" -e "SELECT 1" >/dev/null 2>&1; then
   "${MYSQL_CMD[@]}" <<'SQL'
 GRANT DELETE ON portal_empleo.subscribers TO 'portal_agents'@'localhost', 'portal_agents'@'127.0.0.1';
-GRANT SELECT, DELETE ON portal_empleo.user_email_verifications TO 'portal_agents'@'localhost', 'portal_agents'@'127.0.0.1';
+-- R3-M10-013: Mínimo privilegio por columnas (sin acceso a email/token_hash)
+GRANT SELECT (used_at, created_at, expires_at), DELETE ON portal_empleo.user_email_verifications TO 'portal_agents'@'localhost', 'portal_agents'@'127.0.0.1';
 GRANT SELECT, DELETE ON portal_empleo.revoked_admin_sessions TO 'portal_agents'@'localhost', 'portal_agents'@'127.0.0.1';
 GRANT SELECT, DELETE ON portal_empleo.revoked_magic_tokens TO 'portal_agents'@'localhost', 'portal_agents'@'127.0.0.1';
 GRANT SELECT, DELETE ON portal_empleo.admin_trusted_devices TO 'portal_agents'@'localhost', 'portal_agents'@'127.0.0.1';

@@ -4,6 +4,7 @@
 # Nota: En producción, portal-agents.service (messenger) dispara este canal los lunes.
 # ==============================================================================
 set -euo pipefail
+umask 0027
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="${SCRIPT_DIR}/../backend"

@@ -17,7 +17,7 @@ export default function AdminLoginForm() {
   const [challenge, setChallenge] = useState<ChallengeMeta | null>(null);
   const [remainingSec, setRemainingSec] = useState(300);
   const [code, setCode] = useState('');
-  const [trustDevice, setTrustDevice] = useState(true);
+  const [trustDevice, setTrustDevice] = useState(false);
   const [requiresTurnstile, setRequiresTurnstile] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
@@ -31,7 +31,6 @@ export default function AdminLoginForm() {
 
   useEffect(() => {
     if (!challenge) return;
-    step2HeadingRef.current?.focus();
     otpInputRef.current?.focus();
     const tick = () => {
       const left = Math.max(0, Math.ceil((challenge.expiresAtMs - Date.now()) / 1000));
@@ -128,7 +127,10 @@ export default function AdminLoginForm() {
       if (data.restartRequired) {
         setChallenge(null);
         setCode('');
+        setTurnstileToken('');
+        setTurnstileResetKey((k) => k + 1);
       } else {
+        setCode('');
         otpInputRef.current?.focus();
       }
     } catch {
@@ -142,6 +144,8 @@ export default function AdminLoginForm() {
     setChallenge(null);
     setCode('');
     setError('');
+    setTurnstileToken('');
+    setTurnstileResetKey((k) => k + 1);
   };
 
   const passwordId = `${baseId}-password`;

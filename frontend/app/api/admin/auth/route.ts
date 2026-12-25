@@ -422,17 +422,20 @@ export async function DELETE(request: NextRequest) {
     }
   }
 
-  await recordAdminAuditLog({
-    eventType: revokeAll ? 'admin_logout_all' : forgetDevice ? 'admin_forget_device' : 'admin_logout',
-    clientIp,
-    userAgent: request.headers.get('user-agent'),
-    success: true,
-    details: revokeAll
-      ? 'Revocación global de sesiones y dispositivos confiables'
-      : forgetDevice
-      ? 'Cierre de sesión y olvido de dispositivo confiable'
-      : 'Cierre de sesión administrativo',
-  });
+  // R3-M10-011: Evitar ruido forense de admin_logout cuando no había sesión admin válida
+  if (isValidSession || revokeAll || forgetDevice) {
+    await recordAdminAuditLog({
+      eventType: revokeAll ? 'admin_logout_all' : forgetDevice ? 'admin_forget_device' : 'admin_logout',
+      clientIp,
+      userAgent: request.headers.get('user-agent'),
+      success: true,
+      details: revokeAll
+        ? 'Revocación global de sesiones y dispositivos confiables'
+        : forgetDevice
+        ? 'Cierre de sesión y olvido de dispositivo confiable'
+        : 'Cierre de sesión administrativo',
+    });
+  }
 
   const response = NextResponse.json({
     success: true,

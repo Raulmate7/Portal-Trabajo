@@ -54,10 +54,13 @@ export async function GET(request: NextRequest) {
     const ageHours = latestJobAt ? (Date.now() - latestJobAt.getTime()) / (1000 * 60 * 60) : null;
     const isFresh = ageHours !== null && ageHours <= maxAgeHours;
 
-    // Comprobar conectividad y latencia de Redis si está configurado (M10-022)
-    let redisOk = true;
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || '';
+    const isProd = process.env.NODE_ENV === 'production' && siteUrl.startsWith('https://');
+
+    // Comprobar conectividad y latencia de Redis si está configurado (M10-022 & R3-M10-012)
+    let redisOk = !isProd;
     let redisLatencyMs: number | null = null;
-    const redisUrl = process.env.REDIS_URL;
+    const redisUrl = (process.env.REDIS_URL || '').trim();
     if (redisUrl) {
       const rStart = Date.now();
       try {
@@ -70,7 +73,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Frescura de portal-agents.service desde agent_runs (M10-022)
+    // Frescura de portal-agents.service desde agent_runs (M10-022 & R3-M10-012 fail-closed)
     let agentsFreshHours: number | null = null;
     const maxAgentsHours = Number(process.env.HEALTH_MAX_AGENTS_STALE_HOURS || 24);
     try {
@@ -86,6 +89,7 @@ export async function GET(request: NextRequest) {
     } catch {
       agentsFreshHours = null;
     }
+    const agentsUnknown = isProd && agentsFreshHours === null;
     const agentsStale = agentsFreshHours !== null && Number.isFinite(maxAgentsHours) && agentsFreshHours > maxAgentsHours;
     const nodeRssMb = Math.round(process.memoryUsage().rss / 1048576);
     const dbPool = getDbPoolHealth();
@@ -94,8 +98,6 @@ export async function GET(request: NextRequest) {
     const stripeKey = process.env.STRIPE_SECRET_KEY || '';
     const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
     const stripeEnabled = Boolean(stripeKey.trim());
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || '';
-    const isProd = process.env.NODE_ENV === 'production' && siteUrl.startsWith('https://');
     const stripeConfigOk =
       Boolean(stripeKey && stripeWebhookSecret && stripeWebhookSecret.startsWith('whsec_')) &&
       (!isProd || stripeKey.startsWith('sk_live_'));
@@ -112,8 +114,9 @@ export async function GET(request: NextRequest) {
     if (!isFresh) degradedReasons.push('stale_jobs');
     if (stripeEnabled && !stripeConfigOk) degradedReasons.push('stripe_config');
     if (stripeEnabled && !b2bTaxConfigOk) degradedReasons.push('b2b_tax_config');
-    if (!redisOk) degradedReasons.push('redis_unreachable');
+    if (!redisOk) degradedReasons.push(redisUrl ? 'redis_unreachable' : 'redis_unconfigured');
     if (agentsStale) degradedReasons.push('agents_stale');
+    if (agentsUnknown) degradedReasons.push('agents_unknown');
     if (isProd && !legalConfigOk) degradedReasons.push('legal_config_incomplete');
 
     const healthy =
@@ -123,6 +126,7 @@ export async function GET(request: NextRequest) {
       (!stripeEnabled || (stripeConfigOk && b2bTaxConfigOk)) &&
       redisOk &&
       !agentsStale &&
+      !agentsUnknown &&
       (!isProd || legalConfigOk);
 
     return NextResponse.json(
@@ -151,7 +155,8 @@ export async function GET(request: NextRequest) {
         },
       }
     );
-  } catch {
+  } catch (err: any) {
+    console.error('[health/deep] Error:', err?.code || err?.name || 'unknown_error');
     return NextResponse.json(
       {
         status: 'error',

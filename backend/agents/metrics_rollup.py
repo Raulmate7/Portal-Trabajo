@@ -641,38 +641,78 @@ def _redis_exec(redis_url: str, command: list[str]) -> Any:
 
 
 def flush_redis_job_impressions(conn: Any) -> int:
-    """Vuelca incrementos Redis `analytics:job_impressions` a `jobs.impressions_count` sin bloquear /api/metrics/collect."""
+    """Vuelca incrementos Redis `analytics:job_impressions` a `jobs.impressions_count` sin pérdida ante fallos (R3-M10-009)."""
+    import logging
+
+    logger = logging.getLogger("portal.metrics_rollup")
     redis_url = (os.getenv("REDIS_URL") or "").strip()
     if not redis_url:
         return 0
+
+    keys_to_flush: list[str] = []
+    # 1. Recuperar claves previas pendientes con SCAN (nunca KEYS)
+    try:
+        cursor = "0"
+        for _ in range(50):
+            scan_res = _redis_exec(redis_url, ["SCAN", cursor, "MATCH", "analytics:job_impressions:flushing:*", "COUNT", "50"])
+            if not isinstance(scan_res, list) or len(scan_res) < 2:
+                break
+            cursor = str(scan_res[0] or "0")
+            batch = scan_res[1] if isinstance(scan_res[1], list) else []
+            for k in batch:
+                if k and k not in keys_to_flush:
+                    keys_to_flush.append(str(k))
+            if cursor == "0":
+                break
+    except Exception as scan_err:
+        logger.warning("No se pudo escanear claves flushing pendientes de impresiones: %s", scan_err)
+
+    # 2. Renombrar la clave activa actual con TTL de seguridad de 24h
     tmp_key = f"analytics:job_impressions:flushing:{int(datetime.now().timestamp())}"
     try:
-        try:
-            _redis_exec(redis_url, ["RENAME", "analytics:job_impressions", tmp_key])
-        except RuntimeError as exc:
-            if "no such key" in str(exc).lower():
-                return 0
-            raise
-        raw = _redis_exec(redis_url, ["HGETALL", tmp_key]) or []
+        _redis_exec(redis_url, ["RENAME", "analytics:job_impressions", tmp_key])
+        _redis_exec(redis_url, ["EXPIRE", tmp_key, "86400"])
+        if tmp_key not in keys_to_flush:
+            keys_to_flush.append(tmp_key)
+    except RuntimeError as exc:
+        if "no such key" not in str(exc).lower():
+            logger.warning("Error renombrando analytics:job_impressions: %s", exc)
+    except Exception as exc:
+        logger.warning("Error preparando flush de impresiones Redis: %s", exc)
+
+    total_flushed = 0
+    for key in keys_to_flush:
         updates: list[tuple[int, int]] = []
-        for idx in range(0, len(raw) - 1, 2):
-            job_id_str = str(raw[idx] or "").strip()
-            inc_str = str(raw[idx + 1] or "").strip()
-            if job_id_str.isdigit() and inc_str.isdigit():
-                inc = int(inc_str)
-                if inc > 0:
-                    updates.append((inc, int(job_id_str)))
-        if updates:
-            with conn.cursor() as cur:
-                cur.executemany(
-                    "UPDATE jobs SET impressions_count = COALESCE(impressions_count, 0) + %s WHERE id = %s",
-                    updates,
-                )
-            conn.commit()
-        _redis_exec(redis_url, ["DEL", tmp_key])
-        return len(updates)
-    except Exception:
-        return 0
+        try:
+            raw = _redis_exec(redis_url, ["HGETALL", key]) or []
+            for idx in range(0, len(raw) - 1, 2):
+                job_id_str = str(raw[idx] or "").strip()
+                inc_str = str(raw[idx + 1] or "").strip()
+                if job_id_str.isdigit() and inc_str.isdigit():
+                    inc = int(inc_str)
+                    if inc > 0:
+                        updates.append((inc, int(job_id_str)))
+            if updates:
+                with conn.cursor() as cur:
+                    cur.executemany(
+                        "UPDATE jobs SET impressions_count = COALESCE(impressions_count, 0) + %s WHERE id = %s",
+                        updates,
+                    )
+                conn.commit()
+            _redis_exec(redis_url, ["DEL", key])
+            total_flushed += len(updates)
+        except Exception as exc:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            logger.warning(
+                "Error volcando impresiones desde %s (%d ofertas pendientes; clave preservada para reintento): %s",
+                key,
+                len(updates),
+                exc,
+            )
+    return total_flushed
 
 
 def _record_rollup_run(

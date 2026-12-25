@@ -76,6 +76,7 @@ export default async function AdminPage() {
       activeResSettled,
       spCountResSettled,
       spResSettled,
+      nlResSettled,
       openResSettled,
       pendingCountResSettled,
       pendingResSettled,
@@ -309,27 +310,19 @@ export default async function AdminPage() {
               </h2>
             </div>
             <div className="sm:hidden divide-y divide-[var(--border-subtle)]">
-              {newsletterSponsors.length > 0 ? (
-                newsletterSponsors.map((s: any) => (
-                  <div key={`m-${String(s.id)}`} className="p-4 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-[var(--text-primary)]">{s.company_name}</span>
-                      <span className={`inline-block px-2.5 py-0.5 rounded-[var(--r-sm)] font-mono text-[12px] font-medium ${
-                        s.status === 'aprobado'
-                          ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border border-[var(--border-featured)]'
-                          : 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-subtle)]'
-                      }`}>
-                        {s.status}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[13px] font-mono text-[var(--text-secondary)]">
-                      <span className="text-[var(--accent-primary)]">{s.plan || 'newsletter_sponsor'}</span>
-                      <span>{s.sent_at ? `Enviado (${new Date(s.sent_at).toLocaleDateString('es-ES')})` : 'Pendiente de próximo envío'}</span>
-                    </div>
+              {opensByCampaign.length > 0 ? (
+                opensByCampaign.map((c: any, idx: number) => (
+                  <div key={`m-camp-${String(c.campaign || idx)}`} className="p-4 flex items-center justify-between gap-3">
+                    <span className="font-mono text-[13px] font-medium text-[var(--text-primary)] truncate">
+                      {c.campaign}
+                    </span>
+                    <span className="font-mono text-[14px] font-medium tabular-nums text-[var(--accent-primary)] shrink-0">
+                      {Number(c.count || 0)} aperturas
+                    </span>
                   </div>
                 ))
               ) : (
-                <p className="p-6 text-center text-[var(--text-muted)] italic">No hay patrocinios de newsletter registrados aún.</p>
+                <p className="p-6 text-center text-[var(--text-muted)] italic">No hay aperturas registradas por campaña aún.</p>
               )}
             </div>
             <div className="hidden sm:block overflow-x-auto">
@@ -367,27 +360,19 @@ export default async function AdminPage() {
               <span className="font-mono text-[13px] text-[var(--text-muted)]">newsletter_sponsors</span>
             </div>
             <div className="sm:hidden divide-y divide-[var(--border-subtle)]">
-              {newsletterSponsors.length > 0 ? (
-                newsletterSponsors.map((s: any) => (
-                  <div key={`m-${String(s.id)}`} className="p-4 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-[var(--text-primary)]">{s.company_name}</span>
-                      <span className={`inline-block px-2.5 py-0.5 rounded-[var(--r-sm)] font-mono text-[12px] font-medium ${
-                        s.status === 'aprobado'
-                          ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border border-[var(--border-featured)]'
-                          : 'bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-subtle)]'
-                      }`}>
-                        {s.status}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[13px] font-mono text-[var(--text-secondary)]">
-                      <span className="text-[var(--accent-primary)]">{s.plan || 'newsletter_sponsor'}</span>
-                      <span>{s.sent_at ? `Enviado (${new Date(s.sent_at).toLocaleDateString('es-ES')})` : 'Pendiente de próximo envío'}</span>
-                    </div>
+              {opensByCampaign.length > 0 ? (
+                opensByCampaign.map((c: any, idx: number) => (
+                  <div key={`m-camp-${String(c.campaign || idx)}`} className="p-4 flex items-center justify-between gap-3">
+                    <span className="font-mono text-[13px] font-medium text-[var(--text-primary)] truncate">
+                      {c.campaign}
+                    </span>
+                    <span className="font-mono text-[14px] font-medium tabular-nums text-[var(--accent-primary)] shrink-0">
+                      {Number(c.count || 0)} aperturas
+                    </span>
                   </div>
                 ))
               ) : (
-                <p className="p-6 text-center text-[var(--text-muted)] italic">No hay patrocinios de newsletter registrados aún.</p>
+                <p className="p-6 text-center text-[var(--text-muted)] italic">No hay aperturas registradas por campaña aún.</p>
               )}
             </div>
             <div className="hidden sm:block overflow-x-auto">

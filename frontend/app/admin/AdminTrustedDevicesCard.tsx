@@ -7,6 +7,8 @@ export default function AdminTrustedDevicesCard() {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busyDeviceId, setBusyDeviceId] = useState<string | null>(null);
+  const [confirmDeviceId, setConfirmDeviceId] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState('');
   const [devices, setDevices] = useState<AdminTrustedDeviceRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogRecord[]>([]);
   const [error, setError] = useState('');
@@ -36,6 +38,7 @@ export default function AdminTrustedDevicesCard() {
   const handleRevokeDevice = async (deviceId: string) => {
     setBusyDeviceId(deviceId);
     setError('');
+    setStatusMsg('');
     try {
       const res = await fetch(`/api/admin/auth?deviceId=${encodeURIComponent(deviceId)}`, {
         method: 'DELETE',
@@ -43,6 +46,8 @@ export default function AdminTrustedDevicesCard() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'No se pudo revocar el dispositivo');
       setDevices((prev) => prev.filter((d) => d.deviceId !== deviceId));
+      setConfirmDeviceId(null);
+      setStatusMsg('Dispositivo revocado correctamente.');
     } catch (err: any) {
       setError(err?.message || 'Error al revocar dispositivo');
     } finally {
@@ -66,7 +71,7 @@ export default function AdminTrustedDevicesCard() {
           onClick={() => setOpen((v) => !v)}
           className="btn-secondary min-h-[44px] px-4 text-[13px] shrink-0 cursor-pointer"
         >
-          {open ? 'Ocultar' : 'Inspectar accesos'}
+          {open ? 'Ocultar' : 'Inspeccionar accesos'}
         </button>
       </div>
 
@@ -75,6 +80,11 @@ export default function AdminTrustedDevicesCard() {
           {error && (
             <div role="alert" className="p-3 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] text-[var(--status-danger)] text-[13px]">
               {error}
+            </div>
+          )}
+          {statusMsg && (
+            <div role="status" className="p-3 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px]">
+              {statusMsg}
             </div>
           )}
 
@@ -106,14 +116,34 @@ export default function AdminTrustedDevicesCard() {
                             {d.expiresAt ? new Date(d.expiresAt).toLocaleDateString('es-ES') : '-'}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          disabled={busyDeviceId === d.deviceId}
-                          onClick={() => handleRevokeDevice(d.deviceId)}
-                          className="min-h-[44px] px-3 rounded-[var(--r-btn)] bg-[var(--status-danger-tint)] text-[var(--status-danger)] border border-[var(--border-subtle)] text-[12px] font-medium shrink-0 cursor-pointer disabled:opacity-50"
-                        >
-                          {busyDeviceId === d.deviceId ? 'Revocando…' : 'Revocar'}
-                        </button>
+                        {confirmDeviceId === d.deviceId ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={busyDeviceId === d.deviceId}
+                              onClick={() => handleRevokeDevice(d.deviceId)}
+                              className="min-h-[44px] px-3 rounded-[var(--r-btn)] bg-[var(--status-danger)] text-white text-[12px] font-medium cursor-pointer disabled:opacity-50"
+                            >
+                              {busyDeviceId === d.deviceId ? 'Revocando…' : 'Confirmar'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeviceId(null)}
+                              className="min-h-[44px] px-3 rounded-[var(--r-btn)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-[12px] cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyDeviceId === d.deviceId}
+                            onClick={() => setConfirmDeviceId(d.deviceId)}
+                            className="min-h-[44px] px-3 rounded-[var(--r-btn)] bg-[var(--status-danger-tint)] text-[var(--status-danger)] border border-[var(--border-subtle)] text-[12px] font-medium shrink-0 cursor-pointer disabled:opacity-50"
+                          >
+                            Revocar
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>

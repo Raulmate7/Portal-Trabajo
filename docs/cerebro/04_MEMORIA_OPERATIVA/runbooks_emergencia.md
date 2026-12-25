@@ -1,7 +1,7 @@
 ---
 title: Runbooks de Emergencia — ecosierraserver
 tags: [runbook, sre, emergencia, r2, mysql]
-updated: 2026-12-01
+updated: 2026-12-25
 status: activo
 ---
 
@@ -10,10 +10,10 @@ status: activo
 Volver a [[00_INDICE]].
 
 ## 1. Web caída (`502` / `503` o alerta P0)
-1. Verificar túnel y proxy: `sudo systemctl status cloudflared nginx mysql redis-server --no-pager`
-2. Verificar Next.js: `pm2 status` y `pm2 logs portal-trabajo --lines 100`
+1. Verificar túnel y proxy: `sudo systemctl status cloudflared nginx mysql redis-server portal-web portal-agents --no-pager`
+2. Verificar Next.js (`portal-web.service`): `sudo journalctl -u portal-web.service -n 100 --no-pager` (o `/var/log/portal_empleo/portal-web.log`; fallback legado PM2: `pm2 logs portal-trabajo --lines 100`).
 3. Probar en local: `curl -i http://127.0.0.1:3000/api/health`
-4. Si falló tras un despliegue reciente: `git log -n 5 --oneline` y revertir al commit previo + `npm run build` + `pm2 reload portal-trabajo`.
+4. Si falló tras un despliegue reciente: `git log -n 5 --oneline`, revertir al commit previo, compilar con `umask 0002` (manteniendo grupo `portal-web` y `g+s` en `.next/{cache,server}`) y ejecutar `sudo systemctl restart portal-web.service`.
 
 ## 2. Disco `/` cerca del 100 %
 1. Revisar uso real: `df -h` y `du -xhd1 /var/log /var/lib/portal_empleo /var/backups /var/www/proyecto_empleo`
@@ -23,8 +23,8 @@ Volver a [[00_INDICE]].
 
 ## 3. Restauración de Backup Cifrado (`age` + Cloudflare R2)
 1. Descargar desde R2 (en equipo con clave privada `age` o restaurando en entorno seguro):
-   `rclone copy r2:portal-empleo-backups/mysql/<archivo>.sql.gz.age ./`
-   `rclone copy r2:portal-empleo-backups/mysql/<archivo>.sql.gz.age.sha256 ./`
+   `rclone copy --config /etc/proyecto_empleo/rclone.conf --s3-no-check-bucket r2:portal-empleo-backups/mysql/<archivo>.sql.gz.age ./`
+   `rclone copy --config /etc/proyecto_empleo/rclone.conf --s3-no-check-bucket r2:portal-empleo-backups/mysql/<archivo>.sql.gz.age.sha256 ./`
 2. Verificar integridad: `sha256sum -c <archivo>.sql.gz.age.sha256`
 3. Descifrar y verificar stream gzip: `age -d -i <clave_privada.txt> <archivo>.sql.gz.age | gzip -t`
 4. Restaurar sobre BD temporal de prueba antes de tocar producción:

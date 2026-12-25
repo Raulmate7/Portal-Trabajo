@@ -82,6 +82,65 @@ if command -v curl >/dev/null 2>&1; then
   fi
 fi
 
+echo "== 5. Permisos .next (grupo portal-web + setgid g+s) =="
+for d in "${REPO_DIR}/frontend/.next/cache" "${REPO_DIR}/frontend/.next/server"; do
+  if [ -d "$d" ]; then
+    GRP="$(stat -c '%G' "$d" 2>/dev/null || echo '')"
+    MODE="$(stat -c '%a' "$d" 2>/dev/null || echo '')"
+    if [ "$GRP" = "portal-web" ] && [ "${#MODE}" -eq 4 ] && [ $(( 0${MODE} & 02000 )) -ne 0 ]; then
+      echo "✅ $d (group=$GRP, mode=$MODE)"
+    else
+      echo "❌ $d (group=$GRP, mode=$MODE; esperado portal-web + g+s)"
+      ERRORS=$((ERRORS + 1))
+    fi
+  fi
+done
+
+echo "== 6. Frescura de backups R2 =="
+BKP_STATUS="/var/lib/portal_empleo/backup_status.json"
+if [ -r "$BKP_STATUS" ]; then
+  if python3 -c "import json,time,sys; d=json.load(open(sys.argv[1])); age=(time.time()-float(d.get('ts_epoch',0)))/3600; ok=d.get('status')=='ok' and age<30 and bool(d.get('r2_verified',False)); print(f'status={d.get(\"status\")} age_h={age:.1f} r2_verified={d.get(\"r2_verified\")}'); sys.exit(0 if ok else 1)" "$BKP_STATUS"; then
+    echo "✅ Backups R2 frescos y verificados"
+  else
+    echo "❌ Backups R2 obsoletos o sin verificación"
+    ERRORS=$((ERRORS + 1))
+  fi
+fi
+
+echo "== 7. Drift repo vs producción (Nginx + systemd) =="
+for pair in \
+  "${REPO_DIR}/deploy/nginx/proyecto_empleo.conf:/etc/nginx/sites-available/proyecto_empleo" \
+  "${REPO_DIR}/scripts/systemd/portal-web.service:/etc/systemd/system/portal-web.service" \
+  "${REPO_DIR}/scripts/systemd/portal-agents.service:/etc/systemd/system/portal-agents.service"; do
+  SRC="${pair%%:*}"
+  DST="${pair##*:}"
+  if [ -r "$SRC" ] && [ -r "$DST" ]; then
+    H1="$(sha256sum "$SRC" | awk '{print $1}')"
+    H2="$(sha256sum "$DST" | awk '{print $1}')"
+    if [ "$H1" = "$H2" ]; then
+      echo "✅ Synced: $DST"
+    else
+      echo "⚠️ Drift detectado en $DST"
+    fi
+  fi
+done
+
+echo "== 8. Uso de disco '/' y RAM disponible =="
+DISK_PCT="$(df --output=pcent / | tail -n 1 | tr -dc '0-9')"
+if [ "${DISK_PCT:-0}" -lt 85 ]; then
+  echo "✅ Disco / al ${DISK_PCT}%"
+else
+  echo "❌ Disco / alto: ${DISK_PCT}% (>=85%)"
+  ERRORS=$((ERRORS + 1))
+fi
+MEM_AVAIL_PCT="$(awk '/MemTotal/ {t=$2} /MemAvailable/ {a=$2} END {if (t>0) printf "%d", (a*100)/t; else print 0}' /proc/meminfo)"
+if [ "${MEM_AVAIL_PCT:-0}" -gt 15 ]; then
+  echo "✅ RAM disponible: ${MEM_AVAIL_PCT}%"
+else
+  echo "❌ RAM disponible baja: ${MEM_AVAIL_PCT}% (<=15%)"
+  ERRORS=$((ERRORS + 1))
+fi
+
 if [ "$ERRORS" -gt 0 ]; then
   echo "❌ Verificación post-hardening fallida ($ERRORS error(es))."
   exit 1

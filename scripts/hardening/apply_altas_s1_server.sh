@@ -66,30 +66,35 @@ fi
     "$APP_DIR/backend/venv/bin/python3" "$APP_DIR/backend/consolidate_production_schema.py" >/dev/null
 )
 unset MYSQL_HOST MYSQL_PORT MYSQL_DATABASE MYSQL_USER MYSQL_PASSWORD || true
-"${MYSQL_ROOT_CMD[@]}" <<'SQL'
-REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'portal_user'@'localhost';
--- Privilegio mínimo por defecto a nivel BD: solo SELECT e INSERT, sin CREATE/UPDATE/DELETE/DROP/ALTER/PROCESS
-GRANT SELECT, INSERT ON portal_empleo.* TO 'portal_user'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.security_legal_findings TO 'portal_user'@'localhost';
+# R3-M10-013: Iterar dinámicamente todas las cuentas existentes de portal_user (localhost y 127.0.0.1)
+PORTAL_USER_HOSTS="$("${MYSQL_ROOT_CMD[@]}" -NBe "SELECT host FROM mysql.user WHERE user = 'portal_user';" || true)"
+if [ -z "$PORTAL_USER_HOSTS" ]; then
+  PORTAL_USER_HOSTS="localhost"
+fi
+for PU_HOST in $PORTAL_USER_HOSTS; do
+  "${MYSQL_ROOT_CMD[@]}" <<SQL
+REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'portal_user'@'${PU_HOST}';
+GRANT SELECT, INSERT ON portal_empleo.* TO 'portal_user'@'${PU_HOST}';
+GRANT SELECT, INSERT, UPDATE ON portal_empleo.security_legal_findings TO 'portal_user'@'${PU_HOST}';
 SQL
-# En MySQL 8 un REVOKE de tabla no anula un GRANT ON bd.*; por eso concedemos UPDATE, DELETE solo a tablas operativas excluyendo auditoría inmutable, tablas de agentes/rollups y tombstones
-"${MYSQL_ROOT_CMD[@]}" -NBe "
-  SELECT CONCAT('GRANT UPDATE, DELETE ON portal_empleo.\`', table_name, '\` TO ''portal_user''@''localhost'';')
-  FROM information_schema.tables
-  WHERE table_schema = 'portal_empleo'
-    AND table_type = 'BASE TABLE'
-    AND table_name NOT IN (
-      'consent_audit_log',
-      'admin_audit_logs',
-      'payments_ledger',
-      'stripe_processed_events',
-      'security_legal_findings',
-      'agent_registry',
-      'agent_runs',
-      'blog_tombstones'
-    )
-    AND table_name NOT LIKE 'analytics_daily_%';
-" | "${MYSQL_ROOT_CMD[@]}"
+  "${MYSQL_ROOT_CMD[@]}" -NBe "
+    SELECT CONCAT('GRANT UPDATE, DELETE ON portal_empleo.\`', table_name, '\` TO ''portal_user''@''${PU_HOST}'';')
+    FROM information_schema.tables
+    WHERE table_schema = 'portal_empleo'
+      AND table_type = 'BASE TABLE'
+      AND table_name NOT IN (
+        'consent_audit_log',
+        'admin_audit_logs',
+        'payments_ledger',
+        'stripe_processed_events',
+        'security_legal_findings',
+        'agent_registry',
+        'agent_runs',
+        'blog_tombstones'
+      )
+      AND table_name NOT LIKE 'analytics_daily_%';
+  " | "${MYSQL_ROOT_CMD[@]}"
+done
 "${MYSQL_ROOT_CMD[@]}" -e "FLUSH PRIVILEGES;"
 # SEC-041: Usuario dedicado de solo lectura para backups (portal_user no tiene SHOW VIEW/TRIGGER/LOCK TABLES)
 BACKUP_CNF=/etc/proyecto_empleo/backup.my.cnf
@@ -112,4 +117,4 @@ chmod 0640 "$BE"; chown ecosierra:portal-agents "$BE"
 unset MYSQL_PWD MYSQL_PWD_INPUT || true
 systemctl restart portal-agents.service
 sleep 3; systemctl is-active portal-agents.service portal-web.service
-echo "HECHO. Backup de backend/.env: ${BE}.bak.sec007 (bórralo tras verificar; contiene la credencial antigua)."
+echo "HECHO. Elimina de forma segura ${BE}.bak.sec007 tras verificar (TTL recomendado <1h): shred -u '${BE}.bak.sec007'"

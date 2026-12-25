@@ -177,6 +177,14 @@ jobs:
           cd "${APP_DIR}/frontend"
           umask 0002
           npm ci
+          # Limpiar route-cache previo y claves sitemap:v1:* antes de compilar para evitar servir contenido obsoleto tras NEXT_CLEAN_DIST_DIR=0
+          rm -rf .next/server/route-cache/APP_PAGE/* .next/server/route-cache/APP_ROUTE/* 2>/dev/null || true
+          if command -v redis-cli >/dev/null 2>&1 && [ -f "${APP_DIR}/frontend/.env.local" ]; then
+            REDIS_URL_DEPLOY="$(grep -E '^REDIS_URL=' "${APP_DIR}/frontend/.env.local" | head -n 1 | cut -d '=' -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//' || true)"
+            if [ -n "$REDIS_URL_DEPLOY" ]; then
+              redis-cli -u "$REDIS_URL_DEPLOY" --scan --pattern 'sitemap:v1:*' 2>/dev/null | xargs -r redis-cli -u "$REDIS_URL_DEPLOY" DEL >/dev/null 2>&1 || true
+            fi
+          fi
           timeout 300 env NEXT_TELEMETRY_DISABLED=1 NEXT_CLEAN_DIST_DIR=0 npm run build
           reload_frontend
 
@@ -248,6 +256,13 @@ jobs:
             LIVE_SVC_HASH="$(sha256sum /etc/systemd/system/portal-agents.service | awk '{print $1}')"
             if [ "$REPO_SVC_HASH" != "$LIVE_SVC_HASH" ]; then
               echo "⚠️ AVISO: scripts/systemd/portal-agents.service difiere de /etc/systemd/system/portal-agents.service."
+            fi
+          fi
+          if [ -r /etc/systemd/system/portal-web.service ]; then
+            REPO_WEB_SVC_HASH="$(sha256sum "${APP_DIR}/scripts/systemd/portal-web.service" | awk '{print $1}')"
+            LIVE_WEB_SVC_HASH="$(sha256sum /etc/systemd/system/portal-web.service | awk '{print $1}')"
+            if [ "$REPO_WEB_SVC_HASH" != "$LIVE_WEB_SVC_HASH" ]; then
+              echo "⚠️ AVISO: scripts/systemd/portal-web.service difiere de /etc/systemd/system/portal-web.service."
             fi
           fi
           echo "✅ Despliegue verificado correctamente en ${NEW_COMMIT}."

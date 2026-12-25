@@ -145,6 +145,7 @@ export default function PendingJobsModeration({
         throw new Error(data.error || 'No se pudo completar la acción en lote');
       }
       const processedSet = new Set<string>(Array.isArray(data.processed) ? data.processed : ids);
+      const failedList = Array.isArray(data.failed) ? data.failed : [];
       const remaining = jobs.filter((item) => !processedSet.has(item.id));
       const nextTotal = Math.max(0, total - processedSet.size);
       const targetPage = remaining.length === 0 && page > 1 ? page - 1 : page;
@@ -153,6 +154,13 @@ export default function PendingJobsModeration({
       setTotal(nextTotal);
       setTotalPages(Math.max(1, Math.ceil(nextTotal / 50)));
       await fetchPage(targetPage, searchQuery);
+      if (failedList.length > 0) {
+        const detail = failedList
+          .slice(0, 5)
+          .map((f: any) => (typeof f === 'string' ? f : `${f?.id ?? '?'}: ${f?.error ?? f?.reason ?? 'error'}`))
+          .join('; ');
+        setError(`Acción parcial: ${processedSet.size} procesadas, ${failedList.length} con error (${detail}).`);
+      }
     } catch (err: any) {
       setError(err.message || 'Error al procesar el lote');
     } finally {
@@ -186,7 +194,7 @@ export default function PendingJobsModeration({
             Ofertas Pendientes de Validación ({total})
           </h2>
           <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-            Las ofertas enviadas desde /publicar-oferta permanecen ocultas hasta que las apruebes.
+            Incluye vacantes enviadas desde /publicar-oferta y ofertas detectadas en revisión IA (<code>flagged_ai</code>).
           </p>
         </div>
         <form
@@ -281,13 +289,15 @@ export default function PendingJobsModeration({
                 className="p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:bg-[var(--bg-canvas)] transition-colors"
               >
                 <div className="flex items-start gap-3 max-w-3xl">
-                  <input
-                    type="checkbox"
-                    checked={isSelected}
-                    onChange={() => toggleSelect(job.id)}
-                    aria-label={`Seleccionar ${job.title}`}
-                    className="mt-1.5 h-4 w-4 shrink-0 accent-[var(--accent-primary)] cursor-pointer"
-                  />
+                  <label className="min-w-[44px] min-h-[44px] -m-2 flex items-center justify-center shrink-0 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelect(job.id)}
+                      aria-label={`Seleccionar ${job.title}`}
+                      className="h-4 w-4 accent-[var(--accent-primary)] cursor-pointer"
+                    />
+                  </label>
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`font-mono text-[11px] font-medium px-2 py-0.5 rounded-[var(--r-sm)] border ${

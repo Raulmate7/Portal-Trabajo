@@ -5,6 +5,7 @@
 # Este wrapper delega en el mismo agente aislado con credenciales portal_agents.
 # ==============================================================================
 set -euo pipefail
+umask 0027
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="${SCRIPT_DIR}/../backend"
@@ -26,8 +27,13 @@ if [ -r /etc/proyecto_empleo/agents_db.env ]; then
   set +a
 fi
 
+PYTHON_BIN="venv/bin/python3"
+if [ ! -x "$PYTHON_BIN" ]; then
+  PYTHON_BIN="python3"
+fi
+
 echo "=========================================================="
-echo "🕒 [$(date)] Lanzando agente scout vía agents.cli..."
-./venv/bin/python3 -m agents.cli --run scout --trigger manual_admin
-echo "✅ [$(date)] Agente scout finalizado con éxito."
+echo "🕒 [$(date -u '+%Y-%m-%d %H:%M:%S UTC')] Lanzando agente scout vía agents.cli..."
+"$PYTHON_BIN" -m agents.cli --run scout --trigger manual_admin
+echo "✅ [$(date -u '+%Y-%m-%d %H:%M:%S UTC')] Agente scout finalizado con éxito."
 echo "=========================================================="

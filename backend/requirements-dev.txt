@@ -1,5 +1,5 @@
-# Dependencias de análisis estático y testing para CI/desarrollo local (M10-028, M10-031)
-pytest>=8.3.0
+# Dependencias de análisis estático y testing exclusivo de CI/dev (R3-M10-017)
+# Nota: pytest y bandit residen en requirements.txt porque maintainer.py y sec_codeguard.py los invocan en runtime.
 pytest-cov>=5.0.0
 pip-audit>=2.7.0
 pyrefly>=0.16.0

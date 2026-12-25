@@ -50,17 +50,17 @@ export async function GET(req: NextRequest) {
 
     const client = await pool.connect();
     try {
-      // Exportaciones CSV seguras respetando rango y sección activos (ADM-010 / ADM-031 / M10-012)
+      // Exportaciones CSV seguras respetando rango y sección activos (ADM-010 / ADM-031 / M10-012 / R3-M10-007)
       if (exportType === 'csv_ledger') {
         const ledgerRes = await client.query(
           `SELECT id, occurred_at, provider, product_line, status, currency,
                   amount_gross_cents, fee_cents, amount_net_cents, provider_event_id,
                   JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.note')) AS note
            FROM payments_ledger
-           WHERE occurred_at >= ${dateStartSql}
+           WHERE occurred_at >= ${utcDateStartSql}
            ORDER BY occurred_at DESC
            LIMIT 2000`,
-          dateStartParams
+          utcDateStartParams
         );
         const rows = ledgerRes.rows || [];
         const isTruncated = rows.length >= 2000;
@@ -117,18 +117,20 @@ export async function GET(req: NextRequest) {
                    AND metric_date < $1
                    ${routeGroup === 'all' ? '' : ' AND route_group = $3'}
                  GROUP BY route_group, path
+                 ORDER BY views DESC
                  LIMIT 1000`,
                 csvHistParams
               ),
           client.query(
-            `SELECT MAX(route_group) AS route_group, path,
+            `SELECT route_group, path,
                     SUM(CASE WHEN event_type = 'pageview' THEN 1 ELSE 0 END) AS views,
                     COUNT(DISTINCT CASE WHEN event_type = 'pageview' THEN visitor_day_hash END) AS uniques,
                     SUM(CASE WHEN event_type = 'apply_click' THEN 1 ELSE 0 END) AS apply_clicks
              FROM analytics_events_raw
              WHERE created_at >= $1
                ${routeGroup === 'all' ? '' : ' AND route_group = $2'}
-             GROUP BY path
+             GROUP BY route_group, path
+             ORDER BY views DESC
              LIMIT 1000`,
             csvTodayParams
           ),
@@ -412,20 +414,20 @@ export async function GET(req: NextRequest) {
                   COALESCE(SUM(CASE WHEN status IN ('succeeded', 'refunded', 'disputed') THEN amount_gross_cents ELSE 0 END), 0) AS gross_cents,
                   COALESCE(SUM(CASE WHEN status IN ('succeeded', 'refunded', 'disputed') THEN amount_net_cents ELSE 0 END), 0) AS net_cents
            FROM payments_ledger
-           WHERE occurred_at >= ${dateStartSql}
+           WHERE occurred_at >= ${utcDateStartSql}
              AND status IN ('succeeded', 'refunded', 'disputed')
            GROUP BY provider, product_line
            ORDER BY net_cents DESC`,
-          dateStartParams
+          utcDateStartParams
         ),
         client.query(
           `SELECT id, provider, product_line, amount_gross_cents, fee_cents, amount_net_cents,
-                  currency, status, metadata_json, occurred_at
+                  currency, status, JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.note')) AS note, occurred_at
            FROM payments_ledger
-           WHERE occurred_at >= ${dateStartSql}
+           WHERE occurred_at >= ${utcDateStartSql}
            ORDER BY occurred_at DESC
            LIMIT 40`,
-          dateStartParams
+          utcDateStartParams
         ),
         client.query(
           `SELECT slug, title, post_type, views_count, cta_clicks_count,
@@ -438,8 +440,8 @@ export async function GET(req: NextRequest) {
           `SELECT
              (SELECT COUNT(*) FROM jobs WHERE is_active = TRUE) AS active_jobs,
              (SELECT COUNT(*) FROM subscribers WHERE status = 'active') AS active_subscribers,
-             (SELECT COUNT(*) FROM subscribers WHERE created_at >= ${dateStartSql}) AS new_subscribers`,
-          dateStartParams
+             (SELECT COUNT(*) FROM subscribers WHERE created_at >= ${utcDateStartSql}) AS new_subscribers`,
+          utcDateStartParams
         ),
       ]);
 
@@ -593,6 +595,7 @@ export async function GET(req: NextRequest) {
           netEur: Number(r.amount_net_cents || 0) / 100,
           currency: r.currency,
           status: r.status,
+          note: r.note ? String(r.note).slice(0, 300) : null,
           occurredAt: r.occurred_at,
         })),
       };

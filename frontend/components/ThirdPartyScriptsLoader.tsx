@@ -68,7 +68,8 @@ export default function ThirdPartyScriptsLoader({
   useEffect(() => {
     if (isAdminPath || typeof window === 'undefined') return;
 
-    const dataLayer = (window.dataLayer = window.dataLayer || []);
+    const win = window as unknown as { dataLayer?: unknown[] };
+    const dataLayer = (win.dataLayer = win.dataLayer || []);
     const gtag = (...args: any[]) => {
       dataLayer.push(args);
     };

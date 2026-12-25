@@ -112,3 +112,15 @@ if [ "${JOBS_CNT:-0}" -le 0 ]; then
     exit 1
 fi
 echo "✅ Simulacro de restauración verificado en '${VERIFY_DB}': jobs=${JOBS_CNT}, users=${USERS_CNT}, subscribers=${SUBS_CNT}, ledger=${LEDGER_CNT}, triggers=${TRIGGERS_CNT}, events=${EVENTS_CNT} (origen: $(basename "$TARGET_FILE"))."
+
+# R3-M10-024: Sello no secreto de verificación mensual (programar en cron: 0 4 1 * *)
+RESTORE_STATUS_FILE="${RESTORE_STATUS_FILE:-/var/lib/portal_empleo/backup_restore_verify_status.json}"
+if [ -d "$(dirname "$RESTORE_STATUS_FILE")" ]; then
+    tmp_rs="$(mktemp "${RESTORE_STATUS_FILE}.XXXXXX")" || true
+    if [ -n "${tmp_rs:-}" ]; then
+        printf '{"ts_epoch": %s, "iso": "%s", "status": "ok", "jobs": %s, "users": %s, "subscribers": %s, "ledger": %s, "source": "%s"}\n' \
+            "$(date +%s)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${JOBS_CNT:-0}" "${USERS_CNT:-0}" "${SUBS_CNT:-0}" "${LEDGER_CNT:-0}" "$(basename "$TARGET_FILE")" > "$tmp_rs"
+        chmod 644 "$tmp_rs"
+        mv "$tmp_rs" "$RESTORE_STATUS_FILE"
+    fi
+fi
