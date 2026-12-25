@@ -78,12 +78,15 @@ try {
   });
 
   const existingNodePath = process.env.NODE_PATH ? `${path.join(FRONTEND_DIR, 'node_modules')}${path.delimiter}${process.env.NODE_PATH}` : path.join(FRONTEND_DIR, 'node_modules');
+  const [nodeMajor, nodeMinor] = process.versions.node.split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const supportsCoverageFilter = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 8);
   const testArgs = withCoverage
     ? [
         '--test',
         '--experimental-test-coverage',
-        '--test-coverage-exclude=**/tests/**',
-        '--test-coverage-include=**/lib/**',
+        ...(supportsCoverageFilter
+          ? ['--test-coverage-exclude=**/tests/**', '--test-coverage-include=**/lib/**']
+          : []),
         ...compiledTests,
       ]
     : ['--test', ...compiledTests];
