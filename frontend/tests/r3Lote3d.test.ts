@@ -200,6 +200,7 @@ test('R3-M05-010..030: compare Go filter, companies, reviews, widgets, quiz, a11
   assert.match(read('components/GlossaryFilterClient.tsx'), /normalize\('NFD'\)/);
   assert.match(read('app/comparar/CompareBuilder.tsx'), /ALL_COMPARE_SLUGS/);
   assert.match(read('app/test-nivel/[tech]/page.tsx'), /notFound\(\)/);
+  assert.match(read('app/test-nivel/[tech]/page.tsx'), /dynamicParams\s*=\s*false/);
   assert.match(read('app/test-nivel/[tech]/TestRunnerClient.tsx'), /\/api\/og\/test-nivel/);
   assert.ok(fs.existsSync(path.join(FE_DIR, 'app/api/og/test-nivel/route.tsx')));
   assert.match(read('components/TestNivelCatalogBadges.tsx'), /Limpiar progreso/);

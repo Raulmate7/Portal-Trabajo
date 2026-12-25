@@ -5,6 +5,7 @@ import { BASE_URL } from '@/lib/constants';
 import TestRunnerClient from './TestRunnerClient';
 
 export const revalidate = 86400;
+export const dynamicParams = false;
 
 interface Props {
   params: Promise<{ tech: string }>;
@@ -18,10 +19,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { tech } = await params;
   const quiz = getQuiz(tech.toLowerCase());
   if (!quiz) {
-    return {
-      title: 'Test no encontrado',
-      robots: { index: false, follow: false },
-    };
+    notFound();
   }
   const canonicalUrl = `${BASE_URL}/test-nivel/${quiz.slug}`;
   const ogImageUrl = `${BASE_URL}/test-nivel/${quiz.slug}/opengraph-image`;
