@@ -87,12 +87,12 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   return {
     title,
     description,
-    robots: page > 1 || hasFilters ? { index: false, follow: true } : undefined,
+    robots: isEnglish || page > 1 || hasFilters ? { index: false, follow: true } : undefined,
     alternates: {
-      canonical: isEnglish ? `${BASE_URL}/ofertas-hoy?lang=en` : `${BASE_URL}/ofertas-hoy`,
+      canonical: `${BASE_URL}/ofertas-hoy`,
       languages: {
         'es-ES': `${BASE_URL}/ofertas-hoy`,
-        'en': `${BASE_URL}/ofertas-hoy?lang=en`,
+        'x-default': `${BASE_URL}/ofertas-hoy`,
       },
     },
     openGraph: {

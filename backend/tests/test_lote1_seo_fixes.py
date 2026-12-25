@@ -43,6 +43,8 @@ class TestBuildSeoMetricsClock(unittest.TestCase):
             "Python Django API",
             "madrid",
             "senior",
+            None,
+            None,
         )
 
         executed: list[tuple[str, object]] = []

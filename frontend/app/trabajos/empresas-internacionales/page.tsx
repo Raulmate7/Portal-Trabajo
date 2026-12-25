@@ -94,6 +94,7 @@ export async function generateMetadata(): Promise<Metadata> {
       canonical: canonicalUrl,
       languages: {
         'es-ES': canonicalUrl,
+        'x-default': canonicalUrl,
       }
     },
     openGraph: {

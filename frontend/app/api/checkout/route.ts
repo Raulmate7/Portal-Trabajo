@@ -6,6 +6,7 @@ import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
 import { BASE_URL } from '@/lib/constants';
 import { isSafePublicUrl, isValidApiOrigin } from '@/lib/urlSafety';
 import { isSafePublicUrlWithDns } from '@/lib/urlSafetyServer';
+import { slugify } from '@/lib/slug';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 import { JOB_PRICING_PLANS, VALID_JOB_PLAN_IDS } from '@/lib/pricingPlans';
 
@@ -153,13 +154,14 @@ export async function POST(request: Request) {
       }
 
       const query = `
-        INSERT INTO jobs (id, title, company, company_email, location, salary, description_snippet, url_source, category, is_active, is_featured, created_at, plan)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, FALSE, NOW(), $10)
+        INSERT INTO jobs (id, title, company, company_slug, company_email, location, salary, description_snippet, url_source, category, is_active, is_featured, created_at, plan)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, FALSE, FALSE, NOW(), $11)
       `;
       await client.query(query, [
         jobId,
         title.trim(),
         company.trim(),
+        slugify(company.trim()).slice(0, 255) || null,
         validCustomerEmail,
         cleanLocation,
         cleanSalary,

@@ -114,12 +114,12 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   return {
     title,
     description,
-    robots: page > 1 || hasFilters ? { index: false, follow: true } : undefined,
+    robots: isEnglish || page > 1 || hasFilters ? { index: false, follow: true } : undefined,
     alternates: {
-      canonical: isEnglish ? `${BASE_URL}/mejores-ofertas-semana?lang=en` : `${BASE_URL}/mejores-ofertas-semana`,
+      canonical: `${BASE_URL}/mejores-ofertas-semana`,
       languages: {
         'es-ES': `${BASE_URL}/mejores-ofertas-semana`,
-        'en': `${BASE_URL}/mejores-ofertas-semana?lang=en`,
+        'x-default': `${BASE_URL}/mejores-ofertas-semana`,
       },
     },
     openGraph: {

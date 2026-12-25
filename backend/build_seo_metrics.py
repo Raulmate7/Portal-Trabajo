@@ -142,7 +142,7 @@ def build_metrics():
             cur.execute("""
                 SELECT id, title, company, location, category, salary, salary_min, salary_max,
                        salary_currency, work_mode, is_active, created_at, LEFT(description_snippet, 400),
-                       normalized_city, seniority_level
+                       normalized_city, seniority_level, company_slug, skills_json
                 FROM jobs
                 WHERE (created_at >= %s OR is_active = TRUE)
                   AND (moderation_status IS NULL OR moderation_status NOT IN ('flagged_ai', 'manual_rejected', 'pending_ai'))
@@ -154,7 +154,7 @@ def build_metrics():
             cur.execute("""
                 SELECT id, title, company, location, category, salary, salary_min, salary_max,
                        salary_currency, work_mode, is_active, created_at, LEFT(description_snippet, 400),
-                       normalized_city, seniority_level
+                       normalized_city, seniority_level, company_slug, skills_json
                 FROM jobs
                 WHERE (created_at >= %s OR is_active = TRUE)
                   AND (moderation_status IS NULL OR moderation_status NOT IN ('flagged_ai', 'manual_rejected', 'pending_ai'))
@@ -169,7 +169,8 @@ def build_metrics():
 
         for row in batch_rows:
             (job_id, title, company, location, category, salary_str, s_min, s_max,
-             s_curr, raw_mode, is_active, created_at, snippet, norm_city, sen_level) = row
+             s_curr, raw_mode, is_active, created_at, snippet, norm_city, sen_level,
+             raw_company_slug, raw_skills_json) = row
 
             techs = detect_techs(title, category, snippet)
             city = norm_city or detect_city(location)
@@ -177,9 +178,29 @@ def build_metrics():
             mode = detect_work_mode(title, location, snippet, raw_mode)
             annual_eur = extract_annual_eur(s_min, s_max, s_curr, salary_str)
             is_freelance = bool(_FREELANCE_RE.search(f"{title or ''} {snippet or ''}"))
+            comp_slug = slugify(company)[:255] if company and company != "Desconocida" else None
 
-            if (norm_city is None and city) or sen_level is None:
-                backfill_updates.append((city, seniority, json.dumps(techs[:10]), job_id))
+            existing_skills: list[str] = []
+            if raw_skills_json:
+                try:
+                    parsed_sk = json.loads(raw_skills_json) if isinstance(raw_skills_json, str) else raw_skills_json
+                    if isinstance(parsed_sk, list):
+                        existing_skills = [str(s).strip().lower() for s in parsed_sk if str(s).strip()]
+                except Exception:
+                    existing_skills = []
+            missing_techs = [t for t in techs if t not in existing_skills]
+            needs_skills_update = (not raw_skills_json and bool(techs)) or bool(missing_techs)
+            needs_company_slug = bool(comp_slug and not (raw_company_slug or "").strip())
+
+            if (norm_city is None and city) or sen_level is None or needs_company_slug or needs_skills_update:
+                merged_skills = list(dict.fromkeys([t.lower() for t in techs] + existing_skills))[:12]
+                backfill_updates.append((
+                    city,
+                    seniority,
+                    comp_slug,
+                    json.dumps(merged_skills, ensure_ascii=False) if needs_skills_update else None,
+                    job_id,
+                ))
 
             is_act = bool(is_active)
             is_72h = bool(is_act and created_at and created_at >= cutoff_72h)
@@ -211,10 +232,8 @@ def build_metrics():
             if city:
                 add_to_bucket(f"city:{city}", "city_hub", None, city, None)
 
-            if company and company != "Desconocida":
-                comp_slug = slugify(company)
-                if comp_slug:
-                    add_to_bucket(f"company:{comp_slug}", "company", None, None, None)
+            if company and company != "Desconocida" and comp_slug:
+                add_to_bucket(f"company:{comp_slug}", "company", None, None, None)
 
             for tech in techs:
                 add_to_bucket(tech, "jobs_sector", tech, None, None)
@@ -237,7 +256,7 @@ def build_metrics():
         for i in range(0, len(backfill_updates), 500):
             chunk = backfill_updates[i : i + 500]
             cur.executemany(
-                "UPDATE jobs SET normalized_city = COALESCE(normalized_city, %s), seniority_level = COALESCE(seniority_level, %s), skills_json = COALESCE(skills_json, %s) WHERE id = %s",
+                "UPDATE jobs SET normalized_city = COALESCE(normalized_city, %s), seniority_level = COALESCE(seniority_level, %s), company_slug = COALESCE(NULLIF(company_slug, ''), %s), skills_json = COALESCE(%s, skills_json) WHERE id = %s",
                 chunk,
             )
             conn.commit()

@@ -60,6 +60,7 @@ export const COMPARE_LABELS: Record<string, string> = {
   scala: 'Scala',
   elixir: 'Elixir',
   salesforce: 'Salesforce',
+  sap: 'SAP',
   cybersecurity: 'Ciberseguridad',
   terraform: 'Terraform',
   cobol: 'COBOL',

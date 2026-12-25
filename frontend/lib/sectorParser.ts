@@ -299,14 +299,14 @@ export const KNOWN_SECTOR_SLUGS = new Set<string>([
 ]);
 
 const BOUNDARY_TECH_PATTERNS: Record<string, { regex: string; skillLabel?: string; excludeLike?: string }> = {
-  go: { regex: '(^|[^a-z0-9])(go|golang)([^a-z0-9]|$)', skillLabel: 'Go' },
-  golang: { regex: '(^|[^a-z0-9])(go|golang)([^a-z0-9]|$)', skillLabel: 'Go' },
-  java: { regex: '(^|[^a-z0-9])java([^a-z0-9]|$)', skillLabel: 'Java', excludeLike: '%javascript%' },
-  rust: { regex: '(^|[^a-z0-9])rust([^a-z0-9]|$)', skillLabel: 'Rust' },
-  sql: { regex: '(^|[^a-z0-9])(sql|postgresql|mysql)([^a-z0-9]|$)', skillLabel: 'SQL' },
-  aws: { regex: '(^|[^a-z0-9])(aws|amazon web services)([^a-z0-9]|$)', skillLabel: 'AWS' },
-  php: { regex: '(^|[^a-z0-9])(php|laravel|symfony)([^a-z0-9]|$)', skillLabel: 'PHP' },
-  ruby: { regex: '(^|[^a-z0-9])(ruby|rails)([^a-z0-9]|$)', skillLabel: 'Ruby' },
+  go: { regex: '(^|[^a-z0-9])(go|golang)([^a-z0-9]|$)', skillLabel: 'go' },
+  golang: { regex: '(^|[^a-z0-9])(go|golang)([^a-z0-9]|$)', skillLabel: 'go' },
+  java: { regex: '(^|[^a-z0-9])java([^a-z0-9]|$)', skillLabel: 'java', excludeLike: '%javascript%' },
+  rust: { regex: '(^|[^a-z0-9])rust([^a-z0-9]|$)', skillLabel: 'rust' },
+  sql: { regex: '(^|[^a-z0-9])(sql|postgresql|mysql)([^a-z0-9]|$)', skillLabel: 'sql' },
+  aws: { regex: '(^|[^a-z0-9])(aws|amazon web services)([^a-z0-9]|$)', skillLabel: 'aws' },
+  php: { regex: '(^|[^a-z0-9])(php|laravel|symfony)([^a-z0-9]|$)', skillLabel: 'php' },
+  ruby: { regex: '(^|[^a-z0-9])(ruby|rails)([^a-z0-9]|$)', skillLabel: 'ruby' },
   ia: { regex: '(^|[^a-z0-9])(ia|ai|inteligencia artificial|artificial intelligence)([^a-z0-9]|$)' },
   qa: { regex: '(^|[^a-z0-9])(qa|tester|test engineer|calidad)([^a-z0-9]|$)' },
   ux: { regex: '(^|[^a-z0-9])(ux|ui/ux)([^a-z0-9]|$)' },
@@ -421,9 +421,9 @@ export function buildSectorJobsWhereClause(
       }
       clauses.push(expr);
     } else {
-      clauses.push(`title ILIKE $${p}`);
-      params.push(`%${tec}%`);
-      p += 1;
+      clauses.push(`(title ILIKE $${p} OR JSON_CONTAINS(COALESCE(skills_json, JSON_ARRAY()), $${p + 1}))`);
+      params.push(`%${tec}%`, JSON.stringify(tec.toLowerCase()));
+      p += 2;
     }
   }
 

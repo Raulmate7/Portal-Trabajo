@@ -1,7 +1,7 @@
 import pool from '@/lib/db';
 import { cacheGetJson, cacheSetJson } from '@/lib/redis';
 import { BASE_URL, buildUrlSetXml, SitemapUrlEntry, STRUCTURAL_FALLBACK_DATE, xmlResponse } from '@/lib/sitemaps';
-import { PSEO_ROLES } from '@/lib/pseoMatrix';
+import { countPseoMatrix, PSEO_ROLES } from '@/lib/pseoMatrix';
 import { KNOWN_SECTOR_SLUGS, parseSectorSlug } from '@/lib/sectorParser';
 
 export const revalidate = 3600;
@@ -40,8 +40,18 @@ export async function GET() {
       `).catch(() => ({ rows: [] as any[] })),
     ]);
 
-    const juniorEligible = new Set<string>((juniorRes.rows || []).map((r: any) => String(r.tech_slug || '').toLowerCase()));
-    const freelanceEligible = new Set<string>((freelanceRes.rows || []).map((r: any) => String(r.tech_slug || '').toLowerCase()));
+    const rawJuniorCandidates = (juniorRes.rows || [])
+      .map((r: any) => String(r.tech_slug || '').toLowerCase())
+      .filter((s: string) => Boolean(s && PSEO_ROLES[s]));
+    const rawFreelanceCandidates = (freelanceRes.rows || [])
+      .map((r: any) => String(r.tech_slug || '').toLowerCase())
+      .filter((s: string) => Boolean(s && PSEO_ROLES[s]));
+    const [juniorCounts, freelanceCounts] = await Promise.all([
+      Promise.all(rawJuniorCandidates.map(async (s: string) => [s, await countPseoMatrix(s, 'junior')] as const)),
+      Promise.all(rawFreelanceCandidates.map(async (s: string) => [s, await countPseoMatrix(s, 'freelance')] as const)),
+    ]);
+    const juniorEligible = new Set<string>(juniorCounts.filter(([, cnt]) => cnt >= 5).map(([s]) => s));
+    const freelanceEligible = new Set<string>(freelanceCounts.filter(([, cnt]) => cnt >= 5).map(([s]) => s));
     const salaryEligible = new Set<string>((salaryRes.rows || []).map((r: any) => String(r.tech_slug || '').toLowerCase()));
 
     const rows = sectorRes.rows || [];

@@ -3,7 +3,7 @@
 import pool from '@/lib/db';
 import { cacheGetJson, cacheInvalidateTag, cacheSetJson } from '@/lib/redis';
 import { isValidJobId } from '@/lib/sqlUtils';
-import { getJobSlug } from '@/lib/slug';
+import { getJobSlug, slugify } from '@/lib/slug';
 import { cache } from 'react';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { cookies, headers } from 'next/headers';
@@ -777,12 +777,13 @@ export async function submitSponsoredJob(formData: FormData) {
     // (previene inyecciones masivas de ofertas de phishing, spam o estafas en portada y sitemaps)
     if (plan === 'basico' && linkedJobId) {
       await client.query(
-        `INSERT INTO jobs (id, title, company, company_email, location, salary, salary_min, salary_max, salary_currency, description_snippet, url_source, source_key, category, is_active, is_featured, plan, moderation_status, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'EUR', $9, $10, 'direct', $11, FALSE, FALSE, 'basico', 'pending_ai', NOW())`,
+        `INSERT INTO jobs (id, title, company, company_slug, company_email, location, salary, salary_min, salary_max, salary_currency, description_snippet, url_source, source_key, category, is_active, is_featured, plan, moderation_status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'EUR', $10, $11, 'direct', $12, FALSE, FALSE, 'basico', 'pending_ai', NOW())`,
         [
           linkedJobId,
           job_title,
           company_name,
+          slugify(company_name).slice(0, 255) || null,
           company_email,
           job_location || 'Remoto',
           job_salary || 'Consultar',

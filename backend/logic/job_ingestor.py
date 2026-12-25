@@ -20,6 +20,7 @@ from logic.classifier import (
 from logic.dedup import compute_dedup_hash, normalize_company, token_jaccard_similarity
 from logic.job_identity import canonicalize_job_url, extract_language_and_visa, infer_work_mode, new_job_id
 from logic.salary_parser import extract_salary_from_text, parse_salary
+from logic.slug import slugify
 from logic.sources_registry import is_international_source, resolve_source_key
 from logic.ssrf import is_safe_public_url
 
@@ -238,6 +239,7 @@ def build_prepared_job_record(
     work_mode = explicit_mode if explicit_mode in ("remote", "hybrid", "onsite") else infer_work_mode(title, location, desc_snippet)
     dedup_hash = compute_dedup_hash(company, title, work_mode or "")
     normalized_comp = normalize_company(company)[:120] if company and company != "Desconocida" else ""
+    company_slug = slugify(company)[:255] if company and company != "Desconocida" else ""
 
     category = classify_job(title, desc_snippet)
     skills_json = json.dumps(extract_skills(title, desc_snippet, category=category), ensure_ascii=False)
@@ -269,6 +271,7 @@ def build_prepared_job_record(
         "id": new_job_id(),
         "title": title,
         "company": company,
+        "company_slug": company_slug or None,
         "normalized_company": normalized_comp or None,
         "location": location,
         "salary": salary_raw,
@@ -301,13 +304,13 @@ def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None
         cursor.execute(
             """
             INSERT INTO jobs (
-                id, title, company, normalized_company, location, salary, description_snippet,
+                id, title, company, company_slug, normalized_company, location, salary, description_snippet,
                 url_source, created_at, sector_id, category, title_es, description_snippet_es,
                 salary_min, salary_max, salary_currency, dedup_hash, work_mode,
                 skills_json, seniority_level, contract_type, normalized_city, english_level, visa_sponsorship, source_key, last_seen_at, is_active
             )
             VALUES (
-                %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                 (SELECT id FROM sectors WHERE slug = %s LIMIT 1),
                 %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), TRUE
             )
@@ -316,6 +319,7 @@ def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None
                 record["id"],
                 record["title"],
                 record["company"],
+                record.get("company_slug"),
                 record["normalized_company"],
                 record["location"],
                 record["salary"],
@@ -345,17 +349,18 @@ def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None
     cursor.execute(
         """
         INSERT INTO jobs (
-            id, title, company, normalized_company, location, salary, description_snippet,
+            id, title, company, company_slug, normalized_company, location, salary, description_snippet,
             url_source, sector_id, category, title_es, description_snippet_es,
             salary_min, salary_max, salary_currency, dedup_hash, work_mode,
             skills_json, seniority_level, contract_type, normalized_city, english_level, visa_sponsorship, source_key, last_seen_at, is_active
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), TRUE)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), TRUE)
         """,
         (
             record["id"],
             record["title"],
             record["company"],
+            record.get("company_slug"),
             record["normalized_company"],
             record["location"],
             record["salary"],

@@ -151,12 +151,13 @@ export async function POST(request: Request) {
       }
 
       await client.query(
-        `INSERT INTO jobs (id, title, company, company_email, location, salary, description_snippet, url_source, category, is_active, is_featured, moderation_status, featured_expires_at, created_at, plan)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE, TRUE, 'auto_paid', DATE_ADD(NOW(), INTERVAL 30 DAY), NOW(), $10)`,
+        `INSERT INTO jobs (id, title, company, company_slug, company_email, location, salary, description_snippet, url_source, category, is_active, is_featured, moderation_status, featured_expires_at, created_at, plan)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, TRUE, TRUE, 'auto_paid', DATE_ADD(NOW(), INTERVAL 30 DAY), NOW(), $11)`,
         [
           jobId,
           title.trim(),
           company.trim(),
+          slugify(company.trim()).slice(0, 255) || null,
           recruiterEmail,
           cleanLocation,
           cleanSalary,
