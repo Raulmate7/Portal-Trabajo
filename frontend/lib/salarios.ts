@@ -166,15 +166,44 @@ export interface SalaryData {
   message?: string;
 }
 
-export async function calculateSalaryStats(tech: string, location: string, experience: string): Promise<SalaryData> {
+export const REMOTE_JOB_MATCH_SQL =
+  "(work_mode = 'remote' OR location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%')";
+
+export function isRemoteJobRow(row: {
+  work_mode?: string | null;
+  location?: string | null;
+  title?: string | null;
+  description_snippet?: string | null;
+}): boolean {
+  const wm = String(row.work_mode || '').toLowerCase().trim();
+  if (wm === 'remote') return true;
+  if (wm === 'hybrid' || wm === 'onsite') return false;
+  const hay = `${row.location || ''} ${row.title || ''} ${row.description_snippet || ''}`.toLowerCase();
+  return hay.includes('remoto') || hay.includes('teletrabajo') || hay.includes('remote');
+}
+
+export function canonicalizeSalaryQuery(
+  tech: string,
+  location: string,
+  experience: string
+): { cleanTech: string; cleanLocation: string; cleanExperience: string; cacheKey: string } {
   const rawTech = (tech || '').toLowerCase().trim();
   const tax = resolveTechTaxonomy(rawTech);
   const cleanTech = tax?.salariesSlug || tax?.canonicalSlug || rawTech;
   const cleanLocation = (location || '').toLowerCase().trim();
   const cleanExperience = (experience || '').toLowerCase().trim();
+  const cacheKey = `salarios:stats:v1:${cleanTech}:${cleanLocation}:${cleanExperience}`;
+  return { cleanTech, cleanLocation, cleanExperience, cacheKey };
+}
+
+export async function calculateSalaryStats(tech: string, location: string, experience: string): Promise<SalaryData> {
+  const { cleanTech, cleanLocation, cleanExperience, cacheKey } = canonicalizeSalaryQuery(
+    tech,
+    location,
+    experience
+  );
 
   const redisUrl = process.env.REDIS_URL;
-  const cacheKey = `salarios:stats:v1:${cleanTech}:${cleanLocation}:${cleanExperience}`;
   if (redisUrl) {
     try {
       const [cachedRaw] = await execLocalRedisCommands(redisUrl, [['GET', cacheKey]]);
@@ -208,10 +237,16 @@ export async function calculateSalaryStats(tech: string, location: string, exper
       paramIndex = titleFilter.nextParamIndex;
     }
 
-    if (cleanLocation) {
+    if (cleanLocation === 'remoto') {
+      sql += ` AND ${REMOTE_JOB_MATCH_SQL}`;
+    } else if (cleanLocation) {
       sql += ` AND location ILIKE $${paramIndex} ESCAPE '\\\\'`;
       params.push(`%${escapeLikePattern(cleanLocation)}%`);
       paramIndex++;
+      // R3-M05-008: En ciudades españolas aplicar exclusión de países no españoles coincidentes (ej. Madrid, Colombia)
+      if (DISPLAY_CITIES[cleanLocation]) {
+        sql += SPAIN_NATIONAL_SALARY_FILTER;
+      }
     } else {
       // UX-015 & M05-007: En estadísticas generales de España (/salarios), aplicar filtro nacional unificado
       sql += SPAIN_NATIONAL_SALARY_FILTER;

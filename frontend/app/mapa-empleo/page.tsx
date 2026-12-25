@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 
 export default async function MapaEmpleoPage() {
   const isEnglish = false;
-  const stats = await getJobStatsByCcaa();
+  const stats = await getJobStatsByCcaa().catch(() => []);
   const totalActiveJobs = stats.reduce((sum, s) => sum + s.count, 0);
 
   const datasetJsonLd = {

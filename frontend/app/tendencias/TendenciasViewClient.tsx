@@ -73,7 +73,7 @@ export default function TendenciasViewClient({
                   aria-pressed={windowKey === tab.id}
                   className={`px-3 py-1.5 text-[12px] font-medium rounded-[var(--r-sm)] transition-colors ${
                     windowKey === tab.id
-                      ? 'bg-[var(--accent-primary)] text-white'
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >

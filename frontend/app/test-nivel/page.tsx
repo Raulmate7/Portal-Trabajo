@@ -48,7 +48,12 @@ export default function TestNivelIndexPage() {
       </header>
 
       <div className="wrap py-8 space-y-10">
-        <TestNivelCatalogBadges allSlugs={quizzes.map((q) => q.slug)} />
+        <TestNivelCatalogBadges
+          allSlugs={quizzes.map((q) => q.slug)}
+          labelsBySlug={Object.fromEntries(
+            quizzes.map((q) => [q.slug, q.name.replace(/^Test de (?:Nivel )?/i, '').trim()])
+          )}
+        />
         <AdBanner variant="inline" />
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

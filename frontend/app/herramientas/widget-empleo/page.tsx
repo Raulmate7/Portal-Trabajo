@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL } from '@/lib/constants';
+import { resolveCanonicalJobsSlug } from '@/lib/techTaxonomy';
 import { WIDGET_CITIES, WIDGET_TECHS } from '@/lib/widgetCatalog';
 
 export default function WidgetGeneratorPage() {
@@ -13,29 +14,53 @@ export default function WidgetGeneratorPage() {
   const [mode, setMode] = useState<'full' | 'compact'>('full');
   const [copied, setCopied] = useState(false);
   const [badgeCopied, setBadgeCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const badgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (badgeTimerRef.current) clearTimeout(badgeTimerRef.current);
+    };
+  }, []);
 
   const iframeHeight = mode === 'compact' ? 220 : 400;
   const query = `tech=${encodeURIComponent(tech)}&city=${encodeURIComponent(city)}&theme=${theme}&mode=${mode}`;
   const previewSrc = `/api/widget?${query}`;
-  const iframeCode = `<iframe src="${BASE_URL}/api/widget?${query}" width="100%" height="${iframeHeight}" frameborder="0" loading="lazy" title="Ofertas IT en Portal Trabajo IT" style="border-radius:16px; border:1px solid ${theme === 'dark' ? '#334155' : '#e2e8f0'};"></iframe>`;
+  const iframeCode = `<iframe src="${BASE_URL}/api/widget?${query}" width="100%" height="${iframeHeight}" frameborder="0" loading="lazy" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Ofertas IT en Portal Trabajo IT" style="border-radius:16px; border:1px solid ${theme === 'dark' ? '#334155' : '#e2e8f0'};"></iframe>`;
   const badgeTech = tech === 'all' ? 'python' : tech;
-  const badgeSvgSrc = `/api/widget/badge.svg?tech=${encodeURIComponent(badgeTech)}`;
-  const badgeMarkdown = `[![Empleo ${badgeTech} en España](${BASE_URL}/api/widget/badge.svg?tech=${encodeURIComponent(badgeTech)})](${BASE_URL}/trabajos/${encodeURIComponent(badgeTech)})`;
+  const badgeCityQs = city !== 'all' ? `&city=${encodeURIComponent(city)}` : '';
+  const badgeSvgSrc = `/api/widget/badge.svg?tech=${encodeURIComponent(badgeTech)}${badgeCityQs}`;
+  const badgeTargetSlug = resolveCanonicalJobsSlug(badgeTech);
+  const badgeMarkdown = `[![Empleo ${badgeTech} en España](${BASE_URL}${badgeSvgSrc})](${BASE_URL}/trabajos/${encodeURIComponent(badgeTargetSlug)})`;
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(iframeCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    setCopyError(null);
+    try {
+      await navigator.clipboard.writeText(iframeCode);
+      setCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopyError('No se pudo copiar automáticamente. Selecciona el texto y pulsa Ctrl+C.');
+    }
   };
 
-  const handleCopyBadge = () => {
-    navigator.clipboard.writeText(badgeMarkdown);
-    setBadgeCopied(true);
-    setTimeout(() => setBadgeCopied(false), 2000);
+  const handleCopyBadge = async () => {
+    setCopyError(null);
+    try {
+      await navigator.clipboard.writeText(badgeMarkdown);
+      setBadgeCopied(true);
+      if (badgeTimerRef.current) clearTimeout(badgeTimerRef.current);
+      badgeTimerRef.current = setTimeout(() => setBadgeCopied(false), 2000);
+    } catch {
+      setCopyError('No se pudo copiar el Markdown automáticamente. Cópialo manualmente.');
+    }
   };
 
   return (
-    <main className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] py-10 px-4 sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] pt-[calc(var(--nav)+24px)] pb-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-5xl mx-auto space-y-8">
         <Breadcrumbs
           items={[
@@ -184,6 +209,11 @@ export default function WidgetGeneratorPage() {
                 value={badgeMarkdown}
                 className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]"
               />
+              {copyError && (
+                <p role="alert" className="text-xs text-[var(--status-danger)] m-0">
+                  {copyError}
+                </p>
+              )}
             </div>
 
             <div className="text-xs text-[var(--text-muted)] flex items-center justify-between pt-1">
@@ -205,6 +235,7 @@ export default function WidgetGeneratorPage() {
               src={previewSrc}
               width="100%"
               height={iframeHeight}
+              sandbox="allow-popups allow-popups-to-escape-sandbox"
               title="Vista previa del widget de empleo IT"
               className="w-full rounded-2xl border border-[var(--border-default)] bg-[var(--surface-1)]"
             />

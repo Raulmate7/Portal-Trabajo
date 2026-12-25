@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     url: `${BASE_URL}/salarios/por-empresa`,
     images: [
       {
-        url: `${BASE_URL}/og-image.png`,
+        url: `${BASE_URL}/salarios/por-empresa/opengraph-image`,
         width: 1200,
         height: 630,
         alt: 'Salarios IT por Empresa',
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Salarios IT por Empresa en España [2026]',
     description: 'Ranking de sueldos medios por empresa tecnológica en España.',
-    images: [`${BASE_URL}/og-image.png`],
+    images: [`${BASE_URL}/salarios/por-empresa/opengraph-image`],
   },
 };
 
@@ -117,7 +117,13 @@ async function getCompanySalaries(): Promise<CompanySalaryRow[]> {
         };
       })
       .filter((c) => c.countWithSalary >= 2)
-      .sort((a, b) => (b.medianSalary || 0) - (a.medianSalary || 0) || b.transparencyPct - a.transparencyPct)
+      // R3-M05-022: Priorizar empresas con muestra estadística fiable (n >= 3) sobre outliers n=2
+      .sort((a, b) => {
+        const aReliable = a.countWithSalary >= 3 ? 1 : 0;
+        const bReliable = b.countWithSalary >= 3 ? 1 : 0;
+        if (aReliable !== bReliable) return bReliable - aReliable;
+        return (b.medianSalary || 0) - (a.medianSalary || 0) || b.transparencyPct - a.transparencyPct;
+      })
       .slice(0, 30);
 
     if (redisUrl) {

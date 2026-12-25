@@ -28,7 +28,7 @@ const ENDPOINTS = PUBLIC_API_ENDPOINTS;
 
 export default function ApiDocsPage() {
   return (
-    <main className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] py-10 px-4 sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] pt-[calc(var(--nav)+24px)] pb-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
         <div className="lg:col-span-2 space-y-8">
           <Breadcrumbs

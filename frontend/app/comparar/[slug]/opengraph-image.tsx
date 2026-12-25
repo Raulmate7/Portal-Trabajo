@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
 import { extractAnnualSalaryEur } from '@/lib/salary';
-import { SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
+import { getTechSalaryTitleFilter, SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
 import { COMPARE_LABELS, COMPARE_CITY_KEYS } from '@/lib/comparar';
 
 export const alt = 'Comparativa de Mercado IT en España';
@@ -25,10 +25,13 @@ async function getEntityMetrics(rawKey: string) {
   const client = await pool.connect();
   try {
     try {
+      const scopeCond = isCity
+        ? `LOWER(city_slug) = $1 AND tech_slug IS NULL AND seniority_slug IS NULL`
+        : `(LOWER(tech_slug) = $1 OR LOWER(slug) = $1) AND city_slug IS NULL AND seniority_slug IS NULL`;
       const mRes = await client.query(
         `SELECT active_count, remote_pct, salary_avg
          FROM seo_category_metrics
-         WHERE (LOWER(tech_slug) = $1 OR LOWER(city_slug) = $1 OR LOWER(slug) = $1)
+         WHERE ${scopeCond}
            AND updated_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
          ORDER BY active_count DESC LIMIT 1`,
         [key]
@@ -49,17 +52,17 @@ async function getEntityMetrics(rawKey: string) {
     let filterParams: string[] = [];
 
     if (isCity) {
-      cond = `(location ILIKE $1 OR title ILIKE $2)`;
-      filterParams = [pattern, pattern];
-    } else if (key === 'csharp' || key === 'net') {
-      cond = `(title ILIKE $1 OR title ILIKE $2)`;
-      filterParams = ['%c#%', '%.net%'];
-    } else if (key === 'go') {
-      cond = `(title ILIKE $1 OR title ILIKE '%go %' OR category ILIKE '%go%')`;
-      filterParams = ['%golang%'];
-    } else if (key === 'java') {
-      cond = `(title ILIKE $1 AND title NOT ILIKE $2)`;
-      filterParams = ['%java%', '%javascript%'];
+      if (key === 'remoto') {
+        cond = `(work_mode = 'remote' OR location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3)`;
+        filterParams = ['%remoto%', '%remote%', '%teletrabajo%'];
+      } else {
+        cond = `(location ILIKE $1 OR title ILIKE $2)`;
+        filterParams = [pattern, pattern];
+      }
+    } else if (key === 'csharp' || key === 'net' || key === 'go' || key === 'java' || key === 'rust' || key === 'node' || key === 'nodejs') {
+      const f = getTechSalaryTitleFilter(key, label, 1);
+      cond = f.clause;
+      filterParams = f.params;
     } else {
       cond = `(title ILIKE $1 OR description_snippet ILIKE $1)`;
       filterParams = [pattern];
@@ -68,7 +71,7 @@ async function getEntityMetrics(rawKey: string) {
     const res = await client.query(
       `SELECT
          COUNT(*) AS total,
-         SUM(CASE WHEN location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' THEN 1 ELSE 0 END) AS remote_cnt
+         SUM(CASE WHEN work_mode = 'remote' OR ((work_mode IS NULL OR work_mode != 'hybrid') AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%')) THEN 1 ELSE 0 END) AS remote_cnt
        FROM jobs
        WHERE is_active = TRUE AND ${modFilter} AND ${cond}`,
       filterParams
@@ -83,6 +86,7 @@ async function getEntityMetrics(rawKey: string) {
        WHERE is_active = TRUE AND ${modFilter} AND ${cond}
          ${isCity ? '' : SPAIN_NATIONAL_SALARY_FILTER}
          AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
+       ORDER BY created_at DESC
        LIMIT 150`,
       filterParams
     );

@@ -54,18 +54,42 @@ export default function RoadmapChecklist({
     });
   };
 
+  const resetProgress = () => {
+    setCompletedIndices([]);
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const parsed = raw ? (JSON.parse(raw) as Record<string, number[]>) : {};
+      delete parsed[professionSlug];
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+    } catch {}
+  };
+
   const pct = steps.length > 0 ? Math.round((completedIndices.length / steps.length) * 100) : 0;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-2xl font-medium text-[var(--text-primary)] m-0">
-          Ruta de Aprendizaje Detallada
-        </h2>
+        <div>
+          <h2 className="text-2xl font-medium text-[var(--text-primary)] m-0">
+            Ruta de Aprendizaje Detallada
+          </h2>
+          <p className="text-[12px] text-[var(--text-muted)] m-0 mt-0.5">
+            Progreso guardado únicamente en tu navegador (localStorage).
+          </p>
+        </div>
         <div className="flex items-center gap-3 text-[13px] font-mono">
           <span className="text-[var(--text-secondary)]">
             Progreso: <strong className="text-[var(--accent-primary)] tabular-nums">{completedIndices.length}/{steps.length}</strong> ({pct}%)
           </span>
+          {completedIndices.length > 0 && (
+            <button
+              type="button"
+              onClick={resetProgress}
+              className="min-h-[36px] px-2.5 py-1 rounded-[var(--r-sm)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-secondary)] hover:border-[var(--status-danger)] hover:text-[var(--status-danger)] transition-colors cursor-pointer"
+            >
+              Reiniciar progreso
+            </button>
+          )}
         </div>
       </div>
 
@@ -93,13 +117,17 @@ export default function RoadmapChecklist({
                 onClick={() => toggleStep(idx)}
                 aria-pressed={isDone}
                 aria-label={isDone ? `Marcar paso ${idx + 1} como pendiente` : `Marcar paso ${idx + 1} como completado`}
-                className={`absolute -left-[37px] top-1 w-6 h-6 rounded-[var(--r-sm)] font-mono font-medium flex items-center justify-center text-[13px] tabular-nums transition-colors ${
-                  isDone
-                    ? 'bg-[var(--status-emerald)] text-white'
-                    : 'bg-[var(--accent-primary)] text-white hover:opacity-90'
-                }`}
+                className="absolute -left-[46px] -top-1 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
               >
-                {isDone ? '✓' : idx + 1}
+                <span
+                  className={`w-6 h-6 rounded-[var(--r-sm)] font-mono font-medium flex items-center justify-center text-[13px] tabular-nums transition-colors ${
+                    isDone
+                      ? 'bg-[var(--status-emerald)] text-[var(--accent-ink)]'
+                      : 'bg-[var(--accent-primary)] text-[var(--accent-ink)] hover:opacity-90'
+                  }`}
+                >
+                  {isDone ? '✓' : idx + 1}
+                </span>
               </button>
 
               <div

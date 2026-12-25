@@ -1,10 +1,21 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { CcaaStat } from '@/lib/ccaaPure';
 import { SALARY_TECH_OPTIONS } from '@/lib/salariosOptions';
 import { slugify } from '@/lib/slug';
+
+const REGION_SALARY_CITY_MAP: Record<string, string> = {
+  Madrid: 'madrid',
+  Cataluña: 'barcelona',
+  'Comunidad Valenciana': 'valencia',
+  Andalucía: 'malaga',
+  'País Vasco': 'bilbao',
+  Aragón: 'zaragoza',
+  Galicia: 'coruna',
+  Remoto: 'remoto',
+};
 
 type MapMetricMode = 'count' | 'salary';
 
@@ -68,6 +79,17 @@ export default function SpainEmploymentMap({
   const [selectedTech, setSelectedTech] = useState<string>('');
   const [selectedRegion, setSelectedRegion] = useState<string>(initialStats[0]?.name || 'Madrid');
   const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const t = (sp.get('tech') || '').trim().toLowerCase();
+    if (t && SALARY_TECH_OPTIONS.some((opt) => opt.value === t)) {
+      void handleTechChange(t, false);
+    }
+    return () => abortRef.current?.abort();
+  }, []);
 
   const statsMap = useMemo(() => {
     const m = new Map<string, CcaaStat>();
@@ -81,29 +103,43 @@ export default function SpainEmploymentMap({
     [stats]
   );
 
-  const handleTechChange = async (tech: string) => {
+  const handleTechChange = async (tech: string, syncUrl = true) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setSelectedTech(tech);
+    setFetchError(null);
     setLoading(true);
+    if (syncUrl && typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (tech) url.searchParams.set('tech', tech);
+      else url.searchParams.delete('tech');
+      window.history.replaceState({}, '', url.toString());
+    }
     try {
       const qs = tech ? `?tech=${encodeURIComponent(tech)}` : '';
-      const res = await fetch(`/api/stats/ccaa${qs}`);
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json.stats)) {
-          setStats(json.stats);
-        }
+      const res = await fetch(`/api/stats/ccaa${qs}`, { signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (!controller.signal.aborted && Array.isArray(json.stats)) {
+        setStats(json.stats);
       }
-    } catch {
-      // mantiene datos actuales en caso de fallo transitorio
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      setFetchError('No se pudieron actualizar las métricas regionales. Inténtalo de nuevo.');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   };
 
   const activeStat = statsMap.get(selectedRegion) || stats[0];
   const activeTile = SPAIN_GRID_TILES.find((t) => t.name === (activeStat?.name || selectedRegion));
+  const mappedCitySlug = activeStat ? REGION_SALARY_CITY_MAP[activeStat.name] : undefined;
   const salaryLink = selectedTech
-    ? `/salarios/${selectedTech}`
+    ? mappedCitySlug
+      ? `/salarios/${selectedTech}/${mappedCitySlug}`
+      : `/salarios/${selectedTech}`
     : '/salarios';
 
   return (
@@ -126,7 +162,7 @@ export default function SpainEmploymentMap({
               aria-pressed={mode === 'count'}
               className={`px-3 py-1.5 text-[12px] font-medium rounded-[var(--r-sm)] transition-colors ${
                 mode === 'count'
-                  ? 'bg-[var(--accent-primary)] text-white'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -138,7 +174,7 @@ export default function SpainEmploymentMap({
               aria-pressed={mode === 'salary'}
               className={`px-3 py-1.5 text-[12px] font-medium rounded-[var(--r-sm)] transition-colors ${
                 mode === 'salary'
-                  ? 'bg-[var(--status-emerald)] text-white'
+                  ? 'bg-[var(--status-emerald)] text-[var(--accent-ink)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -157,7 +193,7 @@ export default function SpainEmploymentMap({
             className="px-3 py-1.5 text-[13px] rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
           >
             <option value="">Todas las tecnologías</option>
-            {SALARY_TECH_OPTIONS.filter((t) => Boolean(t.value)).slice(0, 14).map((t) => (
+            {SALARY_TECH_OPTIONS.filter((t) => Boolean(t.value)).map((t) => (
               <option key={t.value} value={t.value}>
                 {t.label}
               </option>
@@ -165,6 +201,19 @@ export default function SpainEmploymentMap({
           </select>
         </div>
       </div>
+
+      {fetchError && (
+        <div role="alert" className="p-3 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] text-[var(--status-danger)] flex flex-wrap items-center justify-between gap-2">
+          <span>{fetchError}</span>
+          <button
+            type="button"
+            onClick={() => void handleTechChange(selectedTech)}
+            className="font-mono text-[12px] underline cursor-pointer"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         {/* SVG Cartograma Geográfico de España */}
@@ -209,7 +258,7 @@ export default function SpainEmploymentMap({
                       setSelectedRegion(tile.name);
                     }
                   }}
-                  className="cursor-pointer focus:outline-none group"
+                  className="cursor-pointer focus-visible:outline-none focus-visible:[&_rect]:stroke-[var(--accent-primary)] focus-visible:[&_rect]:stroke-[3px] group"
                 >
                   <rect
                     x={x}

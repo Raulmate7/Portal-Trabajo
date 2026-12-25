@@ -4,6 +4,7 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 import SalaryPercentileBar from '@/components/SalaryPercentileBar';
 import { BASE_URL } from '@/lib/constants';
 import { calculateSalaryStats, TECH_DETAILS } from '@/lib/salarios';
+import { calculateSpanishNetSalary } from '@/lib/spanishTax';
 
 export const revalidate = 600; // Cache de 10 min
 
@@ -83,18 +84,19 @@ export default async function SalaryResultPage({ searchParams }: Props) {
 
   const stats = await calculateSalaryStats(tech, location, experience);
 
-  // Valores por defecto/fallback cuando la muestra es insuficiente
-  const avg = stats && stats.average ? stats.average : 42000;
-  const med = stats && stats.median ? stats.median : 40000;
-  const minVal = stats && stats.min ? stats.min : 24000;
-  const maxVal = stats && stats.max ? stats.max : 78000;
-  const p25Val = stats && stats.p25 ? stats.p25 : 32000;
-  const p75Val = stats && stats.p75 ? stats.p75 : 55000;
+  // R3-M05-009: Sin cifras sintéticas silenciosas cuando la muestra real es < 3
+  const hasRealSample = Boolean(stats && stats.count >= 3 && stats.average !== null);
+  const avg = hasRealSample && stats ? stats.average : null;
+  const med = hasRealSample && stats ? stats.median : null;
+  const minVal = hasRealSample && stats ? stats.min : null;
+  const maxVal = hasRealSample && stats ? stats.max : null;
+  const p25Val = hasRealSample && stats ? stats.p25 : null;
+  const p75Val = hasRealSample && stats ? stats.p75 : null;
   const totalCount = stats ? stats.count : 0;
-
-  const rangePercent = minVal && maxVal && avg
-    ? Math.round(((avg - minVal) / (maxVal - minVal)) * 100)
-    : 50;
+  const netMonthlyEst =
+    med !== null
+      ? calculateSpanishNetSalary({ grossAnnual: med, region: 'general', payments: 12 }).netMonthly
+      : null;
 
   const breadcrumbItems = [
     { label: 'Inicio', href: '/' },
@@ -102,12 +104,15 @@ export default async function SalaryResultPage({ searchParams }: Props) {
     { label: 'Resultado' }
   ];
 
-  const shareText = `El sueldo medio estimado para un programador ${techNice} (${expNice}) en ${locNice} es de ${formatEur(avg)} brutos anuales según Portal Trabajo IT. ¡Calcula el tuyo aquí!`;
+  // R3-M05-018: Consolidar comparticiones y backlinks en la URL canónica indexable /salarios
   const shareQs = new URLSearchParams();
   if (tech) shareQs.set('tech', tech);
   if (location) shareQs.set('location', location);
   if (experience) shareQs.set('experience', experience);
-  const shareUrl = `${BASE_URL}/salarios/resultado?${shareQs.toString()}`;
+  const shareUrl = `${BASE_URL}/salarios${shareQs.toString() ? `?${shareQs.toString()}` : ''}`;
+  const shareText = avg !== null
+    ? `El sueldo medio estimado para un programador ${techNice} (${expNice}) en ${locNice} es de ${formatEur(avg)} brutos anuales según Portal Trabajo IT. ¡Calcula el tuyo aquí!`
+    : `Consulta los salarios actualizados de ${techNice} (${expNice}) en ${locNice} en Portal Trabajo IT.`;
   const twitterShareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}`;
   const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(`${shareText} ${shareUrl}`)}`;
   const linkedinShareUrl = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`;
@@ -131,22 +136,41 @@ export default async function SalaryResultPage({ searchParams }: Props) {
             </p>
           </div>
 
-          <div className="p-6 md:p-8 space-y-8">
+          <div className="p-6 md:p-8 space-y-8" data-assumed={hasRealSample ? 'false' : 'true'}>
             <div className="bg-[var(--bg-canvas)] rounded-[var(--r-lg)] p-6 border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
                 <h2 className="font-mono text-[13px] font-medium text-[var(--text-muted)] mb-1 m-0">
-                  Promedio anual estimado
+                  Promedio anual real
                 </h2>
                 <p className="font-mono tabular-nums text-[length:var(--t-stat)] font-medium text-[var(--text-primary)] leading-none m-0">
-                  {formatEur(avg)}
+                  {avg !== null ? formatEur(avg) : 'En análisis'}
                 </p>
+                {netMonthlyEst !== null && (
+                  <p className="font-mono tabular-nums text-[13px] text-[var(--status-emerald)] mt-2 mb-0">
+                    Neto mensual orientativo (12 pagas): ~{netMonthlyEst.toLocaleString('es-ES')} €/mes
+                  </p>
+                )}
               </div>
               <span className="font-mono text-[13px] text-[var(--text-secondary)]">
-                {totalCount > 0 ? `Muestra: ${totalCount} ofertas` : 'Estimación orientativa de mercado'}
+                {hasRealSample
+                  ? `Muestra: ${totalCount} ofertas`
+                  : `Muestra insuficiente (${totalCount} ofertas; mínimo 3 requeridas)`}
               </span>
             </div>
 
-            <SalaryPercentileBar p25={p25Val} p50={med} p75={p75Val} min={minVal} max={maxVal} />
+            {hasRealSample && p25Val !== null && med !== null && p75Val !== null ? (
+              <SalaryPercentileBar
+                p25={p25Val}
+                p50={med}
+                p75={p75Val}
+                min={minVal ?? undefined}
+                max={maxVal ?? undefined}
+              />
+            ) : (
+              <p className="text-[14px] text-[var(--text-secondary)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-[var(--r-md)] p-4 m-0">
+                No mostramos percentiles ni medias estimadas hasta reunir al menos 3 ofertas activas con salario declarado para este filtro. Prueba ampliando la ciudad o el nivel de experiencia en la calculadora.
+              </p>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               {[

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { execLocalRedisCommands, vacantesWidgetLimiter, getClientIp } from '@/lib/rate-limit';
 import { getTechSalaryTitleFilter, TECH_DETAILS } from '@/lib/salarios';
+import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
+import { resolveTechTaxonomy } from '@/lib/techTaxonomy';
 import { cacheGetJson, cacheSetJson } from '@/lib/redis';
 
 export const dynamic = 'force-dynamic';
@@ -61,10 +63,14 @@ async function writeSharedWidgetCache(data: WidgetVacancyData): Promise<void> {
 }
 
 export async function GET(req: NextRequest) {
+  const corsHeaders = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  };
   const ip = getClientIp(req as any);
   const rateLimit = await vacantesWidgetLimiter.limitAsync(ip);
   if (!rateLimit.success) {
-    return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: corsHeaders });
   }
 
   const rawReferer = req.headers.get('referer') || '';
@@ -83,12 +89,14 @@ export async function GET(req: NextRequest) {
   }
 
   const { searchParams } = new URL(req.url);
-  const rawTech = (searchParams.get('tech') || '').toLowerCase().trim().slice(0, 40);
-  if (rawTech) {
+  const rawTechInput = (searchParams.get('tech') || '').toLowerCase().trim().slice(0, 40);
+  if (rawTechInput) {
+    const tax = resolveTechTaxonomy(rawTechInput);
+    const rawTech = tax?.salariesSlug || tax?.canonicalSlug || rawTechInput;
     if (!TECH_DETAILS[rawTech]) {
       return NextResponse.json(
         { error: 'Tecnología no soportada' },
-        { status: 400, headers: { 'Access-Control-Allow-Origin': '*' } }
+        { status: 400, headers: corsHeaders }
       );
     }
     const techCacheKey = `widget:tech_count:v1:${rawTech}`;
@@ -119,6 +127,8 @@ export async function GET(req: NextRequest) {
          FROM seo_category_metrics
          WHERE route_type IN ('jobs_sector', 'salary')
            AND LOWER(tech_slug) = $1
+           AND city_slug IS NULL
+           AND seniority_slug IS NULL
            AND updated_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
          ORDER BY active_count DESC
          LIMIT 1`,
@@ -156,7 +166,7 @@ export async function GET(req: NextRequest) {
       });
     } catch (error) {
       console.error('Error fetching widget tech count:', error);
-      return NextResponse.json({ error: 'Database error' }, { status: 500 });
+      return NextResponse.json({ error: 'Database error' }, { status: 500, headers: corsHeaders });
     } finally {
       client.release();
     }
@@ -183,6 +193,8 @@ export async function GET(req: NextRequest) {
         SELECT tech_slug, active_count
         FROM seo_category_metrics
         WHERE route_type = 'jobs_sector'
+          AND city_slug IS NULL
+          AND seniority_slug IS NULL
           AND tech_slug IN ('python', 'react', 'node', 'java', 'cloud', 'devops')
       `);
       const bySlug = new Map<string, number>();
@@ -206,10 +218,10 @@ export async function GET(req: NextRequest) {
           SUM(CASE WHEN title LIKE '%python%' OR category = 'Data & AI' THEN 1 ELSE 0 END) as python,
           SUM(CASE WHEN title LIKE '%react%' OR category = 'Frontend' THEN 1 ELSE 0 END) as react,
           SUM(CASE WHEN title LIKE '%node%' OR category = 'Backend' THEN 1 ELSE 0 END) as nodejs,
-          SUM(CASE WHEN title LIKE '%java%' THEN 1 ELSE 0 END) as java,
+          SUM(CASE WHEN title LIKE '%java%' AND title NOT LIKE '%javascript%' THEN 1 ELSE 0 END) as java,
           SUM(CASE WHEN title LIKE '%devops%' OR category = 'Cloud & DevOps' THEN 1 ELSE 0 END) as devops
         FROM jobs
-        WHERE is_active = TRUE
+        WHERE ${ACTIVE_MODERATED_JOB_SQL}
       `);
 
       const row = res.rows[0] || {};
@@ -247,7 +259,7 @@ export async function GET(req: NextRequest) {
         }
       );
     }
-    return NextResponse.json({ error: 'Database error' }, { status: 500 });
+    return NextResponse.json({ error: 'Database error' }, { status: 500, headers: corsHeaders });
   } finally {
     client.release();
   }

@@ -1,3 +1,5 @@
+import { FX_TO_EUR } from './salary';
+
 /**
  * Motor fiscal determinista Bruto -> Neto España 2026 (M05-002).
  * Calcula cotización del trabajador a la Seguridad Social (incluyendo MEI y tope base máxima)
@@ -222,6 +224,7 @@ export interface ContractorComparisonInput {
   firstYearFlatReta?: boolean;
   deductibleExpensesAnnualEur?: number;
   childrenCount?: number;
+  fxRates?: Partial<Record<'EUR' | 'USD' | 'GBP', number>>;
 }
 
 export interface ContractorComparisonResult {
@@ -236,12 +239,6 @@ export interface ContractorComparisonResult {
   breakEvenBillingAnnualEur: number;
   netDiffAnnualEur: number;
 }
-
-const FX_STATIC_EUR: Record<'EUR' | 'USD' | 'GBP', number> = {
-  EUR: 1.0,
-  USD: 0.92,
-  GBP: 1.17,
-};
 
 function computeRetaAnnual2026(monthlyNetYieldEur: number, firstYearFlatReta: boolean): number {
   if (firstYearFlatReta) return 80 * 12;
@@ -310,7 +307,10 @@ export function calculateContractorVsEmployeeComparison(
   });
   const employeeCompanyCostEur = Math.round(empGross * 1.315);
 
-  const fx = FX_STATIC_EUR[input.contractorCurrency] ?? 1.0;
+  const fx =
+    input.fxRates?.[input.contractorCurrency] ??
+    FX_TO_EUR[input.contractorCurrency] ??
+    1.0;
   const rawAmt = Math.max(0, Number(input.contractorAmount) || 0);
   const annualOriginal =
     input.contractorPeriod === 'daily'

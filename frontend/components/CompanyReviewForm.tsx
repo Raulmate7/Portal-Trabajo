@@ -32,12 +32,16 @@ export default function CompanyReviewForm({ companySlug }: Props) {
       setMessage({ text: 'Por favor, selecciona una puntuación de 1 a 5 estrellas.', success: false });
       return;
     }
-    if (!reviewText.trim()) {
-      setMessage({ text: 'Por favor, escribe un comentario descriptivo.', success: false });
+    if (!reviewText.trim() || reviewText.trim().length < 20) {
+      setMessage({ text: 'Por favor, escribe un comentario descriptivo de al menos 20 caracteres.', success: false });
       return;
     }
     if (!guidelinesAccepted) {
       setMessage({ text: 'Debes confirmar que tu opinión cumple las normas de la comunidad y no vulnera secretos empresariales ni derechos de terceros.', success: false });
+      return;
+    }
+    if (!turnstileToken) {
+      setMessage({ text: 'Completa la verificación de seguridad anti-bot antes de enviar tu reseña.', success: false });
       return;
     }
 
@@ -100,15 +104,26 @@ export default function CompanyReviewForm({ companySlug }: Props) {
         <label className="block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-2">
           Puntuación general *
         </label>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Puntuación general de 1 a 5 estrellas">
           {[1, 2, 3, 4, 5].map((star) => (
             <button
               key={star}
               type="button"
+              role="radio"
+              aria-checked={rating === star}
               onClick={() => setRating(star)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setRating((prev) => Math.min(5, (prev || 0) + 1));
+                } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setRating((prev) => Math.max(1, (prev || 2) - 1));
+                }
+              }}
               onMouseEnter={() => setHoveredRating(star)}
               onMouseLeave={() => setHoveredRating(0)}
-              className="text-3xl transition-transform hover:scale-110 focus:outline-none"
+              className="text-3xl transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded"
               aria-label={`${star} estrellas`}
             >
               <span
@@ -143,13 +158,24 @@ export default function CompanyReviewForm({ companySlug }: Props) {
             <span className="block text-[12px] font-mono text-[var(--text-muted)] mb-1">
               {dim.label} (opc.)
             </span>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1" role="radiogroup" aria-label={`${dim.label} de 1 a 5`}>
               {[1, 2, 3, 4, 5].map((s) => (
                 <button
                   key={s}
                   type="button"
+                  role="radio"
+                  aria-checked={dim.val === s}
                   onClick={() => dim.set(dim.val === s ? 0 : s)}
-                  className={`text-[18px] leading-none focus:outline-none ${
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      dim.set(Math.min(5, (dim.val || 0) + 1));
+                    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      dim.set(Math.max(1, (dim.val || 2) - 1));
+                    }
+                  }}
+                  className={`text-[18px] leading-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded ${
                     s <= dim.val ? 'text-amber-500' : 'text-[var(--border-strong)]'
                   }`}
                   aria-label={`${dim.label}: ${s} de 5`}
@@ -195,11 +221,18 @@ export default function CompanyReviewForm({ companySlug }: Props) {
           id="review-text-input"
           rows={4}
           required
+          minLength={20}
+          maxLength={2000}
+          aria-describedby="review-text-help"
           value={reviewText}
           onChange={(e) => setReviewText(e.target.value)}
           placeholder="¿Cómo es el ambiente laboral, los salarios, el teletrabajo o la entrevista? Sé constructivo..."
           className="w-full text-[16px] p-3.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-primary)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
         />
+        <div id="review-text-help" className="flex flex-wrap justify-between gap-2 mt-1 text-[12px] text-[var(--text-muted)]">
+          <span>No incluyas nombres, emails, teléfonos ni DNI (protección RGPD).</span>
+          <span className="font-mono tabular-nums">{reviewText.length}/2000</span>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -241,6 +274,7 @@ export default function CompanyReviewForm({ companySlug }: Props) {
         <input
           id="role-input"
           type="text"
+          maxLength={80}
           value={role}
           onChange={(e) => setRole(e.target.value)}
           placeholder="Ej: Desarrollador Backend Node.js, Frontend..."

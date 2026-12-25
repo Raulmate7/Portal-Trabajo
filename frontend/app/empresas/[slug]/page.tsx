@@ -12,6 +12,8 @@ import ShareButton from "@/components/ShareButton";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { getJobSlug, slugify } from "@/lib/slug";
 import { extractAnnualSalaryEur } from "@/lib/salary";
+import { escapeLikePattern } from "@/lib/sqlUtils";
+import { isRemoteJobRow } from "@/lib/salarios";
 import CompanyReviewForm from "@/components/CompanyReviewForm";
 import ReportReviewModal from "@/components/ReportReviewModal";
 import CompanyLogo from "@/components/CompanyLogo";
@@ -153,20 +155,7 @@ const getCompanyOverview = cache(async (companySlug: string) => {
       } catch {}
     }
 
-    if (!matchedCompany) {
-      const resCompanies = await client.query(
-        `SELECT DISTINCT company FROM jobs
-         WHERE is_active = TRUE
-           AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
-           AND company IS NOT NULL
-           AND LOWER(TRIM(company)) NOT IN ('desconocida', 'startup', 'confidencial', 'confidential', 'n/a', 'unknown', 'empresa', '')`
-      );
-      const targetCompany = resCompanies.rows.find(
-        (row: any) => slugify(row.company) === companySlug
-      );
-      matchedCompany = targetCompany?.company || null;
-    }
-
+    // R3-M05-013: Sin fallback full-scan SELECT DISTINCT company sobre jobs ante tráfico 404/bots
     if (!matchedCompany) {
       return { matchedCompany: null, meta, allJobs: [] as Job[] };
     }
@@ -213,8 +202,8 @@ async function getCompanyPagedJobs(
       conditions.push("(work_mode = 'remote' OR LOWER(COALESCE(location, '')) LIKE '%remoto%' OR LOWER(COALESCE(location, '')) LIKE '%teletrabajo%' OR LOWER(COALESCE(location, '')) LIKE '%remote%')");
     }
     if (cityFilter) {
-      params.push(`%${cityFilter.toLowerCase()}%`);
-      conditions.push(`LOWER(COALESCE(location, '')) LIKE $${params.length}`);
+      params.push(`%${escapeLikePattern(cityFilter.toLowerCase())}%`);
+      conditions.push(`LOWER(COALESCE(location, '')) LIKE $${params.length} ESCAPE '\\\\'`);
     }
 
     const whereClause = conditions.join(' AND ');
@@ -249,8 +238,7 @@ function calculateCompanyStats(jobs: Job[]) {
   const salaries: number[] = [];
 
   for (const job of jobs) {
-    const text = `${job.title} ${job.location} ${job.work_mode || ''} ${job.description_snippet || ''}`.toLowerCase();
-    if (text.includes('remoto') || text.includes('teletrabajo') || text.includes('remote')) {
+    if (isRemoteJobRow(job)) {
       remoteCount++;
     }
 
@@ -567,7 +555,9 @@ export default async function CompanyPage({ params, searchParams }: Props) {
     '@type': 'Organization',
     name: companyName,
     url: `${BASE_URL}/empresas/${slug}`,
-    logo: `${BASE_URL}/empresas/${slug}/opengraph-image`,
+    logo: meta.domain
+      ? `${BASE_URL}/api/company-logo?domain=${encodeURIComponent(meta.domain)}`
+      : `${BASE_URL}/empresas/${slug}/opengraph-image`,
     description: `Ofertas de trabajo del sector tecnológico en la empresa ${companyName}.`,
     ...(ratingValue && reviewCount > 0 ? {
       aggregateRating: {
@@ -680,7 +670,12 @@ export default async function CompanyPage({ params, searchParams }: Props) {
       
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div className="flex items-start gap-4 flex-wrap">
-          <CompanyLogo company={companyName} size={16} />
+          <CompanyLogo
+            company={companyName}
+            size={16}
+            domain={meta.domain}
+            logoUrl={meta.logoUrl}
+          />
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">

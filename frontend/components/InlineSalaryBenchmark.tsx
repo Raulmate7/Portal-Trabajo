@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import Link from 'next/link';
 import SalaryPercentileBar from './SalaryPercentileBar';
 
@@ -23,6 +23,7 @@ export default function InlineSalaryBenchmark({
   techSlug,
   label = '¿Encaja tu sueldo actual?',
 }: InlineSalaryBenchmarkProps) {
+  const inputId = useId();
   const [rawSalary, setRawSalary] = useState<string>('');
   const parsed = Number(rawSalary);
   const validSalary =
@@ -59,13 +60,13 @@ export default function InlineSalaryBenchmark({
       <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5 flex-1">
           <label
-            htmlFor="inline-salary-input"
+            htmlFor={inputId}
             className="font-mono text-[12px] text-[var(--text-secondary)] shrink-0"
           >
             Tu bruto actual (€):
           </label>
           <input
-            id="inline-salary-input"
+            id={inputId}
             type="number"
             min={10000}
             max={300000}

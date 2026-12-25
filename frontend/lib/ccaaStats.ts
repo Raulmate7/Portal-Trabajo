@@ -1,8 +1,9 @@
 import pool from '@/lib/db';
 import { extractAnnualSalaryEur } from '@/lib/salary';
 import { execLocalRedisCommands } from '@/lib/rate-limit';
-import { SPAIN_NATIONAL_SALARY_FILTER, TECH_DETAILS, getTechSalaryTitleFilter } from '@/lib/salarios';
-import { CCAA_CODES, CcaaStat, mapLocationToCcaa } from '@/lib/ccaaPure';
+import { TECH_DETAILS, getTechSalaryTitleFilter } from '@/lib/salarios';
+import { CCAA_CODES, CcaaStat, isSpainNationalSalaryRow, mapLocationToCcaa } from '@/lib/ccaaPure';
+import { resolveTechTaxonomy } from '@/lib/techTaxonomy';
 
 export type { CcaaStat };
 export { mapLocationToCcaa };
@@ -11,8 +12,10 @@ const ALL_CCAAS = Object.keys(CCAA_CODES).filter((c) => c !== 'Otros');
 
 export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaStat[]> {
   const rawSlug = (techSlug || '').trim().toLowerCase();
-  const validTech = rawSlug && TECH_DETAILS[rawSlug] ? rawSlug : '';
-  const cacheKey = `stats:ccaa:v3:${validTech || 'all'}`;
+  const tax = rawSlug ? resolveTechTaxonomy(rawSlug) : null;
+  const canonical = tax?.salariesSlug || tax?.canonicalSlug || rawSlug;
+  const validTech = canonical && TECH_DETAILS[canonical] ? canonical : '';
+  const cacheKey = `stats:ccaa:v4:${validTech || 'all'}`;
   const redisUrl = process.env.REDIS_URL;
 
   if (redisUrl) {
@@ -38,7 +41,7 @@ export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaS
       WHERE is_active = TRUE
         AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
         ${techFilterSql}
-      ORDER BY id DESC
+      ORDER BY created_at DESC
       LIMIT 8000
     `,
       techFilter ? techFilter.params : []
@@ -75,8 +78,8 @@ export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaS
       const eur = extractAnnualSalaryEur(row, { minEur: 12000, maxEur: 180000 });
       if (eur !== null) {
         bucket.salaries.push(eur);
-        // También conservamos muestras dentro de banda nacional para mediana robusta
-        if (!SPAIN_NATIONAL_SALARY_FILTER || (eur >= 15000 && eur <= 140000)) {
+        // R3-M05-011: Filtrar filas nacionales España (sin divisas ni hubs extranjeros) para mediana robusta
+        if (isSpainNationalSalaryRow(row) && eur >= 15000 && eur <= 140000) {
           bucket.nationalSalaries.push(eur);
         }
       }
@@ -117,14 +120,7 @@ export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaS
     return stats;
   } catch (error) {
     console.error('Error computing CCAA stats:', error);
-    return ALL_CCAAS.map((name) => ({
-      name,
-      count: 0,
-      averageSalary: null,
-      medianSalary: null,
-      remotePct: 0,
-      code: CCAA_CODES[name] || 'OT',
-    }));
+    throw error;
   } finally {
     client.release();
   }

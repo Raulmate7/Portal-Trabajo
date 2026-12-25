@@ -3,7 +3,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
-import AdBanner from '@/components/AdBanner';
 import SalaryPercentileBar from '@/components/SalaryPercentileBar';
 import { getBreakUiSalary, normalizeBreakUiDataset } from '@/lib/breakUiFixtures';
 import {
@@ -40,6 +39,7 @@ interface SalariosCalculatorProps {
     location: string;
     experience: string;
   };
+  fxRates?: Record<string, number>;
 }
 
 function formatEur(val: number | null): string {
@@ -47,7 +47,7 @@ function formatEur(val: number | null): string {
   return `${val.toLocaleString('es-ES')}€`;
 }
 
-export default function SalariosCalculator({ initialData, initialParams }: SalariosCalculatorProps) {
+export default function SalariosCalculator({ initialData, initialParams, fxRates }: SalariosCalculatorProps) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -55,7 +55,14 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
   const [tech, setTech] = useState(initialParams.tech);
   const [location, setLocation] = useState(initialParams.location);
   const [experience, setExperience] = useState(initialParams.experience);
-  const [currentSalary, setCurrentSalary] = useState('');
+  const [currentSalary, setCurrentSalary] = useState(() => {
+    const raw = searchParams.get('current');
+    if (raw && /^\d{4,6}$/.test(raw.trim())) {
+      const n = Number(raw.trim());
+      if (n >= 10000 && n <= 300000) return String(Math.round(n));
+    }
+    return '';
+  });
   const [data, setData] = useState<SalaryData | null>(initialData);
   const [loading, setLoading] = useState(false);
   const [queried, setQueried] = useState(true); // Siempre activo al iniciar con datos pre-cargados
@@ -66,18 +73,29 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
   const [contractorAmount, setContractorAmount] = useState('75000');
   const [contractorCurrency, setContractorCurrency] = useState<'EUR' | 'USD' | 'GBP'>('USD');
   const [contractorPeriod, setContractorPeriod] = useState<'annual' | 'daily' | 'hourly'>('annual');
+  const [contractorExpenses, setContractorExpenses] = useState('2400');
+  const [childrenCount, setChildrenCount] = useState('0');
   const [firstYearFlatReta, setFirstYearFlatReta] = useState(true);
   const [hideExactSalaryInShare, setHideExactSalaryInShare] = useState(true);
   const initialSsrSigRef = useRef(
     `${initialParams.tech}|${initialParams.location}|${initialParams.experience}`
   );
   const hasSkippedSsrFetchRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const techLabel = TECH_OPTIONS.find(t => t.value === tech)?.label || 'IT';
   const locLabel = LOCATION_OPTIONS.find(l => l.value === location)?.label || 'España';
   const expLabel = EXPERIENCE_OPTIONS.find(e => e.value === experience)?.label || '';
 
-  // Efecto para responder a cambios en los parámetros de la URL evitando doble fetch inicial tras SSR (M05-004)
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  // Efecto para responder a cambios en los parámetros de la URL evitando doble fetch inicial y carreras (M05-004 / R3-M05-005)
   useEffect(() => {
     if (process.env.NODE_ENV === 'development' && searchParams.get('debug') === 'break-ui') {
       const breakKey = normalizeBreakUiDataset(searchParams.get('data'));
@@ -90,6 +108,13 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
     const pTech = searchParams.get('tech') || '';
     const pLoc = searchParams.get('location') || '';
     const pExp = searchParams.get('experience') || '';
+    const pCur = searchParams.get('current');
+    if (pCur && /^\d{4,6}$/.test(pCur.trim())) {
+      const curNum = Number(pCur.trim());
+      if (curNum >= 10000 && curNum <= 300000) {
+        setCurrentSalary(String(Math.round(curNum)));
+      }
+    }
     const curSig = `${pTech}|${pLoc}|${pExp}`;
 
     setTech(pTech);
@@ -103,13 +128,19 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
     }
 
     if (pTech || pLoc || pExp) {
-      triggerCalculate(pTech, pLoc, pExp);
+      void triggerCalculate(pTech, pLoc, pExp);
     } else {
+      abortControllerRef.current?.abort();
+      setLoading(false);
       setData(initialData);
     }
   }, [searchParams, initialData]);
 
   async function triggerCalculate(t: string, l: string, e: string) {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setLoading(true);
     setQueried(true);
     try {
@@ -117,28 +148,35 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
       if (t) params.set('tech', t);
       if (l) params.set('location', l);
       if (e) params.set('experience', e);
-      const res = await fetch(`/api/salarios?${params.toString()}`);
+      const res = await fetch(`/api/salarios?${params.toString()}`, { signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      setData(json);
-    } catch {
+      if (!controller.signal.aborted) {
+        setData(json);
+      }
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
       setData(null);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }
 
-  async function calculate() {
+  function calculate() {
     const params = new URLSearchParams();
     if (tech) params.set('tech', tech);
     if (location) params.set('location', location);
     if (experience) params.set('experience', experience);
-    router.push(`${pathname}?${params.toString()}`, { scroll: false });
-    await triggerCalculate(tech, location, experience);
+    const curVal = Number(currentSalary);
+    if (currentSalary.trim() !== '' && Number.isFinite(curVal) && curVal >= 10000 && curVal <= 300000) {
+      params.set('current', String(Math.round(curVal)));
+    }
+    const qs = params.toString();
+    // R3-M05-005: Único origen de fetch reactivo vía searchParams (sin doble petición)
+    router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }
-
-  const rangePercent = data?.min && data?.max && data?.average
-    ? Math.round(((data.average - data.min) / (data.max - data.min)) * 100)
-    : 50;
 
   return (
     <div className="ledger-card p-6 md:p-8 space-y-6">
@@ -287,15 +325,21 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
                 {/* Simulador Bruto a Neto (IRPF + SS) */}
                 {(() => {
                   const grossInput = Number(currentSalary);
-                  const grossForTax =
-                    Number.isFinite(grossInput) && grossInput > 0
-                      ? grossInput
-                      : (data.median ?? data.average ?? 0);
+                  const hasValidCurrent =
+                    currentSalary.trim() !== '' &&
+                    Number.isFinite(grossInput) &&
+                    grossInput >= 10000 &&
+                    grossInput <= 300000;
+                  const grossForTax = hasValidCurrent
+                    ? grossInput
+                    : (data.median ?? data.average ?? 0);
                   if (!grossForTax || grossForTax <= 0) return null;
+                  const parsedChildren = Math.max(0, Math.min(6, Math.floor(Number(childrenCount) || 0)));
                   const net = calculateSpanishNetSalary({
                     grossAnnual: grossForTax,
                     region: taxRegion,
                     payments: taxPayments,
+                    childrenCount: parsedChildren,
                   });
                   return (
                     <div className="mt-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/70 p-4 space-y-4">
@@ -306,7 +350,7 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
                             onClick={() => setCalcMode('employee')}
                             className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
                               calcMode === 'employee'
-                                ? 'bg-[var(--accent-primary)] text-white'
+                                ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)]'
                                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                             }`}
                           >
@@ -317,7 +361,7 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
                             onClick={() => setCalcMode('contractor')}
                             className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
                               calcMode === 'contractor'
-                                ? 'bg-[var(--accent-primary)] text-white'
+                                ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)]'
                                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                             }`}
                           >
@@ -362,7 +406,7 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
                       {calcMode === 'employee' ? (
                         <>
                           <p className="text-xs text-[var(--text-muted)] m-0">
-                            Estimación sueldo neto basada en {grossInput > 0 ? 'tu salario indicado' : 'la mediana del mercado'} ({grossForTax.toLocaleString('es-ES')}€/año brutos)
+                            Estimación sueldo neto basada en {hasValidCurrent ? 'tu salario indicado' : 'la mediana del mercado'} ({grossForTax.toLocaleString('es-ES')}€/año brutos)
                           </p>
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
                             <div className="rounded-lg bg-[var(--surface-1)] p-2.5 border border-[var(--border-subtle)]">
@@ -399,44 +443,90 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
                           contractorPeriod,
                           region: taxRegion,
                           firstYearFlatReta,
+                          deductibleExpensesAnnualEur: Math.max(0, Number(contractorExpenses) || 0),
+                          childrenCount: parsedChildren,
+                          fxRates: fxRates
+                            ? {
+                                EUR: 1.0,
+                                USD: fxRates.USD,
+                                GBP: fxRates.GBP,
+                              }
+                            : undefined,
                         });
                         return (
                           <div className="space-y-3">
-                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                              <input
-                                type="number"
-                                aria-label="Importe bruto contractor"
-                                value={contractorAmount}
-                                onChange={(e) => setContractorAmount(e.target.value)}
-                                className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-3 py-1.5 text-sm font-mono text-[var(--text-primary)]"
-                              />
-                              <select
-                                aria-label="Divisa contractor"
-                                value={contractorCurrency}
-                                onChange={(e) => setContractorCurrency(e.target.value as any)}
-                                className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-                              >
-                                <option value="USD">USD ($)</option>
-                                <option value="GBP">GBP (£)</option>
-                                <option value="EUR">EUR (€)</option>
-                              </select>
-                              <select
-                                aria-label="Periodicidad tarifa"
-                                value={contractorPeriod}
-                                onChange={(e) => setContractorPeriod(e.target.value as any)}
-                                className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-                              >
-                                <option value="annual">Anual</option>
-                                <option value="daily">Tarifa / día (x220d)</option>
-                                <option value="hourly">Tarifa / hora (x1760h)</option>
-                              </select>
-                              <label className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <label htmlFor="contractor-amount" className="block space-y-1">
+                                <span className="text-[11px] font-medium text-[var(--text-secondary)] block">Importe facturación</span>
                                 <input
+                                  id="contractor-amount"
+                                  type="number"
+                                  min="0"
+                                  value={contractorAmount}
+                                  onChange={(e) => setContractorAmount(e.target.value)}
+                                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-3 py-1.5 text-sm font-mono text-[var(--text-primary)]"
+                                />
+                              </label>
+                              <label htmlFor="contractor-currency" className="block space-y-1">
+                                <span className="text-[11px] font-medium text-[var(--text-secondary)] block">Divisa</span>
+                                <select
+                                  id="contractor-currency"
+                                  value={contractorCurrency}
+                                  onChange={(e) => setContractorCurrency(e.target.value as 'EUR' | 'USD' | 'GBP')}
+                                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] min-h-[34px]"
+                                >
+                                  <option value="USD">USD ($)</option>
+                                  <option value="GBP">GBP (£)</option>
+                                  <option value="EUR">EUR (€)</option>
+                                </select>
+                              </label>
+                              <label htmlFor="contractor-period" className="block space-y-1">
+                                <span className="text-[11px] font-medium text-[var(--text-secondary)] block">Periodicidad</span>
+                                <select
+                                  id="contractor-period"
+                                  value={contractorPeriod}
+                                  onChange={(e) => setContractorPeriod(e.target.value as 'annual' | 'daily' | 'hourly')}
+                                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] min-h-[34px]"
+                                >
+                                  <option value="annual">Anual</option>
+                                  <option value="daily">Tarifa / día (x220d)</option>
+                                  <option value="hourly">Tarifa / hora (x1760h)</option>
+                                </select>
+                              </label>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                              <label htmlFor="contractor-expenses" className="block space-y-1">
+                                <span className="text-[11px] font-medium text-[var(--text-secondary)] block">Gastos deducibles/año (€)</span>
+                                <input
+                                  id="contractor-expenses"
+                                  type="number"
+                                  min="0"
+                                  step="100"
+                                  value={contractorExpenses}
+                                  onChange={(e) => setContractorExpenses(e.target.value)}
+                                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-3 py-1.5 text-sm font-mono text-[var(--text-primary)]"
+                                />
+                              </label>
+                              <label htmlFor="contractor-children" className="block space-y-1">
+                                <span className="text-[11px] font-medium text-[var(--text-secondary)] block">Hijos a cargo</span>
+                                <input
+                                  id="contractor-children"
+                                  type="number"
+                                  min="0"
+                                  max="6"
+                                  value={childrenCount}
+                                  onChange={(e) => setChildrenCount(e.target.value)}
+                                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-1)] px-3 py-1.5 text-sm font-mono text-[var(--text-primary)]"
+                                />
+                              </label>
+                              <label htmlFor="contractor-flat-reta" className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer pb-2">
+                                <input
+                                  id="contractor-flat-reta"
                                   type="checkbox"
                                   checked={firstYearFlatReta}
                                   onChange={(e) => setFirstYearFlatReta(e.target.checked)}
                                 />
-                                Tarifa plana 80€
+                                Tarifa plana 80€/mes (año 1)
                               </label>
                             </div>
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
@@ -453,7 +543,9 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
                                 </div>
                               </div>
                               <div className="rounded-lg bg-[var(--surface-1)] p-2.5 border border-[var(--border-subtle)]">
-                                <div className="text-[11px] text-[var(--text-muted)]">Neto / mes (RETA {cmp.contractorRetaAnnualEur}€)</div>
+                                <div className="text-[11px] text-[var(--text-muted)]">
+                                  {`Neto / mes (RETA ${cmp.contractorRetaAnnualEur.toLocaleString('es-ES')}€)`}
+                                </div>
                                 <div className="text-base font-bold text-[var(--text-primary)]">
                                   {cmp.contractorNetMonthlyEur.toLocaleString('es-ES')}€
                                 </div>
@@ -465,6 +557,18 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
                                 </div>
                               </div>
                             </div>
+                            <div className="rounded-lg bg-[var(--surface-1)] p-3 border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="text-[var(--text-secondary)]">
+                                Cuenta Ajena ({cmp.employeeNetAnnualEur.toLocaleString('es-ES')}€ netos · coste empresa {cmp.employeeCompanyCostEur.toLocaleString('es-ES')}€) vs Autónomo:
+                              </span>
+                              <strong className={cmp.netDiffAnnualEur >= 0 ? 'text-[var(--status-emerald)] font-mono' : 'text-[var(--status-danger)] font-mono'}>
+                                {cmp.netDiffAnnualEur >= 0 ? '+' : ''}
+                                {cmp.netDiffAnnualEur.toLocaleString('es-ES')}€/año netos
+                              </strong>
+                            </div>
+                            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed m-0">
+                              Cálculo orientativo con tasas FX BCE cacheadas ({fxRates?.USD ? `USD ${fxRates.USD}` : 'USD 0.92'} / {fxRates?.GBP ? `GBP ${fxRates.GBP}` : 'GBP 1.17'}). Para facturación intracomunitaria B2B aplica normalmente Inversión del Sujeto Pasivo (IVA 0% · Modelo 349); consulta Modelos 303/130 con tu asesoría fiscal.
+                            </p>
                           </div>
                         );
                       })()}
@@ -529,7 +633,8 @@ export default function SalariosCalculator({ initialData, initialParams }: Salar
                                 try {
                                   await navigator.clipboard.writeText(shareUrl);
                                   setCopiedShare(true);
-                                  setTimeout(() => setCopiedShare(false), 2000);
+                                  if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+                                  copyTimerRef.current = setTimeout(() => setCopiedShare(false), 2000);
                                 } catch {}
                               }
                             }}

@@ -132,9 +132,17 @@ export default function CompanyLogo({
 
   if (typeof explicitLogoUrl === 'string' && explicitLogoUrl.startsWith('/api/company-logo')) {
     logoUrl = explicitLogoUrl;
-  } else if (cleanDomainProp && DOMAIN_PATTERN.test(cleanDomainProp)) {
+  } else if (typeof explicitLogoUrl === 'string' && /^https?:\/\//i.test(explicitLogoUrl)) {
+    try {
+      const host = new URL(explicitLogoUrl).hostname.toLowerCase().replace(/^www\./, '');
+      if (host && DOMAIN_PATTERN.test(host)) {
+        logoUrl = `/api/company-logo?domain=${encodeURIComponent(host)}`;
+      }
+    } catch {}
+  }
+  if (!logoUrl && cleanDomainProp && DOMAIN_PATTERN.test(cleanDomainProp)) {
     logoUrl = `/api/company-logo?domain=${encodeURIComponent(cleanDomainProp)}`;
-  } else if (nameLower.includes('.') && !nameLower.includes(' ') && DOMAIN_PATTERN.test(nameLower)) {
+  } else if (!logoUrl && nameLower.includes('.') && !nameLower.includes(' ') && DOMAIN_PATTERN.test(nameLower)) {
     logoUrl = `/api/company-logo?domain=${encodeURIComponent(nameLower)}`;
   } else {
     // CAT-016: Coincidencia por límite de palabra completo para evitar falsos positivos ('orange' en 'Orange County')
@@ -177,7 +185,7 @@ export default function CompanyLogo({
   return (
     <div
       style={containerStyle}
-      className={`shrink-0 ${sizeClass} rounded-[var(--r-md)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono font-medium tracking-tight flex items-center justify-center text-[13px] select-none uppercase`}
+      className={`shrink-0 ${sizeClass} rounded-[var(--r-md)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono font-medium tracking-tight flex items-center justify-center ${textClass} select-none uppercase`}
       aria-hidden="true"
     >
       {initials}

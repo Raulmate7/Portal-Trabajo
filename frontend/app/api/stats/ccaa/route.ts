@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getJobStatsByCcaa } from '@/lib/ccaaStats';
 import { getClientIp, salariosLimiter } from '@/lib/rate-limit';
 import { TECH_DETAILS } from '@/lib/salarios';
+import { resolveTechTaxonomy } from '@/lib/techTaxonomy';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,9 @@ export async function GET(req: NextRequest) {
 
   try {
     const rawTech = (req.nextUrl.searchParams.get('tech') || '').trim().toLowerCase();
-    const tech = rawTech && TECH_DETAILS[rawTech] ? rawTech : null;
+    const tax = rawTech ? resolveTechTaxonomy(rawTech) : null;
+    const canonicalTech = tax?.salariesSlug || tax?.canonicalSlug || rawTech;
+    const tech = canonicalTech && TECH_DETAILS[canonicalTech] ? canonicalTech : null;
     const rawStats = await getJobStatsByCcaa(tech);
     const stats = rawStats.map(({ name, code, count, averageSalary, medianSalary, remotePct }) => ({
       name,
@@ -48,6 +51,9 @@ export async function GET(req: NextRequest) {
     );
   } catch (error) {
     console.error('Error in /api/stats/ccaa:', error);
-    return NextResponse.json({ error: 'Error fetching map statistics' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Error fetching map statistics' },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } }
+    );
   }
 }

@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
-import { TECH_DETAILS, getTechSalaryTitleFilter } from '@/lib/salarios';
+import { SPAIN_NATIONAL_SALARY_FILTER, TECH_DETAILS, getTechSalaryTitleFilter } from '@/lib/salarios';
 import { computeSalaryStatsSummary } from '@/lib/salary';
 
 export const alt = 'Radiografía Salarial IT en España';
@@ -31,6 +31,8 @@ async function getStats(techSlug: string) {
            (salary_min IS NOT NULL AND salary_min > 0)
            OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != '')
          )
+         ${SPAIN_NATIONAL_SALARY_FILTER}
+       ORDER BY created_at DESC
        LIMIT 500`,
       titleFilter.params
     );

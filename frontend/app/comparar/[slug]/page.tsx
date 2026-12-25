@@ -10,7 +10,7 @@ import { COMPARE_LABELS as labelMap, COMPARE_CITY_KEYS as CITY_KEYS, ALL_COMPARE
 import { KNOWN_SECTOR_SLUGS } from '@/lib/sectorParser';
 import { computeSalaryStatsSummary } from '@/lib/salary';
 import { execLocalRedisCommands } from '@/lib/rate-limit';
-import { SPAIN_NATIONAL_SALARY_FILTER, TECH_DETAILS } from '@/lib/salarios';
+import { getTechSalaryTitleFilter, SPAIN_NATIONAL_SALARY_FILTER, TECH_DETAILS } from '@/lib/salarios';
 
 export const revalidate = 86400; // Cache 24h (ISR)
 
@@ -79,28 +79,24 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 function buildCompareEntityFilter(techKey: string, techName: string, isCity: boolean): { clause: string; params: string[] } {
   if (isCity) {
+    if (techKey === 'remoto') {
+      return {
+        clause: `(work_mode = 'remote' OR location ILIKE $1 OR location ILIKE $2 OR location ILIKE $3)`,
+        params: ['%remoto%', '%remote%', '%teletrabajo%'],
+      };
+    }
     return {
       clause: `(location ILIKE $1 OR title ILIKE $2)`,
       params: [`%${techName}%`, `%${techName}%`],
     };
   }
   if (techKey === 'csharp' || techKey === 'net') {
-    return {
-      clause: `(title ILIKE $1 OR title ILIKE $2 OR description_snippet ILIKE $2)`,
-      params: ['%c#%', '%.net%'],
-    };
+    const f = getTechSalaryTitleFilter('csharp', 'C#', 1);
+    return { clause: `(${f.clause} OR description_snippet ILIKE $2)`, params: f.params };
   }
-  if (techKey === 'go') {
-    return {
-      clause: `(title ILIKE $1 OR title ILIKE '%go %' OR title ILIKE '% go%' OR category ILIKE '%go%')`,
-      params: ['%golang%'],
-    };
-  }
-  if (techKey === 'java') {
-    return {
-      clause: `(title ILIKE $1 AND title NOT ILIKE $2)`,
-      params: ['%java%', '%javascript%'],
-    };
+  if (techKey === 'go' || techKey === 'java' || techKey === 'rust' || techKey === 'node' || techKey === 'nodejs') {
+    const f = getTechSalaryTitleFilter(techKey, techName, 1);
+    return { clause: f.clause, params: f.params };
   }
   return {
     clause: `(title ILIKE $1 OR description_snippet ILIKE $1)`,
@@ -140,10 +136,13 @@ const getTechStats = cache(async (techKey: string) => {
       companies: string[];
     } | null = null;
     try {
+      const scopeCond = isCity
+        ? `LOWER(city_slug) = $1 AND tech_slug IS NULL AND seniority_slug IS NULL`
+        : `(LOWER(tech_slug) = $1 OR LOWER(slug) = $1) AND city_slug IS NULL AND seniority_slug IS NULL`;
       const mRes = await client.query(
         `SELECT active_count, remote_pct, salary_sample_count, salary_avg, salary_median, salary_p25, salary_p75, top_companies_json
          FROM seo_category_metrics
-         WHERE (LOWER(tech_slug) = $1 OR LOWER(city_slug) = $1 OR LOWER(slug) = $1)
+         WHERE ${scopeCond}
            AND updated_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
          ORDER BY active_count DESC
          LIMIT 1`,
@@ -180,7 +179,7 @@ const getTechStats = cache(async (techKey: string) => {
       // Una sola consulta agregada de volumen + remoto (en lugar de 2 separadas)
       const aggRes = await client.query(
         `SELECT COUNT(*) AS count,
-                SUM(CASE WHEN location ILIKE '%remoto%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%remote%' THEN 1 ELSE 0 END) AS remote_cnt
+                SUM(CASE WHEN work_mode = 'remote' OR ((work_mode IS NULL OR work_mode != 'hybrid') AND (location ILIKE '%remoto%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%remote%')) THEN 1 ELSE 0 END) AS remote_cnt
          FROM jobs
          WHERE is_active = TRUE AND ${modFilter} AND ${filterCondition}`,
         filterParams
@@ -196,6 +195,7 @@ const getTechStats = cache(async (techKey: string) => {
            AND ${filterCondition}
            ${isCity ? '' : SPAIN_NATIONAL_SALARY_FILTER}
            AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
+         ORDER BY created_at DESC
          LIMIT 250`,
         filterParams
       );

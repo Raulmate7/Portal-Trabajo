@@ -83,7 +83,7 @@ const QUESTIONS: Question[] = [
     options: [
       { text: 'Trabajo 100% remoto con flexibilidad horaria.', points: { frontend: 0, backend: 0, devops: 0, data: 0 }, workModePref: 'remoto' },
       { text: 'Modelo híbrido (combinando oficina y teletrabajo en gran ciudad).', points: { frontend: 0, backend: 0, devops: 0, data: 0 }, workModePref: 'hibrido' },
-      { text: 'Entorno enterprise / gran corporación con proyectos críticos de larga duración.', points: { frontend: 0, backend: 1, devops: 1, data: 0 }, workModePref: 'enterprise' },
+      { text: 'Entorno enterprise / gran corporación con proyectos críticos de larga duración.', points: { frontend: 0, backend: 0, devops: 0, data: 0 }, workModePref: 'enterprise' },
     ],
   },
 ];
@@ -228,7 +228,7 @@ export default function OrientacionQuizClient({
   const outcome = quizFinished ? computeOutcome() : null;
 
   return (
-    <main className="min-h-screen bg-[var(--bg-canvas)] py-8">
+    <main className="min-h-screen bg-[var(--bg-canvas)] pt-[calc(var(--nav)+24px)] pb-12">
       <div className="wrap max-w-2xl">
         <Breadcrumbs items={breadcrumbItems} />
 

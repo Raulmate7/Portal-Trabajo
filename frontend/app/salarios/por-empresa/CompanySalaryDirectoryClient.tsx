@@ -128,7 +128,12 @@ export default function CompanySalaryDirectoryClient({
                   </div>
                 </td>
                 <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[13px] text-[var(--text-secondary)]">
-                  {company.jobCount} ({company.countWithSalary} c/sueldo)
+                  <span>{company.jobCount} ({company.countWithSalary} c/sueldo)</span>
+                  {company.countWithSalary === 2 && (
+                    <span className="block text-[11px] text-[var(--status-amber)]">
+                      Muestra baja (n=2)
+                    </span>
+                  )}
                 </td>
                 <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[13px]">
                   <span className="px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)]">

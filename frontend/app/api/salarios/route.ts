@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { calculateSalaryStats, getPrecomputedTechSalaryMap, TECH_DETAILS } from '@/lib/salarios';
+import {
+  calculateSalaryStats,
+  canonicalizeSalaryQuery,
+  getPrecomputedTechSalaryMap,
+  TECH_DETAILS,
+  type SalaryData,
+} from '@/lib/salarios';
 import { escapeCsvCell } from '@/lib/paymentsLedgerPure';
 import { execLocalRedisCommands, salariosLimiter, getClientIp } from '@/lib/rate-limit';
 import { cacheGetJson, cacheSetJson } from '@/lib/redis';
@@ -132,26 +138,58 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const cacheKey = `salarios:stats:v1:${tech.toLowerCase()}:${location.toLowerCase()}:${experience.toLowerCase()}`;
+    const { cleanTech, cleanLocation, cleanExperience, cacheKey } = canonicalizeSalaryQuery(
+      tech,
+      location,
+      experience
+    );
     const redisUrl = process.env.REDIS_URL;
     let cacheStatus: 'HIT' | 'MISS' = 'MISS';
+    let stats: SalaryData | null = null;
     if (redisUrl) {
       try {
         const [cachedRaw] = await execLocalRedisCommands(redisUrl, [['GET', cacheKey]]);
         if (typeof cachedRaw === 'string' && cachedRaw) {
           cacheStatus = 'HIT';
-          return NextResponse.json(JSON.parse(cachedRaw), {
-            headers: {
-              ...corsHeaders,
-              'Cache-Control': 'public, max-age=600, s-maxage=1800',
-              'X-Cache': cacheStatus,
-            },
-          });
+          stats = JSON.parse(cachedRaw) as SalaryData;
         }
       } catch {}
     }
 
-    const stats = await calculateSalaryStats(tech, location, experience);
+    if (!stats) {
+      stats = await calculateSalaryStats(cleanTech, cleanLocation, cleanExperience);
+    }
+
+    if (formatMode === 'csv') {
+      const header = ['tecnologia', 'ubicacion', 'experiencia', 'ofertas', 'media_eur', 'mediana_eur', 'p25_eur', 'p75_eur', 'min_eur', 'max_eur'];
+      const csvLines = [
+        header.join(','),
+        [
+          escapeCsvCell(cleanTech || 'all'),
+          escapeCsvCell(cleanLocation || 'espana'),
+          escapeCsvCell(cleanExperience || 'all'),
+          escapeCsvCell(stats.count ?? 0),
+          escapeCsvCell(stats.average ?? ''),
+          escapeCsvCell(stats.median ?? ''),
+          escapeCsvCell(stats.p25 ?? ''),
+          escapeCsvCell(stats.p75 ?? ''),
+          escapeCsvCell(stats.min ?? ''),
+          escapeCsvCell(stats.max ?? ''),
+        ].join(','),
+      ];
+      const safeName = `salarios-${cleanTech || 'it'}-${cleanLocation || 'espana'}.csv`.replace(/[^a-z0-9._-]/gi, '-');
+      return new NextResponse('\uFEFF' + csvLines.join('\r\n'), {
+        status: 200,
+        headers: {
+          ...corsHeaders,
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${safeName}"`,
+          'Cache-Control': 'public, max-age=600, s-maxage=1800',
+          'X-Cache': cacheStatus,
+        },
+      });
+    }
+
     return NextResponse.json(stats, {
       headers: {
         ...corsHeaders,

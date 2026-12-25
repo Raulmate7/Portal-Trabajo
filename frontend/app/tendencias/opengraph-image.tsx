@@ -42,7 +42,7 @@ async function getMarketSnapshot() {
   } catch {
     return {
       total: 0,
-      remotePct: 35,
+      remotePct: null as number | null,
       stacks: [
         { name: 'Python', count: 0 },
         { name: 'Java', count: 0 },
@@ -139,7 +139,7 @@ export default async function Image() {
           >
             <span style={{ fontSize: '18px', fontWeight: 700, color: '#38bdf8' }}>TASA TELETRABAJO</span>
             <span style={{ fontSize: '52px', fontWeight: 800, color: '#ffffff' }}>
-              {`${snapshot.remotePct}%`}
+              {snapshot.remotePct !== null ? `${snapshot.remotePct}%` : 'N/D'}
             </span>
           </div>
 

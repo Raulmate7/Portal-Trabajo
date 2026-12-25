@@ -17,6 +17,8 @@ async function getLiveInterviewMetrics(slug: string) {
       `SELECT active_count, salary_avg
        FROM seo_category_metrics
        WHERE (LOWER(tech_slug) = $1 OR LOWER(slug) = $1)
+         AND city_slug IS NULL
+         AND seniority_slug IS NULL
          AND updated_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
        ORDER BY active_count DESC LIMIT 1`,
       [slug.toLowerCase()]

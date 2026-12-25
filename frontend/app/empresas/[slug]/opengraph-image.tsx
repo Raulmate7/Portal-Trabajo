@@ -1,7 +1,6 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
 import { extractAnnualSalaryEur } from '@/lib/salary';
-import { slugify } from '@/lib/slug';
 
 export const alt = 'Empleo IT y Salarios';
 export const size = {
@@ -46,19 +45,6 @@ async function getCompanyData(slug: string) {
           return fastRes.rows;
         }
       } catch {}
-    }
-
-    if (!targetName) {
-      const distinctRes = await client.query(`
-        SELECT DISTINCT company
-        FROM jobs
-        WHERE is_active = TRUE
-          AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
-          AND company IS NOT NULL AND company != ''
-      `);
-      targetName = (distinctRes.rows || []).find(
-        (r: any) => slugify(String(r.company || '')) === slug.toLowerCase()
-      )?.company || null;
     }
 
     if (!targetName) return [];

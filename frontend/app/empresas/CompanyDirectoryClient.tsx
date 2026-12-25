@@ -16,9 +16,11 @@ export interface DirectoryCompanyItem {
   reviewsCount?: number;
   verified?: boolean;
   industry?: string | null;
+  domain?: string | null;
+  logoUrl?: string | null;
 }
 
-type SortKey = 'jobs' | 'salary' | 'remote' | 'rating';
+type SortKey = 'jobs' | 'salary' | 'transparency' | 'remote' | 'rating';
 
 const PAGE_SIZE = 24;
 
@@ -51,6 +53,9 @@ export default function CompanyDirectoryClient({
     list.sort((a, b) => {
       if (sortBy === 'salary') {
         return (b.averageSalary ?? 0) - (a.averageSalary ?? 0) || b.jobCount - a.jobCount;
+      }
+      if (sortBy === 'transparency') {
+        return (b.transparencyPct ?? 0) - (a.transparencyPct ?? 0) || b.jobCount - a.jobCount;
       }
       if (sortBy === 'remote') {
         return b.remoteRatio - a.remoteRatio || b.jobCount - a.jobCount;
@@ -102,6 +107,7 @@ export default function CompanyDirectoryClient({
             >
               <option value="jobs">Más ofertas</option>
               <option value="salary">Mayor salario</option>
+              <option value="transparency">Mayor transparencia salarial</option>
               <option value="remote">Más teletrabajo</option>
               <option value="rating">Mejor valoradas</option>
             </select>
@@ -168,7 +174,12 @@ export default function CompanyDirectoryClient({
               <div>
                 <div className="flex justify-between items-start gap-3 mb-4">
                   <div className="flex items-start gap-3 min-w-0">
-                    <CompanyLogo company={company.name} size={10} />
+                    <CompanyLogo
+                      company={company.name}
+                      size={10}
+                      domain={company.domain}
+                      logoUrl={company.logoUrl}
+                    />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <Link
@@ -199,6 +210,19 @@ export default function CompanyDirectoryClient({
                       {company.averageSalary
                         ? `${company.averageSalary.toLocaleString('es-ES')} € / año`
                         : 'No especificado'}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between items-center py-1 border-b border-[var(--border-subtle)]">
+                    <span>Transparencia salarial</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-[var(--r-sm)] font-mono tabular-nums text-[12px] border ${
+                        (company.transparencyPct ?? 0) >= 50
+                          ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25'
+                          : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      {company.transparencyPct ?? 0}%
                     </span>
                   </div>
 

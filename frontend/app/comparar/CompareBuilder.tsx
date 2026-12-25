@@ -2,20 +2,41 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { COMPARE_CITY_KEYS, COMPARE_LABELS } from '@/lib/comparar';
+import Link from 'next/link';
+import { ALL_COMPARE_SLUGS, COMPARE_CITY_KEYS, COMPARE_LABELS } from '@/lib/comparar';
 
 const TECH_ENTRIES = Object.entries(COMPARE_LABELS).filter(([k]) => !COMPARE_CITY_KEYS.has(k));
 const CITY_ENTRIES = Object.entries(COMPARE_LABELS).filter(([k]) => COMPARE_CITY_KEYS.has(k));
+const CANONICAL_SLUG_SET = new Set(ALL_COMPARE_SLUGS);
+
+const POPULAR_CHIPS = [
+  { slug: 'react-vs-angular', label: 'React vs Angular' },
+  { slug: 'python-vs-java', label: 'Python vs Java' },
+  { slug: 'madrid-vs-barcelona', label: 'Madrid vs Barcelona' },
+  { slug: 'madrid-vs-remoto', label: 'Madrid vs Remoto' },
+];
 
 export default function CompareBuilder() {
   const router = useRouter();
   const [optionA, setOptionA] = useState('react');
   const [optionB, setOptionB] = useState('angular');
 
+  const handleSwap = () => {
+    setOptionA(optionB);
+    setOptionB(optionA);
+  };
+
   const handleGo = (e: React.FormEvent) => {
     e.preventDefault();
     if (!optionA || !optionB || optionA === optionB) return;
-    router.push(`/comparar/${optionA}-vs-${optionB}`);
+    const directSlug = `${optionA}-vs-${optionB}`;
+    const reversedSlug = `${optionB}-vs-${optionA}`;
+    // R3-M05-025: Evitar URLs invertidas duplicadas cuando existe el par canónico
+    const targetSlug =
+      !CANONICAL_SLUG_SET.has(directSlug) && CANONICAL_SLUG_SET.has(reversedSlug)
+        ? reversedSlug
+        : directSlug;
+    router.push(`/comparar/${targetSlug}`);
   };
 
   return (
@@ -52,8 +73,16 @@ export default function CompareBuilder() {
             </optgroup>
           </select>
         </div>
-        <div className="sm:col-span-1 text-center font-mono text-[13px] font-semibold text-[var(--text-muted)]">
-          VS
+        <div className="sm:col-span-1 flex justify-center">
+          <button
+            type="button"
+            onClick={handleSwap}
+            title="Intercambiar opciones"
+            aria-label="Intercambiar opción A y opción B"
+            className="min-w-[44px] min-h-[44px] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--accent-primary)] font-mono text-[15px] cursor-pointer"
+          >
+            ⇄
+          </button>
         </div>
         <div className="sm:col-span-4">
           <label htmlFor="cmp-b" className="sr-only">Opción B</label>
@@ -84,6 +113,18 @@ export default function CompareBuilder() {
             Comparar →
           </button>
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <span className="font-mono text-[11px] uppercase text-[var(--text-muted)]">Populares:</span>
+        {POPULAR_CHIPS.map((chip) => (
+          <Link
+            key={chip.slug}
+            href={`/comparar/${chip.slug}`}
+            className="px-2.5 py-1 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] transition-colors"
+          >
+            {chip.label}
+          </Link>
+        ))}
       </div>
       {optionA === optionB && (
         <p className="text-[12px] text-[var(--status-amber)] m-0">

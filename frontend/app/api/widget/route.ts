@@ -208,7 +208,9 @@ function renderWidgetHtml(
       : `<li class="empty">No hay vacantes recientes para este filtro en este momento.</li>`;
 
   const portalLink = escapeWidgetHtml(
-    `${BASE_URL}/?q=${encodeURIComponent(payload.tech === 'all' ? '' : payload.tech)}&utm_source=widget&utm_medium=iframe`
+    payload.tech === 'all'
+      ? `${BASE_URL}/?utm_source=widget&utm_medium=iframe`
+      : `${BASE_URL}/?q=${encodeURIComponent(payload.tech)}&utm_source=widget&utm_medium=iframe`
   );
 
   return `<!doctype html>
@@ -324,6 +326,21 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const rawReferer = request.headers.get('referer') || '';
+  if (rawReferer) {
+    try {
+      const refHost = new URL(rawReferer).hostname.toLowerCase().slice(0, 120);
+      const redisUrl = process.env.REDIS_URL || process.env.LOCAL_REDIS_URL;
+      if (redisUrl && refHost) {
+        const dayKey = `widget:iframe_ref:${new Date().toISOString().slice(0, 10)}`;
+        await execLocalRedisCommands(redisUrl, [
+          ['HINCRBY', dayKey, refHost, '1'],
+          ['EXPIRE', dayKey, '2592000'],
+        ]).catch(() => {});
+      }
+    } catch {}
+  }
+
   const { searchParams } = new URL(request.url);
   const tech = (searchParams.get('tech') || '').slice(0, 50).trim();
   const city = (searchParams.get('city') || '').slice(0, 50).trim();
@@ -336,6 +353,7 @@ export async function GET(request: NextRequest) {
     const cacheHeaders = {
       'Cache-Control': 'public, max-age=900, s-maxage=1800, stale-while-revalidate=3600',
       'Cross-Origin-Resource-Policy': 'cross-origin',
+      'X-Content-Type-Options': 'nosniff',
       ...buildWidgetCorsHeaders(),
     };
 

@@ -15,33 +15,51 @@ export const FX_TO_EUR: Record<string, number> = {
 
 let lastEcbRefreshMs = 0;
 
+export function parseEcbRatesFromXml(xml: string): Partial<Record<'USD' | 'GBP' | 'CHF' | 'CAD', number>> {
+  const parsed: Partial<Record<'USD' | 'GBP' | 'CHF' | 'CAD', number>> = {};
+  for (const code of ['USD', 'GBP', 'CHF', 'CAD'] as const) {
+    const m = xml.match(new RegExp(`currency=['"]${code}['"]\\s+rate=['"]([0-9.]+)['"]`));
+    if (m) {
+      const eurToForeign = parseFloat(m[1]);
+      if (Number.isFinite(eurToForeign) && eurToForeign > 0) {
+        parsed[code] = Number((1 / eurToForeign).toFixed(4));
+      }
+    }
+  }
+  return parsed;
+}
+
+export function applyEcbRates(rates: Partial<Record<string, number>> | null | undefined): void {
+  if (!rates || typeof rates !== 'object') return;
+  for (const code of ['USD', 'GBP', 'CHF', 'CAD'] as const) {
+    const val = Number(rates[code]);
+    if (Number.isFinite(val) && val > 0.2 && val < 5) {
+      FX_TO_EUR[code] = val;
+    }
+  }
+}
+
 /**
- * M05-011: Refresco diario no bloqueante desde el feed oficial ECB (eurofxref-daily.xml)
- * manteniendo constantes seguras ante fallos de red o modo cliente.
+ * R3-M05-006: Refresco diario no bloqueante desde el feed oficial ECB (eurofxref-daily.xml)
+ * manteniendo constantes seguras ante fallos de red o modo cliente. En servidor se complementa
+ * con caché Redis `fx:ecb:v1` vía `getServerEcbRates()` (frontend/lib/fxServer.ts).
  */
-export async function refreshEcbRatesIfStale(): Promise<void> {
-  if (typeof window !== 'undefined') return;
+export async function refreshEcbRatesIfStale(): Promise<Record<string, number>> {
+  if (typeof window !== 'undefined') return { ...FX_TO_EUR };
   const now = Date.now();
-  if (now - lastEcbRefreshMs < 24 * 60 * 60 * 1000) return;
+  if (now - lastEcbRefreshMs < 24 * 60 * 60 * 1000) return { ...FX_TO_EUR };
   lastEcbRefreshMs = now;
   try {
     const res = await fetch('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml', {
       signal: AbortSignal.timeout(3000),
     });
-    if (!res.ok) return;
+    if (!res.ok) return { ...FX_TO_EUR };
     const xml = await res.text();
-    for (const code of ['USD', 'GBP', 'CHF', 'CAD'] as const) {
-      const m = xml.match(new RegExp(`currency=['"]${code}['"]\\s+rate=['"]([0-9.]+)['"]`));
-      if (m) {
-        const eurToForeign = parseFloat(m[1]);
-        if (Number.isFinite(eurToForeign) && eurToForeign > 0) {
-          FX_TO_EUR[code] = Number((1 / eurToForeign).toFixed(4));
-        }
-      }
-    }
+    applyEcbRates(parseEcbRatesFromXml(xml));
   } catch {
     // Mantiene tasas base estáticas si el entorno no tiene salida HTTPS
   }
+  return { ...FX_TO_EUR };
 }
 
 export function convertToEur(amount: number, currency?: string | null): number {
@@ -107,14 +125,28 @@ export function extractAnnualSalaryEur(
       String(Math.round(parseFloat(`${a}.${b}`) * 1000))
     );
     normalized = normalized.replace(/(\d+)\s*k\b/g, '$1000');
-    normalized = normalized.replace(/\b(?:12|14|15)\s*pagas\b/g, '');
+    // R3-M05-007: Limpiar patrones de ruido (bonus %, horas, años, días, pagas) antes de extraer números
+    normalized = normalized.replace(/\b(?:12|14|15)\s*pagas\b/g, ' ');
+    normalized = normalized.replace(/\b\d+(?:[.,]\d+)?\s*%/g, ' ');
+    normalized = normalized.replace(/\b\d+(?:[.,]\d+)?\s*(?:h|horas?|hrs?|hours?)(?:\s*\/\s*(?:sem(?:ana)?|wk|week))?\b/g, ' ');
+    normalized = normalized.replace(/\b\d+(?:[.,]\d+)?\+?\s*(?:a[ñn]os?|years?|yrs?|d[ií]as?|days?)(?:\s+(?:de\s+)?(?:exp(?:eriencia)?|vacaciones))?\b/g, ' ');
+    normalized = normalized.replace(/\+\s*(?:bonus|variable|equity|stock|acciones|comisiones)\b/g, ' ');
+    normalized = normalized.replace(/\b(?:bonus|variable)\b/g, ' ');
     normalized = normalized.replace(/(?<=\d)[.,]\d{2}(?!\d)/g, '');
     normalized = normalized.replace(/(?<=\d)[.,](?=\d{3}\b)/g, '');
 
     const numbers = normalized.match(/\d+/g);
     if (!numbers || numbers.length === 0) return null;
 
-    const parsedNums = numbers.map((n) => parseInt(n, 10)).filter((n) => !Number.isNaN(n) && n > 0);
+    let parsedNums = numbers.map((n) => parseInt(n, 10)).filter((n) => !Number.isNaN(n) && n > 0);
+    if (parsedNums.length === 0) return null;
+
+    const hasLargeAmount = parsedNums.some((n) => n >= 1000);
+    if (hasLargeAmount) {
+      parsedNums = parsedNums.filter((n) => n >= 10);
+      const maxCandidate = Math.max(...parsedNums);
+      parsedNums = parsedNums.filter((n) => maxCandidate / n <= 5 || n >= 1000);
+    }
     if (parsedNums.length === 0) return null;
 
     val = parsedNums.length >= 2 ? (parsedNums[0] + parsedNums[1]) / 2 : parsedNums[0];
@@ -122,7 +154,11 @@ export function extractAnnualSalaryEur(
     const isHourly = /(\/h\b|por hora|per hour|hourly|\/hora)/.test(lower);
     const isDaily = !isHourly && /(\/d\b|\/día|\/dia|per day|daily|al día|al dia)/.test(lower);
     const has14Pagas = !isHourly && !isDaily && /\b14\s*pagas\b/.test(lower);
-    const isMonthly = !isHourly && !isDaily && (/(mes|mensual|month|monthly|\/m\b)/.test(lower) || has14Pagas || (val > 0 && val < 6000));
+    const isMonthly =
+      !isHourly &&
+      !isDaily &&
+      val < 10000 &&
+      (/(mes|mensual|month|monthly|\/m\b)/.test(lower) || has14Pagas || val < 6000);
 
     if (isHourly) {
       val *= 1760;
@@ -140,17 +176,18 @@ export function extractAnnualSalaryEur(
 }
 
 function convertRawSalaryToEur(raw: string): string | null {
+  const { multiplier: rate, converted } = detectCurrencyMultiplier(raw);
+  if (!converted) return null;
+
   const lower = raw.toLowerCase();
-  const isUsd = lower.includes('$') || lower.includes('usd') || lower.includes('dollar') || lower.includes('dólar');
-  const isGbp = lower.includes('£') || lower.includes('gbp') || lower.includes('pound') || lower.includes('libra');
-
-  if (!isUsd && !isGbp) return null;
-
-  const rate = isUsd ? FX_TO_EUR.USD : FX_TO_EUR.GBP;
-  const matches = raw.match(/\d+(?:[.,]\d{1,3})*(?:\s*k)?/gi);
+  const cleaned = lower
+    .replace(/\b\d+(?:[.,]\d+)?\s*%/g, ' ')
+    .replace(/\b\d+(?:[.,]\d+)?\s*(?:h|horas?|hrs?|hours?)\b/g, ' ')
+    .replace(/\b\d+(?:[.,]\d+)?\+?\s*(?:a[ñn]os?|years?|yrs?|d[ií]as?|days?)\b/g, ' ');
+  const matches = cleaned.match(/\d+(?:[.,]\d{1,3})*(?:\s*k)?/gi);
   if (!matches || matches.length === 0) return null;
 
-  const values: number[] = [];
+  let values: number[] = [];
   for (const m of matches) {
     const clean = m.toLowerCase().replace(/\s+/g, '');
     const hasK = clean.endsWith('k');
@@ -161,6 +198,10 @@ function convertRawSalaryToEur(raw: string): string | null {
     }
   }
 
+  if (values.length === 0) return null;
+  if (values.some((v) => v >= 1000)) {
+    values = values.filter((v) => v >= 10);
+  }
   if (values.length === 0) return null;
 
   const isHourly = lower.includes('/h') || lower.includes('hour') || lower.includes('hora');

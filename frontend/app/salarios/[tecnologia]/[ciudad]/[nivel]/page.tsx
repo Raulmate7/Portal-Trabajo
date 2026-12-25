@@ -36,7 +36,7 @@ async function getSalaryStatsForTechCityAndLevel(techSlug: string, citySlug: str
     let paramIndex = titleFilter.nextParamIndex;
 
     if (citySlug === 'remoto') {
-      sql += ` AND (location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3})`;
+      sql += ` AND (work_mode = 'remote' OR location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3})`;
       params.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
       paramIndex += 4;
     } else {
@@ -77,7 +77,7 @@ async function getRecentJobs(techSlug: string, techLabel: string, citySlug: stri
     let paramIndex = titleFilter.nextParamIndex;
     
     if (citySlug === 'remoto') {
-      sql += ` AND (location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3})`;
+      sql += ` AND (work_mode = 'remote' OR location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3})`;
       params.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
       paramIndex += 4;
     } else {

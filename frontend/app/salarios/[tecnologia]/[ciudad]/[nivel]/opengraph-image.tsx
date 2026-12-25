@@ -45,7 +45,7 @@ async function getStats(techSlug: string, citySlug: string, levelSlug: string) {
     `;
     const paramsArr = [...titleFilter.params];
     if (citySlug === 'remoto') {
-      sql += ` AND (location ILIKE $${pIdx} OR location ILIKE $${pIdx + 1} OR location ILIKE $${pIdx + 2} OR location ILIKE $${pIdx + 3})`;
+      sql += ` AND (work_mode = 'remote' OR location ILIKE $${pIdx} OR location ILIKE $${pIdx + 1} OR location ILIKE $${pIdx + 2} OR location ILIKE $${pIdx + 3})`;
       paramsArr.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
       pIdx += 4;
     } else {

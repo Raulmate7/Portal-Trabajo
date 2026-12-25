@@ -13,12 +13,16 @@ export const revalidate = 3600; // Cache 1 hora
 export async function generateMetadata(): Promise<Metadata> {
   const year = new Date().getFullYear();
   const stats = await getSalaryByLevelStats();
-  const jrK = `${Math.round(stats.juniorAvg / 1000)}k€`;
-  const srK = `${Math.round(stats.seniorAvg / 1000)}k€`;
-  const title = `Salarios IT por Nivel España [${year}]: ${jrK}–${srK}`;
+  const hasRealJr = stats.junior.count >= 3;
+  const hasRealSr = stats.senior.count >= 3;
+  const jrK = hasRealJr && stats.junior.median !== null ? `${Math.round(stats.junior.median / 1000)}k€` : 'N/D';
+  const srK = hasRealSr && stats.senior.median !== null ? `${Math.round(stats.senior.median / 1000)}k€` : 'N/D';
+  const title = hasRealJr && hasRealSr
+    ? `Salarios IT por Nivel España [${year}]: ${jrK}–${srK}`
+    : `Salarios IT por Nivel España [${year}]`;
   const description = stats.totalAnalyzed > 0
-    ? `Sueldos reales de programadores en España (${year}) según ${stats.totalAnalyzed} vacantes: Junior ${stats.juniorAvg.toLocaleString('es-ES')}€, Mid ${stats.midAvg.toLocaleString('es-ES')}€, Senior ${stats.seniorAvg.toLocaleString('es-ES')}€ y Lead ${stats.leadAvg.toLocaleString('es-ES')}€.`
-    : `Rangos salariales de programación en España (${year}): Junior (${jrK}), Mid (${Math.round(stats.midAvg / 1000)}k€), Senior (${srK}) y Tech Lead.`;
+    ? `Rangos salariales IT en España (${year}) con ${stats.totalAnalyzed} vacantes analizadas: Junior ${stats.junior.median ? `${stats.junior.median.toLocaleString('es-ES')}€` : 'en análisis'}, Mid ${stats.mid.median ? `${stats.mid.median.toLocaleString('es-ES')}€` : 'en análisis'}, Senior ${stats.senior.median ? `${stats.senior.median.toLocaleString('es-ES')}€` : 'en análisis'} y Lead ${stats.lead.median ? `${stats.lead.median.toLocaleString('es-ES')}€` : 'en análisis'}.`
+    : `Rangos salariales de programación en España (${year}) por experiencia: Junior, Mid, Senior y Tech Lead.`;
   return {
     title: { absolute: `${title} | Portal Trabajo IT` },
     description,
@@ -31,7 +35,7 @@ export async function generateMetadata(): Promise<Metadata> {
       url: `${BASE_URL}/salarios/por-nivel`,
       images: [
         {
-          url: `${BASE_URL}/og-image.png`,
+          url: `${BASE_URL}/salarios/por-nivel/opengraph-image`,
           width: 1200,
           height: 630,
           alt: 'Salarios IT por Nivel de Experiencia',
@@ -42,24 +46,26 @@ export async function generateMetadata(): Promise<Metadata> {
       card: 'summary_large_image',
       title,
       description,
-      images: [`${BASE_URL}/og-image.png`],
+      images: [`${BASE_URL}/salarios/por-nivel/opengraph-image`],
     },
   };
 }
 
 interface LevelSummary {
-  median: number;
-  p25: number;
-  p75: number;
+  median: number | null;
+  p25: number | null;
+  p75: number | null;
   count: number;
+  isAssumed: boolean;
 }
 
 const getSalaryByLevelStats = cache(async () => {
-  const fallback = (med: number): LevelSummary => ({
-    median: med,
-    p25: Math.round(med * 0.8),
-    p75: Math.round(med * 1.25),
+  const empty = (): LevelSummary => ({
+    median: null,
+    p25: null,
+    p75: null,
     count: 0,
+    isAssumed: true,
   });
 
   const client = await pool.connect();
@@ -81,9 +87,9 @@ const getSalaryByLevelStats = cache(async () => {
       lead: [] as SalaryInput[],
     };
 
-    // M05-008: Clasificación explícita sin contaminar Mid con vacantes sin señal ni ejecutivos/prácticas en inglés
+    // R3-M05-022: Clasificación explícita excluyendo roles comerciales "lead gen" / "sales lead"
     const JUNIOR_RE = /\b(junior|jr\.?|trainee|becario|prácticas|practicas|intern|internship|graduate|entry[- ]level)\b/i;
-    const LEAD_RE = /\b(tech lead|lead|architect|arquitecto|principal|staff|head of|vp|cto|engineering manager)\b/i;
+    const LEAD_RE = /\b(tech lead|senior tech lead|architect|arquitecto|principal|staff|head of|vp|cto|engineering manager)\b|\blead\b(?!\s+(?:gen|generation|sales|ventas))/i;
     const SENIOR_RE = /\b(senior|sr\.?)\b/i;
     const MID_RE = /\b(mid[- ]?level|mid|semi[- ]?senior|ssr|intermediate|2[- ]?5\s*a[ñn]os|3\+?\s*a[ñn]os)\b/i;
 
@@ -100,7 +106,7 @@ const getSalaryByLevelStats = cache(async () => {
       }
     }
 
-    const summarize = (rows: SalaryInput[], defaultMed: number): LevelSummary => {
+    const summarize = (rows: SalaryInput[]): LevelSummary => {
       const s = computeSalaryStatsSummary(rows, { minEur: 12000, maxEur: 180000 });
       if (s.count >= 3 && s.median) {
         return {
@@ -108,21 +114,18 @@ const getSalaryByLevelStats = cache(async () => {
           p25: s.p25 ?? s.median,
           p75: s.p75 ?? s.median,
           count: s.count,
+          isAssumed: false,
         };
       }
-      return { ...fallback(defaultMed), count: s.count };
+      return { median: null, p25: null, p75: null, count: s.count, isAssumed: true };
     };
 
-    const junior = summarize(levels.junior, 24500);
-    const mid = summarize(levels.mid, 37500);
-    const senior = summarize(levels.senior, 52000);
-    const lead = summarize(levels.lead, 68000);
+    const junior = summarize(levels.junior);
+    const mid = summarize(levels.mid);
+    const senior = summarize(levels.senior);
+    const lead = summarize(levels.lead);
 
     return {
-      juniorAvg: junior.median,
-      midAvg: mid.median,
-      seniorAvg: senior.median,
-      leadAvg: lead.median,
       junior,
       mid,
       senior,
@@ -132,14 +135,10 @@ const getSalaryByLevelStats = cache(async () => {
   } catch (error) {
     console.error("Error al calcular salarios por nivel:", error);
     return {
-      juniorAvg: 24500,
-      midAvg: 37500,
-      seniorAvg: 52000,
-      leadAvg: 68000,
-      junior: fallback(24500),
-      mid: fallback(37500),
-      senior: fallback(52000),
-      lead: fallback(68000),
+      junior: empty(),
+      mid: empty(),
+      senior: empty(),
+      lead: empty(),
       totalAnalyzed: 0,
     };
   } finally {
@@ -174,7 +173,9 @@ export default async function SalariosPorNivelPage() {
         name: '¿Cuánto cobra un programador Junior en España?',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: `El salario medio estimado para un programador Junior (0 a 2 años de experiencia) en España se sitúa en aproximadamente ${stats.juniorAvg.toLocaleString('es-ES')}€ brutos al año.`
+          text: stats.junior.median !== null
+            ? `El salario mediano real para un programador Junior (0 a 2 años de experiencia) en España se sitúa en aproximadamente ${stats.junior.median.toLocaleString('es-ES')}€ brutos al año (${stats.junior.count} ofertas analizadas).`
+            : 'El salario de un programador Junior depende de la tecnología, ciudad y tipo de empresa; publicaremos la mediana exacta en cuanto haya al menos 3 ofertas activas con salario público.'
         }
       },
       {
@@ -182,7 +183,9 @@ export default async function SalariosPorNivelPage() {
         name: '¿Cuánto cobra un desarrollador Senior en España?',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: `Un desarrollador Senior (más de 5 años de experiencia) percibe un salario bruto medio anual de ${stats.seniorAvg.toLocaleString('es-ES')}€ en España, pudiendo superar los 65.000€ en posiciones de liderazgo o empresas internacionales.`
+          text: stats.senior.median !== null
+            ? `Un desarrollador Senior (más de 5 años de experiencia) percibe una mediana de ${stats.senior.median.toLocaleString('es-ES')}€ brutos anuales en España (${stats.senior.count} ofertas analizadas), pudiendo superar ese rango en posiciones de liderazgo o empresas internacionales.`
+            : 'El salario de un perfil Senior depende de su especialidad e idioma; publicaremos la mediana exacta en cuanto haya al menos 3 ofertas activas con salario público.'
         }
       }
     ]
@@ -276,12 +279,24 @@ export default async function SalariosPorNivelPage() {
                   {lvl.title}
                 </h2>
                 <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--text-primary)] m-0">
-                  {lvl.summary.median.toLocaleString('es-ES')} €{' '}
-                  <span className="text-[14px] text-[var(--text-muted)] font-normal">/ año mediana (P50)</span>
+                  {lvl.summary.median !== null ? (
+                    <>
+                      {lvl.summary.median.toLocaleString('es-ES')} €{' '}
+                      <span className="text-[14px] text-[var(--text-muted)] font-normal">/ año mediana (P50)</span>
+                    </>
+                  ) : (
+                    <span className="text-[18px] text-[var(--text-muted)]">Muestra insuficiente (&lt;3 ofertas)</span>
+                  )}
                 </p>
-                <p className="font-mono tabular-nums text-[13px] text-[var(--text-secondary)] m-0">
-                  Horquilla P25–P75: {lvl.summary.p25.toLocaleString('es-ES')} € – {lvl.summary.p75.toLocaleString('es-ES')} €
-                </p>
+                {lvl.summary.p25 !== null && lvl.summary.p75 !== null ? (
+                  <p className="font-mono tabular-nums text-[13px] text-[var(--text-secondary)] m-0">
+                    Horquilla P25–P75: {lvl.summary.p25.toLocaleString('es-ES')} € – {lvl.summary.p75.toLocaleString('es-ES')} €
+                  </p>
+                ) : (
+                  <p className="font-mono text-[13px] text-[var(--text-muted)] m-0">
+                    Referencia orientativa pendiente de muestra real
+                  </p>
+                )}
                 <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed m-0">
                   {lvl.desc}
                 </p>

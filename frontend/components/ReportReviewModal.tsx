@@ -150,10 +150,11 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
 
             <form onSubmit={handleSubmit} className="space-y-3.5">
               <div>
-                <label className="block font-mono text-[13px] font-medium text-[var(--text-muted)] mb-1">
+                <label htmlFor={`report-reason-${reviewId}`} className="block font-mono text-[13px] font-medium text-[var(--text-muted)] mb-1">
                   Motivo de la infracción *
                 </label>
                 <select
+                  id={`report-reason-${reviewId}`}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   className="w-full min-h-[44px] text-[14px] px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
@@ -167,12 +168,15 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
               </div>
 
               <div>
-                <label className="block font-mono text-[13px] font-medium text-[var(--text-muted)] mb-1">
+                <label htmlFor={`report-explanation-${reviewId}`} className="block font-mono text-[13px] font-medium text-[var(--text-muted)] mb-1">
                   Explicación motivada del carácter ilícito *
                 </label>
                 <textarea
+                  id={`report-explanation-${reviewId}`}
                   rows={3}
                   required
+                  minLength={15}
+                  maxLength={2000}
                   value={explanation}
                   onChange={(e) => setExplanation(e.target.value)}
                   aria-describedby={`report-explanation-counter-${reviewId}`}
@@ -185,16 +189,18 @@ export default function ReportReviewModal({ reviewId, companySlug }: ReportRevie
                     explanation.trim().length >= 15 ? 'text-[var(--status-emerald)]' : 'text-[var(--text-muted)]'
                   }`}
                 >
-                  {explanation.trim().length}/15 mín.
+                  {explanation.trim().length}/2000 (mín. 15)
                 </span>
               </div>
 
               <div>
-                <label className="block font-mono text-[13px] font-medium text-[var(--text-muted)] mb-1">
+                <label htmlFor={`report-email-${reviewId}`} className="block font-mono text-[13px] font-medium text-[var(--text-muted)] mb-1">
                   Tu correo electrónico de contacto *
                 </label>
                 <input
+                  id={`report-email-${reviewId}`}
                   type="email"
+                  autoComplete="email"
                   required
                   value={reporterEmail}
                   onChange={(e) => setReporterEmail(e.target.value)}

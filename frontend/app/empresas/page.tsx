@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     url: `${BASE_URL}/empresas`,
     images: [
       {
-        url: `${BASE_URL}/og-image.png`,
+        url: `${BASE_URL}/empresas/opengraph-image`,
         width: 1200,
         height: 630,
         alt: 'Directorio de Empresas IT en España',
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Directorio de Empresas IT en España',
     description: 'Explora las principales empresas que contratan programadores en España.',
-    images: [`${BASE_URL}/og-image.png`],
+    images: [`${BASE_URL}/empresas/opengraph-image`],
   },
 };
 
@@ -57,6 +57,8 @@ interface CompanyItem {
   reviewsCount: number;
   verified: boolean;
   industry: string | null;
+  domain: string | null;
+  logoUrl: string | null;
 }
 
 async function getCompanies(): Promise<CompanyItem[]> {
@@ -73,7 +75,7 @@ async function getCompanies(): Promise<CompanyItem[]> {
 
   const client = await pool.connect();
   try {
-    // M05-031: Agregación SQL por empresa + consulta acotada solo para filas con salario
+    // R3-M05-012: Contar filas con salario en SQL para transparencyPct exacto y ordenar por created_at DESC sin truncamiento aleatorio
     const aggSql = `
       SELECT
         company,
@@ -81,12 +83,22 @@ async function getCompanies(): Promise<CompanyItem[]> {
         SUM(
           CASE
             WHEN work_mode = 'remote'
-              OR LOWER(COALESCE(location, '')) LIKE '%remoto%'
-              OR LOWER(COALESCE(location, '')) LIKE '%teletrabajo%'
-              OR LOWER(COALESCE(location, '')) LIKE '%remote%'
+              OR ((work_mode IS NULL OR work_mode != 'hybrid') AND (
+                LOWER(COALESCE(location, '')) LIKE '%remoto%'
+                OR LOWER(COALESCE(location, '')) LIKE '%teletrabajo%'
+                OR LOWER(COALESCE(location, '')) LIKE '%remote%'
+              ))
             THEN 1 ELSE 0
           END
-        ) AS remote_count
+        ) AS remote_count,
+        SUM(
+          CASE
+            WHEN (salary_min IS NOT NULL AND salary_min > 0)
+              OR (salary_max IS NOT NULL AND salary_max > 0)
+              OR (salary IS NOT NULL AND salary != '' AND salary != 'Consultar')
+            THEN 1 ELSE 0
+          END
+        ) AS salary_row_count
       FROM jobs
       WHERE is_active = TRUE
         AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
@@ -113,7 +125,8 @@ async function getCompanies(): Promise<CompanyItem[]> {
            AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
            AND company IN (${placeholders})
            AND ((salary_min IS NOT NULL AND salary_min > 0) OR salary_max IS NOT NULL OR (salary IS NOT NULL AND salary != '' AND salary != 'Consultar'))
-         LIMIT 2000`,
+         ORDER BY created_at DESC
+         LIMIT 6000`,
         companyNames
       ),
       client
@@ -128,12 +141,21 @@ async function getCompanies(): Promise<CompanyItem[]> {
         .catch(() => ({ rows: [] as any[] })),
       client
         .query(
-          `SELECT slug, verified, industry
+          `SELECT slug, verified, industry, domain, logo_url
            FROM companies
            WHERE slug IN (${slugPlaceholders})`,
           companySlugs
         )
-        .catch(() => ({ rows: [] as any[] })),
+        .catch(() =>
+          client
+            .query(
+              `SELECT slug, verified, industry
+               FROM companies
+               WHERE slug IN (${slugPlaceholders})`,
+              companySlugs
+            )
+            .catch(() => ({ rows: [] as any[] }))
+        ),
     ]);
 
     const salaryByCompany = new Map<string, { sum: number; cnt: number }>();
@@ -165,11 +187,13 @@ async function getCompanies(): Promise<CompanyItem[]> {
       });
     }
 
-    const metaBySlug = new Map<string, { verified: boolean; industry: string | null }>();
+    const metaBySlug = new Map<string, { verified: boolean; industry: string | null; domain: string | null; logoUrl: string | null }>();
     for (const m of metaRes.rows || []) {
       metaBySlug.set(String(m.slug || ''), {
         verified: Boolean(m.verified),
         industry: m.industry ? String(m.industry) : null,
+        domain: m.domain ? String(m.domain) : null,
+        logoUrl: m.logo_url ? String(m.logo_url) : null,
       });
     }
 
@@ -178,6 +202,7 @@ async function getCompanies(): Promise<CompanyItem[]> {
       const slug = slugify(name);
       const jobCount = Number(row.job_count || 0);
       const remoteCount = Number(row.remote_count || 0);
+      const salaryRowCount = Number(row.salary_row_count || 0);
       const sal = salaryByCompany.get(name);
       const rev = reviewsBySlug.get(slug);
       const meta = metaBySlug.get(slug);
@@ -187,11 +212,13 @@ async function getCompanies(): Promise<CompanyItem[]> {
         jobCount,
         averageSalary: sal && sal.cnt > 0 ? Math.round(sal.sum / sal.cnt) : null,
         remoteRatio: jobCount > 0 ? Math.round((remoteCount / jobCount) * 100) : 0,
-        transparencyPct: jobCount > 0 && sal ? Math.min(100, Math.round((sal.cnt / jobCount) * 100)) : 0,
+        transparencyPct: jobCount > 0 ? Math.min(100, Math.round((salaryRowCount / jobCount) * 100)) : 0,
         avgRating: rev ? rev.rating : null,
         reviewsCount: rev ? rev.count : 0,
         verified: meta ? meta.verified : false,
         industry: meta ? meta.industry : null,
+        domain: meta ? meta.domain : null,
+        logoUrl: meta ? meta.logoUrl : null,
       };
     });
 

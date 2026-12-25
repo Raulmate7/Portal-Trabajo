@@ -13,6 +13,8 @@ export interface RankedCompanyClientItem {
   rating: number | null;
   reviewsCount: number;
   transparencyPct: number;
+  domain?: string | null;
+  logoUrl?: string | null;
 }
 
 type SortMode = 'jobs' | 'salary' | 'remote' | 'rating';
@@ -72,7 +74,7 @@ export default function RankingEmpresasClient({
               onClick={() => setSortBy(tab.id)}
               className={`px-3 py-1.5 rounded-[var(--r-sm)] text-[13px] font-medium border transition-colors ${
                 sortBy === tab.id
-                  ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)] border-[var(--accent-primary)]'
                   : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
               }`}
             >
@@ -98,7 +100,7 @@ export default function RankingEmpresasClient({
               <span
                 className={`shrink-0 w-9 h-9 rounded-[var(--r-sm)] font-mono tabular-nums font-medium text-[14px] flex items-center justify-center border ${
                   index < 3
-                    ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)] border-[var(--accent-primary)]'
                     : 'bg-[var(--bg-subtle)] text-[var(--text-primary)] border-[var(--border-subtle)]'
                 }`}
               >
@@ -106,7 +108,12 @@ export default function RankingEmpresasClient({
               </span>
 
               <div className="hidden sm:block shrink-0">
-                <CompanyLogo company={c.name} size={10} />
+                <CompanyLogo
+                  company={c.name}
+                  size={10}
+                  domain={c.domain}
+                  logoUrl={c.logoUrl}
+                />
               </div>
 
               <div className="space-y-1 min-w-0">

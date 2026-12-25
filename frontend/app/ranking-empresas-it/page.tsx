@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Metadata } from "next";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { extractAnnualSalaryEur } from "@/lib/salary";
+import { isRemoteJobRow } from "@/lib/salarios";
 import { slugify } from "@/lib/slug";
 import { execLocalRedisCommands } from "@/lib/rate-limit";
 import RankingEmpresasClient from "./RankingEmpresasClient";
@@ -51,7 +52,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       url: `${BASE_URL}/ranking-empresas-it`,
       images: [
         {
-          url: `${BASE_URL}/og-image.png`,
+          url: `${BASE_URL}/ranking-empresas-it/opengraph-image`,
           width: 1200,
           height: 630,
           alt: 'Radar de Empresas IT en España',
@@ -62,7 +63,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       card: 'summary_large_image',
       title: ogTitle,
       description,
-      images: [`${BASE_URL}/og-image.png`],
+      images: [`${BASE_URL}/ranking-empresas-it/opengraph-image`],
     }
   };
 }
@@ -81,6 +82,8 @@ interface RankedCompany {
   rating: number | null;
   reviewsCount: number;
   transparencyPct: number;
+  domain: string | null;
+  logoUrl: string | null;
 }
 
 async function getTopHiringCompanies(): Promise<RankedCompany[]> {
@@ -117,10 +120,10 @@ async function getTopHiringCompanies(): Promise<RankedCompany[]> {
     const namePlaceholders = companyNames.map((_: string, i: number) => `$${i + 1}`).join(',');
     const slugPlaceholders = companySlugs.map((_: string, i: number) => `$${i + 1}`).join(',');
 
-    // 2. M05-031: 2 consultas batch en paralelo en lugar de 30 consultas secuenciales N+1
-    const [detailsRes, reviewsRes] = await Promise.all([
+    // R3-M05-012: Incluir work_mode y logos reales desde companies en paralelo (sin N+1)
+    const [detailsRes, reviewsRes, metaRes] = await Promise.all([
       pool.query(
-        `SELECT company, location, salary, salary_min, salary_max, salary_currency
+        `SELECT company, location, work_mode, salary, salary_min, salary_max, salary_currency
          FROM jobs
          WHERE is_active = TRUE
            AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
@@ -145,6 +148,14 @@ async function getTopHiringCompanies(): Promise<RankedCompany[]> {
             companySlugs
           )
         ),
+      pool
+        .query(
+          `SELECT slug, domain, logo_url
+           FROM companies
+           WHERE slug IN (${slugPlaceholders})`,
+          companySlugs
+        )
+        .catch(() => ({ rows: [] as any[] })),
     ]);
 
     const statsByCompany = new Map<string, { total: number; remote: number; sumSalary: number; salaryCount: number }>();
@@ -156,8 +167,7 @@ async function getTopHiringCompanies(): Promise<RankedCompany[]> {
         statsByCompany.set(cname, entry);
       }
       entry.total += 1;
-      const loc = (j.location || '').toLowerCase();
-      if (loc.includes('remoto') || loc.includes('teletrabajo') || loc.includes('remote')) {
+      if (isRemoteJobRow(j)) {
         entry.remote += 1;
       }
       const eur = extractAnnualSalaryEur(j, { minEur: 12000, maxEur: 180000 });
@@ -174,11 +184,20 @@ async function getTopHiringCompanies(): Promise<RankedCompany[]> {
       reviewsBySlug.set(String(r.company_slug || ''), { rating: cnt > 0 ? avgR : null, count: cnt });
     }
 
+    const metaBySlug = new Map<string, { domain: string | null; logoUrl: string | null }>();
+    for (const m of metaRes.rows || []) {
+      metaBySlug.set(String(m.slug || ''), {
+        domain: m.domain ? String(m.domain) : null,
+        logoUrl: m.logo_url ? String(m.logo_url) : null,
+      });
+    }
+
     const enrichedCompanies = rawCompanies.map((row: any) => {
       const companyName = String(row.company);
       const slug = getCompanySlug(companyName);
       const st = statsByCompany.get(companyName) || { total: 0, remote: 0, sumSalary: 0, salaryCount: 0 };
       const rev = reviewsBySlug.get(slug) || { rating: null, count: 0 };
+      const meta = metaBySlug.get(slug) || { domain: null, logoUrl: null };
       return {
         name: companyName,
         slug,
@@ -188,6 +207,8 @@ async function getTopHiringCompanies(): Promise<RankedCompany[]> {
         rating: rev.rating,
         reviewsCount: rev.count,
         transparencyPct: st.total > 0 ? Math.min(100, Math.round((st.salaryCount / st.total) * 100)) : 0,
+        domain: meta.domain,
+        logoUrl: meta.logoUrl,
       };
     });
 

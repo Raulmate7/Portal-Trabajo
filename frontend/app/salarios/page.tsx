@@ -1,10 +1,16 @@
+import { cache } from 'react';
 import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
 import SalariosCalculator from '@/components/SalariosCalculator';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { calculateSalaryStats, getPrecomputedTechSalaryMap, TECH_DETAILS } from '@/lib/salarios';
+import { getServerEcbRates } from '@/lib/fxServer';
 import { Metadata } from 'next';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+
+const getCachedSalaryStats = cache((t: string, l: string, e: string) =>
+  calculateSalaryStats(t, l, e)
+);
 
 type Props = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
@@ -25,7 +31,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const ogImageUrl = hasFilter ? `${BASE_URL}/api/og/salarios?${ogQs.toString()}` : `${BASE_URL}/salarios/opengraph-image`;
 
   const year = new Date().getFullYear();
-  const baseStats = !hasFilter ? await calculateSalaryStats('', '', '') : null;
+  const baseStats = !hasFilter ? await getCachedSalaryStats('', '', '') : null;
   const avgK = baseStats?.average ? `${Math.round(baseStats.average / 1000)}k€` : null;
   const sampleCnt = baseStats?.count || 0;
   const title = avgK
@@ -76,8 +82,11 @@ export default async function SalariosPage({ searchParams }: Props) {
   const location = typeof resolvedSearchParams.location === 'string' ? resolvedSearchParams.location : '';
   const experience = typeof resolvedSearchParams.experience === 'string' ? resolvedSearchParams.experience : '';
 
-  // Pre-calcular estadísticas en el servidor
-  const initialData = await calculateSalaryStats(tech, location, experience);
+  // Pre-calcular estadísticas y tasas FX BCE cacheadas en Redis en el servidor
+  const [initialData, fxRates] = await Promise.all([
+    getCachedSalaryStats(tech, location, experience),
+    getServerEcbRates(),
+  ]);
 
   const initialParams = {
     tech,
@@ -207,7 +216,7 @@ export default async function SalariosPage({ searchParams }: Props) {
       <div className="wrap py-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-8 space-y-6">
           {/* Calculadora de Salarios con Datos Iniciales pre-cargados por SSR */}
-          <SalariosCalculator initialData={initialData} initialParams={initialParams} />
+          <SalariosCalculator initialData={initialData} initialParams={initialParams} fxRates={fxRates} />
 
           <AdBanner variant="inline" />
 

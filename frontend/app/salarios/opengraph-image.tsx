@@ -21,16 +21,18 @@ async function getAverageITSalary() {
        WHERE is_active = TRUE
          AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
          AND ((salary_min IS NOT NULL AND salary_min > 0) OR (salary IS NOT NULL AND salary != 'Consultar' AND salary != ''))
-         ${SPAIN_NATIONAL_SALARY_FILTER}`
+         ${SPAIN_NATIONAL_SALARY_FILTER}
+       ORDER BY created_at DESC
+       LIMIT 2500`
     );
     const summary = computeSalaryStatsSummary(res.rows, { minEur: 12000, maxEur: 180000 });
     return {
-      averageSalary: summary.average ?? 38500,
+      averageSalary: summary.count >= 3 ? summary.average : null,
       totalCount: summary.count,
     };
   } catch (error) {
     console.error("Error calculating average salary for OG:", error);
-    return { averageSalary: 38500, totalCount: 0 };
+    return { averageSalary: null as number | null, totalCount: 0 };
   } finally {
     client.release();
   }
@@ -162,7 +164,7 @@ export default async function Image() {
               📊 Salario Medio IT España
             </span>
             <span style={{ fontSize: '30px', fontWeight: 800, color: '#fbbf24' }}>
-              {`${averageSalary.toLocaleString('es-ES')}€/año`}
+              {averageSalary !== null ? `${averageSalary.toLocaleString('es-ES')}€/año` : 'En análisis'}
             </span>
           </div>
 
