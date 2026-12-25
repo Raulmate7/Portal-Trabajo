@@ -177,8 +177,8 @@ jobs:
           cd "${APP_DIR}/frontend"
           umask 0002
           npm ci
-          # Limpiar route-cache previo y claves sitemap:v1:* antes de compilar para evitar servir contenido obsoleto tras NEXT_CLEAN_DIST_DIR=0
-          rm -rf .next/server/route-cache/APP_PAGE/* .next/server/route-cache/APP_ROUTE/* 2>/dev/null || true
+          # Limpiar tipos generados, route-cache previo y claves sitemap:v1:* antes de compilar para evitar referencias/contenido obsoleto tras NEXT_CLEAN_DIST_DIR=0
+          rm -rf .next/types .next/server/route-cache/APP_PAGE/* .next/server/route-cache/APP_ROUTE/* 2>/dev/null || true
           if command -v redis-cli >/dev/null 2>&1 && [ -f "${APP_DIR}/frontend/.env.local" ]; then
             REDIS_URL_DEPLOY="$(grep -E '^REDIS_URL=' "${APP_DIR}/frontend/.env.local" | head -n 1 | cut -d '=' -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//' || true)"
             if [ -n "$REDIS_URL_DEPLOY" ]; then
