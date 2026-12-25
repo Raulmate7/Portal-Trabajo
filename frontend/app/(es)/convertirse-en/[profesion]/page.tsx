@@ -1,7 +1,7 @@
 import { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
-import { PROFESSIONS, ProfessionDetail } from '@/lib/convertirse';
+import { PROFESSIONS } from '@/lib/convertirse';
 import AdBanner from '@/components/AdBanner';
 import SubscribeForm from '@/components/SubscribeForm';
 import Breadcrumbs from '@/components/Breadcrumbs';

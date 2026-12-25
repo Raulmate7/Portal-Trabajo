@@ -67,7 +67,7 @@ test('SEC-2026-066: cookie HttpOnly de recruiter firma/valida sin sessionStorage
   );
   assert.equal(verifySignedRecruiterCookieToken(`${tok}x`, issuedAt + 5000, secret), null);
 
-  for (const rel of ['app/empresa-dashboard/page.tsx', 'app/afiliados-empresa/page.tsx']) {
+  for (const rel of ['app/(es)/empresa-dashboard/page.tsx', 'app/(es)/afiliados-empresa/page.tsx']) {
     const content = fs.readFileSync(path.join(FRONTEND_ROOT, rel), 'utf-8');
     assert.equal(content.includes('sessionStorage'), false, `${rel} no debe usar sessionStorage`);
     assert.equal(content.includes('localStorage'), false, `${rel} no debe usar localStorage`);

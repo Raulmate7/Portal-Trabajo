@@ -16,6 +16,8 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
+      "create_table.js",
+      "test_db.js",
     ],
   },
   ...compat.extends("next/core-web-vitals", "next/typescript"),

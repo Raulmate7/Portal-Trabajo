@@ -16,7 +16,7 @@ const FRONTEND_DIR = fs.existsSync(path.join(process.cwd(), 'app'))
 const REPO_ROOT = path.resolve(FRONTEND_DIR, '..');
 
 test('M04-003: RootLayout no bloquea rutas públicas con await headers() y middleware separa CSP estática/dinámica', () => {
-  const layoutSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/layout.tsx'), 'utf8');
+  const layoutSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'components/BaseDocumentShell.tsx'), 'utf8');
   assert.doesNotMatch(layoutSrc, /next\/headers/);
   assert.doesNotMatch(layoutSrc, /await headers\(/);
 

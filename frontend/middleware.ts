@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { getSensitiveCookieName, readCookieWithLegacyFallback } from '@/lib/cookieNames';
-import { sanitizeNextUrl } from '@/lib/urlSafety';
+import { readCookieWithLegacyFallback } from '@/lib/cookieNames';
 import { CONSENT_MODE_INIT_SCRIPT, THEME_INITIALIZER_SCRIPT } from '@/lib/headScripts';
 
 let cachedHeadHashesPromise: Promise<string> | null = null;
@@ -309,7 +308,7 @@ async function verifyAdminSessionEdge(token: string | undefined): Promise<boolea
  * Verificación criptográfica HMAC-SHA256 de user_session en Edge Runtime.
  * Formato: {userId}.{issuedAt}.{expiresAt}.{sessionVersion}.{jti}.{hmac}
  */
-async function verifyUserSessionEdge(token: string | undefined): Promise<boolean> {
+async function _verifyUserSessionEdgeUnused(token: string | undefined): Promise<boolean> {
   if (!token || !token.includes('.')) return false;
   const isProd = process.env.NODE_ENV === 'production';
   const secret =

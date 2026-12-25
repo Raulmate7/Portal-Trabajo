@@ -105,7 +105,7 @@ test('R3-M06-001 & R3-M06-002: CCAA aliases, redirects y FEED_ELIGIBLE_JOB_SQL',
   assert.ok(FEED_ELIGIBLE_JOB_SQL.includes("'workingnomads'"));
   assert.ok(FEED_ELIGIBLE_JOB_SQL.includes("'himalayas'"));
 
-  const empInt = fs.readFileSync(path.join(ROOT, 'app/trabajos/empresas-internacionales/page.tsx'), 'utf8');
+  const empInt = fs.readFileSync(path.join(ROOT, 'app/(es)/trabajos/empresas-internacionales/page.tsx'), 'utf8');
   assert.ok(!empInt.includes("'%remotive%'"));
   assert.ok(!empInt.includes("'%workingnomads%'"));
 
@@ -120,10 +120,10 @@ test('R3-M06-001 & R3-M06-002: CCAA aliases, redirects y FEED_ELIGIBLE_JOB_SQL',
 });
 
 test('R3-M06-004: regex de europa/uk/pseoMatrix sin subcadenas ingenuas', () => {
-  const euSrc = fs.readFileSync(path.join(ROOT, 'app/trabajo-remoto-europa/page.tsx'), 'utf8');
+  const euSrc = fs.readFileSync(path.join(ROOT, 'app/(es)/trabajo-remoto-europa/page.tsx'), 'utf8');
   assert.ok(!euSrc.includes('"%eu%"'));
   assert.ok(euSrc.includes('REGEXP'));
-  const ukSrc = fs.readFileSync(path.join(ROOT, 'app/trabajo-remoto-uk/page.tsx'), 'utf8');
+  const ukSrc = fs.readFileSync(path.join(ROOT, 'app/(es)/trabajo-remoto-uk/page.tsx'), 'utf8');
   assert.ok(!ukSrc.includes('"%uk%"'));
   assert.ok(ukSrc.includes('REGEXP'));
   const matrixSrc = fs.readFileSync(path.join(ROOT, 'lib/pseoMatrix.ts'), 'utf8');

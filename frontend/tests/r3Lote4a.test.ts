@@ -82,7 +82,7 @@ test('R3-M04 contract checks across ThemeSwitcher, Header, Footer, Offline, Moda
   assert.equal(widgetsHost.includes('hasRealStickyAdInventory'), true);
 
   // R3-M04-012
-  const offlineSrc = read('app/offline/page.tsx');
+  const offlineSrc = read('app/(es)/offline/page.tsx');
   assert.equal(offlineSrc.includes('useState<boolean>(false)'), true);
   assert.equal(offlineSrc.includes('offline-saved-jobs'), true);
 
@@ -133,11 +133,18 @@ test('R3-M04 contract checks across ThemeSwitcher, Header, Footer, Offline, Moda
   assert.equal(nextCfg.includes('reactStrictMode: true'), true);
   assert.equal(nextCfg.includes('icon\\\\.svg'), true);
 
-  // R3-M04-023/024
-  const layoutSrc = read('app/layout.tsx');
+  // R3-M04-010 & R3-M04-023/024
+  const layoutSrc = read('components/BaseDocumentShell.tsx');
   assert.equal(layoutSrc.includes('safeJsonLdString'), false);
   assert.equal(layoutSrc.includes('id="main-content"'), true);
   assert.equal(layoutSrc.includes('appleWebApp'), true);
+  assert.equal(layoutSrc.includes('lang={locale}'), true);
+  assert.doesNotMatch(layoutSrc, /await\s+headers\(|from\s+['"]next\/headers['"]/);
+  for (const loc of ['es', 'en', 'ca', 'eu']) {
+    const grpLayout = read(`app/(${loc})/layout.tsx`);
+    assert.equal(grpLayout.includes(`locale="${loc}"`), true);
+    assert.equal(grpLayout.includes(`createBaseMetadata("${loc}")`), true);
+  }
 
   const manifestSrc = read('public/manifest.json');
   assert.equal(manifestSrc.includes('"theme_color": "#eef0f3"'), true);
@@ -156,7 +163,7 @@ test('R3-M04 contract checks across ThemeSwitcher, Header, Footer, Offline, Moda
   assert.equal(devBreakSrc.includes("localStorage.setItem('theme'"), true);
 
   // R3-M04-027
-  const a11ySrc = read('app/accesibilidad/page.tsx');
+  const a11ySrc = read('app/(es)/accesibilidad/page.tsx');
   assert.equal(a11ySrc.includes('<time dateTime="2026-12">'), true);
   assert.equal(a11ySrc.includes('border-[var(--border-featured)]'), false);
 

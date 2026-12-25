@@ -37,20 +37,20 @@ test('M09-029 & M09-048: htmlSanitize fuerza rel seguro en enlaces externos y re
 test('M09-011/016/017/038/043/044/045 & M10-011/012/014/020/021/022/028/029/040: contratos Lote 3D', () => {
   const mwSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'middleware.ts'), 'utf8');
   assert.doesNotMatch(mwSrc, /fetch\([^)]*\/api\/auth\/session-check/);
-  assert.equal(fs.existsSync(path.join(FRONTEND_DIR, 'app/login/LoginClient.tsx')), true);
-  assert.equal(fs.existsSync(path.join(FRONTEND_DIR, 'app/registro/RegisterClient.tsx')), true);
+  assert.equal(fs.existsSync(path.join(FRONTEND_DIR, 'app/(es)/login/LoginClient.tsx')), true);
+  assert.equal(fs.existsSync(path.join(FRONTEND_DIR, 'app/(es)/registro/RegisterClient.tsx')), true);
 
   const trackClickSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/api/track-click/route.ts'), 'utf8');
   assert.doesNotMatch(trackClickSrc, /\$\{cleanCampaign\}:click/);
 
-  const contactoSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/contacto/page.tsx'), 'utf8');
+  const contactoSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/(es)/contacto/page.tsx'), 'utf8');
   assert.match(contactoSrc, /LEGAL_CONFIG\.nif/);
 
-  const sobreSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/sobre-nosotros/page.tsx'), 'utf8');
+  const sobreSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/(es)/sobre-nosotros/page.tsx'), 'utf8');
   assert.doesNotMatch(sobreSrc, /\*\*Raúl M\.\*\*/);
   assert.match(sobreSrc, /Cada 4 Horas/);
 
-  const adminSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/admin/page.tsx'), 'utf8');
+  const adminSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/(es)/admin/page.tsx'), 'utf8');
   assert.match(adminSrc, /export const dynamic = 'force-dynamic'/);
   assert.match(adminSrc, /Promise\.allSettled/);
 
@@ -58,7 +58,7 @@ test('M09-011/016/017/038/043/044/045 & M10-011/012/014/020/021/022/028/029/040:
   assert.match(secLegalRoute, /legalConfigComplete/);
   assert.match(secLegalRoute, /complexity/);
 
-  const secLegalClient = fs.readFileSync(path.join(FRONTEND_DIR, 'app/admin/seguridad-legal/SeguridadLegalClient.tsx'), 'utf8');
+  const secLegalClient = fs.readFileSync(path.join(FRONTEND_DIR, 'app/(es)/admin/seguridad-legal/SeguridadLegalClient.tsx'), 'utf8');
   assert.match(secLegalClient, /aria-modal="true"/);
 
   const tgAdmin = fs.readFileSync(path.join(FRONTEND_DIR, 'lib/telegramAdmin.ts'), 'utf8');
@@ -104,7 +104,7 @@ test('LSSI-CE anti-scraping: encodeLegalValue/decodeLegalValue evitan texto en c
   assert.equal(decodeLegalValue(encodedNif), sampleNif);
   assert.equal(decodeLegalValue(encodedAddress), sampleAddress);
 
-  for (const rel of ['app/aviso-legal/page.tsx', 'app/terminos/page.tsx', 'app/privacy/page.tsx']) {
+  for (const rel of ['app/(es)/aviso-legal/page.tsx', 'app/(es)/terminos/page.tsx', 'app/(es)/privacy/page.tsx']) {
     const src = fs.readFileSync(path.join(FRONTEND_DIR, rel), 'utf8');
     assert.match(src, /ProtectedLegalDisclosure/);
     assert.match(src, /index:\s*false/);

@@ -213,7 +213,7 @@ function EmpresaDashboardContent() {
         setErrorMsg(res.message || 'Error al procesar.');
         setTurnstileResetKey((k) => k + 1);
       }
-    } catch (e) {
+    } catch (_e) {
       setErrorMsg('Error de conexión.');
       setTurnstileResetKey((k) => k + 1);
     } finally {

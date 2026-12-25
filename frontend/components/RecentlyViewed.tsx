@@ -48,6 +48,7 @@ export function RecentlyViewedTracker({ job }: { job: ViewedJob }) {
     } catch (error) {
       console.error('Error tracking recently viewed job:', error);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job.id, job.title, job.company, job.location, job.salary]);
 
   return null; // Componente invisible

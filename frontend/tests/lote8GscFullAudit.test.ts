@@ -7,7 +7,7 @@ const CWD = process.cwd();
 const FE_DIR = fs.existsSync(path.join(CWD, 'app')) ? CWD : path.join(CWD, 'frontend');
 
 test('Lote 8 GSC: informe-mercado-it Product JSON-LD incluye image, brand, shippingDetails y hasMerchantReturnPolicy', () => {
-  const src = fs.readFileSync(path.join(FE_DIR, 'app/informe-mercado-it/layout.tsx'), 'utf8');
+  const src = fs.readFileSync(path.join(FE_DIR, 'app/(es)/informe-mercado-it/layout.tsx'), 'utf8');
   assert.match(src, /image:\s*\[`\$\{BASE_URL\}\/og-image\.png`\]/);
   assert.match(src, /'@type':\s*'Brand'/);
   assert.match(src, /shippingDetails:\s*digitalShippingDetails/);
@@ -17,9 +17,9 @@ test('Lote 8 GSC: informe-mercado-it Product JSON-LD incluye image, brand, shipp
 
 test('Lote 8 GSC: Dataset JSON-LD declara license CC-BY en tendencias, mapa-empleo y salarios/por-nivel', () => {
   for (const rel of [
-    'app/tendencias/page.tsx',
-    'app/mapa-empleo/page.tsx',
-    'app/salarios/por-nivel/page.tsx',
+    'app/(es)/tendencias/page.tsx',
+    'app/(es)/mapa-empleo/page.tsx',
+    'app/(es)/salarios/por-nivel/page.tsx',
   ]) {
     const src = fs.readFileSync(path.join(FE_DIR, rel), 'utf8');
     assert.match(src, /license['"]?:\s*['"]https:\/\/creativecommons\.org\/licenses\/by\/4\.0\/['"]/, `Falta license en ${rel}`);
@@ -36,9 +36,9 @@ test('Lote 8 GSC: enlaces internos a /login y /feed.xml usan rel="nofollow"', ()
   }
 
   for (const rel of [
-    'app/mi-perfil/components/ProfileAuthGate.tsx',
-    'app/referidos/page.tsx',
-    'app/job/[id]/page.tsx',
+    'app/(es)/mi-perfil/components/ProfileAuthGate.tsx',
+    'app/(es)/referidos/page.tsx',
+    'app/(es)/job/[id]/page.tsx',
   ]) {
     const src = fs.readFileSync(path.join(FE_DIR, rel), 'utf8');
     assert.match(src, /rel="nofollow"/, `Falta rel="nofollow" en ${rel}`);
@@ -47,7 +47,7 @@ test('Lote 8 GSC: enlaces internos a /login y /feed.xml usan rel="nofollow"', ()
   const footer = fs.readFileSync(path.join(FE_DIR, 'components/Footer.tsx'), 'utf8');
   assert.match(footer, /href="\/feed\.xml"[\s\S]{0,120}rel="nofollow noopener noreferrer"/);
 
-  const blog = fs.readFileSync(path.join(FE_DIR, 'app/blog/page.tsx'), 'utf8');
+  const blog = fs.readFileSync(path.join(FE_DIR, 'app/(es)/blog/page.tsx'), 'utf8');
   assert.match(blog, /href="\/feed\.xml\?type=editorial"[\s\S]{0,120}rel="nofollow noopener noreferrer"/);
 });
 

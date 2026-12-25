@@ -1,4 +1,4 @@
-import SectorPage, { generateMetadata as baseGenerateMetadata } from '@/app/trabajos/[sector]/page';
+import SectorPage, { generateMetadata as baseGenerateMetadata } from '@/app/(es)/trabajos/[sector]/page';
 import { Metadata } from 'next';
 
 export const revalidate = 900;

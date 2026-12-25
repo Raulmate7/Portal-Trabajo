@@ -3,7 +3,6 @@ import pool from "@/lib/db";
 import AdBanner from "@/components/AdBanner";
 import StickyDesktopAd from "@/components/StickyDesktopAd";
 import Breadcrumbs from "@/components/Breadcrumbs";
-import Link from "next/link";
 import { Metadata } from "next";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { extractAnnualSalaryEur } from "@/lib/salary";

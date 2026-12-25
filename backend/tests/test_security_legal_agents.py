@@ -469,7 +469,7 @@ class TestSecurityLegalAgents(unittest.TestCase):
 
         repo_root = Path(__file__).resolve().parents[2]
         tp_cfg = json.loads((repo_root / "docs" / "legal" / "third_parties.json").read_text(encoding="utf-8"))
-        priv_text = (repo_root / "frontend" / "app" / "privacy" / "page.tsx").read_text(encoding="utf-8").lower()
+        priv_text = (repo_root / "frontend" / "app" / "(es)" / "privacy" / "page.tsx").read_text(encoding="utf-8").lower()
         for domain, meta in tp_cfg.items():
             if not isinstance(meta, dict) or not meta.get("in_privacy_policy"):
                 continue

@@ -11,7 +11,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { ACTIVE_MODERATED_JOB_SQL } from "@/lib/jobFiltersSql";
-import { getJobSlug, slugify } from "@/lib/slug";
+import { getJobSlug } from "@/lib/slug";
 import StickyDesktopAd from "@/components/StickyDesktopAd";
 import { getIndexableSectorSlugsSet, getProgrammaticMarketInsights } from "@/lib/seoInsights";
 import { extractAnnualSalaryEur } from "@/lib/salary";
@@ -469,9 +469,6 @@ function getEditorialIntro(categoria: string, ciudad: string, totalCount: number
   const ciudadLabel = ciudad ? (ciudad.toLowerCase() === 'remoto' ? (isEnglish ? 'remotely (100% remote work)' : 'en modalidad 100% remota (teletrabajo)') : (isEnglish ? `in ${ciudad.charAt(0).toUpperCase() + ciudad.slice(1)} and surrounding areas` : `en la zona de ${ciudad.charAt(0).toUpperCase() + ciudad.slice(1)} y alrededores`)) : (isEnglish ? 'in Spain' : 'en España');
   
   if (isEnglish) {
-    const p2Text = (
-      <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong>
-    );
     let p2Full = null;
     let p3Full = null;
 
@@ -807,11 +804,6 @@ export default async function SectorPage({
       }
     ]
   };
-
-  const uniqueCompanies = Array.from(new Set(jobs.map((j: Job) => j.company).filter((c: string | null | undefined) => c && c !== 'Desconocida'))).slice(0, 3);
-  const companyListText = uniqueCompanies.length > 0 
-    ? (isEnglish ? `Companies like ${uniqueCompanies.join(', ')} and more.` : `Empresas destacadas como ${uniqueCompanies.join(', ')} entre otras.`) 
-    : (isEnglish ? 'Top hiring companies in the technology sector.' : 'Empresas destacadas del sector tecnológico.');
 
   const faqItems = [
     {

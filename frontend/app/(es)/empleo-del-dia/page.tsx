@@ -5,12 +5,6 @@ import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { ACTIVE_MODERATED_JOB_SQL, RELEVANT_IT_SCOPE_SQL } from '@/lib/jobFiltersSql';
 import { getJobOfTheDay } from '@/lib/jobs';
 import { getJobSlug } from '@/lib/slug';
-import {
-  buildJobPostingJsonLd,
-  inferEmploymentTypes,
-  inferJobCountryCode,
-} from '@/lib/schemas/jobPosting';
-import { extractJobSource, getJobSourcePolicy } from '@/lib/sourcePolicy';
 import { formatSalaryEur } from '@/lib/salary';
 import { extractJobTechs } from '@/lib/techExtract';
 import AdBanner from '@/components/AdBanner';
@@ -88,28 +82,6 @@ async function getRecentJobs(excludeId: number | string, limit = 6) {
 export default async function EmpleoDelDiaPage() {
   const job = await getJobOfTheDay();
 
-  const createdMs = job?.created_at ? new Date(job.created_at).getTime() : Date.now();
-  const validThroughDate = new Date((Number.isNaN(createdMs) ? Date.now() : createdMs) + 45 * 24 * 60 * 60 * 1000);
-  const locLower = `${job?.location || ''} ${job?.title || ''}`.toLowerCase();
-  const isWorldwide = /worldwide|anywhere|global|latam|europe/i.test(locLower);
-  const salaryMin = job?.salary_min ? Number(job.salary_min) : null;
-  const salaryMax = job?.salary_max ? Number(job.salary_max) : null;
-  const baseSalaryObj = salaryMin || salaryMax
-    ? {
-      currency: job.salary_currency || 'EUR',
-      value: {
-        minValue: salaryMin ?? salaryMax,
-        maxValue: salaryMax ?? salaryMin,
-        unitText: 'YEAR',
-      },
-    }
-    : null;
-
-  const sourceLabel = job ? extractJobSource(job.description_snippet) : 'Portal Trabajo IT';
-  const employmentTypes = job
-    ? inferEmploymentTypes(`${job.title} ${job.location || ''} ${job.description_snippet || ''}`)
-    : ['FULL_TIME'];
-  const countryCode = job ? inferJobCountryCode(job.location, sourceLabel) : 'ES';
   const mainSalaryInfo = job ? formatSalaryEur(job) : { isKnown: false, text: '' };
   const detectedTech = job ? (extractJobTechs(job)[0]?.query ?? null) : null;
 

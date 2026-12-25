@@ -1,5 +1,4 @@
 import pool from "@/lib/db";
-import Link from "next/link";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import AdBanner from "@/components/AdBanner";
 import SubscribeForm from "@/components/SubscribeForm";
@@ -38,13 +37,6 @@ export const metadata: Metadata = {
     images: [`${BASE_URL}/empresas/opengraph-image`],
   },
 };
-
-interface CompanyRow {
-  company: string;
-  job_count: number;
-  salaries: (string | null)[];
-  locations: (string | null)[];
-}
 
 interface CompanyItem {
   name: string;

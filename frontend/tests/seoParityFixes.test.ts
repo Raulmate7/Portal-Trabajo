@@ -9,7 +9,7 @@ import { slugify } from '../lib/slug';
 const ROOT = path.resolve(process.cwd());
 
 test('SEO parity: ofertas-hoy y mejores-ofertas-semana usan canonical limpio y hreflang x-default sin ?lang=en', () => {
-  for (const rel of ['app/ofertas-hoy/page.tsx', 'app/mejores-ofertas-semana/page.tsx']) {
+  for (const rel of ['app/(es)/ofertas-hoy/page.tsx', 'app/(es)/mejores-ofertas-semana/page.tsx']) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     const altMatch = src.match(/alternates:\s*\{[\s\S]*?\n\s*\},/);
     assert.ok(altMatch, `${rel} debe definir alternates`);
@@ -21,8 +21,8 @@ test('SEO parity: ofertas-hoy y mejores-ofertas-semana usan canonical limpio y h
 
 test('SEO parity: empresas-internacionales e ingles-requerido incluyen hreflang x-default', () => {
   for (const rel of [
-    'app/trabajos/empresas-internacionales/page.tsx',
-    'app/trabajos/ingles-requerido/page.tsx',
+    'app/(es)/trabajos/empresas-internacionales/page.tsx',
+    'app/(es)/trabajos/ingles-requerido/page.tsx',
   ]) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     assert.match(src, /'es-ES':\s*canonicalUrl/);

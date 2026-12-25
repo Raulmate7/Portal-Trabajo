@@ -123,6 +123,7 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
       window.removeEventListener('storage', refresh);
       window.removeEventListener('subscriber_prefs_updated', refresh);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job.title, job.title_es, job.description_snippet, job.description_snippet_es, job.skills_json]);
 
   const createdDate = job.created_at ? new Date(job.created_at) : null;

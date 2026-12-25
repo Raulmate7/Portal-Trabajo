@@ -2,7 +2,6 @@
 
 import { useRef, useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
-import Link from 'next/link';
 import { subscribeUser } from '@/app/actions';
 import { sendSafeGAEvent, hasAnalyticsConsent } from '@/lib/analytics';
 import { syncOneSignalNonPiiTags } from '@/lib/oneSignalTags';

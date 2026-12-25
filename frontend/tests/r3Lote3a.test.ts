@@ -92,8 +92,8 @@ const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
 
 // R3-M01-029 & R3-M01-030: loading.tsx presentes e id="search-q" único
 {
-  assert.ok(fs.existsSync(path.join(root, 'app/loading.tsx')));
-  assert.ok(fs.existsSync(path.join(root, 'app/job/loading.tsx')));
+  assert.ok(fs.existsSync(path.join(root, 'app/(es)/loading.tsx')));
+  assert.ok(fs.existsSync(path.join(root, 'app/(es)/job/loading.tsx')));
   const searchSrc = read('components/Search.tsx');
   assert.doesNotMatch(searchSrc, /id="search-q"/);
   assert.match(searchSrc, /id="catalog-search-q"/);

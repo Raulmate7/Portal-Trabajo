@@ -37,7 +37,7 @@ test('M04-031/032/033/035/041/042/044: limpieza tailwind legacy, tokens inverse,
 });
 
 test('M04-028/029/030/038/043/045/046: layout viewport, preload, Header / y un solo UserStreak', () => {
-  const layoutSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/layout.tsx'), 'utf8');
+  const layoutSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'components/BaseDocumentShell.tsx'), 'utf8');
   assert.match(layoutSrc, /interactiveWidget:\s*"resizes-content"/);
   assert.doesNotMatch(layoutSrc, /canonical:\s*BASE_URL/);
   assert.doesNotMatch(layoutSrc, /data-type="software"/);
@@ -55,14 +55,14 @@ test('M04-028/029/030/038/043/045/046: layout viewport, preload, Header / y un s
 });
 
 test('M06-009/010/016/029/035/036/043/050: contratos SEO, internacionalizacion y clusters dinamicos', () => {
-  assert.equal(fs.existsSync(path.join(FRONTEND_DIR, 'app/en/trabajo-remoto/page.tsx')), true);
+  assert.equal(fs.existsSync(path.join(FRONTEND_DIR, 'app/(en)/en/trabajo-remoto/page.tsx')), true);
   assert.equal(fs.existsSync(path.join(FRONTEND_DIR, 'app/sitemaps/international.xml/route.ts')), true);
 
   const markdownSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'lib/markdown.tsx'), 'utf8');
   assert.match(markdownSrc, /const prefix = isEnglish \? '\/en\/trabajos' : '\/trabajos'/);
   assert.doesNotMatch(markdownSrc, /const queryParam = isEnglish \? '\?lang=en' : ''/);
 
-  const infoTechSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/trabajos/informatica-tecnologia/page.tsx'), 'utf8');
+  const infoTechSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/(es)/trabajos/informatica-tecnologia/page.tsx'), 'utf8');
   assert.match(infoTechSrc, /hasFacetFilter/);
 
   const c1 = classifyPostCluster('guia-terraform-gcp-2027', 'Cómo aprobar certificación AWS y Terraform');

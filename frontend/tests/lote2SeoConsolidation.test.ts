@@ -26,7 +26,7 @@ test('Lote 2 SEO: sitemaps sin 308 (/empleadores), sin noindex (/comparar-oferta
   const intlSrc = fs.readFileSync(path.join(FE_DIR, 'app/sitemaps/international.xml/route.ts'), 'utf8');
   const editorialSrc = fs.readFileSync(path.join(FE_DIR, 'app/sitemaps/editorial.xml/route.ts'), 'utf8');
   const companiesSrc = fs.readFileSync(path.join(FE_DIR, 'app/sitemaps/companies.xml/route.ts'), 'utf8');
-  const companyPageSrc = fs.readFileSync(path.join(FE_DIR, 'app/empresas/[slug]/page.tsx'), 'utf8');
+  const companyPageSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/empresas/[slug]/page.tsx'), 'utf8');
 
   assert.doesNotMatch(pseoSrc, /\/empleadores\//);
   assert.doesNotMatch(pseoSrc, /url:\s*enSectorUrl/);
@@ -42,7 +42,7 @@ test('Lote 2 SEO: JobCard, FeaturedJobCard, ApplyButton y comparar no filtran cr
   const jobCardSrc = fs.readFileSync(path.join(FE_DIR, 'components/JobCard.tsx'), 'utf8');
   const featuredSrc = fs.readFileSync(path.join(FE_DIR, 'components/FeaturedJobCard.tsx'), 'utf8');
   const applySrc = fs.readFileSync(path.join(FE_DIR, 'components/ApplyButton.tsx'), 'utf8');
-  const compareSrc = fs.readFileSync(path.join(FE_DIR, 'app/comparar/[slug]/page.tsx'), 'utf8');
+  const compareSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/comparar/[slug]/page.tsx'), 'utf8');
 
   assert.doesNotMatch(jobCardSrc, /href=\{`\/\?q=/);
   assert.doesNotMatch(featuredSrc, /href=\{`\/\?q=/);
@@ -54,19 +54,19 @@ test('Lote 2 SEO: JobCard, FeaturedJobCard, ApplyButton y comparar no filtran cr
 
 test('Lote 2 SEO: plantillas principales no declaran canonical ni hreflang con ?lang=en', () => {
   for (const rel of [
-    'app/job/[id]/page.tsx',
-    'app/empresas/[slug]/page.tsx',
-    'app/empresas/[slug]/[categoria]/page.tsx',
+    'app/(es)/job/[id]/page.tsx',
+    'app/(es)/empresas/[slug]/page.tsx',
+    'app/(es)/empresas/[slug]/[categoria]/page.tsx',
     'components/RemoteCountryLandingPage.tsx',
-    'app/trabajo-madrid/page.tsx',
-    'app/trabajo-barcelona/page.tsx',
-    'app/trabajo-bilbao/page.tsx',
-    'app/trabajo-valencia/page.tsx',
-    'app/trabajo-sevilla/page.tsx',
-    'app/trabajo-malaga/page.tsx',
-    'app/trabajo-zaragoza/page.tsx',
-    'app/ca/trabajo-barcelona/page.tsx',
-    'app/eu/trabajo-bilbao/page.tsx',
+    'app/(es)/trabajo-madrid/page.tsx',
+    'app/(es)/trabajo-barcelona/page.tsx',
+    'app/(es)/trabajo-bilbao/page.tsx',
+    'app/(es)/trabajo-valencia/page.tsx',
+    'app/(es)/trabajo-sevilla/page.tsx',
+    'app/(es)/trabajo-malaga/page.tsx',
+    'app/(es)/trabajo-zaragoza/page.tsx',
+    'app/(ca)/ca/trabajo-barcelona/page.tsx',
+    'app/(eu)/eu/trabajo-bilbao/page.tsx',
   ]) {
     const src = fs.readFileSync(path.join(FE_DIR, rel), 'utf8');
     assert.doesNotMatch(src, /['"]en['"]\s*:\s*`[^`]*\?lang=en/, `hreflang en con ?lang=en en ${rel}`);

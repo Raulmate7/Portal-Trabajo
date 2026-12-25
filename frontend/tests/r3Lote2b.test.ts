@@ -10,7 +10,7 @@ function read(rel: string): string {
 
 // R3-M08-026: OficinaClient muestra rollup, last_success_at, filtros, XP relativa y deshabilita Ejecutar cuando !is_enabled
 {
-  const typesSrc = read('app/admin/oficina/types.ts');
+  const typesSrc = read('app/(es)/admin/oficina/types.ts');
   assert.match(typesSrc, /lastRollupAt\?:/);
   assert.match(typesSrc, /lastRollupStatus\?:/);
 
@@ -19,7 +19,7 @@ function read(rel: string): string {
   assert.match(apiSrc, /LIMIT 50/);
   assert.match(apiSrc, /LIMIT 30/);
 
-  const clientSrc = read('app/admin/oficina/OficinaClient.tsx');
+  const clientSrc = read('app/(es)/admin/oficina/OficinaClient.tsx');
   assert.match(clientSrc, /timeZone:\s*'Europe\/Madrid'/);
   assert.match(clientSrc, /lastRollupAt/);
   assert.match(clientSrc, /last_success_at/);
@@ -39,7 +39,7 @@ function read(rel: string): string {
 
 // R3-M08-028: /bot declara retardo mínimo coherente con freshness.py (1,5 segundos)
 {
-  const botSrc = read('app/bot/page.tsx');
+  const botSrc = read('app/(es)/bot/page.tsx');
   assert.match(botSrc, /1,5 segundos/);
   assert.doesNotMatch(botSrc, /entre 3 y 5 segundos/);
 }

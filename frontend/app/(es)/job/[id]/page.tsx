@@ -40,7 +40,6 @@ import {
   buildJobPostingJsonLd,
   CompanySchemaRecord,
   inferEmploymentTypes,
-  inferJobCountryCode,
 } from '@/lib/schemas/jobPosting';
 import { extractJobSource, getJobSourcePolicy, shouldEmitJobPostingSchema } from '@/lib/sourcePolicy';
 import { autoLinkDescription } from '@/lib/formatJobDescription';
@@ -307,7 +306,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
         images: [`${BASE_URL}/job/${correctSlug}/opengraph-image`],
       },
     };
-  } catch (e) {
+  } catch (_e) {
     return { title: 'Portal de Empleo' };
   }
 }
@@ -650,7 +649,6 @@ export default async function JobPage({ params, searchParams }: Props) {
 
   const sourceLabel = extractJobSource(job.description_snippet);
 
-  const locationSlug = locationSlugEarly;
   const isRemoteLoc = isRemoteLocEarly;
   
   const queryParam = isEnglish ? '?lang=en' : '';

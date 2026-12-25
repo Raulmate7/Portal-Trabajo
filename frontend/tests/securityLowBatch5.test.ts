@@ -292,7 +292,7 @@ test('SQL ESCAPE clauses use double backslash and deploy grants route-cache writ
     'lib/salarios.ts',
     'lib/jobFiltersSql.ts',
     'app/feed.xml/route.ts',
-    'app/trabajos/informatica-tecnologia/page.tsx',
+    'app/(es)/trabajos/informatica-tecnologia/page.tsx',
   ];
   for (const rel of sqlFiles) {
     const src = fs.readFileSync(path.join(FE_DIR, rel), 'utf8');
@@ -451,15 +451,15 @@ test('Lote 1C (M03-001..003/013, M02-001/002/004, M01-039): contratos Stripe B2B
 
 test('Lote 1D (M01-003..005/016/017/038, M04-001/002/004/005/006): moderación, caché Home y UX/A11y/SW', () => {
   const jobsLibSrc = fs.readFileSync(path.join(FE_DIR, 'lib/jobs.ts'), 'utf8');
-  const homeSrc = fs.readFileSync(path.join(FE_DIR, 'app/page.tsx'), 'utf8');
+  const homeSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/page.tsx'), 'utf8');
   const trackerSrc = fs.readFileSync(path.join(FE_DIR, 'components/SiteMetricsTracker.tsx'), 'utf8');
-  const jobPageSrc = fs.readFileSync(path.join(FE_DIR, 'app/job/[id]/page.tsx'), 'utf8');
-  const ofertasHoySrc = fs.readFileSync(path.join(FE_DIR, 'app/ofertas-hoy/page.tsx'), 'utf8');
-  const mejoresSemSrc = fs.readFileSync(path.join(FE_DIR, 'app/mejores-ofertas-semana/page.tsx'), 'utf8');
-  const empleoDiaSrc = fs.readFileSync(path.join(FE_DIR, 'app/empleo-del-dia/page.tsx'), 'utf8');
+  const jobPageSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/job/[id]/page.tsx'), 'utf8');
+  const ofertasHoySrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/ofertas-hoy/page.tsx'), 'utf8');
+  const mejoresSemSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/mejores-ofertas-semana/page.tsx'), 'utf8');
+  const empleoDiaSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/empleo-del-dia/page.tsx'), 'utf8');
   const ogJobSrc = fs.readFileSync(path.join(FE_DIR, 'app/job/[id]/opengraph-image.tsx'), 'utf8');
   const globalsSrc = fs.readFileSync(path.join(FE_DIR, 'app/globals.css'), 'utf8');
-  const layoutSrc = fs.readFileSync(path.join(FE_DIR, 'app/layout.tsx'), 'utf8');
+  const layoutSrc = fs.readFileSync(path.join(FE_DIR, 'components/BaseDocumentShell.tsx'), 'utf8');
   const headerSrc = fs.readFileSync(path.join(FE_DIR, 'components/Header.tsx'), 'utf8');
   const footerSrc = fs.readFileSync(path.join(FE_DIR, 'components/Footer.tsx'), 'utf8');
   const inAppSrc = fs.readFileSync(path.join(FE_DIR, 'components/InAppNotification.tsx'), 'utf8');
@@ -505,15 +505,15 @@ test('Lote 1E (M05-001/002/031/041/042): salarios reales, IRPF neto, widget segu
   assert.equal(resolveWidgetCity('madrid')?.label, 'Madrid');
 
   const salariosLibSrc = fs.readFileSync(path.join(FE_DIR, 'lib/salarios.ts'), 'utf8');
-  const salNivelSrc = fs.readFileSync(path.join(FE_DIR, 'app/salarios/[tecnologia]/[ciudad]/[nivel]/page.tsx'), 'utf8');
+  const salNivelSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/salarios/[tecnologia]/[ciudad]/[nivel]/page.tsx'), 'utf8');
   const salCalcSrc = fs.readFileSync(path.join(FE_DIR, 'components/SalariosCalculator.tsx'), 'utf8');
-  const cuantoGanaSrc = fs.readFileSync(path.join(FE_DIR, 'app/cuanto-gana/[rol]/page.tsx'), 'utf8');
-  const rankingSrc = fs.readFileSync(path.join(FE_DIR, 'app/ranking-empresas-it/page.tsx'), 'utf8');
-  const empresasSrc = fs.readFileSync(path.join(FE_DIR, 'app/empresas/page.tsx'), 'utf8');
+  const cuantoGanaSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/cuanto-gana/[rol]/page.tsx'), 'utf8');
+  const rankingSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/ranking-empresas-it/page.tsx'), 'utf8');
+  const empresasSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/empresas/page.tsx'), 'utf8');
   const widgetApiSrc = fs.readFileSync(path.join(FE_DIR, 'app/api/widget/route.ts'), 'utf8');
-  const widgetPageSrc = fs.readFileSync(path.join(FE_DIR, 'app/herramientas/widget-empleo/page.tsx'), 'utf8');
+  const widgetPageSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/herramientas/widget-empleo/page.tsx'), 'utf8');
   const salariosApiSrc = fs.readFileSync(path.join(FE_DIR, 'app/api/salarios/route.ts'), 'utf8');
-  const apiDocsSrc = fs.readFileSync(path.join(FE_DIR, 'app/api-docs/page.tsx'), 'utf8');
+  const apiDocsSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/api-docs/page.tsx'), 'utf8');
   const openApiSrc = fs.readFileSync(path.join(FE_DIR, 'app/api-docs/openapi.json/route.ts'), 'utf8');
 
   assert.match(salariosLibSrc, /getTechSalaryTitleFilter/);
@@ -537,13 +537,13 @@ test('Lote 1E (M06-001/002/017/018/019/031): sitemaps, canibalización, moderaci
   const pseoXmlSrc = fs.readFileSync(path.join(FE_DIR, 'app/sitemaps/categories-pseo.xml/route.ts'), 'utf8');
   const newsXmlSrc = fs.readFileSync(path.join(FE_DIR, 'app/sitemap-news.xml/route.ts'), 'utf8');
   const sitemapIdxSrc = fs.readFileSync(path.join(FE_DIR, 'app/sitemap.xml/route.ts'), 'utf8');
-  const empleoTechSrc = fs.readFileSync(path.join(FE_DIR, 'app/empleo-tech/[ciudad]/page.tsx'), 'utf8');
-  const sectorPageSrc = fs.readFileSync(path.join(FE_DIR, 'app/trabajos/[sector]/page.tsx'), 'utf8');
+  const empleoTechSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/empleo-tech/[ciudad]/page.tsx'), 'utf8');
+  const sectorPageSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/trabajos/[sector]/page.tsx'), 'utf8');
   const cityCompSrc = fs.readFileSync(path.join(FE_DIR, 'components/CityLandingPage.tsx'), 'utf8');
   const remoteCountrySrc = fs.readFileSync(path.join(FE_DIR, 'components/RemoteCountryLandingPage.tsx'), 'utf8');
-  const empRemSrc = fs.readFileSync(path.join(FE_DIR, 'app/empresas-remotas/page.tsx'), 'utf8');
-  const trabajoRemSrc = fs.readFileSync(path.join(FE_DIR, 'app/trabajo-remoto/page.tsx'), 'utf8');
-  const primerEmpSrc = fs.readFileSync(path.join(FE_DIR, 'app/primer-empleo-it/[tech]/page.tsx'), 'utf8');
+  const empRemSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/empresas-remotas/page.tsx'), 'utf8');
+  const trabajoRemSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/trabajo-remoto/page.tsx'), 'utf8');
+  const primerEmpSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/primer-empleo-it/[tech]/page.tsx'), 'utf8');
 
   assert.equal(editorialXmlSrc.includes("'/afiliados-empresa'"), false);
   assert.match(editorialXmlSrc, /getNewsletterEditions/);
@@ -567,12 +567,12 @@ test('Lote 1E (M06-001/002/017/018/019/031): sitemaps, canibalización, moderaci
   assert.equal(primerEmpSrc.includes("'22.000€ - 28.000€'"), false);
 
   for (const rel of [
-    'app/recursos/page.tsx',
-    'app/recursos/[tech]/page.tsx',
-    'app/recursos/guia-entrevistas/page.tsx',
-    'app/recursos/guia-salarios-it/page.tsx',
-    'app/recursos/plantillas-cv/page.tsx',
-    'app/recursos/portfolio/page.tsx',
+    'app/(es)/recursos/page.tsx',
+    'app/(es)/recursos/[tech]/page.tsx',
+    'app/(es)/recursos/guia-entrevistas/page.tsx',
+    'app/(es)/recursos/guia-salarios-it/page.tsx',
+    'app/(es)/recursos/plantillas-cv/page.tsx',
+    'app/(es)/recursos/portfolio/page.tsx',
   ]) {
     const src = fs.readFileSync(path.join(FE_DIR, rel), 'utf8');
     assert.doesNotMatch(src, /canonicalUrl\s*=\s*`[^`]*\?lang=en/, `canonical duplicado ?lang=en presente en ${rel}`);

@@ -1,5 +1,4 @@
 import pool from '@/lib/db';
-import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import AdBanner from '@/components/AdBanner';
 import CompanySalaryDirectoryClient, { type CompanySalaryRow } from './CompanySalaryDirectoryClient';

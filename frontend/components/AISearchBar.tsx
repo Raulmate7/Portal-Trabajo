@@ -16,7 +16,7 @@ export default function AISearchBar() {
     try {
       const saved = JSON.parse(localStorage.getItem('recent_searches') || '[]');
       setRecentSearches(saved);
-    } catch (e) {}
+    } catch (_e) {}
 
     const handleClickOutside = (e: MouseEvent) => {
       if (formRef.current && !formRef.current.contains(e.target as Node)) {
@@ -37,7 +37,7 @@ export default function AISearchBar() {
     setRecentSearches(updatedSearches);
     try {
       localStorage.setItem('recent_searches', JSON.stringify(updatedSearches));
-    } catch (e) {}
+    } catch (_e) {}
 
     setIsFocused(false);
 

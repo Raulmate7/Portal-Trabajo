@@ -1,4 +1,4 @@
-import RemoteLandingPage, { generateMetadata as baseGenerateMetadata } from '@/app/trabajo-remoto/page';
+import RemoteLandingPage, { generateMetadata as baseGenerateMetadata } from '@/app/(es)/trabajo-remoto/page';
 import { Metadata } from 'next';
 
 export const revalidate = 900;

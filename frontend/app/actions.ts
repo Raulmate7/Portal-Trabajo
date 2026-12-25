@@ -1352,7 +1352,7 @@ export async function generateRecruiterLoginLink(email: string, turnstileToken?:
     let token: string;
     try {
       token = generateSecureToken(cleanEmail);
-    } catch (e: any) {
+    } catch (_e: any) {
       return { success: false, message: 'Configuración del servidor incompleta (CRON_SECRET).' };
     }
     
@@ -2019,7 +2019,7 @@ export async function generateCandidateLoginLink(email: string, turnstileToken?:
     let token: string;
     try {
       token = generateSecureToken(cleanEmail);
-    } catch (e: any) {
+    } catch (_e: any) {
       return { success: false, message: 'Configuración del servidor incompleta.' };
     }
     
@@ -2031,7 +2031,7 @@ export async function generateCandidateLoginLink(email: string, turnstileToken?:
       success: true, 
       message: 'Si este correo está registrado en nuestro boletín, hemos enviado un enlace de acceso seguro a tu bandeja de entrada. Revisa tu correo (y la carpeta de spam).' 
     };
-  } catch (error) {
+  } catch (_error) {
     return { success: false, message: 'Ocurrió un error al procesar tu solicitud.' };
   } finally {
     client.release();

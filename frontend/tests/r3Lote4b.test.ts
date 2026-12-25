@@ -128,7 +128,7 @@ test('R3-M09-012 / 017 / 022 / 028 / 030: guardrails de código', () => {
   assert.ok(rgpd.includes('Legitimación:'));
   assert.ok(rgpd.includes('rel="noopener noreferrer"'));
 
-  const contacto = fs.readFileSync(path.join(ROOT, 'app/contacto/page.tsx'), 'utf8');
+  const contacto = fs.readFileSync(path.join(ROOT, 'app/(es)/contacto/page.tsx'), 'utf8');
   assert.ok(contacto.includes("'/en'"));
   assert.ok(contacto.includes('[0-9a-f-]{1,64}'));
 

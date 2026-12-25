@@ -57,7 +57,6 @@ async function getTrendsData() {
     `);
     const hybridCount = parseInt(remoteRes.rows[0]?.hybrid || '0', 10);
     const remoteCount = parseInt(remoteRes.rows[0]?.remote || '0', 10);
-    const onsiteCount = Math.max(0, totalJobs - remoteCount - hybridCount);
 
     const remotePct = totalJobs > 0 ? Math.round((remoteCount / totalJobs) * 100) : 0;
     const hybridPct = totalJobs > 0 ? Math.round((hybridCount / totalJobs) * 100) : 0;

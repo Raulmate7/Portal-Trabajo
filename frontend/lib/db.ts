@@ -215,17 +215,6 @@ export function getDbPoolHealth(): {
 }
 
 
-// Códigos de error típicos de fallos de conexión
-const CONNECTION_ERRORS = [
-  'ECONNREFUSED',
-  'ETIMEDOUT',
-  'ENOTFOUND',
-  'EHOSTUNREACH',
-  'ER_ACCESS_DENIED_ERROR',
-  'PROTOCOL_CONNECTION_LOST',
-  'HANDSHAKE_TIMEOUT'
-];
-
 /**
  * Traduce marcadores de PostgreSQL ($1, $2, ...) y sintaxis ILIKE a MySQL (?).
  */
@@ -457,7 +446,7 @@ const pool = {
     if (poolConnection) {
       try {
         await poolConnection.end();
-      } catch (e) {}
+      } catch (_e) {}
     }
   }
 };

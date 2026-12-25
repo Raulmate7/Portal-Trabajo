@@ -5,7 +5,6 @@ import Link from 'next/link';
 import SalaryReportView from '@/components/SalaryReportView';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
-import { getJobSlug } from '@/lib/slug';
 import { TECH_DETAILS, DISPLAY_CITIES, DISPLAY_LEVELS, getTechSalaryTitleFilter } from '@/lib/salarios';
 import { computeSalaryStatsSummary } from '@/lib/salary';
 

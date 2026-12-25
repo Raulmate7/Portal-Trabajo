@@ -4,7 +4,6 @@ import SubscribeForm from "@/components/SubscribeForm";
 import PushSubscribe from "@/components/PushSubscribe";
 import AdBanner from "@/components/AdBanner";
 import Link from "next/link";
-import { Metadata } from "next";
 import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { getJobSlug } from "@/lib/slug";
 import Breadcrumbs from "@/components/Breadcrumbs";
@@ -216,7 +215,6 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
   ]);
 
   const routeBase = isCatalan ? `/ca/trabajo-${citySlug}` : isBasque ? `/eu/trabajo-${citySlug}` : `/trabajo-${citySlug}`;
-  const queryParam = isEnglish ? '?lang=en' : '';
   const isPaged = validPage > 1;
   const hasNextPage = jobs.length === 20; // 20 por página
   const prevUrl = isPaged ? `${BASE_URL}${routeBase}${validPage > 2 ? `?page=${validPage - 1}` : ''}${isEnglish ? (validPage > 2 ? '&lang=en' : '?lang=en') : ''}` : null;

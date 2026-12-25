@@ -77,13 +77,13 @@ export async function runTests() {
   assert.match(read('components/StickyDesktopAd.tsx'), /\/privacy/);
   assert.match(read('components/StickyMobileAd.tsx'), /\/privacy/);
   assert.equal(/Bootcamp/.test(read('components/CourseAffiliate.tsx')), false);
-  assert.equal(/publicidad@portalempleoit\.com/.test(read('app/publicidad/PublicidadClient.tsx')), false);
-  assert.match(read('app/precios/layout.tsx'), /PREMIUM_CANDIDATE_PLANS\.yearly/);
-  assert.match(read('app/precios/layout.tsx'), /digitalShippingDetails/);
-  assert.match(read('app/informe-mercado-it/page.tsx'), /resetKey=\{freeTurnstileResetKey\}/);
-  assert.equal(/más de 12\.000 ofertas/.test(read('app/informe-mercado-it/page.tsx')), false);
-  assert.match(read('app/publicar-oferta/PublishForm.tsx'), /company_nif: _nif/);
-  assert.match(read('app/empresa-dashboard/page.tsx'), /renewingAction/);
+  assert.equal(/publicidad@portalempleoit\.com/.test(read('app/(es)/publicidad/PublicidadClient.tsx')), false);
+  assert.match(read('app/(es)/precios/layout.tsx'), /PREMIUM_CANDIDATE_PLANS\.yearly/);
+  assert.match(read('app/(es)/precios/layout.tsx'), /digitalShippingDetails/);
+  assert.match(read('app/(es)/informe-mercado-it/page.tsx'), /resetKey=\{freeTurnstileResetKey\}/);
+  assert.equal(/más de 12\.000 ofertas/.test(read('app/(es)/informe-mercado-it/page.tsx')), false);
+  assert.match(read('app/(es)/publicar-oferta/PublishForm.tsx'), /company_nif: _nif/);
+  assert.match(read('app/(es)/empresa-dashboard/page.tsx'), /renewingAction/);
 
   console.log('✅ r3Lote3c.test.ts passed');
 }

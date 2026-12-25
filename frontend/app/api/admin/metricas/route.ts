@@ -43,8 +43,6 @@ export async function GET(req: NextRequest) {
     const madridToday = getMadridDateKey();
     const madridTodayStartUtc = getMadridDayStartUtcSqlDatetime(madridToday);
 
-    const dateStartSql = days === 0 ? 'DATE($1)' : 'DATE_SUB($1, INTERVAL $2 DAY)';
-    const dateStartParams: (string | number)[] = days === 0 ? [madridToday] : [madridToday, days];
     const utcDateStartSql = days === 0 ? '$1' : 'DATE_SUB($1, INTERVAL $2 DAY)';
     const utcDateStartParams: (string | number)[] = days === 0 ? [madridTodayStartUtc] : [madridTodayStartUtc, days];
 

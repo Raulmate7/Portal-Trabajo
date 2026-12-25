@@ -60,7 +60,7 @@ test('M01-015/029/031/037 & M05-049 & M06-013/014/027/048 & M08-047: contratos L
   assert.match(typesJob, /export interface JobSummary/);
   assert.match(typesJob, /export interface JobDetail/);
 
-  const notFoundSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/not-found.tsx'), 'utf8');
+  const notFoundSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/(es)/not-found.tsx'), 'utf8');
   assert.match(notFoundSrc, /NotFoundContextualCta/);
   assert.match(notFoundSrc, /\/ofertas-hoy/);
   assert.match(notFoundSrc, /\/mejores-ofertas-semana/);
@@ -77,7 +77,7 @@ test('M01-015/029/031/037 & M05-049 & M06-013/014/027/048 & M08-047: contratos L
   assert.match(homeOg, /RELEVANT_IT_SCOPE_SQL/);
   assert.match(homeOg, /buildOgFontsOption/);
 
-  const oficinaSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/admin/oficina/OficinaPixelScene.tsx'), 'utf8');
+  const oficinaSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/(es)/admin/oficina/OficinaPixelScene.tsx'), 'utf8');
   assert.match(oficinaSrc, /prefers-reduced-motion/);
   assert.match(oficinaSrc, /visibilitychange/);
   assert.match(oficinaSrc, /nowMs - lastDrawMs >= 250/);

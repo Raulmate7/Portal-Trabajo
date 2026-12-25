@@ -25,7 +25,6 @@ import {
   getExpectedPremiumCandidateAmountCents,
   getJobPackConfig,
   isValidCheckoutPaidAmount,
-  isValidPaidAmount,
   NEWSLETTER_SPONSOR_AMOUNT_CENTS,
 } from '@/lib/pricingPlans';
 import { execLocalRedisCommands } from '@/lib/rate-limit';

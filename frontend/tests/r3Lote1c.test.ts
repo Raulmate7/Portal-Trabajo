@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const FE_DIR = process.cwd();
 
 test('R3-M01-001 & R3-M01-002: redirect filtra moderación/open-redirect y ApplyButton evita window.open post-await', () => {
-  const redirSrc = fs.readFileSync(path.join(FE_DIR, 'app/redirect/[id]/page.tsx'), 'utf8');
+  const redirSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/redirect/[id]/page.tsx'), 'utf8');
   assert.match(redirSrc, /moderation_status/);
   assert.match(redirSrc, /BLOCKED_MODERATION_STATUSES/);
   assert.match(redirSrc, /SAFE_REL_PATH/);
@@ -25,13 +25,13 @@ test('R3-M02-001 & R3-M02-002: sin bucles BroadcastChannel ni saved_jobs_changed
   const clientAuthSrc = fs.readFileSync(path.join(FE_DIR, 'lib/clientAuthState.ts'), 'utf8');
   assert.match(clientAuthSrc, /dispatchLocal\?: boolean/);
 
-  const perfilSrc = fs.readFileSync(path.join(FE_DIR, 'app/mi-perfil/page.tsx'), 'utf8');
+  const perfilSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/mi-perfil/page.tsx'), 'utf8');
   assert.doesNotMatch(perfilSrc, /resetSharedAuthState\(\);\s*\n\s*window\.dispatchEvent\(new Event\('auth_state_changed'\)\);/);
 
   const storageSrc = fs.readFileSync(path.join(FE_DIR, 'lib/savedJobsStorage.ts'), 'utf8');
   assert.match(storageSrc, /options\?: \{ silent\?: boolean \}/);
 
-  const savedPageSrc = fs.readFileSync(path.join(FE_DIR, 'app/ofertas-guardadas/page.tsx'), 'utf8');
+  const savedPageSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/ofertas-guardadas/page.tsx'), 'utf8');
   assert.match(savedPageSrc, /\{ silent: true \}/);
 });
 

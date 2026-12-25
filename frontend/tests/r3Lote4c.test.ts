@@ -12,7 +12,7 @@ test('R3-M10-007 & 008: metricas/route.ts usa utcDateStartSql y admin/page.tsx c
   assert.ok(metricas.includes('ORDER BY views DESC'));
   assert.ok(metricas.includes("JSON_EXTRACT(metadata_json, '$.note')"));
 
-  const adminPage = fs.readFileSync(path.join(ROOT, 'app/admin/page.tsx'), 'utf8');
+  const adminPage = fs.readFileSync(path.join(ROOT, 'app/(es)/admin/page.tsx'), 'utf8');
   assert.ok(adminPage.includes('nlResSettled,'));
   const campSection = adminPage.slice(adminPage.indexOf('Aperturas por Campaña'));
   const mobileBlock = campSection.slice(0, campSection.indexOf('hidden sm:block'));
@@ -41,15 +41,15 @@ test('R3-M10-011 & 012: adminAuth fail-closed y health/deep fail-closed', () => 
 });
 
 test('R3-M10-019/020/021/022: UX admin y pureza de SiteMetricsTracker', () => {
-  const login = fs.readFileSync(path.join(ROOT, 'app/admin/AdminLoginForm.tsx'), 'utf8');
+  const login = fs.readFileSync(path.join(ROOT, 'app/(es)/admin/AdminLoginForm.tsx'), 'utf8');
   assert.ok(login.includes('useState(false)'));
   assert.ok(!login.includes('const [trustDevice, setTrustDevice] = useState(true)'));
 
-  const mod = fs.readFileSync(path.join(ROOT, 'app/admin/PendingJobsModeration.tsx'), 'utf8');
+  const mod = fs.readFileSync(path.join(ROOT, 'app/(es)/admin/PendingJobsModeration.tsx'), 'utf8');
   assert.ok(mod.includes('data.failed'));
   assert.ok(mod.includes('min-w-[44px] min-h-[44px]'));
 
-  const dev = fs.readFileSync(path.join(ROOT, 'app/admin/AdminTrustedDevicesCard.tsx'), 'utf8');
+  const dev = fs.readFileSync(path.join(ROOT, 'app/(es)/admin/AdminTrustedDevicesCard.tsx'), 'utf8');
   assert.ok(dev.includes('Inspeccionar accesos'));
   assert.ok(!dev.includes('Inspectar accesos'));
   assert.ok(dev.includes('confirmDeviceId'));

@@ -105,6 +105,6 @@ test('Lote 7 GSC: sitemaps filtran URLs noindex y sectores desconocidos', () => 
   assert.doesNotMatch(staticBlock, /trabajo-remoto-latinoamerica/);
   assert.match(edSm, /REMOTE_COUNTRY_CHECKS/);
 
-  const empPage = fs.readFileSync(path.join(FE_DIR, 'app/trabajos/[sector]/empresas/page.tsx'), 'utf8');
+  const empPage = fs.readFileSync(path.join(FE_DIR, 'app/(es)/trabajos/[sector]/empresas/page.tsx'), 'utf8');
   assert.doesNotMatch(empPage, /\?lang=en/);
 });

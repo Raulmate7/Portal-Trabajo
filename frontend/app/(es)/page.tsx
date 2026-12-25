@@ -1,7 +1,7 @@
 import { Metadata } from "next";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import Link from "next/link";
-import SearchFilters from "./components/SearchFilters";
+import SearchFilters from "@/app/components/SearchFilters";
 import AdBanner from "@/components/AdBanner";
 import SubscribeForm from "@/components/SubscribeForm";
 import FeaturedJobCard from "@/components/FeaturedJobCard";
@@ -20,7 +20,6 @@ import { formatSalaryEur } from "@/lib/salary";
 import { getJobSlug } from "@/lib/slug";
 import { resolveKnownCitySlug, resolveKnownTechSlug } from "@/lib/searchIntent";
 import { getIndexableSectorSlugsSet } from "@/lib/seoInsights";
-import { TECH_DETAILS } from "@/lib/salarios";
 import type { JobSummary } from "@/types/job";
 
 export const revalidate = 300; // Cache de 5 minutos para reducir consultas frecuentes a BD

@@ -63,7 +63,7 @@ export async function runTests() {
   // 5. R3-M02-006 & R3-M02-008: Single-use DOI & no auto-POST in /darse-de-baja
   const confirmSrc = read('app/api/subscribe/confirm/route.ts');
   assert.match(confirmSrc, /status = 'pending_confirmation' AND confirmed_at IS NULL/);
-  const unsubPageSrc = read('app/darse-de-baja/page.tsx');
+  const unsubPageSrc = read('app/(es)/darse-de-baja/page.tsx');
   assert.equal(/autoTriggeredRef/.test(unsubPageSrc), false);
   assert.match(unsubPageSrc, /sessionStorage\.setItem\('unsub_confirmed_email'/);
 
@@ -101,7 +101,7 @@ export async function runTests() {
   assert.match(meSrc, /response\.cookies\.set\(MAGIC_SESSION_COOKIE, '', clearSessionOpts\)/);
   const exportSrc = read('app/api/auth/export/route.ts');
   assert.match(exportSrc, /exportGdprSubjectData/);
-  const sidebarSrc = read('app/mi-perfil/components/ProfileSidebar.tsx');
+  const sidebarSrc = read('app/(es)/mi-perfil/components/ProfileSidebar.tsx');
   assert.match(sidebarSrc, /!isPremium && \(/);
   const savedJobsApiSrc = read('app/api/auth/saved-jobs/route.ts');
   assert.match(savedJobsApiSrc, /remainingSlots/);
@@ -128,9 +128,9 @@ export async function runTests() {
   assert.match(refShareSrc, /useState\(false\)/);
   const recViewedSrc = read('components/RecentlyViewed.tsx');
   assert.equal(/className="block min-h-\[44px\] flex/.test(recViewedSrc), false);
-  const referidosSrc = read('app/referidos/page.tsx');
+  const referidosSrc = read('app/(es)/referidos/page.tsx');
   assert.match(referidosSrc, /role="tablist"/);
-  const regClientSrc = read('app/registro/RegisterClient.tsx');
+  const regClientSrc = read('app/(es)/registro/RegisterClient.tsx');
   assert.match(regClientSrc, /aria-pressed=\{role === opt\.id\}/);
 
   console.log('✅ r3Lote3b.test.ts passed');

@@ -1,4 +1,4 @@
-import Home, { generateMetadata as baseGenerateMetadata } from '@/app/page';
+import Home, { generateMetadata as baseGenerateMetadata } from '@/app/(es)/page';
 import { Metadata } from 'next';
 
 export const revalidate = 300;

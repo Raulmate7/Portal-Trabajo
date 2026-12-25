@@ -122,7 +122,7 @@ test('R3-M06 contract checks for sitemaps, robots, markdown, ca/eu and middlewar
   const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
 
   // R3-M06-005 & 006
-  const sectorPage = read('app/trabajos/[sector]/page.tsx');
+  const sectorPage = read('app/(es)/trabajos/[sector]/page.tsx');
   assert.equal(sectorPage.includes('getFallbackJobs'), false);
   assert.equal(sectorPage.includes('getProgrammaticMarketInsights(sectorSlug)'), true);
   assert.equal(sectorPage.includes('allowHreflang'), true);
@@ -156,7 +156,7 @@ test('R3-M06 contract checks for sitemaps, robots, markdown, ca/eu and middlewar
   assert.equal(robotsTs.includes("'/*?lang='"), true);
   assert.equal(robotsTs.includes("'/feed.xml'"), false);
 
-  const affiliatesLayout = read('app/afiliados-empresa/layout.tsx');
+  const affiliatesLayout = read('app/(es)/afiliados-empresa/layout.tsx');
   assert.equal(affiliatesLayout.includes('index: false'), true);
 
   const middleware = read('middleware.ts');
@@ -181,7 +181,7 @@ test('R3-M06 contract checks for sitemaps, robots, markdown, ca/eu and middlewar
   assert.equal(sectorOg.includes('COUNT(*) AS total_cnt'), true);
   assert.equal(sectorOg.includes('buildOgFontsOption'), true);
 
-  const blogPostPage = read('app/blog/[slug]/page.tsx');
+  const blogPostPage = read('app/(es)/blog/[slug]/page.tsx');
   assert.equal(blogPostPage.includes('<Image'), false);
   assert.equal(blogPostPage.includes('feed.xml?type=editorial'), true);
   assert.equal(blogPostPage.includes('hideMetaBar={true}'), true);
@@ -194,18 +194,18 @@ test('R3-M06 contract checks for sitemaps, robots, markdown, ca/eu and middlewar
   assert.equal(markdownTsx.includes('font-bold'), false);
 
   // R3-M06-024
-  const caPage = read('app/ca/trabajo-barcelona/page.tsx');
+  const caPage = read('app/(ca)/ca/trabajo-barcelona/page.tsx');
   assert.equal(caPage.includes('Troba les millors ofertes'), true);
   assert.equal(caPage.includes('Trobada de les millors'), false);
   assert.equal(caPage.includes('og-image.png'), true);
 
-  const euPage = read('app/eu/trabajo-bilbao/page.tsx');
+  const euPage = read('app/(eu)/eu/trabajo-bilbao/page.tsx');
   assert.equal(euPage.includes('og-image.png'), true);
 
   // R3-M06-028 & 030
-  const empleadores = read('app/empleadores/[sector]/page.tsx');
+  const empleadores = read('app/(es)/empleadores/[sector]/page.tsx');
   assert.equal(empleadores.includes('permanentRedirect'), true);
 
-  const enSector = read('app/en/trabajos/[sector]/page.tsx');
+  const enSector = read('app/(en)/en/trabajos/[sector]/page.tsx');
   assert.equal(enSector.includes('export const revalidate = 900;'), true);
 });

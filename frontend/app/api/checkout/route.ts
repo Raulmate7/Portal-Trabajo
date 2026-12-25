@@ -4,7 +4,7 @@ import pool from '@/lib/db';
 import crypto from 'crypto';
 import { checkoutLimiter, getClientIp } from '@/lib/rate-limit';
 import { BASE_URL } from '@/lib/constants';
-import { isSafePublicUrl, isValidApiOrigin } from '@/lib/urlSafety';
+import { isValidApiOrigin } from '@/lib/urlSafety';
 import { isSafePublicUrlWithDns } from '@/lib/urlSafetyServer';
 import { slugify } from '@/lib/slug';
 import { verifyTurnstileToken } from '@/lib/turnstile';
@@ -149,7 +149,7 @@ export async function POST(request: Request) {
              )`,
           [24]
         );
-      } catch (purgeErr) {
+      } catch (_purgeErr) {
         // Purga defensiva tolerante a fallos
       }
 
@@ -265,7 +265,7 @@ export async function POST(request: Request) {
       try {
         await cleanupClient.query("DELETE FROM sponsored_jobs WHERE job_id = $1 AND status = 'pendiente'", [jobId]);
         await cleanupClient.query("DELETE FROM jobs WHERE id = $1 AND is_active = FALSE", [jobId]);
-      } catch (cleanErr) {
+      } catch (_cleanErr) {
         try {
           await cleanupClient.query("DELETE FROM sponsored_jobs WHERE job_id = $1 AND status = 'pendiente'", [jobId]);
           await cleanupClient.query("UPDATE jobs SET is_active = FALSE, plan = 'abandoned' WHERE id = $1", [jobId]);

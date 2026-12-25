@@ -128,16 +128,16 @@ test('R3-M05-005 & 008 & 009: calculator, salarios API CSV/cache, and honest OG 
 
   assert.doesNotMatch(read('app/salarios/opengraph-image.tsx'), /38500/);
   assert.doesNotMatch(read('app/tendencias/opengraph-image.tsx'), /remotePct:\s*35/);
-  assert.doesNotMatch(read('app/salarios/resultado/page.tsx'), /rangePercent/);
-  assert.match(read('app/salarios/resultado/page.tsx'), /data-assumed=/);
-  assert.match(read('app/salarios/resultado/page.tsx'), /\/salarios\$\{/);
-  assert.doesNotMatch(read('app/cuanto-gana/[rol]/page.tsx'), /data\.avgSalary \|\| 42000/);
-  assert.match(read('app/cuanto-gana/[rol]/page.tsx'), /Neto mensual est\. \(12p\)/);
-  assert.doesNotMatch(read('app/salarios/por-nivel/page.tsx'), /fallback\(24500\)/);
+  assert.doesNotMatch(read('app/(es)/salarios/resultado/page.tsx'), /rangePercent/);
+  assert.match(read('app/(es)/salarios/resultado/page.tsx'), /data-assumed=/);
+  assert.match(read('app/(es)/salarios/resultado/page.tsx'), /\/salarios\$\{/);
+  assert.doesNotMatch(read('app/(es)/cuanto-gana/[rol]/page.tsx'), /data\.avgSalary \|\| 42000/);
+  assert.match(read('app/(es)/cuanto-gana/[rol]/page.tsx'), /Neto mensual est\. \(12p\)/);
+  assert.doesNotMatch(read('app/(es)/salarios/por-nivel/page.tsx'), /fallback\(24500\)/);
 });
 
 test('R3-M05-010..030: compare Go filter, companies, reviews, widgets, quiz, a11y, OG hubs', () => {
-  const cmpSrc = read('app/comparar/[slug]/page.tsx');
+  const cmpSrc = read('app/(es)/comparar/[slug]/page.tsx');
   assert.doesNotMatch(cmpSrc, /%go %/);
   assert.match(cmpSrc, /city_slug IS NULL AND seniority_slug IS NULL/);
   assert.match(cmpSrc, /work_mode = 'remote'/);
@@ -149,13 +149,13 @@ test('R3-M05-010..030: compare Go filter, companies, reviews, widgets, quiz, a11
 
   assert.match(read('app/entrevistas/[tech]/opengraph-image.tsx'), /city_slug IS NULL/);
 
-  const empSrc = read('app/empresas/page.tsx');
+  const empSrc = read('app/(es)/empresas/page.tsx');
   assert.match(empSrc, /LIMIT 6000/);
   assert.match(empSrc, /\/empresas\/opengraph-image/);
-  assert.match(read('app/ranking-empresas-it/page.tsx'), /work_mode/);
-  assert.match(read('app/ranking-empresas-it/page.tsx'), /\/ranking-empresas-it\/opengraph-image/);
+  assert.match(read('app/(es)/ranking-empresas-it/page.tsx'), /work_mode/);
+  assert.match(read('app/(es)/ranking-empresas-it/page.tsx'), /\/ranking-empresas-it\/opengraph-image/);
 
-  const empSlugSrc = read('app/empresas/[slug]/page.tsx');
+  const empSlugSrc = read('app/(es)/empresas/[slug]/page.tsx');
   assert.match(empSlugSrc, /escapeLikePattern\(cityFilter\.toLowerCase\(\)\)/);
   assert.doesNotMatch(empSlugSrc, /SELECT DISTINCT company FROM jobs/);
   assert.doesNotMatch(read('app/empresas/[slug]/opengraph-image.tsx'), /SELECT DISTINCT company/);
@@ -185,23 +185,23 @@ test('R3-M05-010..030: compare Go filter, companies, reviews, widgets, quiz, a11
   assert.match(widgetSrc, /X-Content-Type-Options/);
   assert.match(widgetSrc, /widget:iframe_ref:/);
 
-  const orientSrc = read('app/orientacion-profesional/OrientacionQuizClient.tsx');
+  const orientSrc = read('app/(es)/orientacion-profesional/OrientacionQuizClient.tsx');
   assert.match(orientSrc, /points: \{ frontend: 0, backend: 0, devops: 0, data: 0 \}, workModePref: 'enterprise'/);
   assert.match(orientSrc, /pt-\[calc\(var\(--nav\)\+24px\)\]/);
-  assert.match(read('app/api-docs/page.tsx'), /pt-\[calc\(var\(--nav\)\+24px\)\]/);
-  assert.match(read('app/herramientas/widget-empleo/page.tsx'), /pt-\[calc\(var\(--nav\)\+24px\)\]/);
-  assert.match(read('app/herramientas/widget-empleo/page.tsx'), /resolveCanonicalJobsSlug/);
-  assert.match(read('app/herramientas/widget-empleo/page.tsx'), /sandbox="allow-popups allow-popups-to-escape-sandbox"/);
+  assert.match(read('app/(es)/api-docs/page.tsx'), /pt-\[calc\(var\(--nav\)\+24px\)\]/);
+  assert.match(read('app/(es)/herramientas/widget-empleo/page.tsx'), /pt-\[calc\(var\(--nav\)\+24px\)\]/);
+  assert.match(read('app/(es)/herramientas/widget-empleo/page.tsx'), /resolveCanonicalJobsSlug/);
+  assert.match(read('app/(es)/herramientas/widget-empleo/page.tsx'), /sandbox="allow-popups allow-popups-to-escape-sandbox"/);
 
   assert.match(read('components/ApiPlayground.tsx'), /min-h-\[44px\]/);
   assert.match(read('components/SpainEmploymentMap.tsx'), /focus-visible:/);
   assert.doesNotMatch(read('components/SpainEmploymentMap.tsx'), /\.slice\(0, 14\)/);
   assert.match(read('components/CertRoiCalculator.tsx'), /MARGINAL_IRPF_OPTIONS/);
   assert.match(read('components/GlossaryFilterClient.tsx'), /normalize\('NFD'\)/);
-  assert.match(read('app/comparar/CompareBuilder.tsx'), /ALL_COMPARE_SLUGS/);
-  assert.match(read('app/test-nivel/[tech]/page.tsx'), /notFound\(\)/);
-  assert.match(read('app/test-nivel/[tech]/page.tsx'), /dynamicParams\s*=\s*false/);
-  assert.match(read('app/test-nivel/[tech]/TestRunnerClient.tsx'), /\/api\/og\/test-nivel/);
+  assert.match(read('app/(es)/comparar/CompareBuilder.tsx'), /ALL_COMPARE_SLUGS/);
+  assert.match(read('app/(es)/test-nivel/[tech]/page.tsx'), /notFound\(\)/);
+  assert.match(read('app/(es)/test-nivel/[tech]/page.tsx'), /dynamicParams\s*=\s*false/);
+  assert.match(read('app/(es)/test-nivel/[tech]/TestRunnerClient.tsx'), /\/api\/og\/test-nivel/);
   assert.ok(fs.existsSync(path.join(FE_DIR, 'app/api/og/test-nivel/route.tsx')));
   assert.match(read('components/TestNivelCatalogBadges.tsx'), /Limpiar progreso/);
   assert.match(read('components/RoadmapChecklist.tsx'), /Reiniciar progreso/);

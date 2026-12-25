@@ -29,7 +29,7 @@ test('R3-M03-001 & R3-M03-003: webhook Stripe cubre ciclo completo display_spons
 });
 
 test('R3-M03-002: PublicidadClient sin IDs DOM duplicados y display_success verificado en Stripe', () => {
-  const pubSrc = fs.readFileSync(path.join(FE_DIR, 'app/publicidad/PublicidadClient.tsx'), 'utf8');
+  const pubSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/publicidad/PublicidadClient.tsx'), 'utf8');
   const ids = Array.from(pubSrc.matchAll(/\bid="([^"]+)"/g)).map((m) => m[1]);
   const seen = new Set<string>();
   const duplicates: string[] = [];
@@ -81,7 +81,7 @@ test('R3-M10-005 & R3-M10-006: paridad display_sponsor/companies y separación a
   assert.match(ledgerSrc, /LEDGER_PRODUCT_LINES/);
   assert.match(ledgerSrc, /METRICS_ROUTE_GROUPS/);
 
-  const clientSrc = fs.readFileSync(path.join(FE_DIR, 'app/admin/metricas/MetricasClient.tsx'), 'utf8');
+  const clientSrc = fs.readFileSync(path.join(FE_DIR, 'app/(es)/admin/metricas/MetricasClient.tsx'), 'utf8');
   assert.match(clientSrc, /value="display_sponsor"/);
 
   const collectSrc = fs.readFileSync(path.join(FE_DIR, 'app/api/metrics/collect/route.ts'), 'utf8');

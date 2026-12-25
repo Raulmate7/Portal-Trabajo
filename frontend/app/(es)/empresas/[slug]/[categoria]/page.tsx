@@ -9,7 +9,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import ShareButton from "@/components/ShareButton";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
-import { getJobSlug, slugify } from "@/lib/slug";
+import { slugify } from "@/lib/slug";
 import { extractAnnualSalaryEur } from "@/lib/salary";
 import CompanyReviewForm from "@/components/CompanyReviewForm";
 import { getCompanyReviews } from "@/app/actions";
