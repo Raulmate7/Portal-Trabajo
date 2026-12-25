@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { decodeLegalValue } from '@/lib/legalConfig';
+import { decodeLegalValue, LEGAL_CONFIG } from '@/lib/legalConfig';
 
 type Props = {
   encodedNif: string;
@@ -37,7 +37,7 @@ export default function ProtectedLegalDisclosure({
           : 'mt-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-[12px] text-[var(--text-muted)]'
       }
     >
-      <summary className="cursor-pointer select-none font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] transition-colors">
+      <summary className="inline-flex items-center min-h-[44px] cursor-pointer select-none font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)] focus-visible:outline-offset-2 rounded transition-colors">
         {summaryLabel}
       </summary>
       {revealed && (
@@ -60,7 +60,7 @@ export default function ProtectedLegalDisclosure({
       )}
       <noscript>
         <p className="mt-1.5 text-[12px]">
-          Identificación fiscal y domicilio LSSI-CE protegidos frente a rastreo automatizado: activa JavaScript para consultarlos o escríbenos a contacto@portalempleoit.com.
+          Identificación fiscal y domicilio LSSI-CE protegidos frente a rastreo automatizado: activa JavaScript para consultarlos o escríbenos a {LEGAL_CONFIG.email}.
         </p>
       </noscript>
     </details>

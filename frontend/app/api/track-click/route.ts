@@ -1,49 +1,13 @@
-import crypto from 'crypto';
 import pool from '@/lib/db';
 import { NextRequest, NextResponse } from 'next/server';
-import { execLocalRedisCommands, trackClickLimiter, getClientIp } from '@/lib/rate-limit';
+import { trackClickLimiter, getClientIp } from '@/lib/rate-limit';
 import { isSafePublicUrl } from '@/lib/urlSafety';
 import { isDuplicateTrackingEvent, verifyOpaqueTrackingToken, verifyTrackingSignature } from '@/lib/trackingAuth';
+import { BASE_URL } from '@/lib/constants';
 
 export const dynamic = 'force-dynamic';
 
-// Registro de deduplicación en memoria para mitigar inundaciones repetidas (Vector 19)
-const recentClicks = new Map<string, number>();
-
-function cleanupRecentClicks() {
-  const now = Date.now();
-  for (const [key, timestamp] of recentClicks.entries()) {
-    if (now - timestamp > 60000) {
-      recentClicks.delete(key);
-    }
-  }
-}
-
-async function isDuplicateClick(dedupKey: string): Promise<boolean> {
-  const hashedKey = crypto.createHash('sha256').update(dedupKey).digest('hex');
-  const redisUrl = process.env.REDIS_URL;
-  if (redisUrl) {
-    try {
-      const res = await execLocalRedisCommands(redisUrl, [
-        ['SET', `email_click:dedup:${hashedKey}`, '1', 'EX', '10', 'NX'],
-      ]);
-      if (res && res[0] === null) return true;
-      if (res && res[0] === 'OK') return false;
-    } catch {
-      // Fallback en memoria si Redis no responde
-    }
-  }
-  const now = Date.now();
-  const lastClickTime = recentClicks.get(hashedKey);
-  if (lastClickTime && now - lastClickTime <= 10000) {
-    return true;
-  }
-  recentClicks.set(hashedKey, now);
-  if (recentClicks.size > 2000) {
-    cleanupRecentClicks();
-  }
-  return false;
-}
+const CANONICAL_REDIRECT_BASE = process.env.NODE_ENV === 'production' ? BASE_URL : undefined;
 
 function getSanitizedRedirect(redirectParam: string, requestUrl: string): string {
   if (!redirectParam) return '/';
@@ -65,8 +29,11 @@ function getSanitizedRedirect(redirectParam: string, requestUrl: string): string
     return '/';
   }
 
-  // Rutas relativas internas seguras (no protocol-relative ni escape con backslash)
+  // Rutas relativas internas seguras (bloquear redirección interna hacia /api/* y /admin/*)
   if (decoded.startsWith('/') && !decoded.startsWith('/\\')) {
+    if (/^\/(?:api|admin)(?:\/|$|\?)/i.test(decoded)) {
+      return '/';
+    }
     return decoded;
   }
 
@@ -158,7 +125,7 @@ export async function GET(request: NextRequest) {
 
   // Si se excede la tasa, redirigir al usuario al destino sin saturar la base de datos
   if (!rateLimit.success) {
-    const res = NextResponse.redirect(new URL(targetUrl, request.url));
+    const res = NextResponse.redirect(new URL(targetUrl, CANONICAL_REDIRECT_BASE || request.url));
     res.headers.set('Referrer-Policy', 'no-referrer');
     return res;
   }
@@ -194,7 +161,7 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const response = NextResponse.redirect(new URL(targetUrl, request.url));
+  const response = NextResponse.redirect(new URL(targetUrl, CANONICAL_REDIRECT_BASE || request.url));
   // Vector 9: Prevenir que el navegador envíe la cabecera Referer con datos de seguimiento al portal destino
   response.headers.set('Referrer-Policy', 'no-referrer');
   return response;

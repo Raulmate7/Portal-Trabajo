@@ -1,5 +1,7 @@
 """Utilidades de privacidad y minimización de PII en logs (RGPD Art. 5.1.c y Art. 32)."""
 
+import re
+
 DEFAULT_USER_AGENT = "PortalTrabajoIT-Bot/1.0 (+https://portalempleoit.com/bot)"
 
 
@@ -16,13 +18,22 @@ def mask_email(email_str: str) -> str:
 
 
 def redact_secrets(text: str) -> str:
-    """Redacta URIs con credenciales, tokens Bearer y claves API/bot en logs y trazas (SEC-056/059)."""
+    """Redacta URIs con credenciales, tokens Bearer, JWT, PEM y claves API/bot en logs y trazas (R3-M09-015)."""
     if not text:
         return ""
-    import re
     cleaned = re.sub(r"([a-zA-Z0-9+.-]+://[^:\s/@]+:)([^@\s]+)(@)", r"\1***\3", str(text))
     cleaned = re.sub(r"(Bearer\s+)[A-Za-z0-9._\-]+", r"\1***", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"(Basic\s+)[A-Za-z0-9+/=._\-]+", r"\1***", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+        "[PRIVATE_KEY_REDACTED]",
+        cleaned,
+    )
+    cleaned = re.sub(
+        r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b",
+        "[JWT_REDACTED]",
+        cleaned,
+    )
     cleaned = re.sub(
         r"([?&](?:key|token|secret|password|api_key|apikey|access_token|auth)=)[^&\s]+",
         r"\1***",
@@ -39,7 +50,12 @@ def redact_secrets(text: str) -> str:
     cleaned = re.sub(r"\bnvapi-[A-Za-z0-9_-]{20,}\b", "[NVIDIA_KEY_REDACTED]", cleaned)
     cleaned = re.sub(r"\bsk-or-v1-[A-Za-z0-9]{20,}\b", "[OPENROUTER_KEY_REDACTED]", cleaned)
     cleaned = re.sub(r"\b(?:cfat|cfut)_[A-Za-z0-9_-]{20,}\b", "[CLOUDFLARE_TOKEN_REDACTED]", cleaned)
-    cleaned = re.sub(r"(MYSQL_PASSWORD\s*[:=]\s*)\S+", r"\1***", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"((?:MYSQL_PASSWORD|SMTP_PASSWORD|ADMIN_SESSION_SECRET|INTERNAL_API_SECRET|CRON_SECRET|R2_SECRET_ACCESS_KEY)\s*[:=]\s*)\S+",
+        r"\1***",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
     cleaned = re.sub(r"\bre_[A-Za-z0-9_]{16,}\b", "[RESEND_KEY_REDACTED]", cleaned)
     cleaned = re.sub(r"\bAIza[0-9A-Za-z\-_]{25,}\b", "[GOOGLE_API_KEY_REDACTED]", cleaned)
     return cleaned

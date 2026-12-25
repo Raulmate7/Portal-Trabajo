@@ -303,6 +303,19 @@ export async function cacheGetJson<T>(key: string): Promise<T | null> {
   }
 }
 
+export async function cacheGetTagVersion(tag: string): Promise<number> {
+  const redisUrl = (process.env.REDIS_URL || '').trim();
+  const cleanTag = tag.trim();
+  if (!redisUrl || !cleanTag) return 0;
+  try {
+    const [raw] = await execLocalRedisCommands(redisUrl, [['GET', `cache:ver:${cleanTag}`]]);
+    const n = typeof raw === 'number' ? raw : Number.parseInt(String(raw || '0'), 10);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export async function cacheSetJson(
   key: string,
   value: unknown,
@@ -323,7 +336,8 @@ export async function cacheSetJson(
       if (!cleanTag) continue;
       const tagKey = `cache:tag:${cleanTag}`;
       cmds.push(['SADD', tagKey, key]);
-      cmds.push(['EXPIRE', tagKey, String(Math.max(ttl, 3600))]);
+      // R3-M09-009: GT evita acortar un TTL más largo ya establecido en el set del tag (Redis 7+)
+      cmds.push(['EXPIRE', tagKey, String(Math.max(ttl, 3600)), 'GT']);
     }
     await execLocalRedisCommands(redisUrl, cmds);
     return true;
@@ -349,16 +363,32 @@ export async function cacheInvalidateTag(tag: string): Promise<number> {
   const cleanTag = tag.trim();
   if (!redisUrl || !cleanTag) return 0;
   const tagKey = `cache:tag:${cleanTag}`;
+  const verKey = `cache:ver:${cleanTag}`;
+  let deleted = 0;
   try {
-    const [members] = await execLocalRedisCommands(redisUrl, [['SMEMBERS', tagKey]]);
-    const keys = Array.isArray(members) ? members.filter((m): m is string => typeof m === 'string' && m.length > 0) : [];
-    if (keys.length === 0) {
-      await execLocalRedisCommands(redisUrl, [['DEL', tagKey]]);
-      return 0;
-    }
-    const delRes = await execLocalRedisCommands(redisUrl, [['DEL', ...keys, tagKey]]);
-    return typeof delRes[0] === 'number' ? delRes[0] : keys.length;
+    // R3-M09-009: Incrementar versión del tag para invalidación coherente L1 RAM entre workers
+    // y recorrer el set con SSCAN paginado (evita SMEMBERS bloqueante O(N)).
+    await execLocalRedisCommands(redisUrl, [['INCR', verKey]]);
+    let cursor = '0';
+    let guard = 0;
+    do {
+      const [scanRes] = await execLocalRedisCommands(redisUrl, [
+        ['SSCAN', tagKey, cursor, 'COUNT', '100'],
+      ]);
+      if (!Array.isArray(scanRes) || scanRes.length < 2) break;
+      cursor = typeof scanRes[0] === 'string' ? scanRes[0] : '0';
+      const batch = Array.isArray(scanRes[1])
+        ? scanRes[1].filter((m): m is string => typeof m === 'string' && m.length > 0)
+        : [];
+      if (batch.length > 0) {
+        const [delCount] = await execLocalRedisCommands(redisUrl, [['DEL', ...batch]]);
+        deleted += typeof delCount === 'number' ? delCount : batch.length;
+      }
+      guard += 1;
+    } while (cursor !== '0' && guard < 200);
+    await execLocalRedisCommands(redisUrl, [['DEL', tagKey]]);
+    return deleted;
   } catch {
-    return 0;
+    return deleted;
   }
 }

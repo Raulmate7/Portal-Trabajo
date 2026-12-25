@@ -1,5 +1,15 @@
 import { BASE_URL } from '../constants';
 import { getJobSlug, slugify } from '../slug';
+import { getJobSourcePolicy } from '../sourcePolicy';
+
+function escapeHtml(raw: string | null | undefined): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 export interface CompanySchemaRecord {
   canonical_name?: string | null;
@@ -62,15 +72,13 @@ export function formatJobDescriptionHtml(
   fallbackTitle: string,
   orgName: string
 ): string {
+  const safeFallbackTitle = escapeHtml(fallbackTitle);
+  const safeOrgName = escapeHtml(orgName);
   if (!rawDesc || rawDesc.trim().length < 40) {
-    return `<p>Oferta de empleo para el puesto de <strong>${fallbackTitle}</strong> en <strong>${orgName}</strong>. Consulta los requisitos y condiciones completas en Portal Trabajo IT.</p>`;
+    return `<p>Oferta de empleo para el puesto de <strong>${safeFallbackTitle}</strong> en <strong>${safeOrgName}</strong>. Consulta los requisitos y condiciones completas en Portal Trabajo IT.</p>`;
   }
 
-  const cleaned = rawDesc
-    .replace(/^\[Fuente:\s*.+?\]\s*/i, '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+  const cleaned = escapeHtml(rawDesc.replace(/^\[Fuente:\s*.+?\]\s*/i, ''));
 
   const lines = cleaned.split('\n').map(l => l.trim()).filter(Boolean);
   const htmlBlocks: string[] = [];
@@ -99,7 +107,7 @@ export function formatJobDescriptionHtml(
   }
   if (inList) htmlBlocks.push('</ul>');
 
-  return htmlBlocks.join('') || `<p>${fallbackTitle} - ${orgName}</p>`;
+  return htmlBlocks.join('') || `<p>${safeFallbackTitle} - ${safeOrgName}</p>`;
 }
 
 export function buildJobPostingJsonLd(params: {
@@ -186,10 +194,10 @@ export function buildJobPostingJsonLd(params: {
 
   const hasItIndustrySignal = Boolean(tecLabel || (job.category && job.category !== 'Otros'));
   const summaryParts = [
-    hiringOrgName ? `Empresa: ${hiringOrgName}.` : '',
-    job.location ? `Ubicación: ${job.location}.` : '',
-    job.salary && job.salary !== 'Consultar' ? `Salario: ${job.salary}.` : '',
-    employmentTypes.length > 0 ? `Tipo de contrato: ${employmentTypes.join(', ')}.` : '',
+    hiringOrgName ? `Empresa: ${escapeHtml(hiringOrgName)}.` : '',
+    job.location ? `Ubicación: ${escapeHtml(job.location)}.` : '',
+    job.salary && job.salary !== 'Consultar' ? `Salario: ${escapeHtml(job.salary)}.` : '',
+    employmentTypes.length > 0 ? `Tipo de contrato: ${employmentTypes.map(escapeHtml).join(', ')}.` : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -322,9 +330,8 @@ export function buildJobPostingJsonLd(params: {
 
   const titleLower = (job.title || '').toLowerCase();
   const seniorityNorm = String(job.seniority_level || '').toLowerCase().trim();
-  const isInternOrNoExp =
-    seniorityNorm === 'intern' ||
-    /\b(beca|becario|pr[aá]cticas|internship|trainee|sin experiencia)\b/i.test(titleLower);
+  // R3-M09-016: El ENUM MySQL solo contiene 'junior','mid','senior','lead' (sin 'intern')
+  const isInternOrNoExp = /\b(beca|becario|pr[aá]cticas|internship|trainee|sin experiencia)\b/i.test(titleLower);
 
   if (isInternOrNoExp) {
     schema.experienceRequirements = {
@@ -396,7 +403,12 @@ export function inferEmploymentTypes(text: string): string[] {
 
 export function inferJobCountryCode(location: string | null | undefined, sourceLabel: string = ''): string {
   const cleanLocationForLd = location ? location.toLowerCase().trim() : '';
-  const isGlobalSource = ['weworkremotely', 'remotive', 'himalayas', 'python.org', 'workingnomads', 'remoteok', 'remote ok'].includes(sourceLabel.toLowerCase());
+  const sourceKeyNorm = sourceLabel.toLowerCase().replace(/\s+/g, '').replace('weworkremotely', 'wwr').replace('python.org', 'pythonorg');
+  const policy = getJobSourcePolicy({ source_key: sourceKeyNorm });
+  const isGlobalSource =
+    ['wwr', 'himalayas', 'pythonorg', 'remoteok'].includes(policy.key) && policy.allowJobPostingSchema !== false
+      ? true
+      : ['weworkremotely', 'himalayas', 'python.org', 'remoteok', 'remote ok'].includes(sourceLabel.toLowerCase());
   const mentionsSpain = cleanLocationForLd.includes('spain') || cleanLocationForLd.includes('españa') || cleanLocationForLd.includes('madrid') || cleanLocationForLd.includes('barcelona');
 
   if (cleanLocationForLd.includes('usa') || cleanLocationForLd.includes('united states') || cleanLocationForLd.includes('eeuu') || cleanLocationForLd.includes('ee.uu.')) {

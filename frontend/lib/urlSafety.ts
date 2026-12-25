@@ -14,10 +14,10 @@ const AUTH_FLOW_PATHS = [
 export function sanitizeNextUrl(rawNext: string | null | undefined, fallback = '/mi-perfil'): string {
   if (!rawNext || typeof rawNext !== 'string') return fallback;
   const trimmed = rawNext.trim();
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\') || /[\uff0f\uff3c]/.test(trimmed)) {
     return fallback;
   }
-  if (/[\x00-\x1f\x7f]/.test(trimmed) || /%(?:0d|0a|2f|5c)/i.test(trimmed)) {
+  if (/[\x00-\x1f\x7f]/.test(trimmed) || /%(?:09|0d|0a|2f|5c|252f|255c|250d|250a)/i.test(trimmed)) {
     return fallback;
   }
   try {
@@ -197,6 +197,7 @@ export function isSafePublicUrl(rawUrl: string | null | undefined): boolean {
 }
 
 /**
+ * @deprecated R3-M09-027: Usar `isSafePublicUrlWithDns` de `@/lib/urlSafetyServer` en servidor.
  * VULN-10: Resuelve el host mediante DNS y valida que ninguna dirección IP resuelta
  * pertenezca a rangos privados o de loopback, mitigando ataques de DNS Rebinding y TOCTOU.
  */

@@ -3,6 +3,7 @@
 import pool from '@/lib/db';
 import { cacheGetJson, cacheInvalidateTag, cacheSetJson } from '@/lib/redis';
 import { isValidJobId } from '@/lib/sqlUtils';
+import { getJobSlug } from '@/lib/slug';
 import { cache } from 'react';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { cookies, headers } from 'next/headers';
@@ -56,10 +57,18 @@ async function syncSubscriberSkills(
 
   try {
     await client.query('DELETE FROM subscriber_skills WHERE subscriber_email = $1', [cleanEmail]);
-    for (const skill of normalized) {
+    // R3-M09-011: Insert multi-fila parametrizado en un solo round-trip SQL
+    if (normalized.length > 0) {
+      const placeholders: string[] = [];
+      const values: unknown[] = [];
+      normalized.forEach((skill, i) => {
+        const base = i * 2;
+        placeholders.push(`($${base + 1}, $${base + 2})`);
+        values.push(cleanEmail, skill);
+      });
       await client.query(
-        'INSERT IGNORE INTO subscriber_skills (subscriber_email, skill) VALUES ($1, $2)',
-        [cleanEmail, skill]
+        `INSERT IGNORE INTO subscriber_skills (subscriber_email, skill) VALUES ${placeholders.join(', ')}`,
+        values
       );
     }
   } catch {
@@ -267,8 +276,12 @@ export async function subscribeUser(formData: FormData) {
     cookieStore.get('referrer_email')?.value,
     email
   );
-  const rawReferredBy = (formData.get('referred_by') as string || '').trim().toLowerCase();
-  const candidateReferrer = (rawReferredBy || cookieReferrer || '').trim().toLowerCase();
+  const rawReferredBy = (formData.get('referred_by') as string || '').trim().toLowerCase().slice(0, 255);
+  const validRawReferredBy =
+    rawReferredBy && /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(rawReferredBy)
+      ? rawReferredBy
+      : '';
+  const candidateReferrer = (validRawReferredBy || cookieReferrer || '').trim().toLowerCase().slice(0, 255);
   // SEC-056: Prevenir auto-referido (referrer_email !== email)
   const referredBy = candidateReferrer && candidateReferrer !== email ? candidateReferrer : null;
 
@@ -487,7 +500,12 @@ export async function submitPremiumLead(formData: FormData) {
         "INSERT INTO premium_leads (name, email, stack, experience, linkedin, created_at, consent_timestamp, consent_ip_hash, consent_policy_version) VALUES ($1, $2, $3, $4, $5, NOW(), NOW(), $6, $7)",
         [name, cleanEmail, stack, experience, linkedin, consentIpHash, consentPolicyVersion]
       );
-    } catch (insertErr) {
+    } catch (insertErr: any) {
+      // R3-M09-011: Solo degradar a INSERT legacy ante ER_BAD_FIELD_ERROR (1054); nunca descartar evidencia RGPD por otros fallos
+      const isMissingColumn = insertErr?.code === 'ER_BAD_FIELD_ERROR' || insertErr?.errno === 1054;
+      if (!isMissingColumn) {
+        throw insertErr;
+      }
       await client.query(
         "INSERT INTO premium_leads (name, email, stack, experience, linkedin, created_at) VALUES ($1, $2, $3, $4, $5, NOW())",
         [name, cleanEmail, stack, experience, linkedin]
@@ -759,8 +777,8 @@ export async function submitSponsoredJob(formData: FormData) {
     // (previene inyecciones masivas de ofertas de phishing, spam o estafas en portada y sitemaps)
     if (plan === 'basico' && linkedJobId) {
       await client.query(
-        `INSERT INTO jobs (id, title, company, company_email, location, salary, salary_min, salary_max, salary_currency, description_snippet, url_source, category, is_active, is_featured, plan, moderation_status, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'EUR', $9, $10, $11, FALSE, FALSE, 'basico', 'pending_ai', NOW())`,
+        `INSERT INTO jobs (id, title, company, company_email, location, salary, salary_min, salary_max, salary_currency, description_snippet, url_source, source_key, category, is_active, is_featured, plan, moderation_status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'EUR', $9, $10, 'direct', $11, FALSE, FALSE, 'basico', 'pending_ai', NOW())`,
         [
           linkedJobId,
           job_title,
@@ -1424,30 +1442,39 @@ export async function getRecruiterJobs(email?: string, token?: string) {
       jobsList = jRes.rows || [];
     }
 
-    // M03-018: Serie temporal diaria 30d + benchmark CTR del portal
+    // M03-018 & R3-M09-024: Serie temporal diaria 30d usando rutas exactas indexadas (sin LIKE '/job/%-...')
     let dailySeries: Array<{ date: string; views: number; clicks: number }> = [];
     let benchmarkCtr = 0;
     try {
       if (jobsList.length > 0) {
-        const patterns = jobsList.slice(0, 25).map((j) => `/job/%-${String(j.id)}`);
-        const likeClauses = patterns.map((_, idx) => `path LIKE $${idx + 1}`).join(' OR ');
-        const tsRes = await client.query(
-          `SELECT DATE_FORMAT(metric_date, '%Y-%m-%d') AS date,
-                  COALESCE(SUM(views), 0) AS views,
-                  COALESCE(SUM(apply_clicks), 0) AS clicks
-           FROM analytics_daily_pages
-           WHERE route_group = 'job'
-             AND metric_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
-             AND (${likeClauses})
-           GROUP BY metric_date
-           ORDER BY metric_date ASC`,
-          patterns
-        );
-        dailySeries = (tsRes.rows || []).map((r: any) => ({
-          date: String(r.date),
-          views: Number(r.views || 0),
-          clicks: Number(r.clicks || 0),
-        }));
+        const pathSet = new Set<string>();
+        for (const j of jobsList.slice(0, 25)) {
+          const idStr = String(j.id || '').trim();
+          if (!idStr) continue;
+          pathSet.add(`/job/${getJobSlug(j)}`);
+          pathSet.add(`/job/${idStr}`);
+        }
+        const exactPaths = Array.from(pathSet).slice(0, 50);
+        if (exactPaths.length > 0) {
+          const inPlaceholders = exactPaths.map((_, idx) => `$${idx + 1}`).join(', ');
+          const tsRes = await client.query(
+            `SELECT DATE_FORMAT(metric_date, '%Y-%m-%d') AS date,
+                    COALESCE(SUM(views), 0) AS views,
+                    COALESCE(SUM(apply_clicks), 0) AS clicks
+             FROM analytics_daily_pages
+             WHERE route_group = 'job'
+               AND metric_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+               AND path IN (${inPlaceholders})
+             GROUP BY metric_date
+             ORDER BY metric_date ASC`,
+            exactPaths
+          );
+          dailySeries = (tsRes.rows || []).map((r: any) => ({
+            date: String(r.date),
+            views: Number(r.views || 0),
+            clicks: Number(r.clicks || 0),
+          }));
+        }
       }
       const benchRes = await client.query(
         `SELECT COALESCE(SUM(views), 0) AS views, COALESCE(SUM(apply_clicks), 0) AS clicks
@@ -1526,7 +1553,7 @@ export async function getRecruiterAffiliateSession() {
 export async function getRecruiterJobDraft(jobId: string) {
   const authedEmail = await getRecruiterSessionEmail();
   const cleanId = (jobId || '').trim();
-  if (!authedEmail || !cleanId) {
+  if (!authedEmail || !cleanId || !isValidJobId(cleanId)) {
     return { success: false as const, error: 'Sesión no autorizada o vacante inválida.' };
   }
   const client = await pool.connect();
@@ -1537,7 +1564,7 @@ export async function getRecruiterJobDraft(jobId: string) {
        FROM jobs j
        INNER JOIN sponsored_jobs s
          ON ((s.job_id IS NOT NULL AND j.id = s.job_id) OR (s.job_id IS NULL AND j.url_source = s.job_url))
-       WHERE j.id = $1 AND s.company_email = $2 AND s.status = 'aprobado'
+       WHERE j.id = $1 AND LOWER(s.company_email) = $2 AND s.status = 'aprobado'
        LIMIT 1`,
       [cleanId, authedEmail]
     );
@@ -1577,7 +1604,7 @@ export async function toggleRecruiterJobStatus(jobId: string, active: boolean) {
   }
   const authedEmail = await getRecruiterSessionEmail();
   const cleanId = (jobId || '').trim();
-  if (!authedEmail || !cleanId) {
+  if (!authedEmail || !cleanId || !isValidJobId(cleanId)) {
     return { success: false, error: 'Sesión expirada o parámetro inválido.' };
   }
   const client = await pool.connect();
@@ -1587,7 +1614,7 @@ export async function toggleRecruiterJobStatus(jobId: string, active: boolean) {
        FROM jobs j
        INNER JOIN sponsored_jobs s
          ON ((s.job_id IS NOT NULL AND j.id = s.job_id) OR (s.job_id IS NULL AND j.url_source = s.job_url))
-       WHERE j.id = $1 AND s.company_email = $2 AND s.status = 'aprobado'
+       WHERE j.id = $1 AND LOWER(s.company_email) = $2 AND s.status = 'aprobado'
        LIMIT 1`,
       [cleanId, authedEmail]
     );
@@ -1612,6 +1639,7 @@ export async function toggleRecruiterJobStatus(jobId: string, active: boolean) {
        WHERE id = $1`,
       [cleanId, Boolean(active)]
     );
+    await cacheInvalidateTag('jobs:list').catch(() => {});
     try {
       revalidateTag('jobs:list');
       revalidatePath('/');
@@ -1637,6 +1665,9 @@ export async function requestAffiliatePayout(payoutMethod: string) {
   if (!authedEmail) {
     return { success: false, error: 'Debes iniciar sesión como afiliado.' };
   }
+  if (!(await checkRateLimit(`aff_payout_${authedEmail}`, 60_000))) {
+    return { success: false, error: 'Ya enviaste una solicitud recientemente. Espera un minuto.' };
+  }
   const cleanMethod = (payoutMethod || '').trim().slice(0, 120);
   if (cleanMethod.length < 4) {
     return { success: false, error: 'Indica un método o referencia válida para la liquidación (IBAN / PayPal / Factura).' };
@@ -1655,16 +1686,27 @@ export async function requestAffiliatePayout(payoutMethod: string) {
     if (pendingCents < 2000) {
       return { success: false, error: 'El importe mínimo para solicitar liquidación es de 20,00 €.' };
     }
-    await client
-      .query(
+    try {
+      await client.query(
+        `UPDATE recruiter_affiliates
+         SET payout_requested_at = COALESCE(payout_requested_at, NOW()),
+             payout_method_note = $2
+         WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL AND commission_paid = FALSE`,
+        [authedEmail, cleanMethod]
+      );
+    } catch (updErr: any) {
+      const isMissingColumn = updErr?.code === 'ER_BAD_FIELD_ERROR' || updErr?.errno === 1054;
+      if (!isMissingColumn) throw updErr;
+      await client.query(
         `UPDATE recruiter_affiliates
          SET payout_requested_at = COALESCE(payout_requested_at, NOW())
          WHERE recruiter_email = $1 AND referred_company_name IS NOT NULL AND commission_paid = FALSE`,
         [authedEmail]
-      )
-      .catch(() => {});
+      );
+    }
+    // R3-M09-024: Nunca enviar IBAN/PayPal/PII a Telegram; solo código escapado e importe
     await sendTelegramAdminMessage(
-      `💸 <b>SOLICITUD DE LIQUIDACIÓN AFILIADO B2B</b>\n🏷️ <b>Código:</b> ${affCode}\n💶 <b>Pendiente:</b> ${(pendingCents / 100).toFixed(2)} €`,
+      `💸 <b>SOLICITUD DE LIQUIDACIÓN AFILIADO B2B</b>\n🏷️ <b>Código:</b> ${escapeTelegramHtml(affCode)}\n💶 <b>Pendiente:</b> ${(pendingCents / 100).toFixed(2)} €\n🔒 <i>Referencia de pago guardada en /admin (sin PII en Telegram).</i>`,
       { topic: 'business', parseMode: 'HTML' }
     ).catch(() => {});
     return {
@@ -1807,6 +1849,9 @@ export async function registerRecruiterAffiliate(email: string, token?: string, 
 // SEC-2026-032: validateCandidateToken movida a @/lib/magicTokens sin exportación 'use server'
 
 export async function getSubscriberPreferences(email: string, token: string) {
+  if (!(await verifyCsrfOrigin())) {
+    return { success: false, error: 'Petición rechazada por política de seguridad de origen (CSRF).' };
+  }
   const validation = await validateCandidateToken(email, token);
   if (!validation.success) return { success: false, error: 'No autorizado' };
   

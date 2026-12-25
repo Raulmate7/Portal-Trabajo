@@ -3,6 +3,7 @@ import { LEGAL_CONFIG } from '@/lib/legalConfig';
 
 interface RgpdFirstLayerNoticeProps {
   purpose: string;
+  legalBasis?: string;
   includeMarketingCheckbox?: boolean;
   marketingName?: string;
   privacyName?: string;
@@ -15,6 +16,7 @@ interface RgpdFirstLayerNoticeProps {
  */
 export default function RgpdFirstLayerNotice({
   purpose,
+  legalBasis = 'Tu consentimiento expreso (Art. 6.1.a RGPD)',
   includeMarketingCheckbox = false,
   marketingName = 'marketing_accepted',
   privacyName = 'privacy_accepted',
@@ -32,12 +34,13 @@ export default function RgpdFirstLayerNotice({
         <p className="m-0">
           <strong className={textMain}>Información básica RGPD:</strong> Responsable: {LEGAL_CONFIG.owner}.{' '}
           Finalidad: {purpose}.{' '}
+          Legitimación: {legalBasis}.{' '}
           Derechos: acceso, rectificación y supresión en{' '}
           <a href={`mailto:${LEGAL_CONFIG.email}`} className="text-[var(--accent-primary)] underline">
             {LEGAL_CONFIG.email}
           </a>
           . Más info en{' '}
-          <Link href="/privacy" target="_blank" className="text-[var(--accent-primary)] underline">
+          <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="text-[var(--accent-primary)] underline">
             Privacidad
           </Link>
           .
@@ -54,7 +57,7 @@ export default function RgpdFirstLayerNotice({
         />
         <span className="leading-snug">
           He leído y acepto la{' '}
-          <Link href="/privacy" target="_blank" className="text-[var(--accent-primary)] underline hover:opacity-80">
+          <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="text-[var(--accent-primary)] underline hover:opacity-80">
             Política de Privacidad
           </Link>
           . *

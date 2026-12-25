@@ -127,6 +127,24 @@ export default function SeguridadLegalClient() {
         e.preventDefault();
         setNoteModal(null);
         setNoteInput('');
+        return;
+      }
+      if (e.key === 'Tab') {
+        const dialog = document.querySelector<HTMLElement>(`[aria-labelledby="note-modal-title-${noteModal.id}"]`);
+        if (!dialog) return;
+        const focusables = Array.from(
+          dialog.querySelectorAll<HTMLElement>('textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -139,17 +157,6 @@ export default function SeguridadLegalClient() {
   useEffect(() => {
     loadFindings();
   }, [loadFindings]);
-
-  useEffect(() => {
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setNoteModal(null);
-        setNoteInput('');
-      }
-    };
-    window.addEventListener('keydown', onEsc);
-    return () => window.removeEventListener('keydown', onEsc);
-  }, []);
 
   const submitAction = async (id: number, action: FindingActionType, note?: string) => {
     setBusyId(id);
@@ -209,7 +216,7 @@ export default function SeguridadLegalClient() {
     a.href = url;
     a.download = `arsolp_${(gdprResult.subject || 'sujeto').replace(/[^a-z0-9._-]/gi, '_')}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleGdprErase = async () => {

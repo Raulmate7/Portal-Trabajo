@@ -65,6 +65,10 @@ export function isPrivateOrReservedIp(ip: string): boolean {
       lower.startsWith('fd') ||
       lower.startsWith('ff') ||
       lower.startsWith('64:ff9b:') ||
+      lower.startsWith('64:ff9b:1:') ||
+      lower.startsWith('2002:') ||
+      lower.startsWith('2001:0:') ||
+      lower.startsWith('2001:0000:') ||
       lower.startsWith('2001:db8:') ||
       lower.startsWith('::ffff:') ||
       lower.startsWith('0:0:0:0:0:ffff:')
@@ -76,20 +80,28 @@ export function isPrivateOrReservedIp(ip: string): boolean {
   return true;
 }
 
+const DNS_LOOKUP_TIMEOUT_MS = 3000;
+
 /**
- * SEC-044 + SEC-2026-048: Valida sintaxis SSRF y resuelve DNS en servidor para bloquear DNS Rebinding hacia IPs privadas.
+ * SEC-044 + SEC-2026-048 + R3-M09-027: Valida sintaxis SSRF y resuelve DNS con timeout fail-closed (3 s).
  */
 export async function isSafePublicUrlWithDns(rawUrl: string | null | undefined): Promise<boolean> {
   if (!isSafePublicUrl(rawUrl)) return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const host = new URL(rawUrl!.trim()).hostname.replace(/^\[|\]$/g, '');
     if (net.isIP(host)) {
       return !isPrivateOrReservedIp(host);
     }
-    const records = await dns.lookup(host, { all: true });
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('DNS_LOOKUP_TIMEOUT')), DNS_LOOKUP_TIMEOUT_MS);
+    });
+    const records = await Promise.race([dns.lookup(host, { all: true }), timeoutPromise]);
     if (!records || records.length === 0) return false;
     return records.every((rec) => !isPrivateOrReservedIp(rec.address));
   } catch {
     return false;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }

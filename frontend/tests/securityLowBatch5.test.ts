@@ -77,6 +77,13 @@ test('SEC-2026-027: getSensitiveCookieName antepone __Host- solo en producción 
     const legacyOnly: Record<string, string> = {
       admin_session: 'old-legacy-tok',
     };
+    assert.equal(readCookieWithLegacyFallback((n) => legacyOnly[n], 'admin_session'), undefined);
+  });
+
+  await withEnv({ NODE_ENV: 'production', ALLOW_LEGACY_COOKIE_NAMES: 'true' }, () => {
+    const legacyOnly: Record<string, string> = {
+      admin_session: 'old-legacy-tok',
+    };
     assert.equal(readCookieWithLegacyFallback((n) => legacyOnly[n], 'admin_session'), 'old-legacy-tok');
   });
 
@@ -407,10 +414,12 @@ test('M09-020, M09-031, M10-001, M10-002, M10-015: contratos de hardening en adm
   assert.match(healthDeepSrc, /\(!isProd \|\| legalConfigOk\)/);
   assert.match(healthDeepSrc, /degraded_reasons/);
 
+  const trackingAuthSrc = fs.readFileSync(path.join(FE_DIR, 'lib/trackingAuth.ts'), 'utf8');
   assert.match(trackOpenSrc, /DISABLE_INDIVIDUAL_EMAIL_TRACKING/);
-  assert.match(trackOpenSrc, /createHash\('sha256'\)/);
+  assert.match(trackOpenSrc, /isDuplicateTrackingEvent/);
   assert.match(trackClickSrc, /DISABLE_INDIVIDUAL_EMAIL_TRACKING/);
-  assert.match(trackClickSrc, /createHash\('sha256'\)/);
+  assert.match(trackClickSrc, /isDuplicateTrackingEvent/);
+  assert.match(trackingAuthSrc, /createHash\('sha256'\)/);
 });
 
 test('Lote 1C (M03-001..003/013, M02-001/002/004, M01-039): contratos Stripe B2B, DOI sync, referidos y ApplyButton', () => {

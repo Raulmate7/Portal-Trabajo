@@ -13,12 +13,19 @@ export function getSensitiveCookieName(baseName: SensitiveCookieBaseName): strin
 }
 
 /**
- * Lee la cookie usando el prefijo __Host- en producción con respaldo transitorio del nombre legado.
+ * Lee la cookie usando el prefijo __Host- en producción.
+ * R3-M09-030: El fallback al nombre legado sin prefijo requiere opt-in explícito
+ * (ALLOW_LEGACY_COOKIE_NAMES === 'true') para cerrar Cookie Tossing tras ventana de transición.
  */
 export function readCookieWithLegacyFallback(
   getCookie: (name: string) => string | undefined,
   baseName: SensitiveCookieBaseName
 ): string | undefined {
   const primary = getSensitiveCookieName(baseName);
-  return getCookie(primary) ?? (primary !== baseName ? getCookie(baseName) : undefined);
+  const value = getCookie(primary);
+  if (value !== undefined) return value;
+  if (primary !== baseName && process.env.ALLOW_LEGACY_COOKIE_NAMES === 'true') {
+    return getCookie(baseName);
+  }
+  return undefined;
 }

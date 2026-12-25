@@ -40,7 +40,7 @@ export default function TerminosPage() {
               Regulación aplicable a los servicios digitales, metabuscador, suscripciones de candidatos y contratación de publicaciones empresariales en Portal Trabajo IT (TRLGDCU, LSSI-CE y Ley 15/2022).
             </p>
             <p className="font-mono text-[13px] text-[var(--accent-primary)] font-medium mt-1.5">
-              Última actualización: Noviembre de 2026.
+              Última actualización: Diciembre de 2026.
             </p>
           </header>
 
@@ -71,9 +71,12 @@ export default function TerminosPage() {
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-medium text-[var(--text-primary)]">3. Contratación de Publicaciones para Empresas (B2B)</h2>
+            <h2 className="text-lg font-medium text-[var(--text-primary)]">3. Contratación de Publicaciones y Patrocinios para Empresas (B2B)</h2>
             <p>
-              Las empresas, consultoras y agencias de selección pueden contratar planes de difusión destacados (Básico, Pro o Enterprise) para publicar vacantes tecnológicas. Los precios se indican sin IVA (+21% legal aplicable) y se expide factura reglamentaria con arreglo al RD 1619/2012.
+              Las empresas, consultoras y agencias de selección pueden contratar planes de difusión destacados (Básico, Pro o Enterprise), <strong>packs de créditos B2B (<code>recruiter_credits</code>)</strong>, patrocinios de newsletter y banners <strong>Display recurrentes (79 €/mes + IVA, cancelables en cualquier momento antes de la siguiente renovación)</strong>. Los pagos se procesan mediante <strong>Stripe Payments Europe, Ltd.</strong> o <strong>PayPal (Europe) S.à r.l. et Cie, S.C.A.</strong> Los precios B2B se indican sin IVA (+21% legal aplicable) y se expide factura reglamentaria con arreglo al RD 1619/2012.
+            </p>
+            <p>
+              Los créditos adquiridos en packs B2B tienen una validez de <strong>12 meses</strong> desde su compra y pueden canjearse por vacantes destacadas desde el panel de empresa; en caso de reembolso o disputa de pago, los créditos no usados y las vacantes asociadas quedan revocados automáticamente.
             </p>
             <p>
               Toda empresa contratante garantiza bajo su responsabilidad que la oferta de empleo es veraz, se ajusta a la legislación laboral y <strong>no contiene criterios discriminatorios</strong> prohibidos por la Ley 15/2022 o la Directiva (UE) 2023/970 de Transparencia Salarial.

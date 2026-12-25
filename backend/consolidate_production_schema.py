@@ -646,6 +646,7 @@ def _run_migration_steps(execute):
     ensure_column("blog_posts", "cluster_id", "VARCHAR(64) NULL")
     ensure_column("sponsored_jobs", "stripe_invoice_id", "VARCHAR(128) NULL")
     ensure_column("recruiter_affiliates", "payout_requested_at", "TIMESTAMP NULL")
+    ensure_column("recruiter_affiliates", "payout_method_note", "VARCHAR(255) NULL")
     ensure_column("companies", "industry", "VARCHAR(120) NULL")
     ensure_column("companies", "headquarters", "VARCHAR(120) NULL")
     ensure_column("companies", "career_page_url", "VARCHAR(500) NULL")
@@ -1140,9 +1141,6 @@ def _run_migration_steps(execute):
     ensure_column("blog_posts", "last_pruner_eval_at", "TIMESTAMP NULL")
     ensure_column("blog_posts", "last_refreshed_at", "DATETIME NULL")
     ensure_column("blog_posts", "refresh_count", "INT NOT NULL DEFAULT 0")
-    ensure_column("sponsored_jobs", "job_id", "VARCHAR(255) NULL")
-    ensure_column("sponsored_jobs", "company_nif", "VARCHAR(64) NULL")
-    ensure_column("sponsored_jobs", "company_fiscal_address", "VARCHAR(255) NULL")
     ensure_column("newsletter_sponsors", "sent_at", "TIMESTAMP NULL")
     ensure_column("agent_events", "telegram_chat_id", "VARCHAR(64) NULL")
     ensure_column("agent_events", "telegram_message_id", "BIGINT NULL")
@@ -1386,6 +1384,9 @@ def _run_migration_steps(execute):
         ("companies", "idx_companies_domain", "CREATE INDEX idx_companies_domain ON companies (domain)"),
         ("company_reviews", "idx_company_reviews_slug_vis_created", "CREATE INDEX idx_company_reviews_slug_vis_created ON company_reviews (company_slug, is_hidden, created_at DESC)"),
         ("company_reviews", "idx_company_reviews_slug_hash", "CREATE INDEX idx_company_reviews_slug_hash ON company_reviews (company_slug, content_hash)"),
+        ("review_reports", "idx_review_reports_status_created", "CREATE INDEX idx_review_reports_status_created ON review_reports (status, created_at DESC)"),
+        ("subscribers", "idx_subscribers_retention", "CREATE INDEX idx_subscribers_retention ON subscribers (status, is_active, confirmed_at, created_at)"),
+        ("job_reactions", "idx_job_reactions_job_ip", "CREATE INDEX idx_job_reactions_job_ip ON job_reactions (job_id, client_ip_hash)"),
     ]
     for table_name, idx_name, idx_sql in indexes:
         try:
@@ -1404,10 +1405,14 @@ def _run_migration_steps(execute):
     print("\n✅ Todas las tablas, columnas e índices están sincronizados y preparados para producción.")
 
 def dump_consolidated_ddl() -> str:
-    """Genera un snapshot SQL idempotente desde _run_migration_steps para database_optimization.sql (M09-009)."""
+    """Genera un snapshot SQL documental de solo lectura desde _run_migration_steps (R3-M09-026).
+
+    Nota: los ALTER TABLE / CREATE INDEX del snapshot no incluyen guardas IF NOT EXISTS en MySQL 8;
+    no re-ejecutar el archivo volcado directamente en producción — usar siempre este script Python.
+    """
     statements: list[str] = [
-        "-- Snapshot SQL consolidado generado desde backend/consolidate_production_schema.py (--dump-ddl).",
-        "-- NO editar manualmente: la fuente única de verdad es consolidate_production_schema.py.",
+        "-- Snapshot SQL documental de SOLO LECTURA generado desde backend/consolidate_production_schema.py (--dump-ddl).",
+        "-- NO ejecutar directamente ni editar manualmente: usar `python3 backend/consolidate_production_schema.py` (idempotente).",
         "",
     ]
     import io

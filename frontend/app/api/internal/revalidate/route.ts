@@ -4,8 +4,11 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { cacheInvalidateTag } from '@/lib/redis';
 import { clearLocalDbQueryCache } from '@/lib/db';
 import { isStrictLoopbackRequest } from '@/lib/internalLoopback';
+import { adminActionLimiter } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
+
+const SAFE_REVALIDATE_PATH_RE = /^\/(?!\/)(?!.*\.\.)[a-zA-Z0-9/_-]{0,190}$/;
 
 function safeCompareSecret(provided: string, expected: string): boolean {
   const a = Buffer.from(provided);
@@ -29,6 +32,10 @@ export async function POST(request: NextRequest) {
     (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
 
   if (!providedSecret || !safeCompareSecret(providedSecret, expectedSecret)) {
+    const rl = await adminActionLimiter.limitKeyAsync('internal_revalidate_auth_fail:loopback');
+    if (!rl.success) {
+      return NextResponse.json({ error: 'Too many failed attempts' }, { status: 429 });
+    }
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -43,7 +50,7 @@ export async function POST(request: NextRequest) {
   const rawTags = Array.isArray(body.tags) ? body.tags : [];
 
   const paths = rawPaths
-    .filter((p): p is string => typeof p === 'string' && p.startsWith('/') && p.length <= 200)
+    .filter((p): p is string => typeof p === 'string' && SAFE_REVALIDATE_PATH_RE.test(p))
     .slice(0, 50);
 
   const tags = rawTags

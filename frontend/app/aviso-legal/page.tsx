@@ -1,6 +1,7 @@
 import Breadcrumbs from "@/components/Breadcrumbs";
 import ProtectedLegalDisclosure from "@/components/ProtectedLegalDisclosure";
 import { Metadata } from "next";
+import Link from "next/link";
 import { encodeLegalValue, LEGAL_CONFIG } from "@/lib/legalConfig";
 
 export const metadata: Metadata = {
@@ -69,7 +70,10 @@ export default function LegalPage() {
         <section>
           <h2 className="text-lg font-medium text-[var(--text-primary)] mb-2">4. Protección de Datos y Privacidad</h2>
           <p>
-            Portal Trabajo IT cumple escrupulosamente con el Reglamento General de Protección de Datos (RGPD UE 2016/679) y la Ley Orgánica 3/2018 (LOPDGDD). Para conocer detalladamente los tratamientos de datos personales, finalidades, derechos y el uso de balizas o cookies, consulta nuestra Política de Privacidad y Política de Cookies.
+            Portal Trabajo IT cumple escrupulosamente con el Reglamento General de Protección de Datos (RGPD UE 2016/679) y la Ley Orgánica 3/2018 (LOPDGDD). Para conocer detalladamente los tratamientos de datos personales, finalidades, derechos y el uso de balizas o cookies, consulta nuestra{' '}
+            <Link href="/privacy" className="text-[var(--accent-primary)] underline hover:opacity-80">Política de Privacidad</Link> y{' '}
+            <Link href="/cookies" className="text-[var(--accent-primary)] underline hover:opacity-80">Política de Cookies</Link>.
+            {' '}<span className="text-[var(--text-muted)]">(Última actualización: Diciembre de 2026)</span>
           </p>
         </section>
 
@@ -131,7 +135,7 @@ export default function LegalPage() {
               <strong>Suscripciones Recurrentes y Cancelación sin Permanencia (Art. 108 bis TRLGDCU):</strong> El servicio de Candidato Premium opera mediante suscripción periódica mensual (4,99 €/mes, IVA incluido) con renovación automática. El usuario puede cancelar la renovación automática en cualquier momento, sin permanencia, penalización ni coste adicional, directamente desde la plataforma o enviando un correo a <strong>{legalEmail}</strong> antes de la siguiente fecha de cargo.
             </li>
             <li>
-              <strong>Pasarela de Pago Segura (Stripe):</strong> Las transacciones se procesan mediante protocolos cifrados SSL/TLS a través de entidad de pago certificada PCI-DSS: <strong>Stripe Technology Europe, Limited</strong>. Portal Trabajo IT no almacena ni tiene acceso a los datos completos de tarjetas bancarias.
+              <strong>Pasarela de Pago Segura (Stripe):</strong> Las transacciones se procesan mediante protocolos cifrados SSL/TLS a través de entidad de pago certificada PCI-DSS: <strong>Stripe Payments Europe, Ltd.</strong> Portal Trabajo IT no almacena ni tiene acceso a los datos completos de tarjetas bancarias.
             </li>
             <li>
               <strong>Precios, Impuestos y Emisión de Facturas (RD 1619/2012 y Ley del IVA):</strong> Los precios para consumidores finales se expresan en euros (€) con el IVA correspondiente incluido. Los planes dirigidos a empresas y reclutadores se indican como precios netos (+21% de IVA legal aplicable). Para la emisión de factura legal según el RD 1619/2012, el comprador podrá introducir su Razón Social, NIF/CIF y domicilio fiscal durante el checkout o solicitarla fehacientemente a <strong>{legalEmail}</strong>.

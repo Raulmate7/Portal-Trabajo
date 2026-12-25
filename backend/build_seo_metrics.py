@@ -133,24 +133,39 @@ def build_metrics():
 
     backfill_updates = []
     batch_size = 2000
-    offset = 0
+    last_id = ""
     total_scanned = 0
 
+    # R3-M09-019: Paginación keyset O(N) por id ASC sin COALESCE en WHERE
     while True:
-        cur.execute("""
-            SELECT id, title, company, location, category, salary, salary_min, salary_max,
-                   salary_currency, work_mode, is_active, created_at, LEFT(description_snippet, 400),
-                   normalized_city, seniority_level
-            FROM jobs
-            WHERE (created_at >= %s OR is_active = TRUE)
-              AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('flagged_ai', 'manual_rejected', 'pending_ai')
-            ORDER BY created_at DESC, id ASC
-            LIMIT %s OFFSET %s
-        """, (cutoff_180d, batch_size, offset))
+        if last_id:
+            cur.execute("""
+                SELECT id, title, company, location, category, salary, salary_min, salary_max,
+                       salary_currency, work_mode, is_active, created_at, LEFT(description_snippet, 400),
+                       normalized_city, seniority_level
+                FROM jobs
+                WHERE (created_at >= %s OR is_active = TRUE)
+                  AND (moderation_status IS NULL OR moderation_status NOT IN ('flagged_ai', 'manual_rejected', 'pending_ai'))
+                  AND id > %s
+                ORDER BY id ASC
+                LIMIT %s
+            """, (cutoff_180d, last_id, batch_size))
+        else:
+            cur.execute("""
+                SELECT id, title, company, location, category, salary, salary_min, salary_max,
+                       salary_currency, work_mode, is_active, created_at, LEFT(description_snippet, 400),
+                       normalized_city, seniority_level
+                FROM jobs
+                WHERE (created_at >= %s OR is_active = TRUE)
+                  AND (moderation_status IS NULL OR moderation_status NOT IN ('flagged_ai', 'manual_rejected', 'pending_ai'))
+                ORDER BY id ASC
+                LIMIT %s
+            """, (cutoff_180d, batch_size))
         batch_rows = cur.fetchall()
         if not batch_rows:
             break
         total_scanned += len(batch_rows)
+        last_id = str(batch_rows[-1][0])
 
         for row in batch_rows:
             (job_id, title, company, location, category, salary_str, s_min, s_max,
@@ -216,9 +231,8 @@ def build_metrics():
 
         if len(batch_rows) < batch_size:
             break
-        offset += batch_size
 
-    # Backfill completo por lotes de columnas normalizadas en jobs (BACK-017)
+    # Backfill completo por lotes de columnas normalizadas en jobs (BACK-017 & R3-M09-019: commits cortos)
     if backfill_updates:
         for i in range(0, len(backfill_updates), 500):
             chunk = backfill_updates[i : i + 500]
@@ -226,13 +240,19 @@ def build_metrics():
                 "UPDATE jobs SET normalized_city = COALESCE(normalized_city, %s), seniority_level = COALESCE(seniority_level, %s), skills_json = COALESCE(skills_json, %s) WHERE id = %s",
                 chunk,
             )
+            conn.commit()
 
     upsert_rows = []
+    seen_truncated_slugs: set[str] = set()
     for slug, b in buckets.items():
         sals = sorted(b["salaries"])
         n_sal = len(sals)
         sal_avg = int(round(sum(sals) / n_sal)) if n_sal else None
-        sal_med = sals[n_sal // 2] if n_sal else None
+        sal_med = (
+            int(round((sals[n_sal // 2 - 1] + sals[n_sal // 2]) / 2))
+            if (n_sal and n_sal % 2 == 0)
+            else (sals[n_sal // 2] if n_sal else None)
+        )
         sal_p25 = sals[int(n_sal * 0.25)] if n_sal else None
         sal_p75 = sals[int(n_sal * 0.75)] if n_sal else None
         sal_min_obs = sals[0] if n_sal else None
@@ -262,8 +282,13 @@ def build_metrics():
                     "pct": min(100, int(round((cnt / act) * 100))),
                 })
 
+        safe_slug = slug[:180]
+        if safe_slug in seen_truncated_slugs:
+            print(f"  ⚠️ Colisión detectada tras truncar slug a 180 chars: {safe_slug}")
+            continue
+        seen_truncated_slugs.add(safe_slug)
         upsert_rows.append((
-            slug[:180],
+            safe_slug,
             b["route_type"],
             b["tech_slug"],
             b["city_slug"],
@@ -305,6 +330,9 @@ def build_metrics():
             )
             ON DUPLICATE KEY UPDATE
                 route_type = VALUES(route_type),
+                tech_slug = VALUES(tech_slug),
+                city_slug = VALUES(city_slug),
+                seniority_slug = VALUES(seniority_slug),
                 active_count = VALUES(active_count),
                 new_72h_count = VALUES(new_72h_count),
                 historical_180d_count = VALUES(historical_180d_count),

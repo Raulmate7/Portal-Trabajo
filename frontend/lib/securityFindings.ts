@@ -1,3 +1,5 @@
+import { redactSensitiveValues } from './securityLogger';
+
 export type FindingDomain = 'security' | 'legal';
 export type FindingSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 export type FindingComplexity = 'low' | 'medium' | 'high';
@@ -110,14 +112,22 @@ export function buildComplexMarkdown(rows: SecurityLegalFinding[], generatedAtIs
       lines.push(`## Dominio: ${row.domain === 'security' ? 'Ciberseguridad' : 'Cumplimiento Legal'}`);
       lines.push('');
     }
-    const rem = row.remediation || 'Revisar detalle técnico y aplicar remediación en código.';
-    const evidence = row.details ? JSON.stringify(row.details, null, 2).slice(0, 1600) : '{}';
+    const rem = redactSensitiveValues(
+      row.remediation || 'Revisar detalle técnico y aplicar remediación en código.'
+    ).replace(/[\r\n`]+/g, ' ');
+    const safeTitle = redactSensitiveValues(row.title).replace(/[\r\n`]+/g, ' ');
+    const safeTarget = redactSensitiveValues(row.target).replace(/[\r\n`]+/g, ' ');
+    const safeAgent = String(row.agent_key || '').replace(/[\r\n`]+/g, ' ');
+    const safeCheck = String(row.check_id || '').replace(/[\r\n`]+/g, ' ');
+    const evidence = row.details
+      ? redactSensitiveValues(JSON.stringify(row.details, null, 2)).slice(0, 1600)
+      : '{}';
 
     lines.push(
-      `### [#${row.id}] [${row.severity.toUpperCase()} | Complejidad ${row.complexity}] ${row.title}`,
+      `### [#${row.id}] [${row.severity.toUpperCase()} | Complejidad ${row.complexity}] ${safeTitle}`,
       '',
-      `- **Agente / Check:** \`${row.agent_key}\` / \`${row.check_id}\``,
-      `- **Target:** \`${row.target}\``,
+      `- **Agente / Check:** \`${safeAgent}\` / \`${safeCheck}\``,
+      `- **Target:** \`${safeTarget}\``,
       `- **Ocurrencias:** ${row.occurrences} · **Última detección:** ${row.last_seen_at}`,
       `- **Remediación sugerida:** ${rem}`,
       '',
@@ -129,8 +139,8 @@ export function buildComplexMarkdown(rows: SecurityLegalFinding[], generatedAtIs
       '**Prompt sugerido para tu IA:**',
       '```text',
       `En el repositorio portalempleoit.com (Next.js 15 + Python + MySQL 8 en ecosierraserver), ` +
-        `el agente \`${row.agent_key}\` detectó el hallazgo #${row.id} (${row.domain}/${row.check_id}, severidad ${row.severity}) ` +
-        `sobre \`${row.target}\`: ${row.title}. ` +
+        `el agente \`${safeAgent}\` detectó el hallazgo #${row.id} (${row.domain}/${safeCheck}, severidad ${row.severity}) ` +
+        `sobre \`${safeTarget}\`: ${safeTitle}. ` +
         `Remediación base: ${rem}. ` +
         `Analiza los archivos afectados, respeta AGENTS.md (sin PII a terceros, esquema aditivo) y propón el parche completo con tests.`,
       '```',

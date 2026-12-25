@@ -185,37 +185,64 @@ export default function CookieBanner() {
     }
   };
 
-  const purgeNonEssentialStorage = () => {
+  const purgeNonEssentialStorage = (
+    categories: { analytics: boolean; advertising: boolean; notifications: boolean } = {
+      analytics: false,
+      advertising: false,
+      notifications: false,
+    }
+  ) => {
     if (typeof window === 'undefined') return;
+    const revokeAnalytics = !categories.analytics;
+    const revokeAds = !categories.advertising;
+    const revokeNotifications = !categories.notifications;
+
     try {
-      localStorage.removeItem('affiliate_cta_variant');
-      localStorage.removeItem('newsletter_cta_variant');
-      localStorage.removeItem('user_streak');
-      localStorage.removeItem('portal_streak_data');
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && (key.toLowerCase().includes('onesignal') || key.startsWith('os_'))) {
-          keysToRemove.push(key);
+      if (revokeAnalytics) {
+        localStorage.removeItem('affiliate_cta_variant');
+        localStorage.removeItem('newsletter_cta_variant');
+        localStorage.removeItem('user_streak');
+        localStorage.removeItem('portal_streak_data');
+      }
+      if (revokeNotifications) {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && (key.toLowerCase().includes('onesignal') || key.startsWith('os_'))) {
+            keysToRemove.push(key);
+          }
         }
-      }
-      keysToRemove.forEach((k) => localStorage.removeItem(k));
-    } catch {}
-
-    try {
-      if ('indexedDB' in window && typeof window.indexedDB.deleteDatabase === 'function') {
-        window.indexedDB.deleteDatabase('ONE_SIGNAL_SDK_DB');
-      }
-      const w = window as any;
-      if (Array.isArray(w.OneSignalDeferred)) {
-        w.OneSignalDeferred.push((OneSignal: any) => {
-          try { OneSignal?.User?.PushSubscription?.optOut?.(); } catch {}
-        });
+        keysToRemove.forEach((k) => localStorage.removeItem(k));
       }
     } catch {}
 
+    if (revokeNotifications) {
+      try {
+        if ('indexedDB' in window && typeof window.indexedDB.deleteDatabase === 'function') {
+          window.indexedDB.deleteDatabase('ONE_SIGNAL_SDK_DB');
+        }
+        const w = window as any;
+        if (Array.isArray(w.OneSignalDeferred)) {
+          w.OneSignalDeferred.push((OneSignal: any) => {
+            try { OneSignal?.User?.PushSubscription?.optOut?.(); } catch {}
+          });
+        }
+      } catch {}
+    }
+
     try {
-      const cookiesToPurge = ['_ga', '_gid', '_gat', '__gads', '__gpi', '_gcl_au', '_fbp', '__os_', 'onesignal', 'portal_streak_sig'];
+      const cookiesToPurge: string[] = [];
+      if (revokeAnalytics) {
+        cookiesToPurge.push('_ga', '_gid', '_gat', 'portal_streak_sig');
+      }
+      if (revokeAds) {
+        cookiesToPurge.push('__gads', '__gpi', '_gcl_au', '_fbp');
+      }
+      if (revokeNotifications) {
+        cookiesToPurge.push('__os_', 'onesignal');
+      }
+      if (cookiesToPurge.length === 0) return;
+
       const currentCookies = document.cookie.split(';');
       const hostname = window.location.hostname;
       const domainParts = hostname.split('.');
@@ -317,7 +344,12 @@ export default function CookieBanner() {
         container.querySelectorAll<HTMLElement>(
           'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
         )
-      ).filter((el: HTMLElement) => el.offsetParent !== null);
+      ).filter(
+        (el: HTMLElement) =>
+          el.getClientRects().length > 0 &&
+          !el.hasAttribute('hidden') &&
+          window.getComputedStyle(el).visibility !== 'hidden'
+      );
       if (focusables.length === 0) return;
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
@@ -355,7 +387,7 @@ export default function CookieBanner() {
   const handleRejectAll = () => {
     const onlyEssential: CookiePreferences = { essential: true, analytics: false, advertising: false, notifications: false, updatedAt: Date.now() };
     localStorage.setItem('cookies_consent', JSON.stringify(onlyEssential));
-    purgeNonEssentialStorage();
+    purgeNonEssentialStorage({ analytics: false, advertising: false, notifications: false });
     revokeServerCookies();
     setPreferences(onlyEssential);
     updateGtagConsent(false, false);
@@ -373,8 +405,13 @@ export default function CookieBanner() {
       updatedAt: Date.now(),
     };
     localStorage.setItem('cookies_consent', JSON.stringify(customConsents));
-    if (!preferences.analytics || !preferences.advertising || !preferences.notifications) {
-      purgeNonEssentialStorage();
+    // R3-M09-017: Purga granular por categoría (no borrar cookies/racha de categorías aceptadas)
+    purgeNonEssentialStorage({
+      analytics: preferences.analytics,
+      advertising: preferences.advertising,
+      notifications: preferences.notifications,
+    });
+    if (!preferences.analytics) {
       revokeServerCookies();
     }
     updateGtagConsent(preferences.analytics, preferences.advertising);

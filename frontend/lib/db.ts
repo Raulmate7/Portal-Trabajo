@@ -1,40 +1,41 @@
 import mysql from 'mysql2/promise';
 import crypto from 'crypto';
 import fs from 'fs';
-import { cacheGetJson, cacheSetJson } from './redis';
+import { cacheGetJson, cacheGetTagVersion, cacheSetJson } from './redis';
 
 /**
- * Pool de conexiones MySQL con capa de traducción y soporte opcional de proxy HTTP
- * para saltar cortafuegos y bloqueos de puertos externos (ej. puerto 3306 en Raiola).
+ * Pool de conexiones MySQL directo en ecosierraserver (DB_PROXY_URL retirado, R3-M09-008).
  */
-const useProxy = !!process.env.DB_PROXY_URL;
-const proxyUrl = process.env.DB_PROXY_URL || '';
-const proxyToken = process.env.DB_PROXY_TOKEN || '';
 if (
-  useProxy &&
+  Boolean(process.env.DB_PROXY_URL) &&
   process.env.NODE_ENV === 'production' &&
   process.env.NEXT_PHASE !== 'phase-production-build'
 ) {
-  throw new Error('LEGACY_CONFIG_ERROR (M09-009): DB_PROXY_URL está retirado en producción; configura conexión MySQL directa en ecosierraserver.');
-}
-if (useProxy && !proxyToken) {
-  console.warn('⚠️ Warning: DB_PROXY_URL is set but DB_PROXY_TOKEN is empty.');
+  throw new Error('LEGACY_CONFIG_ERROR (R3-M09-008): DB_PROXY_URL está retirado en producción; configura conexión MySQL directa en ecosierraserver.');
 }
 
-// ─── Caché In-Memory con TTL ──────────────────────────────────────────────────
-// Reduce las llamadas al proxy para queries frecuentes de solo-lectura.
-// El TTL por defecto es de 5 minutos. La caché se comparte dentro del mismo
-// proceso serverless mientras Vercel mantenga la instancia activa.
+function redactDbErrorMessage(message: unknown): string {
+  return String(message || '')
+    .replace(/([a-zA-Z0-9+.-]+:\/\/[^:\s/@]+:)([^@\s]+)(@)/g, '$1***$3')
+    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[redacted-email]')
+    .replace(/'[^']{0,200}'/g, "'[redacted]'")
+    .slice(0, 300);
+}
 
+// ─── Caché In-Memory con TTL + versionado L2 por tag ─────────────────────────
 const CACHE_TTL_MS = 30 * 1000; // 30 segundos en L1 RAM + L2 Redis 5 min (M09-013)
+const TAG_VERSION_CHECK_INTERVAL_MS = 5 * 1000;
 const REDIS_CACHE_TTL_SEC = 300;
 
 interface CacheEntry {
   data: any;
   expiresAt: number;
+  tag: string;
+  tagVersion: number;
 }
 
 const queryCache = new Map<string, CacheEntry>();
+const tagVersionCache = new Map<string, { version: number; checkedAt: number }>();
 
 /** Normaliza una query SQL para usarla como clave de caché */
 function normalizeSql(sql: string): string {
@@ -54,8 +55,8 @@ function isCacheable(sql: string, params: any[]): boolean {
   // No cachear si tiene parámetros (queries dinámicas por ID/ciudad etc.)
   if (params && params.length > 0) return false;
   
-  // Rechazar terminantemente tablas con PII o transacciones mutables
-  const hasSensitiveTables = /\b(from|join)\s+`?(subscribers|premium_leads|email_tracking|alerts|sponsored_jobs|company_reviews|review_reports|job_reactions|newsletter_sponsors)`?\b/i.test(s);
+  // Rechazar terminantemente tablas con PII, auth, finanzas o transacciones mutables (R3-M09-008)
+  const hasSensitiveTables = /\b(from|join)\s+`?(subscribers|premium_leads|email_tracking|alerts|sponsored_jobs|company_reviews|review_reports|job_reactions|newsletter_sponsors|display_sponsors|recruiter_credits|users|user_sessions|user_password_resets|user_email_verifications|payments_ledger|admin_audit_logs|security_legal_findings)`?\b/i.test(s);
   if (hasSensitiveTables) return false;
 
   // Solo admitir si referencia explícitamente alguna tabla de la lista blanca estática
@@ -65,10 +66,30 @@ function isCacheable(sql: string, params: any[]): boolean {
   return hasAllowedTable;
 }
 
-function getCached(key: string): any | null {
+async function getCurrentTagVersion(tag: string): Promise<number> {
+  const now = Date.now();
+  const cached = tagVersionCache.get(tag);
+  if (cached && now - cached.checkedAt < TAG_VERSION_CHECK_INTERVAL_MS) {
+    return cached.version;
+  }
+  const version = await cacheGetTagVersion(tag);
+  if (cached && cached.version !== version) {
+    for (const [k, entry] of queryCache.entries()) {
+      if (entry.tag === tag) queryCache.delete(k);
+    }
+  }
+  tagVersionCache.set(tag, { version, checkedAt: now });
+  return version;
+}
+
+function getCached(key: string, currentTagVersion?: number): any | null {
   const entry = queryCache.get(key);
   if (!entry) return null;
   if (Date.now() > entry.expiresAt) {
+    queryCache.delete(key);
+    return null;
+  }
+  if (typeof currentTagVersion === 'number' && entry.tagVersion !== currentTagVersion) {
     queryCache.delete(key);
     return null;
   }
@@ -83,6 +104,7 @@ function getCacheTagForSql(sql: string): string {
 
 export function clearLocalDbQueryCache(): void {
   queryCache.clear();
+  tagVersionCache.clear();
 }
 
 export async function cachedQuery<T = any>(
@@ -106,9 +128,9 @@ export async function cachedQuery<T = any>(
 let poolConnection: mysql.Pool | null = null;
 // BUG-022: singleton del pool en globalThis para sobrevivir a HMR / multiples bundles de Next.js
 const globalForDb = globalThis as unknown as { __portalMysqlPool?: mysql.Pool };
-if (!useProxy && globalForDb.__portalMysqlPool) {
+if (globalForDb.__portalMysqlPool) {
   poolConnection = globalForDb.__portalMysqlPool;
-} else if (!useProxy) {
+} else {
   const connectionLimit = Number(process.env.MYSQL_CONNECTION_LIMIT) || 25;
   const connectionString = process.env.DATABASE_URL;
   const socketPath = (process.env.MYSQL_SOCKET_PATH || '').trim() || undefined;
@@ -230,6 +252,21 @@ export function translatePostgresToMysql(sql: string, params: any[] = []): { mys
       }
       mysqlSql += char;
     } else {
+      // R3-M09-008: Ignorar comentarios SQL (-- y /* */) antes de traducir $n e ILIKE
+      if (char === '-' && sql[i + 1] === '-') {
+        const newlineIdx = sql.indexOf('\n', i + 2);
+        const endIdx = newlineIdx === -1 ? sql.length : newlineIdx + 1;
+        mysqlSql += sql.slice(i, endIdx);
+        i = endIdx - 1;
+        continue;
+      }
+      if (char === '/' && sql[i + 1] === '*') {
+        const closeIdx = sql.indexOf('*/', i + 2);
+        const endIdx = closeIdx === -1 ? sql.length : closeIdx + 2;
+        mysqlSql += sql.slice(i, endIdx);
+        i = endIdx - 1;
+        continue;
+      }
       if (char === "'" || char === '"') {
         inString = true;
         stringChar = char;
@@ -275,77 +312,12 @@ export function translatePostgresToMysql(sql: string, params: any[] = []): { mys
 }
 
 /**
- * Envía una petición HTTP al proxy PHP con timeout estricto (SEC-012).
- */
-async function sendProxyRequest(payload: Record<string, any>) {
-  if (
-    process.env.NODE_ENV === 'production' &&
-    process.env.NEXT_PHASE !== 'phase-production-build'
-  ) {
-    throw new Error('LEGACY_CONFIG_ERROR (M09-009): DB_PROXY_URL está retirado en producción; configura conexión MySQL directa en ecosierraserver.');
-  }
-  if (!proxyUrl) {
-    throw new Error('DB_PROXY_URL no configurado.');
-  }
-  const body = JSON.stringify(payload);
-  const timestamp = Math.floor(Date.now() / 1000).toString();
-  const nonce = crypto.randomBytes(16).toString('hex');
-  const signature = proxyToken
-    ? crypto.createHmac('sha256', proxyToken).update(`${timestamp}.${nonce}.${body}`).digest('hex')
-    : '';
-
-  const response = await fetch(proxyUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Proxy-Token': proxyToken,
-      'X-Proxy-Timestamp': timestamp,
-      'X-Proxy-Nonce': nonce,
-      ...(signature ? { 'X-Proxy-Signature': signature } : {}),
-    },
-    body,
-    cache: 'no-store',
-    signal: AbortSignal.timeout(8000),
-  });
-
-  if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Proxy status ${response.status}: ${errText}`);
-  }
-
-  const resJson = await response.json();
-  if (!resJson.success) {
-    throw new Error(resJson.error || 'Unknown proxy error');
-  }
-  return resJson;
-}
-
-/**
  * Helper interno para traducir y ejecutar consultas SQL de formato Postgres a MySQL.
  */
 async function executeQuery(conn: mysql.Pool | mysql.PoolConnection | null, sql: string, params: any[] = []) {
   const { mysqlSql, mysqlParams } = translatePostgresToMysql(sql, params);
 
-  if (useProxy) {
-    try {
-      const resJson = await sendProxyRequest({ sql: mysqlSql, params: mysqlParams });
-      if (resJson.truncated) {
-        // BUG-021: el proxy corto el resultado; no debe pasar desapercibido
-        console.error(`⚠️ db_proxy.php truncó el resultado (DB_PROXY_MAX_ROWS). Consulta: ${mysqlSql.slice(0, 160)}`);
-      }
-      const rows = resJson.rows || [];
-      const rowCount = typeof resJson.affected_rows === 'number'
-        ? resJson.affected_rows
-        : (Array.isArray(rows) ? rows.length : 0);
-      return {
-        rows,
-        rowCount,
-      };
-    } catch (error: any) {
-      console.error('❌ Error de consulta en MySQL vía Proxy:', error);
-      throw error;
-    }
-  } else if (conn) {
+  if (conn) {
     // Ejecución directa de mysql2: Priorizar conn.execute (server-side prepared statements) cuando hay parámetros
     try {
       let rows: any;
@@ -354,7 +326,11 @@ async function executeQuery(conn: mysql.Pool | mysql.PoolConnection | null, sql:
           const [result] = await conn.execute(mysqlSql, mysqlParams);
           rows = result;
         } catch (execErr: any) {
-          // Fallback a conn.query si la consulta particular no es preparable en el motor
+          // R3-M09-008: Fallback a conn.query EXCLUSIVAMENTE si el motor no soporta prepared statement (ER_UNSUPPORTED_PS / 1295)
+          const isUnsupportedPs = execErr?.code === 'ER_UNSUPPORTED_PS' || execErr?.errno === 1295;
+          if (!isUnsupportedPs) {
+            throw execErr;
+          }
           const [result] = await conn.query(mysqlSql, mysqlParams);
           rows = result;
         }
@@ -370,41 +346,48 @@ async function executeQuery(conn: mysql.Pool | mysql.PoolConnection | null, sql:
         rowCount,
       };
     } catch (error: any) {
-      console.error('❌ Error de consulta directa en MySQL:', error);
+      // R3-M09-008: Nunca volcar .sql ni .parameters (PII) en journald
+      console.error('❌ Error de consulta directa en MySQL:', {
+        code: error?.code,
+        errno: error?.errno,
+        sqlState: error?.sqlState,
+        message: redactDbErrorMessage(error?.message),
+      });
       throw error;
     }
   }
   return { rows: [], rowCount: 0 };
 }
 
-function setCache(key: string, data: any): void {
+function setCache(key: string, data: any, tag: string, tagVersion: number): void {
   if (queryCache.size > 200) {
     const now = Date.now();
     for (const [k, v] of queryCache.entries()) {
       if (now > v.expiresAt) queryCache.delete(k);
     }
   }
-  queryCache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+  queryCache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS, tag, tagVersion });
 }
 
 const pool = {
-  // Método directo de consulta en el pool con L1 30s + L2 Redis 5m por tag (M09-013)
+  // Método directo de consulta en el pool con L1 30s + L2 Redis 5m por tag (M09-013 & R3-M09-009)
   async query(sql: string, params: any[] = []) {
     if (isCacheable(sql, params)) {
       const cacheKey = normalizeSql(sql);
-      const cachedL1 = getCached(cacheKey);
+      const tag = getCacheTagForSql(cacheKey);
+      const tagVersion = await getCurrentTagVersion(tag);
+      const cachedL1 = getCached(cacheKey, tagVersion);
       if (cachedL1) {
         return cachedL1;
       }
-      const tag = getCacheTagForSql(cacheKey);
-      const redisKey = `dbq:${tag}:${crypto.createHash('sha1').update(cacheKey).digest('hex').slice(0, 16)}`;
+      const redisKey = `dbq:${tag}:v${tagVersion}:${crypto.createHash('sha1').update(cacheKey).digest('hex').slice(0, 16)}`;
       const cachedL2 = await cacheGetJson<any>(redisKey);
       if (cachedL2 && Array.isArray(cachedL2.rows)) {
-        setCache(cacheKey, cachedL2);
+        setCache(cacheKey, cachedL2, tag, tagVersion);
         return cachedL2;
       }
       const result = await executeQuery(poolConnection, sql, params);
-      setCache(cacheKey, result);
+      setCache(cacheKey, result, tag, tagVersion);
       await cacheSetJson(redisKey, result, REDIS_CACHE_TTL_SEC, [tag]);
       return result;
     }
@@ -415,67 +398,6 @@ const pool = {
 
   // Método connect para adquirir un cliente de forma compatible con PG
   async connect() {
-    if (useProxy) {
-      // SEC-009: En modo proxy HTTP, acumular sentencias entre START TRANSACTION y COMMIT
-      // para ejecutarlas como un lote transaccional atómico real ($pdo->beginTransaction() en db_proxy.php).
-      let inTransaction = false;
-      let txQueue: Array<{ sql: string; params: any[] }> = [];
-
-      return {
-        async query(sql: string, params: any[] = []) {
-          const { mysqlSql, mysqlParams } = translatePostgresToMysql(sql, params);
-          const upper = mysqlSql.trim().toUpperCase();
-
-          if (upper === 'START TRANSACTION' || upper === 'BEGIN') {
-            inTransaction = true;
-            txQueue = [];
-            return { rows: [], rowCount: 0 };
-          }
-          if (upper === 'ROLLBACK') {
-            inTransaction = false;
-            txQueue = [];
-            return { rows: [], rowCount: 0 };
-          }
-          if (upper === 'COMMIT') {
-            if (!inTransaction) return { rows: [], rowCount: 0 };
-            const batchToRun = txQueue;
-            inTransaction = false;
-            txQueue = [];
-            if (batchToRun.length === 0) return { rows: [], rowCount: 0 };
-            const resJson = await sendProxyRequest({ batch: batchToRun });
-            const last = Array.isArray(resJson.results) && resJson.results.length > 0
-              ? resJson.results[resJson.results.length - 1]
-              : { rows: [] };
-            const lastRows = last.rows || [];
-            const lastRowCount = typeof last.affected_rows === 'number'
-              ? last.affected_rows
-              : (Array.isArray(lastRows) ? lastRows.length : 0);
-            return { rows: lastRows, rowCount: lastRowCount };
-          }
-
-          if (inTransaction) {
-            if (upper.startsWith('SELECT') || upper.startsWith('SHOW')) {
-              // BUG-002: el proxy solo ejecuta lotes de escritura al hacer COMMIT, por lo que una lectura
-              // intermedia no puede ser transaccional. En lugar de abortar (lo que rompia los webhooks de
-              // Stripe) se ejecuta de inmediato fuera del lote y se descarta FOR UPDATE, que no tendria
-              // efecto. La idempotencia debe apoyarse en UPDATE condicionales; con conexion MySQL directa
-              // (sin DB_PROXY_URL) el bloqueo FOR UPDATE sigue siendo real.
-              const readSql = mysqlSql.replace(/\s+FOR\s+UPDATE\s*$/i, '');
-              return executeQuery(null, readSql, mysqlParams);
-            }
-            txQueue.push({ sql: mysqlSql, params: mysqlParams });
-            return { rows: [], rowCount: 0 };
-          }
-
-          return executeQuery(null, sql, params);
-        },
-        release() {
-          inTransaction = false;
-          txQueue = [];
-        }
-      };
-    }
-    
     let connection: mysql.PoolConnection | null = null;
     let connectionPromise: Promise<mysql.PoolConnection> | null = null;
     let released = false;

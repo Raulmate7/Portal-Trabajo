@@ -140,9 +140,11 @@ def validate_job_schema_from_db(conn) -> dict:
         cur = conn.cursor()
         cur.execute(
             """
-            SELECT id, title, salary, salary_min, salary_max, location, category
+            SELECT id, title, salary, salary_min, salary_max, location, category, work_mode
             FROM jobs
             WHERE is_active = TRUE
+              AND (source_key IS NULL OR source_key NOT IN ('remotive', 'himalayas', 'workingnomads'))
+              AND (moderation_status IS NULL OR moderation_status NOT IN ('flagged_ai', 'manual_rejected', 'pending_ai'))
             ORDER BY created_at DESC
             LIMIT 200
             """
@@ -151,7 +153,7 @@ def validate_job_schema_from_db(conn) -> dict:
         result["checked"] = len(rows)
 
         for row in rows:
-            job_id, title, salary, salary_min, salary_max, location, category = row
+            job_id, title, salary, salary_min, salary_max, location, category, work_mode = row
             sal_norm = str(salary or "").strip().lower()
             has_real_salary = (
                 (salary_min is not None and float(salary_min) > 0)
@@ -160,8 +162,7 @@ def validate_job_schema_from_db(conn) -> dict:
             )
             if has_real_salary:
                 result["with_salary"] += 1
-            loc_lower = str(location or "").lower()
-            if any(k in loc_lower for k in ["remoto", "remote", "teletrabajo"]):
+            if str(work_mode or "").lower() == "remote":
                 result["with_remote"] += 1
 
         # Aviso si menos del 30% tienen salario
@@ -198,27 +199,35 @@ def evaluate_gsc_impressions_drop(trend: list[dict] | None, *, drop_threshold: f
     return None
 
 
-def check_nginx_googlebot_errors(log_path: str = "/var/log/nginx/access.log") -> dict:
-    """Cuenta códigos 5xx/429/404 para Googlebot en el access.log actual sin almacenar IPs ni PII."""
+def check_nginx_googlebot_errors(log_path: str = "/var/log/nginx/access.log", max_tail_bytes: int = 10 * 1024 * 1024) -> dict:
+    """Cuenta códigos 5xx/429/404 para Googlebot en los últimos 10 MB de access.log sin almacenar IPs ni PII."""
     counts = {"5xx": 0, "429": 0, "404": 0}
     if not os.path.isfile(log_path) or not os.access(log_path, os.R_OK):
         return counts
     status_re = re.compile(r'"[A-Z]+ [^"]+ HTTP/[^"]+" (\d{3})\b')
     try:
-        with open(log_path, "r", encoding="utf-8", errors="ignore") as fh:
-            for line in fh:
-                if "Googlebot" not in line and "Google-InspectionTool" not in line:
-                    continue
-                m = status_re.search(line)
-                if not m:
-                    continue
-                code = int(m.group(1))
-                if code >= 500:
-                    counts["5xx"] += 1
-                elif code == 429:
-                    counts["429"] += 1
-                elif code == 404:
-                    counts["404"] += 1
+        with open(log_path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            if size > max_tail_bytes:
+                fh.seek(size - max_tail_bytes)
+                fh.readline()  # descartar línea parcial inicial
+            else:
+                fh.seek(0)
+            chunk = fh.read().decode("utf-8", errors="ignore")
+        for line in chunk.splitlines():
+            if "Googlebot" not in line and "Google-InspectionTool" not in line:
+                continue
+            m = status_re.search(line)
+            if not m:
+                continue
+            code = int(m.group(1))
+            if code >= 500:
+                counts["5xx"] += 1
+            elif code == 429:
+                counts["429"] += 1
+            elif code == 404:
+                counts["404"] += 1
     except OSError:
         return counts
     return counts
@@ -238,10 +247,15 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
     total_subscribers = 0
     seo_active_segments = -1
     job_schema_report = {}
+    sample_allowed_job_id = None
+    sample_restricted_job_id = None
 
     if db_url:
         try:
-            conn = psycopg2.connect(db_url)
+            from logic.db_helper import get_db_connection
+            from logic.privacy import redact_secrets
+
+            conn = get_db_connection(db_url)
             cur = conn.cursor()
 
             # 1. Auditar ofertas activas sin indexar o creadas en las últimas 24h
@@ -260,18 +274,43 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
             except Exception:
                 seo_active_segments = -1
 
-            # 3. Auditar suscriptores activos
-            cur.execute("SELECT COUNT(*) FROM subscribers")
+            # 3. Auditar suscriptores activos y confirmados (R3-M09-020)
+            cur.execute("SELECT COUNT(*) FROM subscribers WHERE is_active = TRUE AND confirmed_at IS NOT NULL")
             total_subscribers = cur.fetchone()[0]
+
+            # 3b. Obtener muestras para smoke check dinámico /job/* (JobPosting permitido vs restringido)
+            cur.execute("""
+                SELECT id FROM jobs
+                WHERE is_active = TRUE
+                  AND (source_key IS NULL OR source_key NOT IN ('remotive', 'himalayas', 'workingnomads'))
+                  AND (moderation_status IS NULL OR moderation_status NOT IN ('flagged_ai', 'manual_rejected', 'pending_ai'))
+                ORDER BY created_at DESC LIMIT 1
+            """)
+            r_allow = cur.fetchone()
+            sample_allowed_job_id = str(r_allow[0]) if r_allow else None
+
+            cur.execute("""
+                SELECT id FROM jobs
+                WHERE is_active = TRUE
+                  AND source_key IN ('remotive', 'himalayas')
+                ORDER BY created_at DESC LIMIT 1
+            """)
+            r_restr = cur.fetchone()
+            sample_restricted_job_id = str(r_restr[0]) if r_restr else None
 
             cur.close()
 
             # 4. Validar calidad de schemas JobPosting en BBDD
             job_schema_report = validate_job_schema_from_db(conn)
-            conn.close()
-
         except Exception as e:
-            print(f"❌ Error en monitor_gsc_and_indexation (BBDD): {e}")
+            from logic.privacy import redact_secrets
+            print(f"❌ Error en monitor_gsc_and_indexation (BBDD): {redact_secrets(str(e))}")
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
 
     print(f"\n📊 Reporte de Salud GSC & Métricas:")
     print(f"   • Ofertas creadas en 24h:       {recent_jobs}")
@@ -335,6 +374,30 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
     print(f"   ⚠️  Con advertencias: {warn_count}")
     print(f"   ❌ Con errores:      {error_count}")
     print(f"   Total verificadas:  {len(SCHEMA_CHECKS)}")
+
+    # ─── Smoke check dinámico de JobPosting en /job/* (R3-M09-020) ───────────
+    if sample_allowed_job_id:
+        allowed_html = fetch_page_html(f"{BASE_URL}/job/{sample_allowed_job_id}")
+        if allowed_html:
+            found_types = set()
+            for s in extract_json_ld(allowed_html):
+                found_types.update(get_all_types(s))
+            if "JobPosting" not in found_types:
+                msg = f"Oferta permitida /job/{sample_allowed_job_id} NO emite JobPosting"
+                print(f"   ⚠️  {msg}")
+                warnings_detail.append(msg)
+                warn_count += 1
+    if sample_restricted_job_id:
+        restr_html = fetch_page_html(f"{BASE_URL}/job/{sample_restricted_job_id}")
+        if restr_html:
+            found_types = set()
+            for s in extract_json_ld(restr_html):
+                found_types.update(get_all_types(s))
+            if "JobPosting" in found_types:
+                msg = f"FUGA LEGAL: oferta restringida /job/{sample_restricted_job_id} emite JobPosting"
+                print(f"   ❌ {msg}")
+                warnings_detail.append(msg)
+                error_count += 1
 
     # ─── Auditoría de paridad BD vs Sitemaps XML (AGT-017) ────────
     sitemap_urls_count = 0

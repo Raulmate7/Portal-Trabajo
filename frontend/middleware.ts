@@ -626,7 +626,6 @@ export async function middleware(request: NextRequest) {
 
   // 3.5 La redirección de usuarios ya autenticados fuera de /login y /registro se ejecuta en SSR Node.js
   // (M09-017: elimina salto HTTP loopback /api/auth/session-check desde Edge Middleware).
-  const clearStaleUserCookie = false;
 
   // 4. Cabeceras de seguridad globales para el resto del portal (Vector 31 + M04-003)
   const needsStrictNonce =
@@ -650,18 +649,6 @@ export async function middleware(request: NextRequest) {
     response.headers.delete('X-Frame-Options');
   } else {
     applySecurityHeaders(response, routeCsp);
-  }
-
-  if (clearStaleUserCookie) {
-    const clearOpts = {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax' as const,
-      path: '/',
-      maxAge: 0,
-    };
-    response.cookies.set(getSensitiveCookieName('user_session'), '', clearOpts);
-    response.cookies.set('user_session', '', clearOpts);
   }
 
   if (

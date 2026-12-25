@@ -17,11 +17,16 @@ function parseJsonSafe(raw: unknown): Record<string, any> | null {
   }
 }
 
+const NO_STORE_HEADERS = {
+  'Cache-Control': 'private, no-store, max-age=0',
+  Pragma: 'no-cache',
+};
+
 export async function GET(req: NextRequest) {
   try {
     const ipLimit = await adminActionLimiter.limitKeyAsync(`admin_seclegal_get:${getClientIp(req)}`);
     if (!ipLimit.success) {
-      return NextResponse.json({ error: 'Demasiadas peticiones' }, { status: 429 });
+      return NextResponse.json({ error: 'Demasiadas peticiones' }, { status: 429, headers: NO_STORE_HEADERS });
     }
 
     const authError = await requireAdminSession();
@@ -63,12 +68,26 @@ export async function GET(req: NextRequest) {
       params.push(agent);
     }
     if (q) {
-      const pattern = `%${escapeLikePattern(q)}%`;
-      whereParts.push(
-        `(title LIKE $${idx} ESCAPE '\\\\' OR target LIKE $${idx + 1} ESCAPE '\\\\' OR check_id LIKE $${idx + 2} ESCAPE '\\\\')`
-      );
-      params.push(pattern, pattern, pattern);
-      idx += 3;
+      // R3-M09-021: Usar índice FULLTEXT ft_slf_search cuando q >= 3 caracteres (fallback LIKE para términos cortos)
+      const ftTerms = q
+        .replace(/[+\-><()~*"@]+/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter((t) => t.length >= 2)
+        .map((t) => `+${t}*`)
+        .slice(0, 6);
+      if (q.length >= 3 && ftTerms.length > 0) {
+        whereParts.push(`MATCH(title, target, check_id) AGAINST ($${idx} IN BOOLEAN MODE)`);
+        params.push(ftTerms.join(' '));
+        idx += 1;
+      } else {
+        const pattern = `%${escapeLikePattern(q)}%`;
+        whereParts.push(
+          `(title LIKE $${idx} ESCAPE '\\\\' OR target LIKE $${idx + 1} ESCAPE '\\\\' OR check_id LIKE $${idx + 2} ESCAPE '\\\\')`
+        );
+        params.push(pattern, pattern, pattern);
+        idx += 3;
+      }
     }
 
     const whereSql = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
@@ -84,6 +103,7 @@ export async function GET(req: NextRequest) {
            LIMIT $${idx} OFFSET $${idx + 1}`;
       const countSql = `SELECT COUNT(*) AS cnt FROM security_legal_findings ${whereSql}`;
 
+      let reportsQueryFailed = false;
       const [rowsRes, totalRes, countsRes, reportsRes] = await Promise.all([
         client.query(listSql, [...params, limit, offset]),
         client.query(countSql, params),
@@ -103,7 +123,11 @@ export async function GET(req: NextRequest) {
              ORDER BY rr.created_at DESC
              LIMIT 50`
           )
-          .catch(() => ({ rows: [] as any[] })),
+          .catch((err) => {
+            reportsQueryFailed = true;
+            console.error('Error consultando review_reports DSA en /api/admin/seguridad-legal:', err);
+            return { rows: [] as any[] };
+          }),
       ]);
 
       const total = Number(totalRes.rows?.[0]?.cnt || 0);
@@ -166,12 +190,10 @@ export async function GET(req: NextRequest) {
           page,
           totalPages,
           pendingReviewReports,
+          reportsQueryFailed,
         },
         {
-          headers: {
-            'Cache-Control': 'private, no-store, max-age=0',
-            Pragma: 'no-cache',
-          },
+          headers: NO_STORE_HEADERS,
         }
       );
     } finally {
@@ -179,6 +201,9 @@ export async function GET(req: NextRequest) {
     }
   } catch (err) {
     console.error('Error en GET /api/admin/seguridad-legal:', err);
-    return NextResponse.json({ error: 'Error consultando hallazgos de seguridad y legal' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Error consultando hallazgos de seguridad y legal' },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

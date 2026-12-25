@@ -136,7 +136,7 @@ export default function PrivacyPage() {
               <li><strong>Resend / Proveedor SMTP:</strong> Envío transaccional de alertas y confirmaciones (UE/EE.UU., SCCs).</li>
             </ul>
             <p className="mt-2 text-[13px] text-[var(--text-muted)]">
-              Nota: Los logotipos de empresas se sirven a través de proxy interno cacheado en servidor (<code>/api/company-logo</code>) sin exponer la IP ni cabeceras del visitante a servicios externos como Clearbit.
+              Nota: Los logotipos de empresas se sirven a través de proxy interno cacheado en servidor (<code>/api/company-logo</code>) sin exponer la IP ni cabeceras del visitante a servicios externos como Clearbit. Las tipografías se sirven mediante <code>next/font</code> auto-alojado (sin peticiones en tiempo de visita a <code>fonts.googleapis.com</code> ni <code>fonts.gstatic.com</code>). La analítica propia agregada (<code>analytics_events_raw</code>) no emplea cookies ni almacena PII y se purga automáticamente a los <strong>30 días</strong>. Los servicios internos servidor-servidor de indexación pública (Google Indexing API, Search Console, IndexNow), tipos de cambio (Banco Central Europeo — ECB), noticias RSS (Xataka/Genbeta) y alertas internas de Telegram operan exclusivamente sobre datos públicos o técnicos sin transmitir PII de usuarios.
             </p>
           </section>
 

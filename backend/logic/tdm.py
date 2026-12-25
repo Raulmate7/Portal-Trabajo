@@ -9,6 +9,7 @@ import threading
 import time
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
+from logic.privacy import DEFAULT_USER_AGENT
 from logic.ssrf import safe_http_get
 
 _ROBOTS_CACHE: OrderedDict[str, tuple[RobotFileParser | None, float]] = OrderedDict()
@@ -16,13 +17,10 @@ _ROBOTS_CACHE_MAX = 500
 _ROBOTS_LOCK = threading.Lock()
 _ROBOTS_TTL_SECONDS = 3600
 _ROBOTS_ERROR_TTL_SECONDS = 300
-DEFAULT_USER_AGENT = "PortalTrabajoITBot/1.0 (+https://portalempleoit.com/bot)"
-_TDM_META_RE = re.compile(
-    r"<meta[^>]+name\s*=\s*[\"']tdm-reservation[\"'][^>]+content\s*=\s*[\"']1[\"']",
-    re.IGNORECASE,
-)
-_ROBOTS_META_BLOCK_RE = re.compile(
-    r"<meta[^>]+name\s*=\s*[\"']robots[\"'][^>]+content\s*=\s*[\"'][^\"']*\b(?:noai|noimageai|noindex|nosnippet)\b[^\"']*[\"']",
+_META_TAG_RE = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
+_META_ATTR_RE = re.compile(r"""(\w[\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
+_X_ROBOTS_BLOCK_RE = re.compile(
+    r"\b(?:noindex|noai|noimageai|nosnippet|noarchive)\b|\bmax-snippet\s*:\s*0\b",
     re.IGNORECASE,
 )
 
@@ -91,8 +89,27 @@ def get_crawl_delay(url: str, user_agent: str = DEFAULT_USER_AGENT) -> float | N
 def has_html_tdm_reservation(html_body: str | None) -> bool:
     if not html_body:
         return False
-    head_chunk = html_body[:16384]
-    return bool(_TDM_META_RE.search(head_chunk) or _ROBOTS_META_BLOCK_RE.search(head_chunk))
+    # R3-M09-014: Parsear atributos independientemente del orden (name antes o después de content) en 32 KB
+    head_chunk = html_body[:32768]
+    for match in _META_TAG_RE.finditer(head_chunk):
+        attrs: dict[str, str] = {}
+        for attr_m in _META_ATTR_RE.finditer(match.group(0)):
+            key = attr_m.group(1).lower()
+            val = attr_m.group(2) if attr_m.group(2) is not None else (
+                attr_m.group(3) if attr_m.group(3) is not None else (attr_m.group(4) or "")
+            )
+            attrs[key] = val.strip().lower()
+        name = attrs.get("name", "")
+        content = attrs.get("content", "")
+        if name == "tdm-reservation":
+            parts = [p.strip() for p in content.split(",") if p.strip()]
+            if "1" in parts:
+                return True
+        elif name == "tdm-policy" and content:
+            return True
+        elif name in ("robots", "googlebot") and _X_ROBOTS_BLOCK_RE.search(content):
+            return True
+    return False
 
 
 def is_scraping_allowed(
@@ -113,11 +130,16 @@ def is_scraping_allowed(
             return False
 
     if response_headers:
-        lower_headers = {str(k).lower(): str(v).lower() for k, v in response_headers.items()}
-        if lower_headers.get("tdm-reservation") == "1":
+        lower_headers = {str(k).lower().strip(): str(v).lower().strip() for k, v in response_headers.items()}
+        tdm_res_vals = [v.strip() for v in lower_headers.get("tdm-reservation", "").split(",") if v.strip()]
+        if "1" in tdm_res_vals:
+            return False
+        # R3-M09-014: Evaluar TDM-Policy (cualquier política declarada no vacía se trata fail-closed)
+        tdm_policy = lower_headers.get("tdm-policy", "").strip()
+        if tdm_policy and tdm_policy not in ("none", "allow", "0"):
             return False
         x_robots = lower_headers.get("x-robots-tag", "")
-        if any(flag in x_robots for flag in ("noindex", "noai", "noimageai", "nosnippet")):
+        if x_robots and _X_ROBOTS_BLOCK_RE.search(x_robots):
             return False
 
     if has_html_tdm_reservation(html_body):

@@ -109,31 +109,31 @@ export default function CookiesPage() {
                     <td className="p-2.5">Persistente</td>
                   </tr>
                   <tr className="hover:bg-[var(--bg-canvas)]">
-                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">user_session</td>
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">__Host-user_session</td>
                     <td className="p-2.5">Propia</td>
                     <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px] font-medium">Técnica</span></td>
-                    <td className="p-2.5">Cookie httpOnly firmada de sesión autenticada de candidato en `/mi-perfil` y `/ofertas-guardadas`.</td>
+                    <td className="p-2.5">Cookie httpOnly firmada de sesión autenticada de candidato en `/mi-perfil` y `/ofertas-guardadas` (en desarrollo local sin TLS: `user_session`).</td>
                     <td className="p-2.5">30 días</td>
                   </tr>
                   <tr className="hover:bg-[var(--bg-canvas)]">
-                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">recruiter_session</td>
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">__Host-recruiter_session</td>
                     <td className="p-2.5">Propia</td>
                     <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px] font-medium">Técnica</span></td>
-                    <td className="p-2.5">Cookie httpOnly firmada de sesión para el panel B2B de empresas y afiliados.</td>
+                    <td className="p-2.5">Cookie httpOnly firmada de sesión para el panel B2B de empresas y afiliados (en desarrollo local: `recruiter_session`).</td>
                     <td className="p-2.5">12 horas</td>
                   </tr>
                   <tr className="hover:bg-[var(--bg-canvas)]">
-                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">admin_session</td>
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">__Host-admin_session</td>
                     <td className="p-2.5">Propia</td>
                     <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px] font-medium">Técnica</span></td>
-                    <td className="p-2.5">Cookie httpOnly de autenticación exclusiva para administración en `/admin`.</td>
+                    <td className="p-2.5">Cookie httpOnly de autenticación exclusiva para administración en `/admin` (en desarrollo local: `admin_session`).</td>
                     <td className="p-2.5">8 horas</td>
                   </tr>
                   <tr className="hover:bg-[var(--bg-canvas)]">
-                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">admin_trusted_device</td>
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">__Host-admin_trusted_device</td>
                     <td className="p-2.5">Propia</td>
                     <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px] font-medium">Técnica</span></td>
-                    <td className="p-2.5">Cookie httpOnly vinculada al navegador para recordar dispositivo de confianza 2FA en `/admin`.</td>
+                    <td className="p-2.5">Cookie httpOnly vinculada al navegador para recordar dispositivo de confianza 2FA en `/admin` (en desarrollo local: `admin_trusted_device`).</td>
                     <td className="p-2.5">30 días</td>
                   </tr>
                   <tr className="hover:bg-[var(--bg-canvas)]">
@@ -170,6 +170,20 @@ export default function CookiesPage() {
                     <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--status-amber-tint)] text-[var(--status-amber)] text-[13px] font-medium">Funcional</span></td>
                     <td className="p-2.5">Almacenamiento local y cookie httpOnly firmada para registrar la racha diaria de visitas (purgable al rechazar cookies opcionales).</td>
                     <td className="p-2.5">90 días</td>
+                  </tr>
+                  <tr className="hover:bg-[var(--bg-canvas)]">
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">affiliate_cta_variant / newsletter_cta_variant</td>
+                    <td className="p-2.5">Propia</td>
+                    <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--accent-primary)] text-[13px] font-medium">Analítica</span></td>
+                    <td className="p-2.5">Claves de <code>localStorage</code> para consistencia visual de variantes de CTA (purgables al denegar analítica).</td>
+                    <td className="p-2.5">Hasta revocación</td>
+                  </tr>
+                  <tr className="hover:bg-[var(--bg-canvas)]">
+                    <td className="p-2.5 font-mono text-[13px] font-medium text-[var(--text-primary)]">sessionStorage (métricas propias)</td>
+                    <td className="p-2.5">Propia</td>
+                    <td className="p-2.5"><span className="px-2 py-0.5 rounded bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] text-[13px] font-medium">Técnica</span></td>
+                    <td className="p-2.5">Identificador efímero de sesión de pestaña para evitar doble conteo en analítica propia sin cookies.</td>
+                    <td className="p-2.5">Sesión</td>
                   </tr>
                 </tbody>
               </table>

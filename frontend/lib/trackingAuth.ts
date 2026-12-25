@@ -17,7 +17,7 @@ export async function isDuplicateTrackingEvent(
   dedupKey: string,
   ttlSeconds = 30
 ): Promise<boolean> {
-  const keyHash = crypto.createHash('sha1').update(`${prefix}:${dedupKey}`).digest('hex').slice(0, 24);
+  const keyHash = crypto.createHash('sha256').update(`${prefix}:${dedupKey}`).digest('hex').slice(0, 32);
   const redisKey = `track_dedup:${prefix}:${keyHash}`;
   const redisUrl = (process.env.REDIS_URL || '').trim();
   if (redisUrl) {
@@ -71,9 +71,11 @@ export function verifyOpaqueTrackingToken(token: string): TrackingPayload | null
     const res = verifyWithSecret(token, primary);
     if (res) return res;
   }
-  // Compatibilidad transitoria SOLO de verificación: enlaces ya enviados firmados con el secreto compartido anterior.
-  const legacy = (process.env.UNSUBSCRIBE_SECRET || '').trim();
-  if (legacy && legacy !== primary) return verifyWithSecret(token, legacy);
+  // R3-M09-012: Desacoplado de UNSUBSCRIBE_SECRET salvo opt-in transitorio explícito
+  if (process.env.ALLOW_LEGACY_TRACKING_TOKENS === 'true') {
+    const legacy = (process.env.UNSUBSCRIBE_SECRET || '').trim();
+    if (legacy && legacy !== primary) return verifyWithSecret(token, legacy);
+  }
   return null;
 }
 
@@ -126,20 +128,26 @@ function verifyWithSecret(token: string, secret: string): TrackingPayload | null
     return null;
   }
 
+  const allowLegacyWithoutExp = process.env.ALLOW_LEGACY_TRACKING_TOKENS === 'true';
+
   try {
     const jsonStr = Buffer.from(b64, 'base64url').toString('utf8');
     const parsed = JSON.parse(jsonStr);
     if (!parsed || typeof parsed.e !== 'string' || typeof parsed.c !== 'string') {
       return null;
     }
-    if (typeof parsed.exp === 'number' && parsed.exp > 0 && Math.floor(Date.now() / 1000) > parsed.exp) {
+    const hasValidExp = typeof parsed.exp === 'number' && Number.isFinite(parsed.exp) && parsed.exp > 0;
+    if (!hasValidExp && !allowLegacyWithoutExp) {
+      return null;
+    }
+    if (hasValidExp && Math.floor(Date.now() / 1000) > parsed.exp) {
       return null;
     }
     return {
       email: parsed.e.trim().toLowerCase(),
       campaign: parsed.c.trim(),
       redirect: typeof parsed.r === 'string' ? parsed.r : undefined,
-      exp: typeof parsed.exp === 'number' ? parsed.exp : undefined,
+      exp: hasValidExp ? parsed.exp : undefined,
     };
   } catch {
     return null;
@@ -159,11 +167,14 @@ export function verifyTrackingSignature(
   const secret = getTrackingSecret();
   if (!secret || !sig) return false;
 
+  const allowLegacyWithoutExp = process.env.ALLOW_LEGACY_TRACKING_TOKENS === 'true';
   if (expStr) {
     const exp = Number.parseInt(expStr, 10);
-    if (!Number.isFinite(exp) || Math.floor(Date.now() / 1000) > exp) {
+    if (!Number.isFinite(exp) || exp <= 0 || Math.floor(Date.now() / 1000) > exp) {
       return false;
     }
+  } else if (!allowLegacyWithoutExp) {
+    return false;
   }
 
   const canonical = redirect

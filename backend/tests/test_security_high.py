@@ -38,8 +38,10 @@ class TestSecurityHighBackend(unittest.TestCase):
             ]
         )
         with patch("logic.ssrf.resolve_and_validate_public_ips", return_value=["93.184.216.34"]):
-            with self.assertRaises(ValueError):
+            with self.assertRaises(TypeError):
                 asyncio.run(async_safe_http_head(client, "https://example.com/job"))
+            with self.assertRaises(ValueError):
+                asyncio.run(async_safe_http_head(client, "https://example.com/job", allow_unpinned_client=True))
         self.assertEqual(client.calls[0], ("HEAD", "https://example.com/job"))
 
     def test_async_ssrf_blocks_metadata_redirect_and_excess_hops(self):
@@ -50,14 +52,16 @@ class TestSecurityHighBackend(unittest.TestCase):
         )
         with patch("logic.ssrf.resolve_and_validate_public_ips", return_value=["93.184.216.34"]):
             with self.assertRaises(ValueError):
-                asyncio.run(async_safe_http_get(client, "https://example.com/feed.xml"))
+                asyncio.run(async_safe_http_get(client, "https://example.com/feed.xml", allow_unpinned_client=True))
 
         loop_client = _FakeAsyncClient(
             [SimpleNamespace(status_code=302, headers={"Location": "https://example.com/next"}) for _ in range(5)]
         )
         with patch("logic.ssrf.resolve_and_validate_public_ips", return_value=["93.184.216.34"]):
             with self.assertRaises(ValueError):
-                asyncio.run(async_safe_http_get(loop_client, "https://example.com/start", max_redirects=2))
+                asyncio.run(
+                    async_safe_http_get(loop_client, "https://example.com/start", max_redirects=2, allow_unpinned_client=True)
+                )
 
     def test_redact_secrets_and_pii_sanitization(self):
         raw = (

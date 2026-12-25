@@ -40,7 +40,9 @@ export default function TurnstileWidget({
   const widgetIdRef = useRef<string | null>(null);
   const callbackRef = useRef(onTokenChange);
   const errorCallbackRef = useRef(onError);
-  const fallbackId = useId();
+  const rawFallbackId = useId();
+  const fallbackId = rawFallbackId.replace(/:/g, '');
+  const retryCleanupRef = useRef<(() => void) | null>(null);
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
@@ -147,6 +149,8 @@ export default function TurnstileWidget({
   }, [resetKey, setToken]);
 
   const handleManualRetry = () => {
+    retryCleanupRef.current?.();
+    retryCleanupRef.current = null;
     setLoadError(false);
     setToken('');
     if (widgetIdRef.current && window.turnstile?.reset) {
@@ -162,13 +166,24 @@ export default function TurnstileWidget({
     script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
     script.async = true;
     script.defer = true;
-    script.addEventListener('load', renderWidget);
-    script.addEventListener('error', () => {
+    const onLoad = () => renderWidget();
+    const onError = () => {
+      setToken('');
       setLoadError(true);
       errorCallbackRef.current?.('script_blocked');
-    });
+    };
+    script.addEventListener('load', onLoad, { once: true });
+    script.addEventListener('error', onError, { once: true });
+    retryCleanupRef.current = () => {
+      script.removeEventListener('load', onLoad);
+      script.removeEventListener('error', onError);
+    };
     document.head.appendChild(script);
   };
+
+  useEffect(() => () => {
+    retryCleanupRef.current?.();
+  }, []);
 
   useEffect(() => {
     if (!SITE_KEY && process.env.NODE_ENV === 'production') {
@@ -194,7 +209,7 @@ export default function TurnstileWidget({
       <div id={`cf-turnstile-${fallbackId}`} ref={containerRef} />
       <input ref={hiddenInputRef} type="hidden" name="turnstileToken" defaultValue="" />
       {loadError && (
-        <div role="alert" className="mt-2 p-2.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--status-danger-tint)] text-[13px] text-[var(--status-danger)] flex flex-wrap items-center justify-between gap-2">
+        <div role="alert" aria-live="polite" className="mt-2 p-2.5 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--status-danger-tint)] text-[13px] text-[var(--status-danger)] flex flex-wrap items-center justify-between gap-2">
           <span>No se pudo cargar la verificación anti-bot (revisa bloqueadores de anuncios o conexión).</span>
           <button
             type="button"

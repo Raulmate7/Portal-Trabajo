@@ -1,6 +1,8 @@
 import asyncio
 import contextlib
+import errno
 import ipaddress
+import re
 import socket
 import threading
 import urllib.parse
@@ -15,6 +17,8 @@ _BLOCKED_HOSTNAMES = frozenset({"localhost", "metadata.google.internal", "instan
 _BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".arpa", ".corp", ".home")
 _CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
 _NAT64_NET = ipaddress.ip_network("64:ff9b::/96")
+_NAT64_LOCAL_NET = ipaddress.ip_network("64:ff9b:1::/48")
+_NUMERIC_IPV4_PART_RE = re.compile(r"^(?:0x[0-9a-f]+|\d+)$", re.IGNORECASE)
 
 
 def _is_public_ip(ip_str: str) -> bool:
@@ -23,10 +27,9 @@ def _is_public_ip(ip_str: str) -> bool:
     except ValueError:
         return False
 
-    # SEC-2026-059: Desenvolver IPv4-mapped IPv6 (ej. ::ffff:100.121.196.18 o ::ffff:7f00:1)
-    # y bloquear prefijo NAT64 (64:ff9b::/96) además de 6to4/Teredo privados.
+    # SEC-2026-059 & R3-M09-013: Desenvolver IPv4-mapped IPv6 y bloquear NAT64 global/local + 6to4/Teredo privados.
     if isinstance(ip_obj, ipaddress.IPv6Address):
-        if ip_obj in _NAT64_NET:
+        if ip_obj in _NAT64_NET or ip_obj in _NAT64_LOCAL_NET:
             return False
         if ip_obj.ipv4_mapped is not None:
             ip_obj = ip_obj.ipv4_mapped
@@ -95,7 +98,36 @@ def resolve_and_validate_public_ips(hostname: str) -> List[str]:
 
     if not ips:
         raise ValueError(f"No se pudo resolver ninguna IP pública para {clean_host}")
-    return ips
+    # R3-M09-013: Priorizar IPv4 para evitar ENETUNREACH en hosts con salida IPv4-only
+    ipv4_ips = [ip for ip in ips if "." in ip]
+    ipv6_ips = [ip for ip in ips if ":" in ip]
+    return ipv4_ips + ipv6_ips
+
+
+def _is_blocked_numeric_ipv4(host: str) -> bool:
+    """Detecta formas IPv4 enteras, hex, octales o abreviadas (127.1, 0x7f.0.0.1, 2130706433)."""
+    if re.fullmatch(r"\d+", host) or re.fullmatch(r"0x[0-9a-f]+", host, re.IGNORECASE):
+        return True
+    parts = host.split(".")
+    if parts and all(_NUMERIC_IPV4_PART_RE.match(p) for p in parts):
+        if len(parts) != 4:
+            return True
+        parsed_parts: List[int] = []
+        for p in parts:
+            try:
+                if p.lower().startswith("0x"):
+                    val = int(p, 16)
+                elif len(p) > 1 and p.startswith("0"):
+                    val = int(p, 8)
+                else:
+                    val = int(p, 10)
+            except ValueError:
+                return True
+            if val < 0 or val > 255:
+                return True
+            parsed_parts.append(val)
+        return not _is_public_ip(".".join(str(x) for x in parsed_parts))
+    return False
 
 
 def is_safe_public_url(url: str, resolve_dns: bool = False) -> bool:
@@ -121,6 +153,8 @@ def is_safe_public_url(url: str, resolve_dns: bool = False) -> bool:
     if not host or "." not in host:
         return False
     if host in _BLOCKED_HOSTNAMES or host.endswith(_BLOCKED_SUFFIXES):
+        return False
+    if _is_blocked_numeric_ipv4(host):
         return False
 
     try:
@@ -155,17 +189,27 @@ def safe_http_get(
         parsed = urllib.parse.urlparse(current_url)
         host = parsed.hostname or ""
         public_ips = resolve_and_validate_public_ips(host)
-        pinned_ip = public_ips[0]
-
-        with _pin_host_ip(host, pinned_ip):
-            resp = requests.get(
-                current_url,
-                headers=headers,
-                timeout=timeout,
-                allow_redirects=False,
-                stream=True,
-                verify=True,
-            )
+        resp = None
+        last_net_err: Optional[Exception] = None
+        for pinned_ip in public_ips:
+            try:
+                with _pin_host_ip(host, pinned_ip):
+                    resp = requests.get(
+                        current_url,
+                        headers=headers,
+                        timeout=timeout,
+                        allow_redirects=False,
+                        stream=True,
+                        verify=True,
+                    )
+                break
+            except (requests.exceptions.ConnectionError, OSError) as net_err:
+                last_net_err = net_err
+                if getattr(net_err, "errno", None) == errno.ENETUNREACH or "Network is unreachable" in str(net_err):
+                    continue
+                raise
+        if resp is None:
+            raise last_net_err or ConnectionError(f"No se pudo conectar a {host}")
 
         if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
             location = resp.headers.get("Location")
@@ -214,14 +258,17 @@ async def async_safe_http_request(
     headers: Optional[Dict[str, str]] = None,
     max_redirects: int = 3,
     max_bytes: int = 10 * 1024 * 1024,
+    allow_unpinned_client: bool = False,
     **kwargs: Any,
 ) -> Any:
-    """Ejecuta peticiones HTTP asíncronas con pinning IP anti-DNS-Rebinding y tope max_bytes."""
+    """Ejecuta peticiones HTTP asíncronas con pinning IP anti-DNS-Rebinding y tope max_bytes (fail-closed)."""
     import httpx
 
     current_url = url
     req_kwargs = dict(kwargs)
     is_httpx_client = isinstance(client, httpx.AsyncClient)
+    if not is_httpx_client and not allow_unpinned_client:
+        raise TypeError("async_safe_http_request requiere httpx.AsyncClient para garantizar IP pinning anti-SSRF.")
 
     for _ in range(max_redirects + 1):
         if not is_safe_public_url(current_url, resolve_dns=False):
@@ -230,25 +277,37 @@ async def async_safe_http_request(
         parsed = urllib.parse.urlparse(current_url)
         host = parsed.hostname or ""
         public_ips = await asyncio.to_thread(resolve_and_validate_public_ips, host)
-        pinned_ip = public_ips[0]
 
         upper = method.upper()
         if is_httpx_client:
-            pinned_url, orig_netloc = _build_pinned_httpx_url(parsed, pinned_ip)
-            merged_headers = dict(headers or {})
-            if not any(k.lower() == "host" for k in merged_headers):
-                merged_headers["Host"] = orig_netloc
-            extensions = dict(req_kwargs.pop("extensions", {}) or {})
-            if parsed.scheme == "https" and host:
-                extensions.setdefault("sni_hostname", host)
-            req = client.build_request(
-                upper,
-                pinned_url,
-                headers=merged_headers,
-                extensions=extensions,
-                **req_kwargs,
-            )
-            resp = await client.send(req, stream=True, follow_redirects=False)
+            resp = None
+            last_net_err: Optional[Exception] = None
+            for pinned_ip in public_ips:
+                pinned_url, orig_netloc = _build_pinned_httpx_url(parsed, pinned_ip)
+                merged_headers = dict(headers or {})
+                if not any(k.lower() == "host" for k in merged_headers):
+                    merged_headers["Host"] = orig_netloc
+                extensions = dict(req_kwargs.get("extensions", {}) or {})
+                if parsed.scheme == "https" and host:
+                    extensions.setdefault("sni_hostname", host)
+                clean_req_kwargs = {k: v for k, v in req_kwargs.items() if k != "extensions"}
+                req = client.build_request(
+                    upper,
+                    pinned_url,
+                    headers=merged_headers,
+                    extensions=extensions,
+                    **clean_req_kwargs,
+                )
+                try:
+                    resp = await client.send(req, stream=True, follow_redirects=False)
+                    break
+                except (httpx.ConnectError, OSError) as net_err:
+                    last_net_err = net_err
+                    if "Network is unreachable" in str(net_err) or getattr(net_err, "errno", None) == errno.ENETUNREACH:
+                        continue
+                    raise
+            if resp is None:
+                raise last_net_err or ConnectionError(f"No se pudo conectar a {host}")
         else:
             if upper == "HEAD":
                 resp = await client.head(current_url, headers=headers, **req_kwargs)
@@ -307,9 +366,16 @@ async def async_safe_http_head(
     headers: Optional[Dict[str, str]] = None,
     max_redirects: int = 3,
     max_bytes: int = 10 * 1024 * 1024,
+    allow_unpinned_client: bool = False,
 ) -> Any:
     return await async_safe_http_request(
-        client, "HEAD", url, headers=headers, max_redirects=max_redirects, max_bytes=max_bytes
+        client,
+        "HEAD",
+        url,
+        headers=headers,
+        max_redirects=max_redirects,
+        max_bytes=max_bytes,
+        allow_unpinned_client=allow_unpinned_client,
     )
 
 
@@ -319,9 +385,16 @@ async def async_safe_http_get(
     headers: Optional[Dict[str, str]] = None,
     max_redirects: int = 3,
     max_bytes: int = 10 * 1024 * 1024,
+    allow_unpinned_client: bool = False,
 ) -> Any:
     return await async_safe_http_request(
-        client, "GET", url, headers=headers, max_redirects=max_redirects, max_bytes=max_bytes
+        client,
+        "GET",
+        url,
+        headers=headers,
+        max_redirects=max_redirects,
+        max_bytes=max_bytes,
+        allow_unpinned_client=allow_unpinned_client,
     )
 
 
@@ -340,26 +413,36 @@ def safe_http_head(
         parsed = urllib.parse.urlparse(current_url)
         host = parsed.hostname or ""
         public_ips = resolve_and_validate_public_ips(host)
-        pinned_ip = public_ips[0]
+        resp = None
+        last_net_err: Optional[Exception] = None
+        for pinned_ip in public_ips:
+            try:
+                with _pin_host_ip(host, pinned_ip):
+                    resp = requests.head(
+                        current_url,
+                        headers=headers,
+                        timeout=timeout,
+                        allow_redirects=False,
+                        verify=True,
+                    )
+                break
+            except (requests.exceptions.ConnectionError, OSError) as net_err:
+                last_net_err = net_err
+                if getattr(net_err, "errno", None) == errno.ENETUNREACH or "Network is unreachable" in str(net_err):
+                    continue
+                raise
+        if resp is None:
+            raise last_net_err or ConnectionError(f"No se pudo conectar a {host}")
 
-        with _pin_host_ip(host, pinned_ip):
-            resp = requests.head(
-                current_url,
-                headers=headers,
-                timeout=timeout,
-                allow_redirects=False,
-                verify=True,
-            )
-
-        if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
-            location = resp.headers.get("Location")
+        try:
+            if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
+                location = resp.headers.get("Location")
+                if not location:
+                    raise ValueError("Redirección HTTP sin cabecera Location")
+                current_url = urllib.parse.urljoin(current_url, location)
+                continue
+            return resp
+        finally:
             resp.close()
-            if not location:
-                raise ValueError("Redirección HTTP sin cabecera Location")
-            current_url = urllib.parse.urljoin(current_url, location)
-            continue
-
-        resp.close()
-        return resp
 
     raise ValueError(f"Demasiadas redirecciones HTTP (máximo {max_redirects})")

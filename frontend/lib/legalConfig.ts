@@ -14,6 +14,13 @@ export const LEGAL_CONFIG = {
 
 const LEGAL_MASK_KEY = 0x5a;
 
+const SPANISH_TAX_ID_RE = /^(?:\d{8}[A-HJ-NP-TV-Z]|[XYZ]\d{7}[A-HJ-NP-TV-Z]|[ABCDEFGHJKLMNPQRSUVW]\d{7}[0-9A-J])$/i;
+
+export function isValidSpanishTaxId(raw: string | null | undefined): boolean {
+  const clean = String(raw || '').replace(/[\s-]/g, '').trim().toUpperCase();
+  return SPANISH_TAX_ID_RE.test(clean);
+}
+
 export function isLegalConfigComplete(): boolean {
   const lowNif = LEGAL_CONFIG.nif.toLowerCase();
   const lowAddr = LEGAL_CONFIG.address.toLowerCase();
@@ -22,7 +29,7 @@ export function isLegalConfigComplete(): boolean {
     lowNif === '12345678z' ||
     lowAddr.includes('domicilio de notificaciones:') ||
     lowAddr.includes('calle principal 1');
-  return !hasPlaceholder && Boolean(LEGAL_CONFIG.owner && LEGAL_CONFIG.nif && LEGAL_CONFIG.address);
+  return !hasPlaceholder && isValidSpanishTaxId(LEGAL_CONFIG.nif) && Boolean(LEGAL_CONFIG.owner && LEGAL_CONFIG.address);
 }
 
 /**

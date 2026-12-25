@@ -19,12 +19,13 @@ type Props = {
 export default async function ContactoPage({ searchParams }: Props) {
   const resolvedSearch = searchParams ? await searchParams : {};
   const motivo = typeof resolvedSearch.motivo === 'string' ? resolvedSearch.motivo : '';
-  const jobIdParam = typeof resolvedSearch.job_id === 'string' ? resolvedSearch.job_id.replace(/[^0-9]/g, '') : '';
+  const rawJobId = typeof resolvedSearch.job_id === 'string' ? resolvedSearch.job_id.trim() : '';
+  const jobIdParam = /^[0-9a-f-]{1,64}$/i.test(rawJobId) ? rawJobId : rawJobId.replace(/[^0-9]/g, '').slice(0, 64);
   const isEnglish = resolvedSearch.lang === 'en';
   const isDsaWithdrawal = motivo === 'retirada-dsa';
 
   const breadcrumbItems = [
-    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
+    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
     { label: isEnglish ? 'Contact' : 'Contacto' }
   ];
 

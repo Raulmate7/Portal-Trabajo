@@ -14,12 +14,17 @@ const ACTION_TO_STATUS: Record<string, FindingStatus> = {
   reopen: 'open',
 };
 
+const NO_STORE_HEADERS = {
+  'Cache-Control': 'private, no-store, max-age=0',
+  Pragma: 'no-cache',
+};
+
 export async function POST(req: NextRequest) {
   try {
     const ip = getClientIp(req);
     const ipLimit = await adminActionLimiter.limitKeyAsync(`admin_seclegal_act:${ip}`);
     if (!ipLimit.success) {
-      return NextResponse.json({ error: 'Demasiadas peticiones' }, { status: 429 });
+      return NextResponse.json({ error: 'Demasiadas peticiones' }, { status: 429, headers: NO_STORE_HEADERS });
     }
 
     const authError = await requireAdminSession();
@@ -28,14 +33,16 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const validated = validateFindingActionInput(body);
     if (!validated.ok) {
-      return NextResponse.json({ error: validated.error }, { status: 400 });
+      return NextResponse.json({ error: validated.error }, { status: 400, headers: NO_STORE_HEADERS });
     }
 
     const { action, id, note } = validated.data;
     const nextStatus = ACTION_TO_STATUS[action];
 
+    let evIds: number[] = [];
     const client = await pool.connect();
     try {
+      await client.query('START TRANSACTION');
       const upd =
         nextStatus === 'open'
           ? await client.query(
@@ -56,7 +63,8 @@ export async function POST(req: NextRequest) {
             );
 
       if (!upd.rowCount || upd.rowCount < 1) {
-        return NextResponse.json({ error: 'Hallazgo no encontrado' }, { status: 404 });
+        await client.query('ROLLBACK');
+        return NextResponse.json({ error: 'Hallazgo no encontrado' }, { status: 404, headers: NO_STORE_HEADERS });
       }
 
       if (nextStatus !== 'open') {
@@ -67,7 +75,7 @@ export async function POST(req: NextRequest) {
              AND review_status = 'pending'`,
           [id]
         );
-        const evIds = (evIdsRes.rows || []).map((r: Record<string, unknown>) => Number(r.id)).filter(Boolean);
+        evIds = (evIdsRes.rows || []).map((r: Record<string, unknown>) => Number(r.id)).filter(Boolean);
         await client.query(
           `UPDATE agent_events
            SET review_status = 'approved'
@@ -76,26 +84,47 @@ export async function POST(req: NextRequest) {
              AND review_status = 'pending'`,
           [id]
         );
-        await cleanupResolvedTelegramMessages(client, evIds);
       }
-
-      await recordAdminAuditLog({
-        eventType: `seclegal_${action}`,
-        clientIp: ip,
-        userAgent: req.headers.get('user-agent'),
-        success: true,
-        details: `finding_id=${id}, status=${nextStatus}`,
-      });
-
-      return NextResponse.json({
-        ok: true,
-        message: `Hallazgo #${id} actualizado a estado '${nextStatus}'.`,
-      });
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw txErr;
     } finally {
       client.release();
     }
+
+    // R3-M09-021: Llamar a Telegram fuera del lock/conexión del pool MySQL
+    if (evIds.length > 0) {
+      const cleanupClient = await pool.connect();
+      try {
+        await cleanupResolvedTelegramMessages(cleanupClient, evIds);
+      } catch (tgErr) {
+        console.warn('No se pudo limpiar mensaje Telegram resuelto:', tgErr);
+      } finally {
+        cleanupClient.release();
+      }
+    }
+
+    await recordAdminAuditLog({
+      eventType: `seclegal_${action}`,
+      clientIp: ip,
+      userAgent: req.headers.get('user-agent'),
+      success: true,
+      details: `finding_id=${id}, status=${nextStatus}`,
+    });
+
+    return NextResponse.json(
+      {
+        ok: true,
+        message: `Hallazgo #${id} actualizado a estado '${nextStatus}'.`,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (err) {
     console.error('Error en POST /api/admin/seguridad-legal/action:', err);
-    return NextResponse.json({ error: 'Error actualizando hallazgo' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Error actualizando hallazgo' },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

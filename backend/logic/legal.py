@@ -2,9 +2,20 @@
 
 import hashlib
 import hmac
+import html
 import os
 import re
 import urllib.parse
+
+_SPANISH_TAX_ID_RE = re.compile(
+    r"^(?:\d{8}[A-HJ-NP-TV-Z]|[XYZ]\d{7}[A-HJ-NP-TV-Z]|[ABCDEFGHJKLMNPQRSUVW]\d{7}[0-9A-J])$",
+    re.IGNORECASE,
+)
+
+
+def is_valid_spanish_tax_id(raw: str | None) -> bool:
+    clean = re.sub(r"[\s-]", "", str(raw or "")).upper()
+    return bool(_SPANISH_TAX_ID_RE.match(clean))
 
 
 def generate_unsubscribe_link(email: str, base_url: str | None = None) -> str:
@@ -23,14 +34,17 @@ def get_legal_footer_identity() -> str:
     nif = os.getenv("LEGAL_NIF") or os.getenv("NEXT_PUBLIC_LEGAL_NIF") or "Pendiente de configuración (LEGAL_NIF)"
     address = os.getenv("LEGAL_ADDRESS") or os.getenv("NEXT_PUBLIC_LEGAL_ADDRESS") or "Madrid, España"
     email = os.getenv("LEGAL_EMAIL") or os.getenv("NEXT_PUBLIC_LEGAL_EMAIL") or "contacto@portalempleoit.com"
-    if "Pendiente" in nif:
+    if "Pendiente" in nif or not is_valid_spanish_tax_id(nif):
         import logging
         logging.getLogger("portal.legal").warning(
-            "LEGAL_NIF incompleto/placeholder en entorno (LSSI-CE Art. 10)."
+            "LEGAL_NIF incompleto/placeholder o formato NIF/NIE/CIF inválido en entorno (LSSI-CE Art. 10)."
         )
         if os.getenv("LEGAL_STRICT_VALIDATION", "false").lower() == "true":
-            raise RuntimeError("LEGAL_NIF no configurado en entorno con LEGAL_STRICT_VALIDATION=true (LSSI-CE Art. 10).")
-    return f"<strong>Portal Trabajo IT</strong> · Titular: {owner} · NIF: {nif} · {address} · {email}"
+            raise RuntimeError("LEGAL_NIF no válido en entorno con LEGAL_STRICT_VALIDATION=true (LSSI-CE Art. 10).")
+    return (
+        f"<strong>Portal Trabajo IT</strong> · Titular: {html.escape(owner)} · "
+        f"NIF: {html.escape(nif)} · {html.escape(address)} · {html.escape(email)}"
+    )
 
 
 def build_unsubscribe_headers(unsubscribe_url: str) -> dict[str, str]:

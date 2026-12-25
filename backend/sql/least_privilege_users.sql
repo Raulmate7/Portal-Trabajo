@@ -182,16 +182,16 @@ GRANT SELECT ON portal_empleo.v_ai_search_gaps_30d TO 'portal_agents'@'localhost
 GRANT SELECT ON portal_empleo.v_ai_revenue_monthly TO 'portal_agents'@'127.0.0.1';
 GRANT SELECT ON portal_empleo.v_ai_revenue_monthly TO 'portal_agents'@'localhost';
 
--- Oficina de Cumplimiento (Seguridad y Legal): hallazgos y lectura mínima de auditoría admin
-GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.security_legal_findings TO 'portal_agents'@'127.0.0.1';
-GRANT SELECT, INSERT, UPDATE, DELETE ON portal_empleo.security_legal_findings TO 'portal_agents'@'localhost';
+-- Oficina de Cumplimiento (Seguridad y Legal): lectura mínima de auditoría admin
 GRANT SELECT ON portal_empleo.admin_audit_logs TO 'portal_agents'@'127.0.0.1';
 GRANT SELECT ON portal_empleo.admin_audit_logs TO 'portal_agents'@'localhost';
 GRANT SELECT ON portal_empleo.admin_security_state TO 'portal_agents'@'127.0.0.1';
 GRANT SELECT ON portal_empleo.admin_security_state TO 'portal_agents'@'localhost';
-
--- Panel web /admin/seguridad-legal (usuario portal_user)
-GRANT SELECT, INSERT, UPDATE ON portal_empleo.security_legal_findings TO 'portal_user'@'localhost';
+-- Lectura mínima de patrocinios y créditos para vigilancia/auditoría (R3-M09-026)
+GRANT SELECT ON portal_empleo.display_sponsors TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT ON portal_empleo.display_sponsors TO 'portal_agents'@'localhost';
+GRANT SELECT ON portal_empleo.recruiter_credits TO 'portal_agents'@'127.0.0.1';
+GRANT SELECT ON portal_empleo.recruiter_credits TO 'portal_agents'@'localhost';
 
 -- 5. Usuario exclusivo de solo lectura sin PII para IAs / herramientas de análisis
 CREATE USER IF NOT EXISTS 'portal_analyst'@'127.0.0.1' IDENTIFIED BY 'CHANGE_ME_ANALYST_PASSWORD';

@@ -5,9 +5,12 @@ export const revalidate = 3600;
 
 const DEDICATED_CITIES = ['madrid', 'barcelona', 'valencia', 'malaga', 'sevilla', 'bilbao', 'zaragoza'];
 
-function buildCityEntry(citySlug: string, lastModified: Date | string | null) {
+function buildCityEntry(
+  citySlug: string,
+  lastModified: Date | string | null
+): { url: string; lastModified: Date | string; changeFrequency: 'daily'; priority: number; alternates?: Record<string, string> } {
   const url = citySlug === 'remoto' ? `${BASE_URL}/trabajo-remoto` : `${BASE_URL}/trabajo-${citySlug}`;
-  const alternates = citySlug === 'barcelona'
+  const alternates: Record<string, string> | undefined = citySlug === 'barcelona'
     ? {
       'es-ES': `${BASE_URL}/trabajo-barcelona`,
       ca: `${BASE_URL}/ca/trabajo-barcelona`,
@@ -85,7 +88,7 @@ export async function GET() {
             'es-ES': `${BASE_URL}/trabajo-barcelona`,
             ca: `${BASE_URL}/ca/trabajo-barcelona`,
             'x-default': `${BASE_URL}/trabajo-barcelona`,
-          },
+          } as Record<string, string>,
         },
         {
           url: `${BASE_URL}/eu/trabajo-bilbao`,
@@ -96,7 +99,7 @@ export async function GET() {
             'es-ES': `${BASE_URL}/trabajo-bilbao`,
             eu: `${BASE_URL}/eu/trabajo-bilbao`,
             'x-default': `${BASE_URL}/trabajo-bilbao`,
-          },
+          } as Record<string, string>,
         },
       ];
 

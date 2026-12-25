@@ -22,17 +22,17 @@
   },
   "fonts.googleapis.com": {
     "provider": "Google LLC (Google Fonts)",
-    "purpose": "Carga de tipografías web",
+    "purpose": "No invocado en tiempo de visita (tipografías auto-alojadas vía next/font)",
     "legal_basis": "legitimate_interest",
-    "in_privacy_policy": false,
-    "privacy_keywords": ["google fonts", "fonts.googleapis"]
+    "in_privacy_policy": true,
+    "privacy_keywords": ["fonts.googleapis", "next/font"]
   },
   "fonts.gstatic.com": {
     "provider": "Google LLC (Google Fonts CDN)",
-    "purpose": "Archivos estáticos de fuentes web",
+    "purpose": "No invocado en tiempo de visita (tipografías auto-alojadas vía next/font)",
     "legal_basis": "legitimate_interest",
-    "in_privacy_policy": false,
-    "privacy_keywords": ["google fonts", "fonts.gstatic"]
+    "in_privacy_policy": true,
+    "privacy_keywords": ["fonts.gstatic", "next/font"]
   },
   "challenges.cloudflare.com": {
     "provider": "Cloudflare, Inc. (Turnstile)",
@@ -52,28 +52,28 @@
     "provider": "Telegram FZ-LLC",
     "purpose": "Alertas internas de administración y difusión pública sin PII",
     "legal_basis": "legitimate_interest",
-    "in_privacy_policy": false,
+    "in_privacy_policy": true,
     "privacy_keywords": ["telegram"]
   },
   "indexing.googleapis.com": {
     "provider": "Google LLC (Indexing API)",
-    "purpose": "Notificación de URLs públicas de ofertas",
+    "purpose": "Notificación servidor-servidor de URLs públicas de ofertas",
     "legal_basis": "legitimate_interest",
-    "in_privacy_policy": false,
-    "privacy_keywords": ["google"]
+    "in_privacy_policy": true,
+    "privacy_keywords": ["google indexing", "google"]
   },
   "oauth2.googleapis.com": {
     "provider": "Google LLC (OAuth2 Service Account)",
     "purpose": "Autenticación servidor-servidor para Indexing / Search Console",
     "legal_basis": "legitimate_interest",
-    "in_privacy_policy": false,
-    "privacy_keywords": ["google"]
+    "in_privacy_policy": true,
+    "privacy_keywords": ["search console", "google"]
   },
   "api.indexnow.org": {
     "provider": "IndexNow",
-    "purpose": "Indexación de URLs públicas",
+    "purpose": "Indexación servidor-servidor de URLs públicas",
     "legal_basis": "legitimate_interest",
-    "in_privacy_policy": false,
+    "in_privacy_policy": true,
     "privacy_keywords": ["indexnow"]
   },
   "generativelanguage.googleapis.com": {
@@ -113,9 +113,9 @@
   },
   "feeds.weblogssl.com": {
     "provider": "Webedia (Xataka / Genbeta)",
-    "purpose": "Agregación RSS de noticias tecnológicas en servidor",
+    "purpose": "Agregación RSS de noticias tecnológicas en servidor sin PII",
     "legal_basis": "legitimate_interest",
-    "in_privacy_policy": false,
+    "in_privacy_policy": true,
     "privacy_keywords": ["xataka", "genbeta"]
   },
   "checkout.stripe.com": {
@@ -136,7 +136,7 @@
     "provider": "Stripe Payments Europe, Ltd.",
     "purpose": "SDK cliente de pagos Stripe (CSP)",
     "legal_basis": "contract",
-    "in_privacy_policy": false,
+    "in_privacy_policy": true,
     "privacy_keywords": ["stripe"]
   },
   "api.stripe.com": {
@@ -150,28 +150,49 @@
     "provider": "Banco Central Europeo (Eurofxref)",
     "purpose": "Tipos de cambio EUR diarios sin datos personales para normalización salarial",
     "legal_basis": "legitimate_interest",
-    "in_privacy_policy": false,
-    "privacy_keywords": ["ecb"]
+    "in_privacy_policy": true,
+    "privacy_keywords": ["ecb", "banco central europeo"]
   },
   "onesignal.com": {
     "provider": "OneSignal, Inc.",
     "purpose": "API push OneSignal (CSP)",
     "legal_basis": "consent",
-    "in_privacy_policy": false,
+    "in_privacy_policy": true,
     "privacy_keywords": ["onesignal"]
+  },
+  "api.onesignal.com": {
+    "provider": "OneSignal, Inc.",
+    "purpose": "Endpoint API REST push OneSignal (CSP)",
+    "legal_basis": "consent",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["onesignal"]
+  },
+  "region1.google-analytics.com": {
+    "provider": "Google LLC (Google Analytics 4)",
+    "purpose": "Ingesta analítica UE bajo Google Consent Mode v2",
+    "legal_basis": "consent",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["google analytics", "analytics"]
+  },
+  "analytics.google.com": {
+    "provider": "Google LLC (Google Analytics 4)",
+    "purpose": "Endpoint analítico bajo Google Consent Mode v2",
+    "legal_basis": "consent",
+    "in_privacy_policy": true,
+    "privacy_keywords": ["google analytics", "analytics"]
   },
   "googleads.g.doubleclick.net": {
     "provider": "Google LLC (DoubleClick / AdSense)",
     "purpose": "Dominio publicitario AdSense en CSP",
     "legal_basis": "consent",
-    "in_privacy_policy": false,
+    "in_privacy_policy": true,
     "privacy_keywords": ["adsense", "google"]
   },
   "tpc.googlesyndication.com": {
     "provider": "Google LLC (AdSense)",
     "purpose": "Creatividades seguras AdSense en CSP",
     "legal_basis": "consent",
-    "in_privacy_policy": false,
+    "in_privacy_policy": true,
     "privacy_keywords": ["adsense", "google"]
   },
   "youtube.com": {
