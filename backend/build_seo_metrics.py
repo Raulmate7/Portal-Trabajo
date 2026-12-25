@@ -256,7 +256,7 @@ def build_metrics():
         for i in range(0, len(backfill_updates), 500):
             chunk = backfill_updates[i : i + 500]
             cur.executemany(
-                "UPDATE jobs SET normalized_city = COALESCE(normalized_city, %s), seniority_level = COALESCE(seniority_level, %s), company_slug = COALESCE(NULLIF(company_slug, ''), %s), skills_json = COALESCE(%s, skills_json) WHERE id = %s",
+                "UPDATE jobs SET normalized_city = COALESCE(normalized_city, %s), seniority_level = COALESCE(seniority_level, %s), company_slug = COALESCE(NULLIF(company_slug, ''), %s), skills_json = COALESCE(%s, skills_json), updated_at = updated_at WHERE id = %s",
                 chunk,
             )
             conn.commit()

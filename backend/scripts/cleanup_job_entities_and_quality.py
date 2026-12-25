@@ -114,7 +114,7 @@ def main() -> int:
                 if not dry_run:
                     set_sql = ", ".join(f"{col} = %s" for col in updates.keys())
                     cur.execute(
-                        f"UPDATE jobs SET {set_sql} WHERE id = %s",
+                        f"UPDATE jobs SET {set_sql}, updated_at = updated_at WHERE id = %s",
                         [*updates.values(), row["id"]],
                     )
                     if entity_updates % 200 == 0:
