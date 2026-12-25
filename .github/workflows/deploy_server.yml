@@ -265,6 +265,16 @@ jobs:
               echo "⚠️ AVISO: scripts/systemd/portal-web.service difiere de /etc/systemd/system/portal-web.service."
             fi
           fi
+          # Auditoría SEO post-despliegue (no bloqueante: registra en runtime y avisa si hay deriva)
+          if [ -x "${APP_DIR}/backend/venv/bin/python3" ] && [ -f "${APP_DIR}/backend/scripts/check_seo_parity.py" ]; then
+            if ! "${APP_DIR}/backend/venv/bin/python3" "${APP_DIR}/backend/scripts/check_seo_parity.py" \
+              --base-url "http://127.0.0.1:3000" \
+              --sample-large 20 \
+              --timeout 10 \
+              --output "${PORTAL_RUNTIME_DIR:-/var/lib/portal_empleo/runtime}/seo_parity_report.json"; then
+              echo "⚠️ AVISO: check_seo_parity.py detectó incidencias SEO (revisar seo_parity_report.json)."
+            fi
+          fi
           echo "✅ Despliegue verificado correctamente en ${NEW_COMMIT}."
           REMOTE_SCRIPT
           then
