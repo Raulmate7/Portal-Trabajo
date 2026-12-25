@@ -301,7 +301,8 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
         {visibleBadges.map((badge) => (
           <span
             key={badge.key}
-            title={badge.key === 'match' && matchedKws.length > 0 ? `Coincide con: ${matchedKws.join(', ')}` : undefined}
+            title={badge.key === 'compat' && matchedKws.length > 0 ? `${isEnglish ? 'Matches' : 'Coincide con'}: ${matchedKws.join(', ')}` : undefined}
+            aria-label={badge.key === 'compat' && matchedKws.length > 0 ? `${badge.label}. ${isEnglish ? 'Matches' : 'Coincide con'}: ${matchedKws.join(', ')}` : undefined}
             className={`font-mono tabular-nums text-[13px] font-medium px-2.5 py-1 rounded-[var(--r-sm)] border shrink-0 ${badgeToneClasses[badge.tone]}`}
           >
             {badge.label}

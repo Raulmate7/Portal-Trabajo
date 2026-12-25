@@ -12,12 +12,16 @@ interface LoadMoreJobsProps {
   lang?: string;
   initiallyHasMore: boolean;
   initialPage?: number;
+  initialIds?: string[];
+  initialCursor?: { createdAt: string; id: string } | null;
 }
 
 export default function LoadMoreJobs({
   lang = 'es',
   initiallyHasMore,
   initialPage = 1,
+  initialIds = [],
+  initialCursor = null,
 }: LoadMoreJobsProps) {
   const isEnglish = lang === 'en';
   const searchParams = useSearchParams();
@@ -35,11 +39,14 @@ export default function LoadMoreJobs({
   const pageRef = useRef<number>(startNextPage);
   const loadingRef = useRef<boolean>(false);
 
+  const seenIdsRef = useRef<Set<string>>(new Set(initialIds.map((x) => String(x))));
+  const cursorRef = useRef<{ createdAt: string; id: string } | null>(initialCursor);
+
   jobsRef.current = jobs;
   pageRef.current = page;
 
   const q = searchParams.get('q') || '';
-  const location = searchParams.get('location') || '';
+  const location = searchParams.get('location') || searchParams.get('ubicacion') || '';
   const minSalary = searchParams.get('min_salary') || '';
   const modality = searchParams.get('modality') || '';
   const dateRange = searchParams.get('date_range') || '';
@@ -53,9 +60,11 @@ export default function LoadMoreJobs({
     setJobs([]);
     setPage(nextStart);
     pageRef.current = nextStart;
+    seenIdsRef.current = new Set(initialIds.map((x) => String(x)));
+    cursorRef.current = initialCursor;
     setHasMore(initiallyHasMore);
     setLoadError(false);
-  }, [q, location, minSalary, modality, dateRange, experience, withSalary, sort, initiallyHasMore, initialPage]);
+  }, [q, location, minSalary, modality, dateRange, experience, withSalary, sort, initiallyHasMore, initialPage, initialIds, initialCursor]);
 
   const loadMore = useCallback(async () => {
     if (loadingRef.current) return;
@@ -82,12 +91,18 @@ export default function LoadMoreJobs({
       params.set('page', String(currentPage));
       params.set('meta', '1');
       if (lang === 'en') params.set('lang', 'en');
-      if (sort !== 'salary' && currentJobs.length > 0) {
-        const lastJob = currentJobs[currentJobs.length - 1];
-        if (lastJob?.created_at && lastJob?.id) {
-          const isoDate = new Date(lastJob.created_at).toISOString().slice(0, 19).replace('T', ' ');
-          params.set('before_created_at', isoDate);
-          params.set('before_id', String(lastJob.id));
+      if (sort !== 'salary' && !q) {
+        const lastLoaded = currentJobs.length > 0 ? currentJobs[currentJobs.length - 1] : null;
+        if (lastLoaded?.created_at && lastLoaded?.id) {
+          const rawTs = String(lastLoaded.created_at);
+          const sqlDate = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(rawTs)
+            ? rawTs.slice(0, 19)
+            : new Date(lastLoaded.created_at).toISOString().slice(0, 19).replace('T', ' ');
+          params.set('before_created_at', sqlDate);
+          params.set('before_id', String(lastLoaded.id));
+        } else if (cursorRef.current) {
+          params.set('before_created_at', cursorRef.current.createdAt);
+          params.set('before_id', cursorRef.current.id);
         }
       }
 
@@ -103,15 +118,27 @@ export default function LoadMoreJobs({
       if (newJobs.length === 0) {
         setHasMore(false);
       } else {
-        setJobs((prev) => Array.from(new Map([...prev, ...newJobs].map((j) => [String(j.id), j])).values()));
+        const dedupedIncoming = newJobs.filter((j) => {
+          const key = String(j.id);
+          if (seenIdsRef.current.has(key)) return false;
+          seenIdsRef.current.add(key);
+          return true;
+        });
+        if (dedupedIncoming.length > 0) {
+          setJobs((prev) => [...prev, ...dedupedIncoming]);
+          const tail = dedupedIncoming[dedupedIncoming.length - 1];
+          if (tail?.created_at && tail?.id) {
+            const rawTs = String(tail.created_at);
+            const sqlDate = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(rawTs)
+              ? rawTs.slice(0, 19)
+              : new Date(tail.created_at).toISOString().slice(0, 19).replace('T', ' ');
+            cursorRef.current = { createdAt: sqlDate, id: String(tail.id) };
+          }
+        }
         const nextP = currentPage + 1;
         setPage(nextP);
         pageRef.current = nextP;
-        if (typeof window !== 'undefined') {
-          const nextUrl = new URL(window.location.href);
-          nextUrl.searchParams.set('page', String(currentPage));
-          window.history.replaceState(null, '', nextUrl.toString());
-        }
+        // R3-M01-015: No mutar ?page=N con replaceState para preservar scroll/contexto al volver de /job/[id]
         setHasMore(serverHasMore);
       }
     } catch (error) {

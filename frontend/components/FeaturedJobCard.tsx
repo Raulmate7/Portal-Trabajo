@@ -35,8 +35,17 @@ export default function FeaturedJobCard({ job, lang }: { job: JobSummary; lang?:
 
   const { text: displaySalary, isKnown: hasKnownSalary } = formatSalaryEur(job, { isEnglish, includePeriod: true });
 
+  const locLower = String(job.location || '').toLowerCase();
+  const modeLower = String(job.work_mode || '').toLowerCase();
+  const modalityLabel =
+    modeLower === 'remote' || (!modeLower && /remoto|remote|teletrabajo/.test(locLower))
+      ? isEnglish ? 'Remote' : 'Remoto'
+      : modeLower === 'hybrid' || (!modeLower && /h[ií]brid|hybrid/.test(locLower))
+        ? isEnglish ? 'Hybrid' : 'Híbrido'
+        : null;
+
   return (
-    <article className="relative group ledger-card ledger-card-interactive border-[var(--border-featured)] p-5 sm:p-6 overflow-hidden">
+    <article data-sponsored="true" className="relative group ledger-card ledger-card-interactive border-[var(--border-featured)] p-5 sm:p-6 overflow-hidden">
       {/* Acento lateral ámbar de 3px */}
       <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-[var(--status-amber)]" />
 
@@ -49,9 +58,9 @@ export default function FeaturedJobCard({ job, lang }: { job: JobSummary; lang?:
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-amber-tint)] text-[var(--status-amber)] border border-[var(--border-featured)] font-mono text-[13px] font-medium">
                   {isEnglish ? 'Featured' : 'Destacada'}
                 </span>
-                {job.work_mode === 'remote' && (
+                {modalityLabel && (
                   <span className="font-mono text-[13px] font-medium px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border border-[var(--status-emerald)]/25 shrink-0">
-                    {isEnglish ? 'Remote' : 'Remoto'}
+                    {modalityLabel}
                   </span>
                 )}
               </div>

@@ -31,6 +31,8 @@ export interface JobDetail extends JobSummary {
   moderation_status?: string | null;
   updated_at?: string | null;
   last_seen_at?: string | null;
+  link_fail_count?: number | null;
+  last_link_check_at?: string | null;
 }
 
 export type Job = JobSummary;

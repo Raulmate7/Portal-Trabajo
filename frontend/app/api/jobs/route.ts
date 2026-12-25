@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { buildJobFiltersWhere, getJobs, getJobsByIds } from '@/lib/jobs';
-import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
+import { ACTIVE_MODERATED_JOB_SQL, RELEVANT_IT_SCOPE_SQL } from '@/lib/jobFiltersSql';
+import { FX_TO_EUR } from '@/lib/salary';
 import { execLocalRedisCommands, getClientIp, jobsApiLimiter, rateLimitResponse } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -9,6 +10,16 @@ export const dynamic = 'force-dynamic';
 const ALLOWED_MODALITIES = new Set(['remoto', 'hibrido', 'presencial']);
 const ALLOWED_DATE_RANGES = new Set(['24h', 'week', 'month']);
 const ALLOWED_EXPERIENCE = new Set(['junior', 'mid', 'senior']);
+const VALID_JOB_ID_REGEX = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+)$/i;
+
+let lastRedisWarnMs = 0;
+function warnRedisThrottled(err: unknown): void {
+  const now = Date.now();
+  if (now - lastRedisWarnMs >= 60_000) {
+    lastRedisWarnMs = now;
+    console.warn('[/api/jobs] Redis fallback activo:', err instanceof Error ? err.message : String(err));
+  }
+}
 
 export async function GET(request: NextRequest) {
   const clientIp = getClientIp(request);
@@ -24,8 +35,11 @@ export async function GET(request: NextRequest) {
     const idList = rawIds
       .split(',')
       .map((s) => s.trim())
-      .filter((s) => s.length > 0 && s.length <= 64)
+      .filter((s) => VALID_JOB_ID_REGEX.test(s))
       .slice(0, 50);
+    if (idList.length === 0) {
+      return NextResponse.json([], { headers: { 'Cache-Control': 'private, no-store' } });
+    }
     try {
       const jobs = await getJobsByIds(idList);
       return NextResponse.json(jobs, {
@@ -58,28 +72,30 @@ export async function GET(request: NextRequest) {
           headers: { 'Cache-Control': 'public, max-age=120, s-maxage=300' },
         });
       }
-    } catch {}
+    } catch (redisErr) {
+      warnRedisThrottled(redisErr);
+    }
 
     const client = await pool.connect();
     try {
-      const conds: string[] = [ACTIVE_MODERATED_JOB_SQL, 'created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)'];
+      const conds: string[] = [ACTIVE_MODERATED_JOB_SQL, RELEVANT_IT_SCOPE_SQL, 'created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)'];
       const params: unknown[] = [];
       let pIdx = 1;
 
       if (remoteOnly) {
-        conds.push(`(work_mode = 'remote' OR LOWER(location) LIKE '%remoto%' OR LOWER(location) LIKE '%remote%' OR LOWER(location) LIKE '%teletrabajo%')`);
+        conds.push(`(work_mode = 'remote' OR (work_mode IS NULL AND (LOWER(location) LIKE '%remoto%' OR LOWER(location) LIKE '%remote%' OR LOWER(location) LIKE '%teletrabajo%')))`);
       }
       if (minSalaryPreview > 0) {
-        conds.push(`COALESCE(salary_min_eur, salary_min, 0) >= $${pIdx}`);
+        const eurFallbackExpr = `CASE WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'USD' THEN ROUND(COALESCE(salary_min, salary_max) * ${FX_TO_EUR.USD}) WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'GBP' THEN ROUND(COALESCE(salary_min, salary_max) * ${FX_TO_EUR.GBP}) WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'CHF' THEN ROUND(COALESCE(salary_min, salary_max) * ${FX_TO_EUR.CHF}) WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'CAD' THEN ROUND(COALESCE(salary_min, salary_max) * ${FX_TO_EUR.CAD}) ELSE COALESCE(salary_min, salary_max) END`;
+        conds.push(`(salary_min_eur >= $${pIdx} OR (salary_min_eur IS NULL AND (${eurFallbackExpr}) >= $${pIdx}))`);
         params.push(minSalaryPreview);
         pIdx++;
       }
       if (techs.length > 0) {
         const subConds: string[] = [];
         for (const t of techs) {
-          const w = buildJobFiltersWhere({ query: t }, pIdx, false, false, true);
-          // Reutilizar búsqueda robusta de cada token individualmente
-          const clause = w.whereSql.replace(/AND COALESCE\(moderation_status[\s\S]*$/, '').trim().replace(/^AND\s+/, '');
+          const w = buildJobFiltersWhere({ query: t }, pIdx, false, false, true, { includeModeration: false, includeItScope: false });
+          const clause = w.whereSql.trim().replace(/^AND\s+/, '');
           if (clause) {
             subConds.push(`(${clause})`);
             params.push(...w.params);
@@ -96,7 +112,9 @@ export async function GET(request: NextRequest) {
       const payload = { count, windowDays: 7, operator: op, remoteOnly };
       try {
         await execLocalRedisCommands(localRedisUrl, [['SET', cacheKey, JSON.stringify(payload), 'EX', '300']]);
-      } catch {}
+      } catch (redisErr) {
+        warnRedisThrottled(redisErr);
+      }
       return NextResponse.json(payload, {
         headers: { 'Cache-Control': 'public, max-age=120, s-maxage=300' },
       });
@@ -161,11 +179,17 @@ export async function GET(request: NextRequest) {
       beforeId,
     }, page, queryLimit);
 
+    const localizeJob = (j: any) => ({
+      ...j,
+      display_title: lang === 'en' ? (j.title || j.title_es) : (j.title_es || j.title),
+      display_snippet: lang === 'en' ? (j.description_snippet || j.description_snippet_es) : (j.description_snippet_es || j.description_snippet),
+    });
+
     if (withMeta) {
       const hasMore = rows.length > 20;
       return NextResponse.json(
         {
-          jobs: rows.slice(0, 20),
+          jobs: rows.slice(0, 20).map(localizeJob),
           hasMore,
           nextPage: hasMore ? page + 1 : null,
           lang,
@@ -178,7 +202,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    return NextResponse.json(rows, {
+    return NextResponse.json(rows.map(localizeJob), {
       headers: {
         'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
       },

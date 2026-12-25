@@ -19,6 +19,7 @@ import { getLatestBlogPosts } from "@/lib/blog";
 import { formatSalaryEur } from "@/lib/salary";
 import { getJobSlug } from "@/lib/slug";
 import { resolveKnownCitySlug, resolveKnownTechSlug } from "@/lib/searchIntent";
+import { getIndexableSectorSlugsSet } from "@/lib/seoInsights";
 import { TECH_DETAILS } from "@/lib/salarios";
 import type { JobSummary } from "@/types/job";
 
@@ -79,12 +80,22 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     const citySlug = loc.trim() ? resolveKnownCitySlug(loc) : null;
     const hasUnknownLocation = Boolean(loc.trim() && !citySlug);
 
-    if (techSlug && !hasExtraParamFilters && !hasUnknownLocation && !isPaged) {
-      const sectorSlug = citySlug
+    const candidateSectorSlug = techSlug
+      ? citySlug
         ? citySlug === 'remoto'
           ? `${techSlug}-remoto`
           : `${techSlug}-en-${citySlug}`
-        : techSlug;
+        : techSlug
+      : null;
+
+    let isCandidateIndexable = false;
+    if (candidateSectorSlug && !hasExtraParamFilters && !hasUnknownLocation && !isPaged && totalJobs > 0) {
+      const idxSet = await getIndexableSectorSlugsSet([candidateSectorSlug]).catch(() => null);
+      isCandidateIndexable = Boolean(idxSet && idxSet.has(candidateSectorSlug));
+    }
+
+    if (candidateSectorSlug && isCandidateIndexable) {
+      const sectorSlug = candidateSectorSlug;
 
       canonicalUrl = isEnglish
         ? `${BASE_URL}/en/trabajos/${sectorSlug}`
@@ -117,13 +128,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       metadata.robots = { index: false, follow: true };
     }
   } else {
-    canonicalUrl = isPaged
-      ? isEnglish
-        ? `${BASE_URL}/en?page=${page}`
-        : `${BASE_URL}/?page=${page}`
-      : isEnglish
-      ? `${BASE_URL}/en`
-      : `${BASE_URL}/`;
+    canonicalUrl = isEnglish ? `${BASE_URL}/en` : `${BASE_URL}/`;
 
     metadata.alternates = {
       canonical: canonicalUrl,
@@ -136,6 +141,10 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
         'application/rss+xml': `${BASE_URL}/feed.xml`,
       },
     };
+    // R3-M01-010: Cualquier filtro paramétrico (sin q/location) o paginación es noindex, follow
+    if (hasExtraParamFilters || isPaged) {
+      metadata.robots = { index: false, follow: true };
+    }
   }
 
   if (!hasFilters && !isPaged) {
@@ -284,10 +293,21 @@ export default async function Home({ searchParams }: Props) {
   };
 
   const hasNextPage = displayCount > validPage * 20;
-  const zeroResultsFallbackJobs =
-    jobs.length === 0 && featuredJobs.length === 0 && hasSearchOrPage
-      ? await getJobs({ query: q.trim() || undefined }, 1, 3)
-      : [];
+  // R3-M01-013: Relajación progresiva real en 3 pasos para evitar pantallas vacías
+  let zeroResultsFallbackJobs: JobSummary[] = [];
+  let zeroResultsRelaxMode: 'relaxed' | 'recent' = 'relaxed';
+  if (jobs.length === 0 && featuredJobs.length === 0 && hasSearchOrPage) {
+    if (q.trim() && (minSalary || dateRange || experience)) {
+      zeroResultsFallbackJobs = await getJobs({ query: q.trim(), location: loc || undefined, modality }, 1, 3);
+    }
+    if (zeroResultsFallbackJobs.length === 0 && q.trim() && (loc.trim() || modality)) {
+      zeroResultsFallbackJobs = await getJobs({ query: q.trim() }, 1, 3);
+    }
+    if (zeroResultsFallbackJobs.length === 0) {
+      zeroResultsFallbackJobs = await getJobs({ modality }, 1, 3);
+      zeroResultsRelaxMode = 'recent';
+    }
+  }
 
   // Muestra para el app-frame del Hero Split evitando duplicar Oferta del Día ni vacantes repetidas (M01-029)
   const heroPreviewJobs: JobSummary[] = [...featuredJobs.slice(0, 1), ...jobs]
@@ -543,11 +563,22 @@ export default async function Home({ searchParams }: Props) {
                   {isEnglish ? 'Active job search' : 'Explorador operativo de vacantes'}
                 </p>
                 <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
-                  {q
-                    ? (isEnglish ? `Roles for ${q}` : `Ofertas de ${q}`)
-                    : loc
-                      ? (isEnglish ? `Tech roles in ${loc}` : `Empleo IT en ${loc}`)
-                      : (isEnglish ? 'All tech roles in Spain' : 'Todas las ofertas IT en España')}
+                  {(() => {
+                    const parts: string[] = [];
+                    if (q) parts.push(isEnglish ? `Roles for ${q}` : `Ofertas de ${q}`);
+                    else if (loc) parts.push(isEnglish ? `Tech roles in ${loc}` : `Empleo IT en ${loc}`);
+                    else parts.push(isEnglish ? 'IT job offers' : 'Ofertas IT');
+                    if (q && loc) parts.push(isEnglish ? `in ${loc}` : `en ${loc}`);
+                    if (modality === 'remoto') parts.push(isEnglish ? '· Remote' : '· Remoto');
+                    else if (modality === 'hibrido') parts.push(isEnglish ? '· Hybrid' : '· Híbrido');
+                    else if (modality === 'presencial') parts.push(isEnglish ? '· On-site' : '· Presencial');
+                    if (experience) parts.push(`· ${experience.charAt(0).toUpperCase() + experience.slice(1)}`);
+                    if (minSalary) parts.push(`· ≥${minSalary.toLocaleString('es-ES')}€`);
+                    if (parts.length === 1 && !q && !loc) {
+                      return isEnglish ? 'All tech roles in Spain' : 'Todas las ofertas IT en España';
+                    }
+                    return parts.join(' ');
+                  })()}
                 </h1>
               </div>
               <span className="font-mono tabular-nums text-[14px] text-[var(--text-secondary)]">
@@ -684,9 +715,27 @@ export default async function Home({ searchParams }: Props) {
                       </div>
                     ))}
 
-                    <LoadMoreJobs lang={lang} initiallyHasMore={hasNextPage} initialPage={validPage} />
+                    <LoadMoreJobs
+                      lang={lang}
+                      initiallyHasMore={hasNextPage}
+                      initialPage={validPage}
+                      initialIds={jobs.map((j) => String(j.id))}
+                      initialCursor={
+                        sort !== 'salary' && !q && jobs.length > 0 && jobs[jobs.length - 1]?.created_at
+                          ? {
+                              createdAt: (() => {
+                                const rawTs = String(jobs[jobs.length - 1].created_at ?? '');
+                                return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(rawTs)
+                                  ? rawTs.slice(0, 19)
+                                  : new Date(rawTs).toISOString().slice(0, 19).replace('T', ' ');
+                              })(),
+                              id: String(jobs[jobs.length - 1].id),
+                            }
+                          : null
+                      }
+                    />
                   </div>
-                ) : (
+                ) : featuredJobs.length > 0 ? null : (
                   <div className="space-y-6">
                     <div className="ledger-card text-center py-10 px-6 space-y-4">
                       <div className="w-11 h-11 rounded-[var(--r-md)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-muted)] flex items-center justify-center mx-auto">
@@ -749,9 +798,13 @@ export default async function Home({ searchParams }: Props) {
                     {zeroResultsFallbackJobs.length > 0 && (
                       <div className="space-y-3">
                         <h3 className="text-[16px] font-medium text-[var(--text-primary)] m-0">
-                          {isEnglish
-                            ? 'You might be interested without location/salary restrictions:'
-                            : 'Quizá te interese sin restricciones de ubicación o salario:'}
+                          {zeroResultsRelaxMode === 'recent' && q.trim()
+                            ? (isEnglish
+                                ? `No exact matches for «${q.trim()}». Recent IT roles:`
+                                : `No hubo coincidencias exactas para «${q.trim()}». Ofertas IT recientes:`)
+                            : (isEnglish
+                                ? 'You might be interested without location/salary restrictions:'
+                                : 'Quizá te interese sin restricciones de ubicación o salario:')}
                         </h3>
                         <div className="space-y-3">
                           {zeroResultsFallbackJobs.map((altJob: JobSummary) => (
@@ -905,12 +958,19 @@ export default async function Home({ searchParams }: Props) {
                             <Link href={`/salarios/${item.slug}${queryParam}`} className="hover:text-[var(--accent-primary)] transition-colors">
                               {item.label}
                             </Link>
-                            {source === 'db' && sampleCount >= 5 && (
+                            {source === 'db' && sampleCount >= 5 ? (
                               <span
                                 className="ml-2 font-mono text-[11px] text-[var(--text-muted)]"
                                 title={isEnglish ? `Calculated from ${sampleCount} active listings (90d)` : `Calculado sobre ${sampleCount} ofertas activas (90d)`}
                               >
-                                (n={sampleCount})
+                                (n={sampleCount} · 90d)
+                              </span>
+                            ) : (
+                              <span
+                                className="ml-2 font-mono text-[11px] text-[var(--text-muted)] bg-[var(--bg-subtle)] px-1.5 py-0.5 rounded-[var(--r-sm)]"
+                                title={isEnglish ? 'Editorial reference estimate' : 'Estimación editorial de referencia'}
+                              >
+                                {isEnglish ? 'Editorial ref.' : 'Ref. editorial'}
                               </span>
                             )}
                           </td>

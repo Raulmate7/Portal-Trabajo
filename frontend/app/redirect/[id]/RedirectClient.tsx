@@ -47,15 +47,20 @@ export default function RedirectClient({ jobId, url, company, title, lang, fast 
       return () => clearTimeout(timer);
     } else if (countdown === 0 && !redirected) {
       setRedirected(true);
-      sendSafeGAEvent({ event: 'redirect_auto', company, job_title: title, destination: destinationHost });
-      window.location.replace(safeTargetUrl);
+      sendSafeGAEvent({ event: 'redirect_auto', company, job_title: title, destination: destinationHost, transport_type: 'beacon' });
+      const t = setTimeout(() => {
+        window.location.replace(safeTargetUrl);
+      }, 80);
+      return () => clearTimeout(t);
     }
   }, [countdown, redirected, safeTargetUrl, company, title, destinationHost]);
 
   const handleManualRedirect = () => {
-    sendSafeGAEvent({ event: 'redirect_manual', company, job_title: title, destination: destinationHost });
+    sendSafeGAEvent({ event: 'redirect_manual', company, job_title: title, destination: destinationHost, transport_type: 'beacon' });
     setRedirected(true);
-    window.location.replace(safeTargetUrl);
+    setTimeout(() => {
+      window.location.replace(safeTargetUrl);
+    }, 80);
   };
 
   return (
@@ -106,7 +111,18 @@ export default function RedirectClient({ jobId, url, company, title, lang, fast 
         )}
 
         <p className="text-[var(--text-secondary)] text-[14px] mb-6 leading-relaxed">
-          {isEnglish
+          {redirected ? (
+            <a
+              href={safeTargetUrl}
+              rel="noopener noreferrer nofollow"
+              referrerPolicy="no-referrer"
+              className="text-[var(--accent-primary)] underline font-medium"
+            >
+              {isEnglish
+                ? `Didn't open automatically? Open ${destinationHost || 'external posting'} →`
+                : `¿No se abrió automáticamente? Abrir ${destinationHost || 'oferta externa'} →`}
+            </a>
+          ) : isEnglish
             ? `You will be automatically redirected in ${countdown > 0 ? countdown : 0} second${countdown !== 1 ? 's' : ''}.`
             : `Serás redirigido automáticamente en ${countdown > 0 ? countdown : 0} segundo${countdown !== 1 ? 's' : ''}.`}
         </p>

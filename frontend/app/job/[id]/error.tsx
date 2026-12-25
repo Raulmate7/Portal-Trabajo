@@ -29,6 +29,11 @@ export default function JobDetailError({
             Es posible que la oferta haya expirado o que haya un problema temporal.
             Prueba a recargar o explora ofertas similares.
           </p>
+          {error.digest && (
+            <p className="font-mono text-[12px] text-[var(--text-muted)] m-0">
+              Ref.: {error.digest}
+            </p>
+          )}
 
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <button

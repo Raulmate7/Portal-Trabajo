@@ -131,7 +131,8 @@ export default async function RedirectPage({ params, searchParams }: Props) {
   }
 
   if (!job.url_source || !(await isSafePublicUrlWithDns(job.url_source))) {
-    redirect(`/job/${getJobSlug(job)}${queryParam}`);
+    const sep = queryParam ? '&' : '?';
+    redirect(`/job/${getJobSlug(job)}${queryParam}${sep}link_error=1`);
   }
 
   return (

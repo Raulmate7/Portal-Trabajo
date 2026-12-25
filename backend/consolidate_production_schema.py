@@ -1290,9 +1290,20 @@ def _run_migration_steps(execute):
             status VARCHAR(30) NOT NULL DEFAULT 'open',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             INDEX idx_job_link_reports_job_status (job_id, status),
-            INDEX idx_job_link_reports_created (created_at)
+            INDEX idx_job_link_reports_created (created_at),
+            UNIQUE KEY uq_job_link_report_dedup (job_id, reporter_ip_hash)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
+
+    # R3-M01-016: Garantizar índice único aditivo para instalaciones previas sin uq_job_link_report_dedup
+    try:
+        idx_rows = execute(
+            "SHOW INDEX FROM job_link_reports WHERE Key_name = 'uq_job_link_report_dedup'"
+        )
+        if not idx_rows:
+            execute("ALTER TABLE job_link_reports ADD UNIQUE KEY uq_job_link_report_dedup (job_id, reporter_ip_hash)")
+    except Exception:
+        pass
 
     # R3-M09-002: Ampliación aditiva e idempotente de ENUM payments_ledger.product_line para 'display_sponsor'
     try:

@@ -113,18 +113,25 @@ export default async function EmpleoDelDiaPage() {
   const mainSalaryInfo = job ? formatSalaryEur(job) : { isKnown: false, text: '' };
   const detectedTech = job ? (extractJobTechs(job)[0]?.query ?? null) : null;
 
-  const jsonLd = job && getJobSourcePolicy(job).allowJobPostingSchema
-    ? buildJobPostingJsonLd({
-      job,
-      baseSalaryObj,
-      employmentTypes,
-      tecLabel: detectedTech || job.category || null,
-      sourceLabel,
-      countryCode,
-      isWorldwide,
-      isEnglish: false,
-      validThroughDate,
-    })
+  const jsonLd = job
+    ? {
+      '@context': 'https://schema.org',
+      '@type': 'WebPage',
+      name: `Oferta del Día: ${job.title_es || job.title} en ${job.company}`,
+      url: `${BASE_URL}/empleo-del-dia`,
+      mainEntity: {
+        '@type': 'ItemList',
+        numberOfItems: 1,
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            url: `${BASE_URL}/job/${getJobSlug(job)}`,
+            name: job.title_es || job.title,
+          },
+        ],
+      },
+    }
     : null;
 
   const breadcrumbItems = [
@@ -136,11 +143,16 @@ export default async function EmpleoDelDiaPage() {
     return (
       <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pt-[calc(var(--nav)+40px)] pb-12 px-4">
         <div className="max-w-3xl mx-auto text-center py-20 space-y-4">
-          <h1 className="text-[28px] font-medium text-[var(--text-primary)] m-0">Cargando la oferta del día…</h1>
-          <p className="text-[var(--text-secondary)] text-[15px] m-0">Vuelve en unos minutos. Actualizamos la selección cada hora.</p>
-          <Link href="/trabajos/informatica-tecnologia" className="btn-primary inline-flex">
-            Ver todas las ofertas →
-          </Link>
+          <h1 className="text-[28px] font-medium text-[var(--text-primary)] m-0">Hoy no hay una oferta destacada disponible</h1>
+          <p className="text-[var(--text-secondary)] text-[15px] m-0">Explora las vacantes publicadas hoy o las mejor remuneradas de la semana.</p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Link href="/ofertas-hoy" className="btn-primary inline-flex">
+              Ver ofertas de hoy →
+            </Link>
+            <Link href="/mejores-ofertas-semana" className="btn-secondary inline-flex">
+              Mejores ofertas de la semana
+            </Link>
+          </div>
         </div>
       </main>
     );
@@ -296,11 +308,14 @@ export default async function EmpleoDelDiaPage() {
                             {rjTitle}
                           </h3>
                           <p className="text-[13px] text-[var(--text-secondary)] mt-1 m-0">{rj.company} · {rj.location}</p>
-                          {formatSalaryEur(rj).isKnown && (
-                            <span className="inline-block mt-1.5 font-mono tabular-nums text-[13px] font-medium text-[var(--status-emerald)] bg-[var(--status-emerald-tint)] border border-[var(--status-emerald)]/25 px-2 py-0.5 rounded-[var(--r-sm)]">
-                              {formatSalaryEur(rj).text}
-                            </span>
-                          )}
+                          {(() => {
+                            const rjSalary = formatSalaryEur(rj);
+                            return rjSalary.isKnown ? (
+                              <span className="inline-block mt-1.5 font-mono tabular-nums text-[13px] font-medium text-[var(--status-emerald)] bg-[var(--status-emerald-tint)] border border-[var(--status-emerald)]/25 px-2 py-0.5 rounded-[var(--r-sm)]">
+                                {rjSalary.text}
+                              </span>
+                            ) : null;
+                          })()}
                         </div>
                       </Link>
                     );

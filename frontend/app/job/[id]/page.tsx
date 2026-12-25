@@ -43,6 +43,7 @@ import {
   inferJobCountryCode,
 } from '@/lib/schemas/jobPosting';
 import { extractJobSource, getJobSourcePolicy, shouldEmitJobPostingSchema } from '@/lib/sourcePolicy';
+import { autoLinkDescription } from '@/lib/formatJobDescription';
 
 export const revalidate = 3600; // Cache de 1 hora — las ofertas individuales no cambian con frecuencia; las nuevas se indexan vía Google Indexing API
 
@@ -100,102 +101,30 @@ const DISPLAY_NAMES: Record<string, string> = {
   'ansible': 'Ansible'
 };
 
-function autoLinkDescription(desc: string | null | undefined, isEnglish: boolean): string {
-  if (!desc) return '';
-  
-  let escaped = desc
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-    
-  const keywords = [
-    { name: 'React', slug: 'react' },
-    { name: 'Angular', slug: 'angular' },
-    { name: 'Vue', slug: 'vue' },
-    { name: 'Node.js', slug: 'node' },
-    { name: 'Nodejs', slug: 'node' },
-    { name: 'Python', slug: 'python' },
-    { name: 'Java', slug: 'java' },
-    { name: 'TypeScript', slug: 'typescript' },
-    { name: 'JavaScript', slug: 'javascript' },
-    { name: 'Docker', slug: 'docker' },
-    { name: 'Kubernetes', slug: 'kubernetes' },
-    { name: 'Next.js', slug: 'nextjs' },
-    { name: 'Nextjs', slug: 'nextjs' },
-    { name: 'Flutter', slug: 'flutter' },
-    { name: 'Kotlin', slug: 'kotlin' },
-    { name: 'Swift', slug: 'swift' },
-    { name: 'SQL', slug: 'sql' },
-    { name: 'DevOps', slug: 'cloud' },
-    { name: 'AWS', slug: 'aws' },
-    { name: 'Ciberseguridad', slug: 'cybersecurity' },
-    { name: 'Cybersecurity', slug: 'cybersecurity' }
-  ];
-
-  const sortedKeywords = [...keywords].sort((a, b) => b.name.length - a.name.length);
-
-  for (const kw of sortedKeywords) {
-    const regex = new RegExp(`(?<![\\w\\-\\/])(${kw.name.replace('.', '\\.')})(?![\\w\\-\\/])`, 'i');
-    const match = escaped.match(regex);
-    if (match) {
-      const matchedText = match[0];
-      const placeholder = `___LINK_${kw.slug}_START___${matchedText}___LINK_${kw.slug}_END___`;
-      escaped = escaped.replace(regex, placeholder);
-    }
-  }
-
-  for (const kw of sortedKeywords) {
-    const regexPlaceholder = new RegExp(`___LINK_${kw.slug}_START___(.*?)___LINK_${kw.slug}_END___`, 'g');
-    const queryParam = isEnglish ? '?lang=en' : '';
-    escaped = escaped.replace(regexPlaceholder, `<a href="/trabajos/${kw.slug}${queryParam}" class="text-[var(--accent-primary)] font-medium border-b border-[var(--border-accent)] hover:border-[var(--accent-primary)] transition-colors">$1</a>`);
-  }
-
-  // M01-042: Convertir líneas con viñetas (-, *, •) en listas HTML seguras sin romper párrafos
-  const lines = escaped.split(/\r?\n/);
-  const blocks: string[] = [];
-  let listItems: string[] = [];
-  const flushList = () => {
-    if (listItems.length > 0) {
-      blocks.push(`<ul class="list-disc pl-5 space-y-1.5 my-3">${listItems.join('')}</ul>`);
-      listItems = [];
-    }
-  };
-  for (const line of lines) {
-    const trimmed = line.trim();
-    const bulletMatch = trimmed.match(/^(?:-|•|\*)\s+(.+)$/);
-    if (bulletMatch) {
-      listItems.push(`<li>${bulletMatch[1]}</li>`);
-    } else {
-      flushList();
-      if (trimmed) {
-        blocks.push(`<p class="mb-3 last:mb-0">${trimmed}</p>`);
-      }
-    }
-  }
-  flushList();
-
-  return blocks.join('\n');
-}
-
 function matchSingleTechnology(text: string): string | null {
-  const lower = text.toLowerCase();
   for (const tec of TECNOLOGIAS) {
-    if (tec === 'csharp' && (/(?:^|[^a-z0-9])c#|(?:\bc-sharp\b|\bcsharp\b|\bdotnet\b|(?<![\w.])\.net\b)/i.test(lower))) {
+    if (tec === 'csharp' && (/(?:^|[^a-z0-9])c#|(?:\bc-sharp\b|\bcsharp\b|\bdotnet\b|(?<![\w.])\.net\b)/i.test(text))) {
       return 'csharp';
     }
-    if (tec === 'cpp' && /(?:^|[^a-z0-9])c\+\+(?![a-z0-9])|\bcpp\b/i.test(lower)) {
+    if (tec === 'cpp' && /(?:^|[^a-z0-9])c\+\+(?![a-z0-9])|\bcpp\b/i.test(text)) {
       return 'cpp';
     }
-    if (tec === 'nextjs' && (lower.includes('next.js') || lower.includes('nextjs') || lower.includes('next-js'))) {
+    if (tec === 'nextjs' && /\bnext(?:\.js|js|-js)\b/i.test(text)) {
       return 'nextjs';
     }
-    if (tec === 'node' && /\bnode(?:\.js|js)?\b/i.test(lower)) {
+    if (tec === 'node' && /\bnode(?:\.js|js)?\b/i.test(text)) {
       return 'node';
     }
+    if (tec === 'go') {
+      if (/(?:\bgolang\b|\bGo\b)/.test(text)) return 'go';
+      continue;
+    }
+    if (tec === 'java') {
+      if (/\bjava\b(?!script)/i.test(text)) return 'java';
+      continue;
+    }
     const regex = new RegExp(`\\b${tec}\\b`, 'i');
-    if (regex.test(lower)) {
+    if (regex.test(text)) {
       return tec;
     }
   }
@@ -414,28 +343,37 @@ const SIMILAR_STOP_WORDS = new Set([
   'para', 'con', 'en', 'de', 'el', 'la', 'los', 'las', 'and', 'or',
 ]);
 
+const SHORT_SIMILAR_TECHS = new Set(['go', 'ai', 'ia', 'js', 'ts', 'qa', 'ui', 'ux']);
+
 const getSimilarJobsShared = unstable_cache(
   async (currentId: string, category: string, title: string, tech: string, limit: number) => {
     if (!process.env.DATABASE_URL && !process.env.DB_PROXY_URL && !process.env.MYSQL_USER) return [];
     const client = await pool.connect();
     try {
-      let sql = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at";
+      let sql = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, work_mode, skills_json, created_at";
       const params: (string | number)[] = [currentId];
       let paramIndex = 2;
 
-      const techFilter = tech ? `%${tech}%` : null;
-
-      if (techFilter) {
-        sql += `, (CASE WHEN LOWER(title) LIKE LOWER($${paramIndex}) THEN 2 WHEN LOWER(COALESCE(description_snippet, '')) LIKE LOWER($${paramIndex}) THEN 1 ELSE 0 END) as relevance`;
-        params.push(techFilter);
-        paramIndex++;
+      const techLow = (tech || '').trim().toLowerCase();
+      if (techLow) {
+        if (SHORT_SIMILAR_TECHS.has(techLow)) {
+          const rx = `(^|[^a-z0-9])${techLow}([^a-z0-9]|$)`;
+          sql += `, (CASE WHEN LOWER(title) REGEXP $${paramIndex} OR JSON_CONTAINS(COALESCE(skills_json, JSON_ARRAY()), JSON_QUOTE($${paramIndex + 1})) THEN 2 WHEN LOWER(COALESCE(description_snippet, '')) REGEXP $${paramIndex} THEN 1 ELSE 0 END) as relevance`;
+          params.push(rx, techLow);
+          paramIndex += 2;
+        } else {
+          const techFilter = `%${techLow}%`;
+          sql += `, (CASE WHEN LOWER(title) LIKE LOWER($${paramIndex}) OR JSON_CONTAINS(COALESCE(skills_json, JSON_ARRAY()), JSON_QUOTE($${paramIndex + 1})) THEN 2 WHEN LOWER(COALESCE(description_snippet, '')) LIKE LOWER($${paramIndex}) THEN 1 ELSE 0 END) as relevance`;
+          params.push(techFilter, techLow);
+          paramIndex += 2;
+        }
       } else {
         sql += ", 0 as relevance";
       }
 
       sql += " FROM jobs WHERE id != $1 AND is_active = TRUE AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected') AND created_at >= DATE_SUB(NOW(), INTERVAL 45 DAY) AND LOWER(COALESCE(category, '')) != 'otros' AND LOWER(COALESCE(location, '')) NOT LIKE '%united states%'";
 
-      if (category) {
+      if (category && category.toLowerCase() !== 'otros') {
         sql += ` AND category = $${paramIndex}`;
         params.push(category);
         paramIndex++;
@@ -452,7 +390,7 @@ const getSimilarJobsShared = unstable_cache(
         }
       }
 
-      if (techFilter) {
+      if (techLow) {
         sql += " ORDER BY relevance DESC, created_at DESC";
       } else {
         sql += " ORDER BY created_at DESC";
@@ -607,15 +545,23 @@ export default async function JobPage({ params, searchParams }: Props) {
     if (!companySlug) return null;
     const client = await pool.connect();
     try {
-      const res = await client.query(
-        "SELECT AVG(rating) as avg_rating, COUNT(id) as total_reviews FROM company_reviews WHERE company_slug = $1 AND (is_hidden IS NULL OR is_hidden = FALSE)",
-        [companySlug]
-      ).catch(() =>
-        client.query(
-          "SELECT AVG(rating) as avg_rating, COUNT(id) as total_reviews FROM company_reviews WHERE company_slug = $1",
+      let res;
+      try {
+        res = await client.query(
+          "SELECT AVG(rating) as avg_rating, COUNT(id) as total_reviews FROM company_reviews WHERE company_slug = $1 AND (is_hidden IS NULL OR is_hidden = FALSE)",
           [companySlug]
-        )
-      );
+        );
+      } catch (qErr: any) {
+        // R3-M01-017: solo fallback sin is_hidden si la columna realmente no existe (errno 1054)
+        if (Number(qErr?.errno) === 1054 || qErr?.code === 'ER_BAD_FIELD_ERROR') {
+          res = await client.query(
+            "SELECT AVG(rating) as avg_rating, COUNT(id) as total_reviews FROM company_reviews WHERE company_slug = $1",
+            [companySlug]
+          );
+        } else {
+          throw qErr;
+        }
+      }
       if (res.rows[0] && res.rows[0].total_reviews > 0) {
         return {
           ratingValue: parseFloat(res.rows[0].avg_rating).toFixed(1),
@@ -635,9 +581,16 @@ export default async function JobPage({ params, searchParams }: Props) {
     const companySlug = slugify(job.company);
     const client = await pool.connect();
     try {
+      if (job.company_id) {
+        const byId = await client.query(
+          "SELECT canonical_name, domain, logo_url FROM companies WHERE id = $1 LIMIT 1",
+          [job.company_id]
+        );
+        if (byId.rows?.[0]) return byId.rows[0];
+      }
       const res = await client.query(
-        "SELECT canonical_name, domain, logo_url FROM companies WHERE id = $1 OR slug = $2 LIMIT 1",
-        [job.company_id || -1, companySlug]
+        "SELECT canonical_name, domain, logo_url FROM companies WHERE slug = $1 LIMIT 1",
+        [companySlug]
       );
       return res.rows?.[0] ?? null;
     } catch {
@@ -651,20 +604,26 @@ export default async function JobPage({ params, searchParams }: Props) {
   const isRemoteText = textForInference.includes('remoto') || textForInference.includes('teletrabajo') || textForInference.includes('remote');
   const cleanLocationEarly = job.location ? job.location.toLowerCase().trim() : '';
   const isRemoteLocEarly = cleanLocationEarly.includes('remoto') || cleanLocationEarly.includes('teletrabajo') || cleanLocationEarly.includes('remote');
+  const hasLinkError = resolvedSearchParams?.link_error === '1';
   const rawCityPartEarly = (job.location || '').split(',')[0].split('(')[0].split('/')[0].trim();
   const parsedCitySlugEarly = slugify(rawCityPartEarly);
   const locationSlugEarly = isRemoteLocEarly ? 'remoto' : (parsedCitySlugEarly && !/^[0-9a-f]{4}$/i.test(parsedCitySlugEarly) ? parsedCitySlugEarly : 'espana');
   const rawLocationSectorSlug = detectedTec
     ? (isRemoteLocEarly ? `${detectedTec}-remoto` : (CITIES.includes(locationSlugEarly) ? `${detectedTec}-en-${locationSlugEarly}` : null))
     : null;
+  const categorySlugEarly = detectedTec ? slugify(detectedTec) : slugify(job.category && job.category !== 'General' ? job.category : 'tecnologia');
+  const breadcrumbCitySlugEarly = parsedCitySlugEarly ? `${categorySlugEarly}-en-${parsedCitySlugEarly}` : null;
+  const slugsToCheck = Array.from(
+    new Set([rawLocationSectorSlug, detectedTec, categorySlugEarly, breadcrumbCitySlugEarly].filter((s): s is string => Boolean(s)))
+  );
 
-  // FUNC-038 + M01-041 + M01-030: Paralelizar todas las consultas independientes en un solo Promise.all
+  // FUNC-038 + M01-041 + M01-030 + R3-M01-022: Paralelizar consultas en un único Promise.all (1 query batch de slugs indexables)
   const [similarJobs, reactions, companyRating, companyRecord, indexableLocSet, relatedBlogPost, liveBenchmarks] = await Promise.all([
     getSimilarJobs(numericId, job.category, job.title, detectedTec, 6),
     getJobReactions(job.id),
     fetchCompanyRating(),
     fetchCompanyRecord(),
-    rawLocationSectorSlug ? getIndexableSectorSlugsSet([rawLocationSectorSlug]) : Promise.resolve(null),
+    slugsToCheck.length > 0 ? getIndexableSectorSlugsSet(slugsToCheck) : Promise.resolve(null),
     getRelatedBlogPost(job.title, job.description_snippet || '', isRemoteText),
     detectedTec ? getCachedStackSalaryBenchmarks([detectedTec]) : Promise.resolve([]),
   ]);
@@ -696,7 +655,9 @@ export default async function JobPage({ params, searchParams }: Props) {
   
   const queryParam = isEnglish ? '?lang=en' : '';
   const sectorPrefix = isEnglish ? '/en/trabajos' : '/trabajos';
-  const sectorUrl = detectedTec ? `${sectorPrefix}/${detectedTec}` : null;
+  const sectorUrl = detectedTec && (!indexableLocSet || indexableLocSet.has(detectedTec))
+    ? `${sectorPrefix}/${detectedTec}`
+    : null;
   const sectorLocationUrl = rawLocationSectorSlug && (!indexableLocSet || indexableLocSet.has(rawLocationSectorSlug))
     ? `${sectorPrefix}/${rawLocationSectorSlug}`
     : null;
@@ -709,13 +670,14 @@ export default async function JobPage({ params, searchParams }: Props) {
     ? new Date(Math.min(Date.now() - 3600_000, expiredAnchorMs))
     : new Date(datePosted.getTime() + 45 * 24 * 60 * 60 * 1000);
 
+  // R3-M01-011: acotar baseSalaryObj a rango anual válido [12000, 300000] para YEAR
   let baseSalaryObj = null;
   if (job.salary_min || job.salary_max) {
     const minVal = job.salary_min ? Math.round(parseFloat(job.salary_min.toString())) : null;
     const maxVal = job.salary_max ? Math.round(parseFloat(job.salary_max.toString())) : null;
     const currency = job.salary_currency || 'EUR';
-    
-    if (minVal && maxVal && minVal >= 1000 && maxVal <= 1000000) {
+
+    if (minVal && maxVal && minVal >= 12000 && maxVal <= 300000 && maxVal >= minVal) {
       baseSalaryObj = {
         "@type": "MonetaryAmount",
         "currency": currency,
@@ -726,7 +688,7 @@ export default async function JobPage({ params, searchParams }: Props) {
           "unitText": "YEAR"
         }
       };
-    } else if ((minVal || maxVal) && (minVal || maxVal)! >= 1000) {
+    } else if ((minVal || maxVal) && (minVal || maxVal)! >= 12000 && (minVal || maxVal)! <= 300000) {
       baseSalaryObj = {
         "@type": "MonetaryAmount",
         "currency": currency,
@@ -817,20 +779,28 @@ export default async function JobPage({ params, searchParams }: Props) {
     : (job.category && job.category !== 'General' ? job.category : (isEnglish ? 'Tech' : 'Tecnología'));
   const categorySlug = detectedTec ? slugify(detectedTec) : slugify(categoryLabel);
 
+  const candidateBreadcrumbCitySlug = primaryCitySlug ? `${categorySlug}-en-${primaryCitySlug}` : null;
+  const isCityPseoIndexable = Boolean(
+    candidateBreadcrumbCitySlug && indexableLocSet && indexableLocSet.has(candidateBreadcrumbCitySlug)
+  );
+  const isCategoryIndexable = Boolean(categorySlug && (!indexableLocSet || indexableLocSet.has(categorySlug)));
   const cityHref = isWorldwide || primaryCitySlug === 'remoto'
     ? `/trabajo-remoto${queryParam}`
     : canonicalCityHubs.has(primaryCitySlug)
       ? `/trabajo-${primaryCitySlug}${queryParam}`
-      : `/trabajos/${categorySlug}-en-${primaryCitySlug}${queryParam}`;
+      : isCityPseoIndexable
+        ? `/trabajos/${candidateBreadcrumbCitySlug}${queryParam}`
+        : `/?location=${encodeURIComponent(primaryCityName)}${isEnglish ? '&lang=en' : ''}`;
 
   const breadcrumbItems: Array<{ label: string; href?: string }> = [
     { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
     { label: isEnglish ? 'Jobs' : 'Ofertas', href: `/trabajos/informatica-tecnologia${queryParam}` },
-    { label: categoryLabel, href: `/trabajos/${categorySlug}${queryParam}` },
+    isCategoryIndexable ? { label: categoryLabel, href: `/trabajos/${categorySlug}${queryParam}` } : { label: categoryLabel },
     { label: isWorldwide ? (isEnglish ? 'Remote' : 'Remoto') : primaryCityName, href: cityHref },
     { label: displayTitle },
   ];
 
+  const faqSalaryInfo = formatSalaryEur(job, { isEnglish });
   const faqJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
@@ -855,8 +825,8 @@ export default async function JobPage({ params, searchParams }: Props) {
         'acceptedAnswer': {
           '@type': 'Answer',
           'text': isEnglish 
-            ? `The salary for this job offer is ${job.salary && job.salary !== 'Consultar' ? job.salary : 'to be negotiated directly with the hiring company'}.`
-            : `El salario para esta oferta de empleo es de ${job.salary && job.salary !== 'Consultar' ? job.salary : 'a consultar directamente con la empresa contratante'}.`
+            ? `The salary for this job offer is ${faqSalaryInfo.isKnown ? faqSalaryInfo.text : 'to be negotiated directly with the hiring company'}.`
+            : `El salario para esta oferta de empleo es de ${faqSalaryInfo.isKnown ? faqSalaryInfo.text : 'a consultar directamente con la empresa contratante'}.`
         }
       },
       {
@@ -945,6 +915,20 @@ export default async function JobPage({ params, searchParams }: Props) {
           <ShareButton title={displayTitle} company={job.company} />
         </div>
 
+        {hasLinkError && (
+          <div
+            role="alert"
+            className="p-4 rounded-[var(--r-lg)] border border-[var(--border-featured)] bg-[var(--status-amber-tint)] flex flex-wrap items-center justify-between gap-3 text-[14px] text-[var(--text-primary)]"
+          >
+            <span>
+              {isEnglish
+                ? 'We could not validate the external destination right now (temporary DNS/network error). Please try again or report the link.'
+                : 'No pudimos validar el enlace externo ahora mismo (error DNS/red temporal). Puedes reintentarlo o avisar si está roto.'}
+            </span>
+            <ReportBrokenLinkButton jobId={job.id} lang={lang} />
+          </div>
+        )}
+
         {isExpired && (
           <div className="space-y-4">
             <div className="p-5 rounded-[var(--r-lg)] border border-[var(--border-featured)] bg-[var(--status-amber-tint)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -987,6 +971,7 @@ export default async function JobPage({ params, searchParams }: Props) {
                     const simSlug = getJobSlug(simJob);
                     const simUrl = `/job/${simSlug}${queryParam}`;
                     const displaySimTitle = isEnglish ? simJob.title : (simJob.title_es || simJob.title);
+                    const simSalaryInfo = formatSalaryEur(simJob);
                     return (
                       <div key={`expired-top-${simJob.id}`} className="relative group ledger-card ledger-card-interactive p-4 flex flex-col sm:flex-row justify-between sm:items-center gap-3">
                         <div className="min-w-0 flex-1">
@@ -997,10 +982,10 @@ export default async function JobPage({ params, searchParams }: Props) {
                             <span className="font-medium text-[var(--text-primary)]">{simJob.company}</span>
                             <span aria-hidden="true">·</span>
                             <span>{simJob.location}</span>
-                            {formatSalaryEur(simJob).isKnown && (
+                            {simSalaryInfo.isKnown && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span className="font-mono tabular-nums text-[13px] text-[var(--status-emerald)]">{formatSalaryEur(simJob).text}</span>
+                                <span className="font-mono tabular-nums text-[13px] text-[var(--status-emerald)]">{simSalaryInfo.text}</span>
                               </>
                             )}
                           </p>
@@ -1082,8 +1067,8 @@ export default async function JobPage({ params, searchParams }: Props) {
                   label={
                     tecLabel
                       ? isEnglish
-                        ? `Salary context · ${tecLabel} in Spain${hasLiveBench ? ` (n=${liveStackBench!.sampleCount})` : ''}`
-                        : `Contexto salarial · ${tecLabel} en España${hasLiveBench ? ` (n=${liveStackBench!.sampleCount})` : ''}`
+                        ? `Salary context · ${tecLabel} in Spain${hasLiveBench ? ` (n=${liveStackBench!.sampleCount} · 90d)` : ' (editorial ref.)'}`
+                        : `Contexto salarial · ${tecLabel} en España${hasLiveBench ? ` (n=${liveStackBench!.sampleCount} · 90d)` : ' (ref. editorial)'}`
                       : isEnglish
                         ? 'Salary context · IT Market in Spain'
                         : 'Contexto salarial · Mercado IT en España'
@@ -1236,12 +1221,14 @@ export default async function JobPage({ params, searchParams }: Props) {
                   )}
                   {detectedTec && tecLabel && (
                     <>
+                      {sectorUrl && (
                       <Link
-                        href={sectorUrl!}
+                        href={sectorUrl}
                         className="min-h-[44px] inline-flex items-center px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
                       >
                         {isEnglish ? `Jobs for ${tecLabel}` : `Ofertas de ${tecLabel}`}
                       </Link>
+                      )}
                       {sectorLocationUrl && (
                         <Link
                           href={sectorLocationUrl}
@@ -1374,6 +1361,7 @@ export default async function JobPage({ params, searchParams }: Props) {
                     const simSlug = getJobSlug(simJob);
                     const simUrl = `/job/${simSlug}${queryParam}`;
                     const displaySimTitle = isEnglish ? simJob.title : (simJob.title_es || simJob.title);
+                    const simSalaryInfo = formatSalaryEur(simJob);
                     return (
                       <div key={simJob.id} className="relative group ledger-card ledger-card-interactive p-5 flex flex-col sm:flex-row justify-between sm:items-center gap-4">
                         <div className="min-w-0 flex-1">
@@ -1384,10 +1372,10 @@ export default async function JobPage({ params, searchParams }: Props) {
                             <span className="font-medium text-[var(--text-primary)]">{simJob.company}</span>
                             <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
                             <span>{simJob.location}</span>
-                            {formatSalaryEur(simJob).isKnown && (
+                            {simSalaryInfo.isKnown && (
                               <>
                                 <span className="text-[var(--text-muted)]" aria-hidden="true">·</span>
-                                <span className="font-mono tabular-nums text-[13px] text-[var(--status-emerald)]">{formatSalaryEur(simJob).text}</span>
+                                <span className="font-mono tabular-nums text-[13px] text-[var(--status-emerald)]">{simSalaryInfo.text}</span>
                               </>
                             )}
                           </p>
@@ -1470,6 +1458,31 @@ export default async function JobPage({ params, searchParams }: Props) {
                     {new Date(job.created_at).toLocaleDateString(isEnglish ? 'en-GB' : 'es-ES')}
                   </dd>
                 </div>
+                {job.seniority_level && (
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-[var(--text-muted)]">{isEnglish ? 'Seniority' : 'Nivel'}</dt>
+                    <dd className="font-medium text-[var(--text-primary)] m-0 text-right capitalize">
+                      {job.seniority_level}
+                    </dd>
+                  </div>
+                )}
+                {(() => {
+                  const verifyTs = job.last_link_check_at || job.last_seen_at;
+                  if (!verifyTs || Number(job.link_fail_count || 0) > 0) return null;
+                  const ageH = Math.round((Date.now() - new Date(verifyTs).getTime()) / (1000 * 60 * 60));
+                  if (!Number.isFinite(ageH) || ageH < 0 || ageH > 72) return null;
+                  const label = ageH < 1
+                    ? (isEnglish ? 'Verified <1h ago' : 'Verificado <1h')
+                    : (isEnglish ? `Verified ${ageH}h ago` : `Verificado hace ${ageH}h`);
+                  return (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-[var(--text-muted)]">{isEnglish ? 'Link status' : 'Enlace'}</dt>
+                      <dd className="font-mono text-[13px] text-[var(--status-emerald)] m-0 text-right">
+                        {label}
+                      </dd>
+                    </div>
+                  );
+                })()}
               </dl>
             </div>
 

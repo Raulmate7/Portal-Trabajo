@@ -2,8 +2,23 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect, useRef, useTransition } from "react";
+import { stripSpanishAccents } from "@/lib/constants";
+import { TECH_TAXONOMY } from "@/lib/techTaxonomy";
 
-const TECH_OPTIONS = ["React", "Node.js", "Python", "Java", "DevOps", "TypeScript", "JavaScript", "Flutter", "Angular", "Vue", "AWS", "Docker", "Kubernetes", "PHP", "C#", "SQL", "Android", "iOS"];
+const TECH_OPTIONS = Array.from(
+  new Set([
+    ...TECH_TAXONOMY.filter((t) => t.chipPriority !== undefined)
+      .sort((a, b) => (a.chipPriority ?? 99) - (b.chipPriority ?? 99))
+      .map((t) => t.displayName),
+    "JavaScript",
+    "Flutter",
+    "Docker",
+    "PHP",
+    "SQL",
+    "Android",
+    "iOS",
+  ])
+);
 const LOC_OPTIONS = ["Remoto", "Híbrido", "Madrid", "Barcelona", "Valencia", "Sevilla", "Málaga", "Zaragoza", "Bilbao"];
 
 export default function SearchFilters() {
@@ -134,6 +149,30 @@ export default function SearchFilters() {
     return () => clearTimeout(timer);
   }, [query, location, modality, experience, minSalary, dateRange, withSalary, sort, replace, searchParams]);
 
+  const isEnglish = searchParams?.get("lang") === "en";
+
+  const buildCurrentQs = () => {
+    const params = new URLSearchParams();
+    if (isEnglish) params.set("lang", "en");
+    if (query.trim()) params.set("q", query.trim());
+    if (location.trim()) params.set("location", location.trim());
+    if (modality) params.set("modality", modality);
+    if (experience) params.set("experience", experience);
+    if (minSalary) params.set("min_salary", minSalary);
+    if (dateRange) params.set("date_range", dateRange);
+    if (withSalary) params.set("with_salary", "1");
+    if (sort && sort !== "recent") params.set("sort", sort);
+    return params.toString();
+  };
+
+  const flushNavigation = () => {
+    const nextQs = buildCurrentQs();
+    lastPushedQsRef.current = nextQs;
+    startTransition(() => {
+      replace(nextQs ? `/?${nextQs}` : "/");
+    });
+  };
+
   // Limpiar todos los filtros
   const clearFilters = () => {
     setQuery("");
@@ -144,18 +183,20 @@ export default function SearchFilters() {
     setDateRange("");
     setWithSalary(false);
     setSort("recent");
-    const params = new URLSearchParams();
-    const lang = searchParams?.get("lang");
-    if (lang === "en") params.set("lang", "en");
+    setShowAdvanced(false);
+    const cleanQs = isEnglish ? "lang=en" : "";
+    lastPushedQsRef.current = cleanQs;
     startTransition(() => {
-      replace(`/?${params.toString()}`);
+      replace(cleanQs ? `/?${cleanQs}` : "/");
     });
   };
 
   const hasActiveFilters = !!query || !!location || !!modality || !!experience || !!minSalary || !!dateRange || withSalary || sort !== "recent";
 
-  const filteredTech = TECH_OPTIONS.filter(t => t.toLowerCase().includes(query.toLowerCase()));
-  const filteredLoc = LOC_OPTIONS.filter(l => l.toLowerCase().includes(location.toLowerCase()));
+  const normQ = stripSpanishAccents(query).toLowerCase();
+  const normLoc = stripSpanishAccents(location).toLowerCase();
+  const filteredTech = TECH_OPTIONS.filter((t) => stripSpanishAccents(t).toLowerCase().includes(normQ));
+  const filteredLoc = LOC_OPTIONS.filter((l) => stripSpanishAccents(l).toLowerCase().includes(normLoc));
 
   return (
     <div id="search-q" role="search" className="ledger-card p-4 sm:p-5 scroll-mt-24">
@@ -173,7 +214,7 @@ export default function SearchFilters() {
           }}
         >
           <label htmlFor="search-tech-input" className="sr-only">
-            ¿Qué cargo o tecnología buscas?
+            {isEnglish ? "What role or tech stack are you looking for?" : "¿Qué cargo o tecnología buscas?"}
           </label>
           <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" aria-hidden="true">
             <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -191,7 +232,7 @@ export default function SearchFilters() {
             aria-controls="search-tech-listbox"
             aria-activedescendant={activeTechIdx >= 0 && filteredTech[activeTechIdx] ? `tech-opt-${activeTechIdx}` : undefined}
             enterKeyHint="search"
-            placeholder="Cargo, stack o empresa (React, Go, Python...)"
+            placeholder={isEnglish ? "Role, stack or company (React, Go, Python...)" : "Cargo, stack o empresa (React, Go, Python...)"}
             className="w-full min-h-[48px] pl-11 pr-12 py-2.5 bg-transparent outline-none text-[16px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             value={query}
             onChange={(e) => {
@@ -220,6 +261,10 @@ export default function SearchFilters() {
                 setQuery(filteredTech[activeTechIdx]);
                 setShowTechSuggestions(false);
                 setActiveTechIdx(-1);
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                setShowTechSuggestions(false);
+                flushNavigation();
               }
             }}
           />
@@ -573,23 +618,25 @@ export default function SearchFilters() {
         }
         if (minSalary) activeFilterChips.push({ key: 'sal', label: `Desde ${Number(minSalary).toLocaleString('es-ES')}€`, onClear: () => setMinSalary('') });
         if (dateRange) {
-          const dateLabels: Record<string, string> = { '24h': 'Últimas 24h', week: 'Última semana', month: 'Último mes' };
+          const dateLabels: Record<string, string> = isEnglish
+            ? { '24h': 'Last 24h', week: 'Last week', month: 'Last month' }
+            : { '24h': 'Últimas 24h', week: 'Última semana', month: 'Último mes' };
           activeFilterChips.push({ key: 'date', label: dateLabels[dateRange] || dateRange, onClear: () => setDateRange('') });
         }
-        if (withSalary) activeFilterChips.push({ key: 'wsal', label: 'Con salario publicado', onClear: () => setWithSalary(false) });
-        if (sort === 'salary') activeFilterChips.push({ key: 'sort', label: 'Orden: Mayor salario', onClear: () => setSort('recent') });
+        if (withSalary) activeFilterChips.push({ key: 'wsal', label: isEnglish ? 'With published salary' : 'Con salario publicado', onClear: () => setWithSalary(false) });
+        if (sort === 'salary') activeFilterChips.push({ key: 'sort', label: isEnglish ? 'Sort: Highest salary' : 'Orden: Mayor salario', onClear: () => setSort('recent') });
 
         if (activeFilterChips.length === 0) return null;
         return (
-          <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-1.5" aria-label="Filtros activos">
-            <span className="text-[12px] font-mono text-[var(--text-muted)] mr-1">Activos:</span>
+          <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-1.5" aria-label={isEnglish ? 'Active filters' : 'Filtros activos'}>
+            <span className="text-[12px] font-mono text-[var(--text-muted)] mr-1">{isEnglish ? 'Active:' : 'Activos:'}</span>
             {activeFilterChips.map((chip) => (
               <button
                 key={chip.key}
                 type="button"
                 onClick={chip.onClear}
-                aria-label={`Quitar filtro ${chip.label}`}
-                className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[var(--accent-primary)] font-mono text-[12px] font-medium hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+                aria-label={isEnglish ? `Remove filter ${chip.label}` : `Quitar filtro ${chip.label}`}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[var(--accent-primary)] font-mono text-[12px] font-medium hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
               >
                 <span>{chip.label}</span>
                 <span aria-hidden="true" className="text-[14px] leading-none">×</span>

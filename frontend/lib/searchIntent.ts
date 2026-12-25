@@ -93,13 +93,18 @@ const INTENT_TECH_PATTERNS: Array<{ slug: string; regex: RegExp }> = [
   { slug: 'node', regex: /\bnode(?:\.?js)?\b/i },
   { slug: 'java', regex: /\bjava\b(?!script)/i },
   { slug: 'aws', regex: /\baws\b/i },
+  { slug: 'azure', regex: /\bazure\b/i },
   { slug: 'gcp', regex: /\bgcp\b|\bgoogle cloud\b/i },
   { slug: 'docker', regex: /\bdocker\b/i },
   { slug: 'vue', regex: /\bvue(?:\.?js)?\b/i },
-  { slug: 'go', regex: /\bgolang\b|\bgo\b/i },
+  { slug: 'go', regex: /(?:\bgolang\b|\bGo\b)/ },
   { slug: 'rust', regex: /\brust\b/i },
   { slug: 'php', regex: /\bphp\b/i },
   { slug: 'ruby', regex: /\bruby\b/i },
+  { slug: 'scala', regex: /\bscala\b/i },
+  { slug: 'cobol', regex: /\bcobol\b/i },
+  { slug: 'salesforce', regex: /\bsalesforce\b/i },
+  { slug: 'cybersecurity', regex: /\b(?:ciberseguridad|cybersecurity|pentest(?:ing)?)\b/i },
   { slug: 'kotlin', regex: /\bkotlin\b/i },
   { slug: 'swift', regex: /\bswift\b/i },
   { slug: 'flutter', regex: /\bflutter\b/i },
@@ -131,10 +136,13 @@ export interface SearchIntentResult {
   techSlug: string | null;
   citySlug: string | null;
   minSalary: number | null;
-  experience: 'junior' | 'senior' | null;
-  modality: 'remoto' | 'hibrido' | null;
+  experience: 'junior' | 'mid' | 'senior' | null;
+  modality: 'remoto' | 'hibrido' | 'presencial' | null;
+  dateRange: '24h' | 'week' | null;
   targetPath: string;
 }
+
+const INTENT_SALARY_BANDS = [120, 110, 100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25];
 
 export function resolveKnownTechSlug(rawQuery: string): string | null {
   const key = rawQuery.toLowerCase().trim();
@@ -152,13 +160,14 @@ export function parseSearchIntent(rawQuery: string): SearchIntentResult {
   const q = rawQuery.trim();
   const qLower = q.toLowerCase();
 
-  const techMatch = INTENT_TECH_PATTERNS.find((t) => t.regex.test(qLower));
+  // R3-M01-014: case-sensitive para 'Go' (evita "ready to go remote")
+  const techMatch = INTENT_TECH_PATTERNS.find((t) => t.regex.test(t.slug === 'go' ? q : qLower));
   const cityMatch = INTENT_CITY_PATTERNS.find((c) => c.regex.test(qLower));
   const rawTechSlug = techMatch ? (KNOWN_TECH_SLUGS[techMatch.slug] || techMatch.slug) : null;
   const citySlug = cityMatch?.slug || null;
 
   let minSalary: number | null = null;
-  for (const band of [80, 70, 60, 50, 40, 30, 25]) {
+  for (const band of INTENT_SALARY_BANDS) {
     const rx = new RegExp(`\\b(${band}k|${band}\\.000)\\b`, 'i');
     if (rx.test(qLower)) {
       minSalary = band * 1000;
@@ -166,21 +175,28 @@ export function parseSearchIntent(rawQuery: string): SearchIntentResult {
     }
   }
 
-  let experience: 'junior' | 'senior' | null = null;
-  if (/\b(?:senior|sr\.?)\b/i.test(qLower)) experience = 'senior';
+  let experience: 'junior' | 'mid' | 'senior' | null = null;
+  if (/\b(?:senior|sr\.?|lead|staff|principal)\b/i.test(qLower)) experience = 'senior';
+  else if (/\b(?:mid|mid-level|middle|pleno)\b/i.test(qLower)) experience = 'mid';
   else if (/\b(?:junior|jr\.?|trainee)\b/i.test(qLower)) experience = 'junior';
 
-  let modality: 'remoto' | 'hibrido' | null = null;
+  // Evaluar modalidad independientemente de si hubo match de ciudad ("React Madrid remoto")
+  let modality: 'remoto' | 'hibrido' | 'presencial' | null = null;
   if (/\bh[ií]brid[oa]?\b|\bhybrid\b/i.test(qLower)) modality = 'hibrido';
-  else if (citySlug === 'remoto') modality = 'remoto';
+  else if (/\b(?:remoto|remote|teletrabajo)\b/i.test(qLower) || citySlug === 'remoto') modality = 'remoto';
+  else if (/\b(?:presencial|onsite|on-site|oficina)\b/i.test(qLower)) modality = 'presencial';
+
+  let dateRange: '24h' | 'week' | null = null;
+  if (/\b(?:hoy|24h|today)\b/i.test(qLower)) dateRange = '24h';
+  else if (/\b(?:semana|7d|week)\b/i.test(qLower)) dateRange = 'week';
 
   let residual = qLower;
   if (techMatch) residual = residual.replace(techMatch.regex, ' ');
   if (cityMatch) residual = residual.replace(cityMatch.regex, ' ');
   residual = residual
     .replace(/c#|c\+\+|\.net/gi, ' ')
-    .replace(/\b(?:25|30|40|50|60|70|80)(?:k|\.000)\b/gi, ' ')
-    .replace(/\b(?:senior|sr\.?|junior|jr\.?|trainee|h[ií]brid[oa]?|hybrid)\b/gi, ' ')
+    .replace(/\b(?:25|30|35|40|45|50|55|60|65|70|75|80|85|90|95|100|110|120)(?:k|\.000)\b/gi, ' ')
+    .replace(/\b(?:senior|sr\.?|lead|staff|principal|mid|mid-level|middle|pleno|junior|jr\.?|trainee|h[ií]brid[oa]?|hybrid|remoto|remote|teletrabajo|presencial|onsite|on-site|oficina|hoy|24h|today|semana|7d|week)\b/gi, ' ')
     .replace(/\b(?:en|de|con|mas|más|salario|trabajo|empleo|ofertas|desarrollador|developer|programador)\b/gi, ' ')
     .replace(/[^a-z0-9áéíóúüñ]+/gi, ' ')
     .trim();
@@ -191,7 +207,10 @@ export function parseSearchIntent(rawQuery: string): SearchIntentResult {
     !residual &&
     rawTechSlug &&
     !experience &&
+    !dateRange &&
     modality !== 'hibrido' &&
+    modality !== 'presencial' &&
+    !(citySlug && citySlug !== 'remoto' && modality === 'remoto') &&
     (!minSalary || pSeoSalaryBands.has(minSalary));
 
   let targetPath = `/?q=${encodeURIComponent(q)}`;
@@ -200,9 +219,9 @@ export function parseSearchIntent(rawQuery: string): SearchIntentResult {
     if (minSalary) parts.push(`salario-mas-de-${minSalary / 1000}k`);
     if (citySlug) parts.push(citySlug === 'remoto' ? 'remoto' : `en-${citySlug}`);
     targetPath = `/trabajos/${parts.join('-')}`;
-  } else if (!residual && !rawTechSlug && citySlug && !minSalary && !experience && modality !== 'hibrido') {
+  } else if (!residual && !rawTechSlug && citySlug && !minSalary && !experience && !dateRange && modality !== 'hibrido' && modality !== 'presencial') {
     targetPath = citySlug === 'remoto' ? '/trabajo-remoto' : `/trabajo-${citySlug}`;
-  } else if (rawTechSlug || citySlug || minSalary || experience || modality) {
+  } else if (rawTechSlug || citySlug || minSalary || experience || modality || dateRange) {
     const params = new URLSearchParams();
     if (techMatch) {
       params.set('q', techMatch.slug === 'csharp' ? 'C#' : techMatch.slug === 'cpp' ? 'C++' : techMatch.slug);
@@ -213,6 +232,7 @@ export function parseSearchIntent(rawQuery: string): SearchIntentResult {
     if (modality) params.set('modality', modality);
     if (minSalary) params.set('min_salary', String(minSalary));
     if (experience) params.set('experience', experience);
+    if (dateRange) params.set('date_range', dateRange);
     targetPath = `/?${params.toString()}`;
   }
 
@@ -222,6 +242,7 @@ export function parseSearchIntent(rawQuery: string): SearchIntentResult {
     minSalary,
     experience,
     modality,
+    dateRange,
     targetPath,
   };
 }

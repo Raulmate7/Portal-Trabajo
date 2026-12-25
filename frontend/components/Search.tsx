@@ -42,10 +42,10 @@ export default function Search({ placeholder }: { placeholder: string }) {
 
   return (
     <div className="relative w-full text-[var(--text-secondary)]">
-      <label htmlFor="search-q" className="sr-only">Buscar</label>
+      <label htmlFor="catalog-search-q" className="sr-only">Buscar</label>
       <input
         ref={inputRef}
-        id="search-q"
+        id="catalog-search-q"
         name="q"
         type="search"
         enterKeyHint="search"

@@ -1,14 +1,75 @@
 import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
 import pool from './db';
-import { ACTIVE_MODERATED_JOB_SQL, buildJobFiltersWhere, RELEVANT_IT_SCOPE_SQL, type FilterOptions } from './jobFiltersSql';
+import { ACTIVE_MODERATED_JOB_SQL, buildBooleanQueryParts, buildJobFiltersWhere, RELEVANT_IT_SCOPE_SQL, type FilterOptions } from './jobFiltersSql';
 import { normalizeJobEntities } from './htmlEntities';
 import { TECH_DETAILS } from './salarios';
-import { extractAnnualSalaryEur } from './salary';
+import { extractAnnualSalaryEur, FX_TO_EUR } from './salary';
+import { escapeLikePattern } from './sqlUtils';
 import { extractJobTechs, parseSkillsJsonList } from './techExtract';
 import type { JobSummary } from '@/types/job';
 
 export { buildJobFiltersWhere, type FilterOptions };
+
+function buildNormalizedSalarySortExpr(useExtendedCols: boolean = true): string {
+  const eurFallback = `CASE
+    WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'USD' THEN ROUND(COALESCE(salary_min, salary_max) * ${FX_TO_EUR.USD})
+    WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'GBP' THEN ROUND(COALESCE(salary_min, salary_max) * ${FX_TO_EUR.GBP})
+    WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'CHF' THEN ROUND(COALESCE(salary_min, salary_max) * ${FX_TO_EUR.CHF})
+    WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'CAD' THEN ROUND(COALESCE(salary_min, salary_max) * ${FX_TO_EUR.CAD})
+    ELSE COALESCE(salary_min, salary_max)
+  END`;
+  const baseExpr = useExtendedCols ? `COALESCE(salary_min_eur, ${eurFallback})` : eurFallback;
+  return `CASE WHEN (${baseExpr}) BETWEEN 12000 AND 250000 THEN (${baseExpr}) ELSE 0 END DESC, created_at DESC, id DESC`;
+}
+
+function buildJobsTail(
+  filters: FilterOptions,
+  safeLimit: number,
+  offset: number,
+  paramIndex: number,
+  useFulltext: boolean
+): { tailSql: string; tailParams: any[] } {
+  const trimmedQ = (filters.query || '').trim();
+  if (filters.sort === 'salary') {
+    const orderBy = buildNormalizedSalarySortExpr(useFulltext);
+    return {
+      tailSql: ` ORDER BY ${orderBy} LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
+      tailParams: [safeLimit, offset],
+    };
+  }
+  if (trimmedQ && useFulltext) {
+    const parts = buildBooleanQueryParts(trimmedQ);
+    if (parts.fulltext) {
+      const exactLike = `%${escapeLikePattern(trimmedQ.toLowerCase())}%`;
+      const skillToken = trimmedQ.toLowerCase().split(/\s+/)[0] || '';
+      const scoreOrder = `((CASE WHEN LOWER(COALESCE(title_es, title)) LIKE $${paramIndex} ESCAPE '\\\\' THEN 8 ELSE 0 END)
+        + (MATCH(title, title_es, company, description_snippet, description_snippet_es) AGAINST ($${paramIndex + 1} IN BOOLEAN MODE) * 2)
+        + (CASE WHEN JSON_CONTAINS(COALESCE(skills_json, JSON_ARRAY()), JSON_QUOTE($${paramIndex + 2})) THEN 3 ELSE 0 END)
+        + (CASE WHEN created_at >= NOW() - INTERVAL 7 DAY THEN 1.5 ELSE 0 END)) DESC, created_at DESC, id DESC`;
+      return {
+        tailSql: ` ORDER BY ${scoreOrder} LIMIT $${paramIndex + 3} OFFSET $${paramIndex + 4}`,
+        tailParams: [exactLike, parts.fulltext, skillToken, safeLimit, offset],
+      };
+    }
+  }
+  if (filters.beforeCreatedAt && !trimmedQ) {
+    if (filters.beforeId) {
+      return {
+        tailSql: ` AND (created_at < $${paramIndex} OR (created_at = $${paramIndex} AND id < $${paramIndex + 1})) ORDER BY created_at DESC, id DESC LIMIT $${paramIndex + 2}`,
+        tailParams: [filters.beforeCreatedAt, filters.beforeId, safeLimit],
+      };
+    }
+    return {
+      tailSql: ` AND created_at < $${paramIndex} ORDER BY created_at DESC, id DESC LIMIT $${paramIndex + 1}`,
+      tailParams: [filters.beforeCreatedAt, safeLimit],
+    };
+  }
+  return {
+    tailSql: ` ORDER BY created_at DESC, id DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
+    tailParams: [safeLimit, offset],
+  };
+}
 
 const RECOVERABLE_SCHEMA_ERRNOS = new Set([1054, 1191]);
 const RECOVERABLE_SCHEMA_CODES = new Set(['ER_BAD_FIELD_ERROR', 'ER_FT_MATCHING_KEY_NOT_FOUND']);
@@ -16,13 +77,13 @@ const RECOVERABLE_SCHEMA_CODES = new Set(['ER_BAD_FIELD_ERROR', 'ER_FT_MATCHING_
 async function queryJobsWithFilterFallback(
   baseSelect: string,
   filters: FilterOptions,
-  tailBuilder: (startIdx: number) => { tailSql: string; tailParams: any[] }
+  tailBuilder: (startIdx: number, useFulltext?: boolean) => { tailSql: string; tailParams: any[] }
 ) {
   const client = await pool.connect();
   try {
     const attempt = async (useFulltext: boolean) => {
       const { whereSql, params, nextIndex } = buildJobFiltersWhere(filters, 1, useFulltext);
-      const { tailSql, tailParams } = tailBuilder(nextIndex);
+      const { tailSql, tailParams } = tailBuilder(nextIndex, useFulltext);
       const sqlQuery = `${baseSelect}${whereSql}${tailSql}`;
       const result = await client.query(sqlQuery, [...params, ...tailParams]);
       return result.rows;
@@ -53,7 +114,7 @@ async function queryJobsWithFilterFallback(
         presencial: ` AND (LOWER(location) NOT LIKE '%remoto%' AND LOWER(location) NOT LIKE '%remote%' AND LOWER(location) NOT LIKE '%teletrabajo%' AND LOWER(location) NOT LIKE '%hibrido%' AND LOWER(location) NOT LIKE '%híbrido%' AND LOWER(location) NOT LIKE '%hybrid%')`,
       };
       const safeWhere = whereSql + (filters.modality ? fallbackModalityMap[filters.modality] || '' : '');
-      const { tailSql, tailParams } = tailBuilder(nextIndex);
+      const { tailSql, tailParams } = tailBuilder(nextIndex, false);
       const fallbackSql = `${baseSelect}${safeWhere}${tailSql}`;
       const result = await client.query(fallbackSql, [...params, ...tailParams]);
       return result.rows;
@@ -72,29 +133,9 @@ const getJobsSharedUnfiltered = unstable_cache(
     const offset = (safePage - 1) * safeLimit;
     const baseSelect = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured FROM jobs WHERE (is_featured = FALSE OR is_featured IS NULL) AND is_active = TRUE";
 
-    const orderBy =
-      filters.sort === 'salary'
-        ? "CASE WHEN COALESCE(salary_max, salary_min, 0) <= 250000 THEN COALESCE(CASE WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'USD' THEN ROUND(COALESCE(salary_max, salary_min) * 0.92) WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'GBP' THEN ROUND(COALESCE(salary_max, salary_min) * 1.17) ELSE COALESCE(salary_max, salary_min) END, 0) ELSE 0 END DESC, created_at DESC, id DESC"
-        : 'created_at DESC, id DESC';
-
-    const rows = await queryJobsWithFilterFallback(baseSelect, filters, (paramIndex) => {
-      if (filters.beforeCreatedAt && filters.sort !== 'salary') {
-        if (filters.beforeId) {
-          return {
-            tailSql: ` AND (created_at < $${paramIndex} OR (created_at = $${paramIndex} AND id < $${paramIndex + 1})) ORDER BY ${orderBy} LIMIT $${paramIndex + 2}`,
-            tailParams: [filters.beforeCreatedAt, filters.beforeId, safeLimit],
-          };
-        }
-        return {
-          tailSql: ` AND created_at < $${paramIndex} ORDER BY ${orderBy} LIMIT $${paramIndex + 1}`,
-          tailParams: [filters.beforeCreatedAt, safeLimit],
-        };
-      }
-      return {
-        tailSql: ` ORDER BY ${orderBy} LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
-        tailParams: [safeLimit, offset],
-      };
-    });
+    const rows = await queryJobsWithFilterFallback(baseSelect, filters, (paramIndex, useFt) =>
+      buildJobsTail(filters, safeLimit, offset, paramIndex, useFt !== false)
+    );
 
     // BUG-006: nunca devolver ofertas ficticias; 0 resultados reales = lista vacia
     return (rows || []).map((r: JobSummary) => normalizeJobEntities(r));
@@ -109,29 +150,9 @@ const getJobsSharedFiltered = unstable_cache(
     const offset = (safePage - 1) * safeLimit;
     const baseSelect = "SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, created_at, url_source, description_snippet, description_snippet_es, work_mode, skills_json, seniority_level, category, is_featured FROM jobs WHERE (is_featured = FALSE OR is_featured IS NULL) AND is_active = TRUE";
 
-    const orderBy =
-      filters.sort === 'salary'
-        ? "CASE WHEN COALESCE(salary_max, salary_min, 0) <= 250000 THEN COALESCE(CASE WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'USD' THEN ROUND(COALESCE(salary_max, salary_min) * 0.92) WHEN UPPER(COALESCE(salary_currency, 'EUR')) = 'GBP' THEN ROUND(COALESCE(salary_max, salary_min) * 1.17) ELSE COALESCE(salary_max, salary_min) END, 0) ELSE 0 END DESC, created_at DESC, id DESC"
-        : 'created_at DESC, id DESC';
-
-    const rows = await queryJobsWithFilterFallback(baseSelect, filters, (paramIndex) => {
-      if (filters.beforeCreatedAt && filters.sort !== 'salary') {
-        if (filters.beforeId) {
-          return {
-            tailSql: ` AND (created_at < $${paramIndex} OR (created_at = $${paramIndex} AND id < $${paramIndex + 1})) ORDER BY ${orderBy} LIMIT $${paramIndex + 2}`,
-            tailParams: [filters.beforeCreatedAt, filters.beforeId, safeLimit],
-          };
-        }
-        return {
-          tailSql: ` AND created_at < $${paramIndex} ORDER BY ${orderBy} LIMIT $${paramIndex + 1}`,
-          tailParams: [filters.beforeCreatedAt, safeLimit],
-        };
-      }
-      return {
-        tailSql: ` ORDER BY ${orderBy} LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
-        tailParams: [safeLimit, offset],
-      };
-    });
+    const rows = await queryJobsWithFilterFallback(baseSelect, filters, (paramIndex, useFt) =>
+      buildJobsTail(filters, safeLimit, offset, paramIndex, useFt !== false)
+    );
 
     return (rows || []).map((r: JobSummary) => normalizeJobEntities(r));
   },
@@ -250,13 +271,8 @@ export async function getJobsCount(filters?: FilterOptions) {
   ) {
     return getCachedTotalActiveJobsCount();
   }
-  const rows = await queryJobsWithFilterFallback(
-    "SELECT COUNT(*) AS count FROM jobs WHERE is_active = TRUE",
-    filters,
-    () => ({ tailSql: '', tailParams: [] })
-  );
-  const n = parseInt(String(rows?.[0]?.count ?? '0'), 10);
-  return Number.isNaN(n) ? 0 : n;
+  // R3-M01-008: unificar con getFilteredJobsCount (excluye destacadas para paridad con el listado paginado)
+  return getFilteredJobsCount(filters);
 }
 
 const getCachedJobOfTheDay = unstable_cache(

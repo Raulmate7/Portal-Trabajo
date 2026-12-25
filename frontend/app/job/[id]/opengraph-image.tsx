@@ -32,11 +32,13 @@ function extractJobId(slugOrId: string): string {
   return trimmed;
 }
 
+import { formatSalaryEur } from '@/lib/salary';
+
 async function getJobById(id: string) {
   if (!id) return null;
   try {
     const res = await pool.query(
-      "SELECT title, title_es, company, location, salary FROM jobs WHERE id = $1 AND is_active = TRUE AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected') LIMIT 1",
+      "SELECT title, title_es, company, location, salary, salary_min, salary_max, salary_currency, is_active, work_mode FROM jobs WHERE id = $1 AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected') LIMIT 1",
       [id]
     );
     return res.rows?.[0] ?? null;
@@ -77,7 +79,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
             padding: '60px',
           }}
         >
-          <div style={{ fontSize: '36px', fontWeight: 800, color: '#a5b4fc' }}>PORTAL TRABAJO IT</div>
+          <div style={{ fontSize: '36px', fontWeight: 700, color: '#a5b4fc' }}>PORTAL EMPLEO IT</div>
           <div style={{ fontSize: '28px', marginTop: '20px', textAlign: 'center' }}>Ofertas de Empleo Tecnológico en España</div>
         </div>
       ),
@@ -85,11 +87,14 @@ export default async function Image({ params }: { params: Promise<{ id: string }
     );
   }
 
-  const title = safeText(job.title_es || job.title, 'Oferta de Empleo IT', 85);
+  const isClosed = job.is_active === false || job.is_active === 0;
+  const rawTitle = safeText(job.title_es || job.title, 'Oferta de Empleo IT', 80);
+  const title = isClosed ? `[Oferta cerrada] ${rawTitle}` : rawTitle;
   const titleFontSize = title.length <= 45 ? '56px' : title.length <= 75 ? '44px' : '36px';
-  const company = safeText(job.company, 'Portal Trabajo IT', 60);
+  const company = safeText(job.company, 'Portal Empleo IT', 60);
   const location = safeText(job.location, 'España', 50);
-  const salary = job.salary && job.salary !== 'Consultar' ? safeText(job.salary, 'Sueldo Competitivo', 40) : 'Sueldo Competitivo';
+  const salaryInfo = formatSalaryEur(job);
+  const salary = salaryInfo.isKnown ? safeText(salaryInfo.text, 'Sueldo Competitivo', 40) : 'Sueldo Competitivo';
 
   try {
     return new ImageResponse(
@@ -119,12 +124,12 @@ export default async function Image({ params }: { params: Promise<{ id: string }
             <span
               style={{
                 fontSize: '28px',
-                fontWeight: 800,
+                fontWeight: 700,
                 letterSpacing: '1px',
                 color: '#a5b4fc',
               }}
             >
-              PORTAL TRABAJO IT
+              PORTAL EMPLEO IT
             </span>
           </div>
 
