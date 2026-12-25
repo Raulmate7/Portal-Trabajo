@@ -77,6 +77,21 @@ _EN_DESC_STOPWORDS_RE = re.compile(
 _ES_DESC_STOPWORDS_RE = re.compile(r"\b(para|con|requisitos|empresa|buscamos|experiencia)\b", re.I)
 
 
+def _clean_plain_text(raw: str, max_len: int) -> str:
+    """Limpia etiquetas HTML con bleach y revierte solo entidades seguras (&, comillas, nbsp)."""
+    cleaned = bleach.clean(raw, tags=[], strip=True)
+    for ent, ch in (
+        ("&amp;", "&"),
+        ("&quot;", '"'),
+        ("&#39;", "'"),
+        ("&#x27;", "'"),
+        ("&apos;", "'"),
+        ("&nbsp;", " "),
+    ):
+        cleaned = cleaned.replace(ent, ch)
+    return cleaned[:max_len]
+
+
 def _needs_llm_refinement(
     skills: list[str],
     work_mode: Optional[str],
@@ -298,11 +313,11 @@ class EnricherAgent(BaseAgentRunner):
                     if clean_city:
                         target["normalized_city"] = clean_city
                 if llm_item.title_es and not target["title_es"]:
-                    clean_tes = bleach.clean(llm_item.title_es, tags=[], strip=True)[:255]
+                    clean_tes = _clean_plain_text(llm_item.title_es, 255)
                     if clean_tes.strip().lower() != (target["title"] or "").strip().lower():
                         target["title_es"] = clean_tes
                 if llm_item.description_snippet_es and not target["description_snippet_es"]:
-                    clean_des = bleach.clean(llm_item.description_snippet_es, tags=[], strip=True)[:600]
+                    clean_des = _clean_plain_text(llm_item.description_snippet_es, 600)
                     if clean_des.strip().lower() != (target["snippet"] or "").strip().lower():
                         target["description_snippet_es"] = clean_des
                 if target["salary_min"] is None and llm_item.salary_min_eur:

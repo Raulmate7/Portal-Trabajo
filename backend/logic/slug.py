@@ -1,10 +1,23 @@
+import html
 import re
 import unicodedata
+
+
+def _unescape_html_twice(text: str) -> str:
+    out = str(text)
+    for _ in range(2):
+        nxt = html.unescape(out)
+        if nxt == out:
+            break
+        out = nxt
+    return out
+
 
 def slugify(text):
     if not text:
         return ''
-    text = unicodedata.normalize('NFD', str(text).strip().lower())
+    text = _unescape_html_twice(str(text))
+    text = unicodedata.normalize('NFD', text.strip().lower())
     text = re.sub(r'[\u0300-\u036f]', '', text) # Elimina acentos igual que frontend
     text = text.replace('c++', 'cpp').replace('c#', 'csharp').replace('f#', 'fsharp').replace('.net', 'dotnet').replace('node.js', 'nodejs')
     text = re.sub(r'[/&|+]+', '-', text)

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ALL_COMPARE_SLUGS, COMPARE_LABELS } from '../lib/comparar';
 import { buildSectorJobsWhereClause, parseSectorSlug } from '../lib/sectorParser';
+import { slugify } from '../lib/slug';
 
 const ROOT = path.resolve(process.cwd());
 
@@ -59,9 +60,16 @@ test('SEO parity: buildSectorJobsWhereClause usa skillLabel en minúsculas y con
   }
 });
 
-test('SEO parity: categories-pseo.xml valida junior/freelance con countPseoMatrix y rutas de inserción fijan company_slug', () => {
+test('SEO parity: categories-pseo.xml valida junior/freelance/remote con countPseoMatrix y rutas de inserción fijan company_slug', () => {
   const sitemapSrc = fs.readFileSync(path.join(ROOT, 'app/sitemaps/categories-pseo.xml/route.ts'), 'utf8');
-  assert.match(sitemapSrc, /countPseoMatrix/);
+  assert.match(sitemapSrc, /countPseoMatrix\(s,\s*'junior'\)/);
+  assert.match(sitemapSrc, /countPseoMatrix\(s,\s*'freelance'\)/);
+  assert.match(sitemapSrc, /countPseoMatrix\(s,\s*'remote_companies'\)/);
+  assert.ok(!sitemapSrc.includes('Math.ceil((activeCount * Number(r.remote_pct'));
+
+  const pseoSrc = fs.readFileSync(path.join(ROOT, 'lib/pseoMatrix.ts'), 'utf8');
+  assert.match(pseoSrc, /export function buildPseoWhere/);
+  assert.match(pseoSrc, /mode:\s*'junior'\s*\|\s*'freelance'\s*\|\s*'remote_companies'/);
 
   for (const rel of [
     'app/api/checkout/route.ts',
@@ -71,5 +79,22 @@ test('SEO parity: categories-pseo.xml valida junior/freelance con countPseoMatri
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     assert.match(src, /INSERT INTO jobs \([^)]*company_slug/);
     assert.match(src, /slugify\(/);
+  }
+});
+
+test('SEO parity: slugify decodifica entidades HTML y sitemaps de ofertas normalizan entidades', () => {
+  assert.equal(
+    slugify('Senior Fullstack (Next.js &amp; Springboot)'),
+    slugify('Senior Fullstack (Next.js & Springboot)')
+  );
+  assert.ok(!slugify('R&amp;D &amp;amp; AI').includes('amp'));
+  assert.equal(slugify('Projector Creative&amp;Tech'), slugify('Projector Creative&Tech'));
+
+  for (const rel of [
+    'app/sitemaps/jobs-today.xml/route.ts',
+    'app/sitemaps/jobs-active/[page]/route.ts',
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.match(src, /normalizeJobEntities\(/);
   }
 });

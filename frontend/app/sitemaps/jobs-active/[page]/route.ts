@@ -1,5 +1,6 @@
 import pool from '@/lib/db';
 import { getJobSlug } from '@/lib/slug';
+import { normalizeJobEntities } from '@/lib/htmlEntities';
 import { BASE_URL, buildUrlSetXml, xmlResponse } from '@/lib/sitemaps';
 import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
 
@@ -35,7 +36,7 @@ export async function GET(
       const jobDate = new Date(job.updated_at || job.created_at);
       const isOld = jobDate.getTime() < thirtyDaysAgo;
       return {
-        url: `${BASE_URL}/job/${getJobSlug(job)}`,
+        url: `${BASE_URL}/job/${getJobSlug(normalizeJobEntities(job))}`,
         lastModified: jobDate,
         changeFrequency: (isOld ? 'weekly' : 'daily') as 'weekly' | 'daily',
         priority: isOld ? 0.5 : 0.8,

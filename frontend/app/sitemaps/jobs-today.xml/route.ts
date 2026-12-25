@@ -1,5 +1,6 @@
 import pool from '@/lib/db';
 import { getJobSlug } from '@/lib/slug';
+import { normalizeJobEntities } from '@/lib/htmlEntities';
 import { BASE_URL, buildUrlSetXml, xmlResponse } from '@/lib/sitemaps';
 import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
 
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
     `, [pageSize, offset]);
 
     const entries = (res.rows || []).map((job: any) => {
-      const slug = getJobSlug(job);
+      const slug = getJobSlug(normalizeJobEntities(job));
       return {
         url: `${BASE_URL}/job/${slug}`,
         lastModified: job.updated_at || job.created_at,

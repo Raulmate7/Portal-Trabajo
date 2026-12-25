@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import html
 import json
 import time
 from typing import Any, Callable
@@ -25,6 +26,16 @@ from logic.sources_registry import is_international_source, resolve_source_key
 from logic.ssrf import is_safe_public_url
 
 _TRANSLATE_SPLIT_MARKER = "\n[[[SEP_TR]]]\n"
+
+
+def _unescape_html_twice(value: str) -> str:
+    out = value
+    for _ in range(2):
+        nxt = html.unescape(out)
+        if nxt == out:
+            break
+        out = nxt
+    return out
 
 
 def validate_public_job_url(
@@ -218,9 +229,9 @@ def build_prepared_job_record(
     if not validate_public_job_url(url_source, safe_host_cache=safe_host_cache, check_fn=url_check_fn):
         return None
 
-    title = str(job.get("title") or "Sin título").strip()[:250]
-    company = str(job.get("company") or "Desconocida").strip()[:250]
-    location = str(job.get("location") or default_location).strip()[:250]
+    title = _unescape_html_twice(str(job.get("title") or "Sin título").strip())[:250]
+    company = _unescape_html_twice(str(job.get("company") or "Desconocida").strip())[:250]
+    location = _unescape_html_twice(str(job.get("location") or default_location).strip())[:250]
     desc_snippet = str(job.get("description_snippet") or "").strip()
 
     if not is_it_job(title, desc_snippet):

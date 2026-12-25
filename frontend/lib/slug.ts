@@ -1,5 +1,7 @@
+import { decodeHtmlEntities } from './htmlEntities';
+
 export function slugify(text: string): string {
-  return text
+  return decodeHtmlEntities(text)
     .toString()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "") // Elimina acentos
