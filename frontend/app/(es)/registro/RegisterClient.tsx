@@ -209,7 +209,7 @@ function RegisterContent() {
               >
                 {isEnglish ? 'Resend verification email' : 'Reenviar enlace de verificación'}
               </button>
-              <Link href={loginHref} className="btn-primary min-h-[44px] px-4 inline-flex items-center">
+              <Link href={loginHref} rel="nofollow" className="btn-primary min-h-[44px] px-4 inline-flex items-center">
                 {isEnglish ? 'Go to Sign in →' : 'Ir a Iniciar sesión →'}
               </Link>
             </div>
@@ -524,7 +524,7 @@ function RegisterContent() {
 
         <p className="text-center text-[14px] text-[var(--text-secondary)]">
           {isEnglish ? 'Already have an account? ' : '¿Ya tienes cuenta? '}
-          <Link href={loginHref} className="font-medium text-[var(--accent-primary)] hover:underline">
+          <Link href={loginHref} rel="nofollow" className="font-medium text-[var(--accent-primary)] hover:underline">
             {isEnglish ? 'Sign in' : 'Iniciar sesión'}
           </Link>
         </p>

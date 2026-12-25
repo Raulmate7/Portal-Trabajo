@@ -117,7 +117,7 @@ export function RecentlyViewedList({ lang = 'es' }: { lang?: string }) {
     } catch {}
   };
 
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const queryParam = '';
 
   return (
     <div className="ledger-card p-5">

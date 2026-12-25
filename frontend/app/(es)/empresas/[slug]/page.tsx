@@ -9,7 +9,7 @@ import { cache } from "react";
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import ShareButton from "@/components/ShareButton";
-import { BASE_URL , safeJsonLdString } from "@/lib/constants";
+import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { getJobSlug, slugify } from "@/lib/slug";
 import { extractAnnualSalaryEur } from "@/lib/salary";
 import { escapeLikePattern } from "@/lib/sqlUtils";
@@ -132,7 +132,7 @@ const getCompanyOverview = cache(async (companySlug: string) => {
           matchedCompany = compResFallback.rows[0].name;
           meta.canonicalName = matchedCompany;
         }
-      } catch {}
+      } catch { }
     }
 
     let slimRows: Job[] = [];
@@ -152,7 +152,7 @@ const getCompanyOverview = cache(async (companySlug: string) => {
           slimRows = slugRes.rows as Job[];
           matchedCompany = slugRes.rows[0].company;
         }
-      } catch {}
+      } catch { }
     }
 
     // R3-M05-013: Sin fallback full-scan SELECT DISTINCT company sobre jobs ante tráfico 404/bots
@@ -314,35 +314,35 @@ function detectCompanyTechStack(jobs: Job[]): string[] {
 
 function generateCompanyEditorial(companyName: string, stats: any, techStack: string[], isEnglish: boolean): string {
   if (isEnglish) {
-    const remoteText = stats.remoteRatio > 50 
-      ? 'a strong focus on remote work (telecommuting)' 
-      : (stats.remoteRatio > 15 
-        ? 'a hybrid or flexible model that combines on-site and remote work' 
+    const remoteText = stats.remoteRatio > 50
+      ? 'a strong focus on remote work (telecommuting)'
+      : (stats.remoteRatio > 15
+        ? 'a hybrid or flexible model that combines on-site and remote work'
         : 'a preference for on-site or office-based positions in most of their offers');
 
-    const salaryText = stats.averageSalary 
-      ? `the estimated average salary for their positions is around ${stats.averageSalary.toLocaleString('es-ES')}€ gross per year, representing competitive compensation for the sector` 
+    const salaryText = stats.averageSalary
+      ? `the estimated average salary for their positions is around ${stats.averageSalary.toLocaleString('es-ES')}€ gross per year, representing competitive compensation for the sector`
       : 'we currently do not have sufficient salary reference data for this company in our local database';
 
-    const techText = techStack.length > 0 
-      ? `usually search for professionals with mastery of technologies like ${techStack.join(', ')}` 
+    const techText = techStack.length > 0
+      ? `usually search for professionals with mastery of technologies like ${techStack.join(', ')}`
       : 'offers opportunities across different technologies and engineering areas';
 
     return `Working at ${companyName} represents a solid choice in today's tech market. According to vacancies analyzed recently on our platform, the organization stands out for ${remoteText}. In terms of compensation, ${salaryText}. Their recruitment processes ${techText}. This information is analyzed and updated regularly to reflect the reality of the company's hiring.`;
   }
 
-  const remoteText = stats.remoteRatio > 50 
-    ? 'un fuerte enfoque en el trabajo en remoto (teletrabajo)' 
-    : (stats.remoteRatio > 15 
-      ? 'un modelo híbrido o flexible que combina presencialidad y teletrabajo' 
+  const remoteText = stats.remoteRatio > 50
+    ? 'un fuerte enfoque en el trabajo en remoto (teletrabajo)'
+    : (stats.remoteRatio > 15
+      ? 'un modelo híbrido o flexible que combina presencialidad y teletrabajo'
       : 'preferencia por puestos de trabajo presenciales o de oficina en la mayoría de sus ofertas');
 
-  const salaryText = stats.averageSalary 
-    ? `el salario medio estimado de sus posiciones se sitúa en los ${stats.averageSalary.toLocaleString('es-ES')}€ brutos anuales, lo que representa una retribución competitiva para el sector` 
+  const salaryText = stats.averageSalary
+    ? `el salario medio estimado de sus posiciones se sitúa en los ${stats.averageSalary.toLocaleString('es-ES')}€ brutos anuales, lo que representa una retribución competitiva para el sector`
     : 'actualmente no contamos con datos salariales de referencia suficientes para esta empresa en nuestra base de datos local';
 
-  const techText = techStack.length > 0 
-    ? `suelen buscar profesionales con dominio de tecnologías como ${techStack.join(', ')}` 
+  const techText = techStack.length > 0
+    ? `suelen buscar profesionales con dominio de tecnologías como ${techStack.join(', ')}`
     : 'ofrece oportunidades transversales en distintas tecnologías y áreas de ingeniería';
 
   return `Trabajar en ${companyName} representa una opción sólida en el mercado tecnológico actual. Según las vacantes analizadas recientemente en nuestra plataforma, la organización destaca por ${remoteText}. En términos de compensación, ${salaryText}. Sus procesos de contratación e ingeniería ${techText}. Esta información se analiza y actualiza regularmente para reflejar la realidad del reclutamiento de la compañía.`;
@@ -357,13 +357,25 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
-  const { allJobs } = await getCompanyOverview(slug);
-  
+  const { matchedCompany, meta, allJobs } = await getCompanyOverview(slug);
+
+  if (!matchedCompany && (!allJobs || allJobs.length === 0)) {
+    notFound();
+  }
+
   if (!allJobs || allJobs.length === 0) {
+    const fallbackName = meta.canonicalName || matchedCompany || slug;
     return {
       title: isEnglish
-        ? { absolute: 'Company not found | IT Job Portal' }
-        : 'Empresa no encontrada',
+        ? { absolute: `${fallbackName} — Currently no active openings | IT Job Portal` }
+        : `${fallbackName} — Sin vacantes activas hoy`,
+      description: isEnglish
+        ? `Company profile for ${fallbackName}. There are currently no active IT job openings published; explore reviews and similar tech companies.`
+        : `Perfil de ${fallbackName}. Ahora mismo no hay ofertas IT activas publicadas; consulta valoraciones y empresas tecnológicas similares.`,
+      alternates: {
+        canonical: `${BASE_URL}/empresas/${slug}`,
+      },
+      robots: { index: false, follow: true },
     };
   }
 
@@ -385,7 +397,7 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
     titleSeo += isEnglish ? ` - Page ${page}` : ` - Página ${page}`;
   }
 
-  const techText = topTechs 
+  const techText = topTechs
     ? (isEnglish ? ` Specialists in ${topTechs}.` : ` Especialistas en ${topTechs}.`)
     : '';
   const reviewSeoText = ratingValue
@@ -442,7 +454,7 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
 export default async function CompanyPage({ params, searchParams }: Props) {
   const { slug } = await params;
   const resolvedSearchParams = await searchParams;
-  
+
   const page = typeof resolvedSearchParams.page === 'string' ? parseInt(resolvedSearchParams.page, 10) : 1;
   const validPage = isNaN(page) || page < 1 ? 1 : page;
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
@@ -452,8 +464,64 @@ export default async function CompanyPage({ params, searchParams }: Props) {
 
   const { matchedCompany, meta, allJobs } = await getCompanyOverview(slug);
 
-  if (!allJobs || allJobs.length === 0 || !matchedCompany) {
+  if (!matchedCompany) {
     notFound();
+  }
+
+  if (!allJobs || allJobs.length === 0) {
+    const emptyName = meta.canonicalName || matchedCompany;
+    const emptyReviews = await getCompanyReviews(slug);
+    const emptyBreadcrumbs = [
+      { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
+      { label: isEnglish ? 'Companies' : 'Empresas', href: '/empresas' },
+      { label: emptyName },
+    ];
+    return (
+      <main className="container mx-auto px-4 pt-[calc(var(--nav)+24px)] pb-16 max-w-4xl font-sans">
+        <Breadcrumbs items={emptyBreadcrumbs} />
+        <div className="ledger-card p-8 space-y-5 mt-6">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-3xl font-medium tracking-tight text-[var(--text-primary)] m-0">
+              {emptyName}
+            </h1>
+            {meta.verified && <VerifiedBadge size="md" />}
+          </div>
+          <div className="flex flex-wrap gap-2 text-[13px] font-mono text-[var(--text-secondary)]">
+            {meta.industry && (
+              <span className="px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+                {meta.industry}
+              </span>
+            )}
+            {meta.headquarters && (
+              <span className="px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+                {meta.headquarters}
+              </span>
+            )}
+            {meta.domain && <span className="text-[var(--text-muted)]">{meta.domain}</span>}
+          </div>
+          <p className="text-[15px] text-[var(--text-secondary)] leading-relaxed m-0">
+            {isEnglish
+              ? `${emptyName} currently has no active IT job openings indexed. Check back soon or explore other hiring tech companies.`
+              : `${emptyName} no tiene vacantes tecnológicas activas indexadas en este momento. Vuelve pronto o explora otras empresas IT contratando hoy.`}
+          </p>
+          {emptyReviews.length > 0 && (
+            <div className="pt-4 border-t border-[var(--border-subtle)] text-[14px] text-[var(--text-secondary)]">
+              {isEnglish
+                ? `${emptyReviews.length} employee review(s) recorded for ${emptyName}.`
+                : `${emptyReviews.length} valoración(es) de empleados registrada(s) para ${emptyName}.`}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-3 pt-2">
+            <Link href="/empresas" className="btn-primary inline-flex items-center min-h-[44px] px-5 text-[14px]">
+              {isEnglish ? 'Browse hiring companies →' : 'Explorar empresas contratando →'}
+            </Link>
+            <Link href={isEnglish ? '/en/trabajo-remoto' : '/trabajo-remoto'} className="btn-secondary inline-flex items-center min-h-[44px] px-5 text-[14px]">
+              {isEnglish ? 'Remote IT jobs' : 'Ver empleo IT remoto'}
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
   }
 
   const companyName = meta.canonicalName || allJobs[0].company;
@@ -480,7 +548,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
     )
   ).slice(0, 4);
 
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const queryParam = '';
   const crossLinks: { label: string; href: string }[] = [];
   if (techStack.length > 0 && uniqueCities.length > 0) {
     const topTech = techStack[0];
@@ -545,8 +613,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
     : null;
 
   const breadcrumbItems = [
-    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
-    { label: isEnglish ? 'Companies' : 'Empresas', href: isEnglish ? '/empresas?lang=en' : '/empresas' },
+    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
+    { label: isEnglish ? 'Companies' : 'Empresas', href: '/empresas' },
     { label: companyName }
   ];
 
@@ -623,8 +691,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
         'name': isEnglish ? `How many active job offers does ${companyName} have?` : `¿Cuántas ofertas de empleo activas tiene ${companyName}?`,
         'acceptedAnswer': {
           '@type': 'Answer',
-          'text': isEnglish 
-            ? `Currently, ${companyName} has ${allJobs.length} active job offers published.` 
+          'text': isEnglish
+            ? `Currently, ${companyName} has ${allJobs.length} active job offers published.`
             : `Actualmente, ${companyName} tiene ${allJobs.length} ofertas de empleo activas publicadas.`
         }
       },
@@ -633,7 +701,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
         'name': isEnglish ? `Does ${companyName} offer remote work (telecommuting)?` : `¿Ofrece ${companyName} opciones de teletrabajo o trabajo remoto?`,
         'acceptedAnswer': {
           '@type': 'Answer',
-          'text': isEnglish 
+          'text': isEnglish
             ? `Yes, according to our data, ${stats.remoteRatio}% of the offers at ${companyName} allow remote work.`
             : `Sí, según nuestros datos, un ${stats.remoteRatio}% de las ofertas en ${companyName} permiten trabajar en remoto.`
         }
@@ -643,7 +711,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
         'name': isEnglish ? `What is the average salary at ${companyName}?` : `¿Cuál es el salario medio en ${companyName}?`,
         'acceptedAnswer': {
           '@type': 'Answer',
-          'text': isEnglish 
+          'text': isEnglish
             ? (stats.averageSalary ? `The estimated average salary for tech positions at ${companyName} is around €${stats.averageSalary.toLocaleString()} gross per year.` : `Currently, we do not have enough salary data for ${companyName}.`)
             : (stats.averageSalary ? `El salario medio estimado para los puestos tecnológicos en ${companyName} es de unos ${stats.averageSalary.toLocaleString('es-ES')}€ brutos anuales.` : `Actualmente no disponemos de suficientes datos salariales públicos para ${companyName}.`)
         }
@@ -653,21 +721,21 @@ export default async function CompanyPage({ params, searchParams }: Props) {
 
   return (
     <main className="container mx-auto px-4 pt-[calc(var(--nav)+24px)] pb-12">
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(organizationJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(organizationJsonLd) }}
       />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(itemListJsonLd) }}
       />
-      <script 
-        type="application/ld+json" 
-        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }}
       />
 
       <Breadcrumbs items={breadcrumbItems} />
-      
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div className="flex items-start gap-4 flex-wrap">
           <CompanyLogo
@@ -699,18 +767,17 @@ export default async function CompanyPage({ params, searchParams }: Props) {
                 <span className="text-[var(--text-muted)]">{meta.domain}</span>
               )}
               <span
-                className={`px-2 py-0.5 rounded-[var(--r-sm)] border ${
-                  stats.transparencyPct >= 50
-                    ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25'
-                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                }`}
+                className={`px-2 py-0.5 rounded-[var(--r-sm)] border ${stats.transparencyPct >= 50
+                  ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/25'
+                  : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                  }`}
               >
                 {stats.transparencyPct}% {isEnglish ? 'salary transparency' : 'transparencia salarial'}
               </span>
             </div>
           </div>
         </div>
-        <Link href={isEnglish ? '/?lang=en' : '/'} className="link-arrow text-[var(--accent-primary)] text-[14px]">
+        <Link href={isEnglish ? '/en' : '/'} className="link-arrow text-[var(--accent-primary)] text-[14px]">
           {isEnglish ? '← Search other offers' : '← Buscar otras ofertas'}
         </Link>
       </div>
@@ -868,21 +935,19 @@ export default async function CompanyPage({ params, searchParams }: Props) {
             <div className="flex flex-wrap items-center gap-2">
               <Link
                 href={buildFilterHref({ page: 1, city: '', remote: false })}
-                className={`px-3 py-1.5 rounded-[var(--r-sm)] text-[13px] font-medium border transition-colors ${
-                  !cityFilter && !remoteOnly
-                    ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
-                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
-                }`}
+                className={`px-3 py-1.5 rounded-[var(--r-sm)] text-[13px] font-medium border transition-colors ${!cityFilter && !remoteOnly
+                  ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                  }`}
               >
                 {isEnglish ? `All (${allJobs.length})` : `Todas (${allJobs.length})`}
               </Link>
               <Link
                 href={buildFilterHref({ page: 1, remote: !remoteOnly })}
-                className={`px-3 py-1.5 rounded-[var(--r-sm)] text-[13px] font-medium border transition-colors ${
-                  remoteOnly
-                    ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/40'
-                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
-                }`}
+                className={`px-3 py-1.5 rounded-[var(--r-sm)] text-[13px] font-medium border transition-colors ${remoteOnly
+                  ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/40'
+                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                  }`}
               >
                 {isEnglish ? 'Remote only' : 'Solo remoto'}
               </Link>
@@ -892,11 +957,10 @@ export default async function CompanyPage({ params, searchParams }: Props) {
                   <Link
                     key={city}
                     href={buildFilterHref({ page: 1, city: cityFilter === city ? '' : city })}
-                    className={`px-3 py-1.5 rounded-[var(--r-sm)] text-[13px] font-medium border transition-colors ${
-                      cityFilter === city
-                        ? 'bg-[var(--accent-tint)] text-[var(--accent-primary)] border-[var(--border-accent)]'
-                        : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
-                    }`}
+                    className={`px-3 py-1.5 rounded-[var(--r-sm)] text-[13px] font-medium border transition-colors ${cityFilter === city
+                      ? 'bg-[var(--accent-tint)] text-[var(--accent-primary)] border-[var(--border-accent)]'
+                      : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                      }`}
                   >
                     {city}
                   </Link>
@@ -922,7 +986,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
               }
               return [card];
             })}
-            
+
             {/* Controles de Paginación */}
             <div className="col-span-full flex justify-between items-center pt-6">
               {validPage > 1 ? (
@@ -1001,10 +1065,10 @@ export default async function CompanyPage({ params, searchParams }: Props) {
                     : 'Las opiniones son aportadas libremente por candidatos y profesionales de forma voluntaria. Portal Trabajo IT no comprueba fehacientemente la vinculación laboral contractual de cada usuario con la empresa, ni se ofrecen incentivos ni remuneración a cambio de reseñas. Si eres la empresa evaluada o un tercero afectado y consideras que una opinión es ilícita o difamatoria, utiliza el botón "Reportar" junto a cada reseña (procedimiento Notice & Action, Art. 16 DSA).'}
                 </p>
               </div>
-              
+
               {reviews.length === 0 ? (
                 <p className="text-[14px] text-[var(--text-muted)] italic mb-2">
-                  {isEnglish 
+                  {isEnglish
                     ? `No user reviews yet. Be the first to share your experience about the work environment or interviews at ${companyName}!`
                     : `Aún no hay opiniones de usuarios. ¡Sé el primero en compartir tu experiencia sobre el ambiente de trabajo o entrevistas en ${companyName}!`}
                 </p>
@@ -1077,11 +1141,11 @@ export default async function CompanyPage({ params, searchParams }: Props) {
                 </div>
               )}
             </div>
-            
+
             <CompanyReviewForm companySlug={slug} />
           </div>
         </div>
-        
+
         <div className="lg:col-span-1 space-y-6">
           <SubscribeForm location={companyName} />
           <div className="lg:sticky lg:top-24">

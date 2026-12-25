@@ -9,7 +9,7 @@ import Link from "next/link";
 import { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
-import { BASE_URL , safeJsonLdString } from "@/lib/constants";
+import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { ACTIVE_MODERATED_JOB_SQL } from "@/lib/jobFiltersSql";
 import { getJobSlug } from "@/lib/slug";
 import StickyDesktopAd from "@/components/StickyDesktopAd";
@@ -177,10 +177,10 @@ const TECH_DESCRIPTIONS: Record<string, { es: string; en: string }> = {
 };
 
 const getJobsCount = cache(async (
-  tec: string, 
-  ciudad: string, 
-  dbCategory: string | undefined, 
-  experiencia: string = '', 
+  tec: string,
+  ciudad: string,
+  dbCategory: string | undefined,
+  experiencia: string = '',
   modalidad: string = '',
   contrato: string = '',
   salaryMin?: number | null,
@@ -215,7 +215,7 @@ export async function generateMetadata({ params, searchParams }: { params: Param
   const isPaged = !isNaN(page) && page > 1;
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
-  
+
   const { tec, ciudad, experiencia, modalidad, contrato, dbCategory, salaryMin, salaryMax } = parseSectorSlug(sectorSlug);
   const cleanCityKey = ciudad ? ciudad.trim().toLowerCase() : '';
   const isKnownCity =
@@ -223,23 +223,20 @@ export async function generateMetadata({ params, searchParams }: { params: Param
     Boolean(CITY_DISPLAY_NAMES[cleanCityKey]) ||
     ['espana', 'españa', 'remote', 'europe', 'europa'].includes(cleanCityKey);
   if ((!dbCategory && tec !== 'informatica-tecnologia' && !KNOWN_SECTOR_SLUGS.has(tec)) || !isKnownCity) {
-    return {
-      title: isEnglish ? 'Category not found' : 'Sector no encontrado',
-      robots: { index: false, follow: false },
-    };
+    notFound();
   }
-  
+
   const [jobs, totalCount, marketInsights] = await Promise.all([
     getJobs(tec, ciudad, dbCategory, experiencia, modalidad, contrato, validPage, salaryMin, salaryMax),
     getJobsCount(tec, ciudad, dbCategory, experiencia, modalidad, contrato, salaryMin, salaryMax),
     getProgrammaticMarketInsights(sectorSlug),
   ]);
-  
+
   const isThinPage = totalCount < 5;
 
   const displayNameMapUsed = isEnglish ? SECTOR_DISPLAY_NAME_MAP_EN : SECTOR_DISPLAY_NAME_MAP;
   const categoriaBonita = displayNameMapUsed[tec] || dbCategory || tec.replace(/-/g, ' ');
-  
+
   const expLabelObj = EXPERIENCE_SUFFIXES[experiencia];
   const expLabel = experiencia ? ` ${isEnglish ? expLabelObj?.labelEn : expLabelObj?.label}` : '';
   const modLabel = modalidad === 'hibrido' ? ' híbrido' : '';
@@ -254,7 +251,7 @@ export async function generateMetadata({ params, searchParams }: { params: Param
   } else if (salaryMin) {
     salaryLabel = isEnglish ? ` with salary over ${salaryMin / 1000}k` : ` con salario de más de ${salaryMin.toLocaleString('es-ES')}€`;
   }
-  
+
   let tituloBase = "";
   let descBase = "";
 
@@ -270,10 +267,10 @@ export async function generateMetadata({ params, searchParams }: { params: Param
       ? Math.round(marketInsights.remotePct)
       : jobs.length > 0
         ? Math.round(
-            (jobs.filter((j: any) => /remoto|remote|teletrabajo/i.test(`${j.location || ''} ${j.work_mode || ''}`)).length /
-              jobs.length) *
-              100
-          )
+          (jobs.filter((j: any) => /remoto|remote|teletrabajo/i.test(`${j.location || ''} ${j.work_mode || ''}`)).length /
+            jobs.length) *
+          100
+        )
         : 0;
   const avgK = effectiveAvgSalary ? `${Math.round(effectiveAvgSalary / 1000)}k€` : null;
   const cityLabel = ciudad ? ciudad.charAt(0).toUpperCase() + ciudad.slice(1) : null;
@@ -306,20 +303,9 @@ export async function generateMetadata({ params, searchParams }: { params: Param
   if (isPaged) {
     tituloSeo += isEnglish ? ` - P${validPage}` : ` - Pág. ${validPage}`;
   }
-  
-  const rssParams = new URLSearchParams();
-  if (dbCategory) {
-    rssParams.set('category', dbCategory);
-  } else if (tec && tec !== 'informatica-tecnologia') {
-    rssParams.set('q', tec);
-  }
-  if (ciudad) {
-    rssParams.set('location', ciudad);
-  }
-  const rssQueryString = rssParams.toString();
-  const rssUrl = rssQueryString 
-    ? `${BASE_URL}/feed.xml?${rssQueryString}`
-    : `${BASE_URL}/feed.xml`;
+
+  // Emitir siempre el feed general sin parámetros bloqueados por robots.txt
+  const rssUrl = `${BASE_URL}/feed.xml`;
 
   const CANONICAL_CITY_HUBS = new Set(['madrid', 'barcelona', 'valencia', 'sevilla', 'malaga', 'bilbao', 'zaragoza']);
   const isCityHubDuplicate =
@@ -368,12 +354,12 @@ export async function generateMetadata({ params, searchParams }: { params: Param
       canonical: effectiveCanonical,
       ...(allowHreflang
         ? {
-            languages: {
-              'es-ES': `${BASE_URL}/trabajos/${sectorSlug}`,
-              'en': `${BASE_URL}/en/trabajos/${sectorSlug}`,
-              'x-default': `${BASE_URL}/trabajos/${sectorSlug}`,
-            },
-          }
+          languages: {
+            'es-ES': `${BASE_URL}/trabajos/${sectorSlug}`,
+            'en': `${BASE_URL}/en/trabajos/${sectorSlug}`,
+            'x-default': `${BASE_URL}/trabajos/${sectorSlug}`,
+          },
+        }
         : {}),
       types: {
         'application/rss+xml': rssUrl,
@@ -403,11 +389,11 @@ export async function generateMetadata({ params, searchParams }: { params: Param
 }
 
 const getJobs = cache(async (
-  tec: string, 
-  ciudad: string, 
-  dbCategory: string | undefined, 
-  experiencia: string = '', 
-  modalidad: string = '', 
+  tec: string,
+  ciudad: string,
+  dbCategory: string | undefined,
+  experiencia: string = '',
+  modalidad: string = '',
   contrato: string = '',
   page: number = 1,
   salaryMin?: number | null,
@@ -467,7 +453,7 @@ function calculateStats(jobs: any[]) {
 
 function getEditorialIntro(categoria: string, ciudad: string, totalCount: number, averageSalary: number | null, isEnglish: boolean, experiencia: string = '') {
   const ciudadLabel = ciudad ? (ciudad.toLowerCase() === 'remoto' ? (isEnglish ? 'remotely (100% remote work)' : 'en modalidad 100% remota (teletrabajo)') : (isEnglish ? `in ${ciudad.charAt(0).toUpperCase() + ciudad.slice(1)} and surrounding areas` : `en la zona de ${ciudad.charAt(0).toUpperCase() + ciudad.slice(1)} y alrededores`)) : (isEnglish ? 'in Spain' : 'en España');
-  
+
   if (isEnglish) {
     let p2Full = null;
     let p3Full = null;
@@ -582,16 +568,16 @@ function getEditorialIntro(categoria: string, ciudad: string, totalCount: number
   ];
 }
 
-export default async function SectorPage({ 
-  params, 
-  searchParams 
-}: { 
-  params: Params; 
-  searchParams: Promise<{ [key: string]: string | string[] | undefined }> 
+export default async function SectorPage({
+  params,
+  searchParams
+}: {
+  params: Params;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
   const { sector } = await params;
   const sectorSlug = sector.toLowerCase();
-  
+
   const resolvedSearchParams = await searchParams;
   const page = typeof resolvedSearchParams.page === 'string' ? parseInt(resolvedSearchParams.page, 10) : 1;
   const validPage = isNaN(page) || page < 1 ? 1 : page;
@@ -630,9 +616,9 @@ export default async function SectorPage({
     getJobsCount(tec, ciudad, dbCategory, experiencia, modalidad, contrato, salaryMin, salaryMax)
   ]);
   const displayJobs = jobs;
-  
+
   const ad = adMap[tec];
-  
+
   const displayNameMapUsed = isEnglish ? SECTOR_DISPLAY_NAME_MAP_EN : SECTOR_DISPLAY_NAME_MAP;
   const categoriaBonita = displayNameMapUsed[tec] || dbCategory || tec.replace(/-/g, ' ');
   const expLabelObj = EXPERIENCE_SUFFIXES[experiencia];
@@ -648,11 +634,11 @@ export default async function SectorPage({
     salaryLabel = isEnglish ? ` with salary over ${salaryMin / 1000}k` : ` con salario de más de ${salaryMin.toLocaleString('es-ES')}€`;
   }
 
-  const tituloMostrado = ciudad 
+  const tituloMostrado = ciudad
     ? (isEnglish ? `${categoriaBonita}${modLabel}${expLabel}${contractLabel}${salaryLabel} in ${ciudad.charAt(0).toUpperCase() + ciudad.slice(1)}` : `${categoriaBonita}${modLabel}${expLabel}${contractLabel}${salaryLabel} en ${ciudad.charAt(0).toUpperCase() + ciudad.slice(1)}`)
     : `${categoriaBonita}${modLabel}${expLabel}${contractLabel}${salaryLabel}`;
 
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const queryParam = '';
   const sectorPrefix = isEnglish ? '/en/trabajos' : '/trabajos';
 
   const breadcrumbItems = [
@@ -671,7 +657,7 @@ export default async function SectorPage({
   if (ciudad) {
     const cLabel = ciudad.charAt(0).toUpperCase() + ciudad.slice(1);
     const citySlug = ciudad.replace(/\s+/g, '-');
-    
+
     // 1. Otras tecnologías en esta misma ciudad (5 enlaces)
     if (isCleanCity) {
       const tecsToUse = ['react', 'node', 'python', 'java', 'backend', 'frontend', 'data', 'cloud', 'mobile'].filter(t => t !== tec).slice(0, 5);
@@ -740,12 +726,12 @@ export default async function SectorPage({
     }
 
     // 4. Otras tecnologías relacionadas (3 enlaces)
-    const relatedTecs = tec === 'backend' 
+    const relatedTecs = tec === 'backend'
       ? ['node', 'python', 'java']
       : tec === 'frontend'
-      ? ['react', 'angular', 'vue']
-      : ['backend', 'frontend', 'fullstack'];
-    
+        ? ['react', 'angular', 'vue']
+        : ['backend', 'frontend', 'fullstack'];
+
     for (const t of relatedTecs) {
       const otherTLabel = displayNameMapUsed[t] || t.charAt(0).toUpperCase() + t.slice(1);
       rawRelatedLinks.push({
@@ -763,9 +749,9 @@ export default async function SectorPage({
   const relatedLinks = indexableSet
     ? rawRelatedLinks.filter((l) => indexableSet.has(extractSectorSlug(l.href)))
     : rawRelatedLinks.filter((l) => {
-        const s = extractSectorSlug(l.href);
-        return !s.includes('-junior') && !s.includes('-senior') && !s.includes('-hibrido');
-      });
+      const s = extractSectorSlug(l.href);
+      return !s.includes('-junior') && !s.includes('-senior') && !s.includes('-hibrido');
+    });
 
   const itemListJsonLd = {
     '@context': 'https://schema.org',
@@ -807,27 +793,27 @@ export default async function SectorPage({
 
   const faqItems = [
     {
-      question: isEnglish 
-        ? `Are there active ${tituloMostrado} job offers in Spain right now?` 
+      question: isEnglish
+        ? `Are there active ${tituloMostrado} job offers in Spain right now?`
         : `¿Hay ofertas de trabajo de ${tituloMostrado} activas en España actualmente?`,
-      answer: isEnglish 
-        ? `Yes, currently we have ${totalCount > 0 ? totalCount : 'multiple'} active job offers for ${tituloMostrado} on our portal. We update our database every 6 hours.` 
+      answer: isEnglish
+        ? `Yes, currently we have ${totalCount > 0 ? totalCount : 'multiple'} active job offers for ${tituloMostrado} on our portal. We update our database every 6 hours.`
         : `Sí, actualmente contamos con ${totalCount > 0 ? `${totalCount} ` : ''}ofertas de trabajo activas de ${tituloMostrado} en nuestro portal. Actualizamos nuestro listado cada 6 horas.`
     },
     stats.averageSalary ? {
-      question: isEnglish 
-        ? `What is the average salary for a ${tituloMostrado} in Spain?` 
+      question: isEnglish
+        ? `What is the average salary for a ${tituloMostrado} in Spain?`
         : `¿Cuál es el salario medio de un profesional de ${tituloMostrado} en España?`,
-      answer: isEnglish 
-        ? `The estimated average salary for a ${tituloMostrado} in Spain is approximately ${stats.averageSalary.toLocaleString('es-ES')}€ gross per year, calculated from active offers that specify salary.` 
+      answer: isEnglish
+        ? `The estimated average salary for a ${tituloMostrado} in Spain is approximately ${stats.averageSalary.toLocaleString('es-ES')}€ gross per year, calculated from active offers that specify salary.`
         : `El salario medio estimado para un perfil de ${tituloMostrado} en España se sitúa en torno a los ${stats.averageSalary.toLocaleString('es-ES')}€ brutos anuales, según las ofertas que publican retribución.`
     } : null,
     {
-      question: isEnglish 
-        ? `Where can I find remote job offers for ${tituloMostrado}?` 
+      question: isEnglish
+        ? `Where can I find remote job offers for ${tituloMostrado}?`
         : `¿Dónde puedo encontrar ofertas en remoto para ${tituloMostrado}?`,
-      answer: isEnglish 
-        ? `You can filter remote positions on our platform using the remote filter or by visiting our dedicated remote tech job section.` 
+      answer: isEnglish
+        ? `You can filter remote positions on our platform using the remote filter or by visiting our dedicated remote tech job section.`
         : `Puedes filtrar ofertas 100% teletrabajo en nuestro portal accediendo a la sección de empleo remoto o mediante el filtro de modalidad.`
     }
   ].filter(Boolean) as { question: string; answer: string }[];
@@ -1112,7 +1098,7 @@ export async function generateStaticParams() {
     } finally {
       client.release();
     }
-  } catch {}
+  } catch { }
 
   const baseTechs = [
     'react', 'node', 'python', 'java', 'typescript', 'javascript', 'aws', 'docker', 'kubernetes', 'backend', 'frontend', 'fullstack'

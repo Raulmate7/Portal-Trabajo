@@ -1,20 +1,30 @@
 import Breadcrumbs from "@/components/Breadcrumbs";
 import ProtectedLegalDisclosure from "@/components/ProtectedLegalDisclosure";
+import { BASE_URL } from "@/lib/constants";
 import { encodeLegalValue, LEGAL_CONFIG } from "@/lib/legalConfig";
 import { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata: Metadata = {
-  title: 'Contacto',
-  description: 'Ponte en contacto con el equipo de Portal Trabajo IT para sugerencias, soporte o publicidad.',
-  alternates: {
-    canonical: '/contacto',
-  },
-};
-
 type Props = {
   searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
 };
+
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const resolvedSearch = searchParams ? await searchParams : {};
+  const hasParams = Object.keys(resolvedSearch).some((k) => {
+    const val = resolvedSearch[k];
+    return typeof val === 'string' ? val.trim().length > 0 : Array.isArray(val) && val.length > 0;
+  });
+
+  return {
+    title: 'Contacto',
+    description: 'Ponte en contacto con el equipo de Portal Trabajo IT para sugerencias, soporte o publicidad.',
+    alternates: {
+      canonical: `${BASE_URL}/contacto`,
+    },
+    ...(hasParams ? { robots: { index: false, follow: true } } : {}),
+  };
+}
 
 export default async function ContactoPage({ searchParams }: Props) {
   const resolvedSearch = searchParams ? await searchParams : {};

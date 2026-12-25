@@ -378,9 +378,9 @@ export default async function CompanyCategoryPage({ params, searchParams }: Prop
   const ratingValue = reviewCount > 0 ? (realReviewsSum / reviewCount).toFixed(1) : null;
 
   const breadcrumbItems = [
-    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
-    { label: isEnglish ? 'Companies' : 'Empresas', href: isEnglish ? '/empresas?lang=en' : '/empresas' },
-    { label: companyName, href: isEnglish ? `/empresas/${slug}?lang=en` : `/empresas/${slug}` },
+    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
+    { label: isEnglish ? 'Companies' : 'Empresas', href: '/empresas' },
+    { label: companyName, href: `/empresas/${slug}` },
     { label: categoryPretty }
   ];
 
@@ -424,7 +424,7 @@ export default async function CompanyCategoryPage({ params, searchParams }: Prop
           </h1>
           <ShareButton title={isEnglish ? `${categoryPretty} Jobs at ${companyName}` : `Empleo de ${categoryPretty} en ${companyName}`} company={companyName} />
         </div>
-        <Link href={isEnglish ? `/empresas/${slug}?lang=en` : `/empresas/${slug}`} className="link-arrow text-[var(--accent-primary)] text-[14px]">
+        <Link href={`/empresas/${slug}`} className="link-arrow text-[var(--accent-primary)] text-[14px]">
           {isEnglish ? `← Back to ${companyName}` : `← Volver a ${companyName}`}
         </Link>
       </div>
@@ -463,7 +463,7 @@ export default async function CompanyCategoryPage({ params, searchParams }: Prop
                     ? `We currently don't have active ${categoryPretty} jobs at ${companyName}.`
                     : `No hay ofertas activas de ${categoryPretty} en ${companyName} ahora mismo.`}
                 </p>
-                <Link href={isEnglish ? `/empresas/${slug}?lang=en` : `/empresas/${slug}`} className="link-arrow inline-flex text-[var(--accent-primary)] text-[14px]">
+                <Link href={`/empresas/${slug}`} className="link-arrow inline-flex text-[var(--accent-primary)] text-[14px]">
                   {isEnglish ? `View all openings at ${companyName} →` : `Ver todas las vacantes de ${companyName} →`}
                 </Link>
               </div>
@@ -487,7 +487,7 @@ export default async function CompanyCategoryPage({ params, searchParams }: Prop
               <div className="col-span-full flex justify-between items-center pt-6">
                 {validPage > 1 ? (
                   <Link
-                    href={`/empresas/${slug}/${categoria}?page=${validPage - 1}${isEnglish ? '&lang=en' : ''}`}
+                    href={`/empresas/${slug}/${categoria}?page=${validPage - 1}`}
                     className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
                   >
                     {isEnglish ? '← Previous' : '← Anterior'}
@@ -498,7 +498,7 @@ export default async function CompanyCategoryPage({ params, searchParams }: Prop
                 <span className="text-sm text-gray-650">{isEnglish ? `Page ${validPage}` : `Página ${validPage}`}</span>
                 {jobs.length === limit ? (
                   <Link
-                    href={`/empresas/${slug}/${categoria}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}`}
+                    href={`/empresas/${slug}/${categoria}?page=${validPage + 1}`}
                     className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
                   >
                     {isEnglish ? 'Next →' : 'Siguiente →'}

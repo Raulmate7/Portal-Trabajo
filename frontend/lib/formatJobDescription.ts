@@ -59,11 +59,11 @@ export function escapeHtml(raw: string): string {
  * R3-M01-025: Escapa HTML primero (cero-XSS), enlaza stacks desde techTaxonomy.ts
  * (case-sensitive para 'Go', evitando Java en JavaScript) y estructura encabezados, <ul> y <ol>.
  */
-export function autoLinkDescription(desc: string | null | undefined, isEnglish: boolean): string {
+export function autoLinkDescription(desc: string | null | undefined, _isEnglish: boolean): string {
   if (!desc) return '';
 
   let escaped = escapeHtml(desc);
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const queryParam = '';
   const placed: Array<{ placeholder: string; html: string }> = [];
 
   for (let i = 0; i < AUTO_LINK_KEYWORDS.length; i++) {

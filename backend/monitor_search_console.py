@@ -399,23 +399,45 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
                 warnings_detail.append(msg)
                 error_count += 1
 
-    # ─── Auditoría de paridad BD vs Sitemaps XML (AGT-017) ────────
+    # ─── Auditoría de paridad BD vs Sitemaps XML + salud de todos los sitemaps hijos (AGT-017) ────────
     sitemap_urls_count = 0
     if total_active > 0:
+        all_child_sitemaps: list[str] = []
         sitemap_shards: list[str] = []
         index_xml = fetch_page_html(f"{BASE_URL}/sitemap.xml", timeout=15)
         if index_xml:
+            all_child_sitemaps = re.findall(r"<loc>([^<]+)</loc>", index_xml)
             sitemap_shards = [
-                loc for loc in re.findall(r"<loc>([^<]+)</loc>", index_xml)
+                loc for loc in all_child_sitemaps
                 if "/sitemaps/jobs-today" in loc or "/sitemaps/jobs-active" in loc
             ]
         if not sitemap_shards:
             sitemap_shards = [f"{BASE_URL}/sitemaps/jobs-today.xml", f"{BASE_URL}/sitemaps/jobs-active/1.xml"]
 
-        for shard_url in sitemap_shards[:100]:
-            sm_xml = fetch_page_html(shard_url, timeout=15)
-            if sm_xml:
-                sitemap_urls_count += len(re.findall(r"<loc>[^<]+</loc>", sm_xml))
+        # Verificar que todos los sitemaps hijos responden con XML válido y no contienen URLs parametrizadas sospechosas
+        for child_url in all_child_sitemaps[:100]:
+            sm_xml = fetch_page_html(child_url, timeout=15)
+            if not sm_xml or ("<urlset" not in sm_xml and "<sitemapindex" not in sm_xml):
+                msg = f"Sitemap hijo inaccesible o inválido: {child_url}"
+                print(f"   ❌ ERROR: {msg}")
+                warnings_detail.append(msg)
+                error_count += 1
+                continue
+            locs = re.findall(r"<loc>([^<]+)</loc>", sm_xml)
+            bad_locs = [u for u in locs if "?lang=en" in u or "http://portalempleoit.com" in u or "www.portalempleoit.com" in u or "/contacto?" in u]
+            if bad_locs:
+                msg = f"Sitemap {child_url} contiene {len(bad_locs)} URLs no canónicas (ej: {bad_locs[0]})"
+                print(f"   ⚠️  ALERTA: {msg}")
+                warnings_detail.append(msg)
+                warn_count += 1
+            if child_url in sitemap_shards:
+                sitemap_urls_count += len(locs)
+
+        if not all_child_sitemaps:
+            for shard_url in sitemap_shards[:100]:
+                sm_xml = fetch_page_html(shard_url, timeout=15)
+                if sm_xml:
+                    sitemap_urls_count += len(re.findall(r"<loc>[^<]+</loc>", sm_xml))
         ratio = (sitemap_urls_count / total_active) if total_active else 1.0
         print(f"\n🗺️  Paridad BD vs Sitemaps de ofertas: {sitemap_urls_count} URLs / {total_active} activas ({ratio * 100:.1f}%)")
         if sitemap_urls_count == 0 or ratio < 0.75:

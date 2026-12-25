@@ -191,7 +191,7 @@ export default async function TechResourceHubPage({ params, searchParams }: Prop
 
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const queryParam = '';
 
   const udemyLink = `https://trk.udemy.com/9VMAEj?subid=recursos_${tech}&ulp=https%3A%2F%2Fwww.udemy.com%2Fcourses%2Fsearch%2F%3Fq%3D${techData.udemyQuery}`;
 
@@ -201,7 +201,7 @@ export default async function TechResourceHubPage({ params, searchParams }: Prop
       <div className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-12 px-4">
         <div className="wrap space-y-4">
           <Breadcrumbs items={[
-            { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
+            { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
             { label: isEnglish ? 'Resources' : 'Recursos', href: `/recursos${queryParam}` },
             { label: techData.name },
           ]} />

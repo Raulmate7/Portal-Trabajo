@@ -142,7 +142,7 @@ function detectTechnology(title: string, desc: string, titleEs?: string | null):
 async function getRelatedBlogPost(title: string, desc: string, isRemote: boolean) {
   const posts = await getBlogPosts();
   const text = `${title} ${desc}`.toLowerCase();
-  
+
   if (text.includes('react')) {
     const p = posts.find(post => post.slug === 'como-superar-entrevista-tecnica-react');
     if (p) return p;
@@ -245,23 +245,23 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       ? (isEnglish ? `[Closed] ${displayTitle} in ${cleanCity}` : `[Cerrada] ${displayTitle} en ${cleanCity}`)
       : salaryShort
         ? (isEnglish
-            ? `${displayTitle} at ${job.company} (${salaryShort} · ${modality}) | ${cleanCity}`
-            : `${displayTitle} en ${job.company} (${salaryShort} · ${modality}) | ${cleanCity}`)
+          ? `${displayTitle} at ${job.company} (${salaryShort} · ${modality}) | ${cleanCity}`
+          : `${displayTitle} en ${job.company} (${salaryShort} · ${modality}) | ${cleanCity}`)
         : (isEnglish
-            ? `${displayTitle} at ${job.company} · ${modality} in ${cleanCity} [${mesCap} ${anio}]`
-            : `${displayTitle} en ${job.company} · ${modality} en ${cleanCity} [${mesCap} ${anio}]`);
+          ? `${displayTitle} at ${job.company} · ${modality} in ${cleanCity} [${mesCap} ${anio}]`
+          : `${displayTitle} en ${job.company} · ${modality} en ${cleanCity} [${mesCap} ${anio}]`);
 
     const desc = isExpired
       ? (isEnglish
-          ? `This ${displayTitle} position at ${job.company} has closed. Explore similar active IT jobs in ${cleanCity}.`
-          : `La vacante de ${displayTitle} en ${job.company} ya se ha cerrado. Explora ofertas activas similares en ${cleanCity}.`)
+        ? `This ${displayTitle} position at ${job.company} has closed. Explore similar active IT jobs in ${cleanCity}.`
+        : `La vacante de ${displayTitle} en ${job.company} ya se ha cerrado. Explora ofertas activas similares en ${cleanCity}.`)
       : salaryFull
         ? (isEnglish
-            ? `💼 Active role: ${displayTitle} at ${job.company} (${cleanCity}). 💰 Salary: ${salaryFull}. Mode: ${modality}. ${snippetClean}... Apply today!`
-            : `💼 Vacante activa: ${displayTitle} en ${job.company} (${cleanCity}). 💰 Sueldo: ${salaryFull}. Modalidad: ${modality}. ${snippetClean}... ¡Postúlate hoy!`)
+          ? `💼 Active role: ${displayTitle} at ${job.company} (${cleanCity}). 💰 Salary: ${salaryFull}. Mode: ${modality}. ${snippetClean}... Apply today!`
+          : `💼 Vacante activa: ${displayTitle} en ${job.company} (${cleanCity}). 💰 Sueldo: ${salaryFull}. Modalidad: ${modality}. ${snippetClean}... ¡Postúlate hoy!`)
         : (isEnglish
-            ? `💼 Verified role: ${displayTitle} at ${job.company} (${cleanCity}). Mode: ${modality}. ${snippetClean}... Check requirements & apply.`
-            : `💼 Oferta verificada de ${displayTitle} en ${job.company} (${cleanCity}). Modalidad: ${modality}. ${snippetClean}... Consulta requisitos e inscríbete.`);
+          ? `💼 Verified role: ${displayTitle} at ${job.company} (${cleanCity}). Mode: ${modality}. ${snippetClean}... Check requirements & apply.`
+          : `💼 Oferta verificada de ${displayTitle} en ${job.company} (${cleanCity}). Modalidad: ${modality}. ${snippetClean}... Consulta requisitos e inscríbete.`);
 
     const correctSlug = getJobSlug(job);
     const canonicalUrl = `${BASE_URL}/job/${correctSlug}`;
@@ -307,7 +307,13 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       },
     };
   } catch (_e) {
-    return { title: 'Portal de Empleo' };
+    return {
+      title: 'Portal de Empleo',
+      robots: { index: false, follow: true },
+      alternates: {
+        canonical: `${BASE_URL}/job/${encodeURIComponent(idParam)}`,
+      },
+    };
   }
 }
 
@@ -487,7 +493,7 @@ function parseSalarySchema(salaryStr: string | null | undefined): any {
 export default async function JobPage({ params, searchParams }: Props) {
   const resolvedParams = await params;
   const resolvedSearchParams = await searchParams;
-  
+
   const idParam = resolvedParams.id;
   const numericId = getNumericId(idParam);
 
@@ -650,8 +656,8 @@ export default async function JobPage({ params, searchParams }: Props) {
   const sourceLabel = extractJobSource(job.description_snippet);
 
   const isRemoteLoc = isRemoteLocEarly;
-  
-  const queryParam = isEnglish ? '?lang=en' : '';
+
+  const queryParam = '';
   const sectorPrefix = isEnglish ? '/en/trabajos' : '/trabajos';
   const sectorUrl = detectedTec && (!indexableLocSet || indexableLocSet.has(detectedTec))
     ? `${sectorPrefix}/${detectedTec}`
@@ -698,7 +704,7 @@ export default async function JobPage({ params, searchParams }: Props) {
       };
     }
   }
-  
+
   if (!baseSalaryObj) {
     baseSalaryObj = parseSalarySchema(job.salary);
   }
@@ -755,18 +761,18 @@ export default async function JobPage({ params, searchParams }: Props) {
 
   const jsonLd = shouldEmitJobPostingJsonLd
     ? buildJobPostingJsonLd({
-        job,
-        companyRecord,
-        companyRating,
-        baseSalaryObj,
-        employmentTypes,
-        tecLabel,
-        sourceLabel,
-        countryCode,
-        isWorldwide,
-        isEnglish,
-        validThroughDate,
-      })
+      job,
+      companyRecord,
+      companyRating,
+      baseSalaryObj,
+      employmentTypes,
+      tecLabel,
+      sourceLabel,
+      countryCode,
+      isWorldwide,
+      isEnglish,
+      validThroughDate,
+    })
     : null;
 
   const canonicalCityHubs = new Set(['madrid', 'barcelona', 'valencia', 'malaga', 'sevilla', 'bilbao', 'zaragoza']);
@@ -788,10 +794,10 @@ export default async function JobPage({ params, searchParams }: Props) {
       ? `/trabajo-${primaryCitySlug}${queryParam}`
       : isCityPseoIndexable
         ? `/trabajos/${candidateBreadcrumbCitySlug}${queryParam}`
-        : `/?location=${encodeURIComponent(primaryCityName)}${isEnglish ? '&lang=en' : ''}`;
+        : `/?location=${encodeURIComponent(primaryCityName)}`;
 
   const breadcrumbItems: Array<{ label: string; href?: string }> = [
-    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
+    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
     { label: isEnglish ? 'Jobs' : 'Ofertas', href: `/trabajos/informatica-tecnologia${queryParam}` },
     isCategoryIndexable ? { label: categoryLabel, href: `/trabajos/${categorySlug}${queryParam}` } : { label: categoryLabel },
     { label: isWorldwide ? (isEnglish ? 'Remote' : 'Remoto') : primaryCityName, href: cityHref },
@@ -805,36 +811,36 @@ export default async function JobPage({ params, searchParams }: Props) {
     'mainEntity': [
       {
         '@type': 'Question',
-        'name': isEnglish 
+        'name': isEnglish
           ? `Are there vacancies for ${displayTitle} at ${hiringOrgName} currently?`
           : `¿Hay vacantes de ${displayTitle} en ${hiringOrgName} actualmente?`,
         'acceptedAnswer': {
           '@type': 'Answer',
-          'text': isEnglish 
+          'text': isEnglish
             ? `Yes, the job offer for ${displayTitle} at ${hiringOrgName} is available and active on our portal.`
             : `Sí, la oferta para ${displayTitle} en ${hiringOrgName} está disponible y activa en nuestro portal.`
         }
       },
       {
         '@type': 'Question',
-        'name': isEnglish 
+        'name': isEnglish
           ? `What is the salary for the position of ${displayTitle}?`
           : `¿Cuál es el salario para el puesto de ${displayTitle}?`,
         'acceptedAnswer': {
           '@type': 'Answer',
-          'text': isEnglish 
+          'text': isEnglish
             ? `The salary for this job offer is ${faqSalaryInfo.isKnown ? faqSalaryInfo.text : 'to be negotiated directly with the hiring company'}.`
             : `El salario para esta oferta de empleo es de ${faqSalaryInfo.isKnown ? faqSalaryInfo.text : 'a consultar directamente con la empresa contratante'}.`
         }
       },
       {
         '@type': 'Question',
-        'name': isEnglish 
+        'name': isEnglish
           ? `Where is the job located for ${displayTitle}?`
           : `¿Dónde está ubicado el puesto de trabajo de ${displayTitle}?`,
         'acceptedAnswer': {
           '@type': 'Answer',
-          'text': isEnglish 
+          'text': isEnglish
             ? `The job is located in ${job.location || 'remote (telecommuting)'}.`
             : `El empleo está ubicado en ${job.location || 'remoto (teletrabajo)'}.`
         }
@@ -906,7 +912,7 @@ export default async function JobPage({ params, searchParams }: Props) {
         <Breadcrumbs items={breadcrumbItems} />
 
         <div className="flex flex-wrap justify-between items-center gap-3">
-          <Link href={isEnglish ? '/?lang=en' : '/'} className="link-arrow text-[14px] text-[var(--text-secondary)] min-h-[44px]">
+          <Link href={isEnglish ? '/en' : '/'} className="link-arrow text-[14px] text-[var(--text-secondary)] min-h-[44px]">
             {isEnglish ? '← Back to search' : '← Volver al buscador'}
           </Link>
 
@@ -1091,9 +1097,8 @@ export default async function JobPage({ params, searchParams }: Props) {
                     {isEnglish ? 'Offered compensation' : 'Salario ofertado'}
                   </span>
                   <p
-                    className={`font-mono tabular-nums text-[19px] font-medium m-0 ${
-                      hasKnownSalary ? 'text-[var(--status-emerald)]' : 'text-[var(--text-primary)]'
-                    }`}
+                    className={`font-mono tabular-nums text-[19px] font-medium m-0 ${hasKnownSalary ? 'text-[var(--status-emerald)]' : 'text-[var(--text-primary)]'
+                      }`}
                   >
                     {hasKnownSalary ? displaySalary : (isEnglish ? 'Negotiable with company' : 'Consultar con la empresa')}
                   </p>
@@ -1220,12 +1225,12 @@ export default async function JobPage({ params, searchParams }: Props) {
                   {detectedTec && tecLabel && (
                     <>
                       {sectorUrl && (
-                      <Link
-                        href={sectorUrl}
-                        className="min-h-[44px] inline-flex items-center px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
-                      >
-                        {isEnglish ? `Jobs for ${tecLabel}` : `Ofertas de ${tecLabel}`}
-                      </Link>
+                        <Link
+                          href={sectorUrl}
+                          className="min-h-[44px] inline-flex items-center px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--border-accent)] transition-colors"
+                        >
+                          {isEnglish ? `Jobs for ${tecLabel}` : `Ofertas de ${tecLabel}`}
+                        </Link>
                       )}
                       {sectorLocationUrl && (
                         <Link
@@ -1267,7 +1272,7 @@ export default async function JobPage({ params, searchParams }: Props) {
               <CourseAffiliate title={job.title} />
               <AmazonBooksWidget contextTitle={job.title} lang={lang} />
 
-                {/* Bloque de fuente y canal DSA */}
+              {/* Bloque de fuente y canal DSA */}
               <div className="p-5 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-3">
                 <p className="text-[14px] text-[var(--text-primary)] font-medium m-0">
                   {isEnglish ? (
@@ -1300,6 +1305,7 @@ export default async function JobPage({ params, searchParams }: Props) {
                   <div className="flex flex-wrap items-center gap-3 text-[13px]">
                     <Link
                       href={`/contacto?motivo=retirada-dsa&job_id=${job.id}${isEnglish ? '&lang=en' : ''}`}
+                      rel="nofollow"
                       className="text-[var(--text-muted)] hover:text-[var(--accent-primary)] underline transition-colors"
                     >
                       {isEnglish ? 'Employer or source platform? Request verified removal or update' : '¿Eres el empleador o la fuente? Solicitar retirada o actualización verificada'}
@@ -1400,9 +1406,8 @@ export default async function JobPage({ params, searchParams }: Props) {
                   {isEnglish ? 'Offered compensation' : 'Salario ofertado'}
                 </span>
                 <p
-                  className={`font-mono tabular-nums text-[20px] font-medium m-0 ${
-                    hasKnownSalary ? 'text-[var(--status-emerald)]' : 'text-[var(--text-primary)]'
-                  }`}
+                  className={`font-mono tabular-nums text-[20px] font-medium m-0 ${hasKnownSalary ? 'text-[var(--status-emerald)]' : 'text-[var(--text-primary)]'
+                    }`}
                 >
                   {hasKnownSalary ? displaySalary : (isEnglish ? 'Negotiable with company' : 'Consultar con la empresa')}
                 </p>

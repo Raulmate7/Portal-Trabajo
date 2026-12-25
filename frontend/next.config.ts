@@ -181,6 +181,36 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        source: '/trabajos/data-ai',
+        destination: '/trabajos/data',
+        permanent: true,
+      },
+      {
+        source: '/trabajos/data-ai-en-:ciudad',
+        destination: '/trabajos/data-en-:ciudad',
+        permanent: true,
+      },
+      {
+        source: '/trabajos/data-ai-remoto',
+        destination: '/trabajos/data-remoto',
+        permanent: true,
+      },
+      {
+        source: '/trabajos/cloud-devops',
+        destination: '/trabajos/cloud',
+        permanent: true,
+      },
+      {
+        source: '/trabajos/cloud-devops-en-:ciudad',
+        destination: '/trabajos/cloud-en-:ciudad',
+        permanent: true,
+      },
+      {
+        source: '/trabajos/cloud-devops-remoto',
+        destination: '/trabajos/cloud-remoto',
+        permanent: true,
+      },
+      {
         source: '/empleadores/:sector',
         destination: '/trabajos/:sector/empresas',
         permanent: true,

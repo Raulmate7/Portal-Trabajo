@@ -23,7 +23,7 @@ export default function FeaturedJobCard({ job, lang }: { job: JobSummary; lang?:
   const isEnglish = lang === 'en';
 
   const jobSlug = getJobSlug(job);
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const queryParam = '';
   const detailUrl = `/job/${jobSlug}${queryParam}`;
 
   const displayTitle = isEnglish ? job.title : (job.title_es || job.title);

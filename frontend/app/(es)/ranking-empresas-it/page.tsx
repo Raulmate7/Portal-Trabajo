@@ -41,7 +41,6 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       canonical: `${BASE_URL}/ranking-empresas-it`,
       languages: {
         'es-ES': `${BASE_URL}/ranking-empresas-it`,
-        'en': `${BASE_URL}/ranking-empresas-it?lang=en`,
         'x-default': `${BASE_URL}/ranking-empresas-it`,
       }
     },
@@ -229,7 +228,7 @@ export default async function RadarEmpresasPage({ searchParams }: Props) {
   const resolvedSearchParams = await searchParams;
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const queryParam = '';
 
   const companies = await getTopHiringCompanies();
 

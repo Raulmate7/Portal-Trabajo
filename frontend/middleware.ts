@@ -682,6 +682,19 @@ export async function middleware(request: NextRequest) {
     response.headers.set('Pragma', 'no-cache');
   }
 
+  // GSC Phase 4: Evitar que Googlebot indexe rutas OG dinámicas como HTML y favorecer caché larga en CDN
+  if (
+    pathname === '/opengraph-image' ||
+    pathname.endsWith('/opengraph-image') ||
+    pathname.startsWith('/api/og/')
+  ) {
+    response.headers.set('X-Robots-Tag', 'noindex, noarchive');
+    response.headers.set(
+      'Cache-Control',
+      'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400'
+    );
+  }
+
   return response;
 }
 

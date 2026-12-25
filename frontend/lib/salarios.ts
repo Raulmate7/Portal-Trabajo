@@ -2,6 +2,7 @@ import pool from './db';
 import { escapeLikePattern } from './sqlUtils';
 import { extractAnnualSalaryEur } from './salary';
 import { execLocalRedisCommands } from './rate-limit';
+import { cacheGetJson, cacheSetJson } from './redis';
 import { resolveTechTaxonomy } from './techTaxonomy';
 
 /**
@@ -374,6 +375,48 @@ export async function getPrecomputedTechSalaryMap(techSlugs: string[]): Promise<
     return out;
   } catch {
     return {};
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Devuelve un Set con las rutas /salarios/* que cumplen el umbral real de indexación
+ * (salary_sample_count >= 5 en seo_category_metrics, alineado con sitemaps/salaries.xml).
+ * Si la tabla está vacía o no disponible, devuelve null para conservar fallback seguro.
+ */
+export async function getIndexableSalaryPathsSet(): Promise<Set<string> | null> {
+  const cacheKey = 'seo:indexable_salary_paths:v1';
+  const cached = await cacheGetJson<string[]>(cacheKey).catch(() => null);
+  if (Array.isArray(cached)) {
+    return new Set(cached.map((p) => String(p)));
+  }
+
+  const client = await pool.connect();
+  try {
+    const res = await client.query(
+      `SELECT tech_slug, city_slug, seniority_slug
+       FROM seo_category_metrics
+       WHERE route_type = 'salary' AND salary_sample_count >= 5
+       LIMIT 5000`
+    );
+    const rows = res.rows || [];
+    if (rows.length === 0) return new Set();
+    const paths = new Set<string>();
+    for (const r of rows) {
+      const tech = String(r.tech_slug || '').toLowerCase().trim();
+      if (!tech || !TECH_DETAILS[tech]) continue;
+      let p = `/salarios/${tech}`;
+      if (r.city_slug) p += `/${String(r.city_slug).toLowerCase().trim()}`;
+      if (r.seniority_slug && ['junior', 'mid', 'senior'].includes(String(r.seniority_slug).toLowerCase().trim())) {
+        p += `/${String(r.seniority_slug).toLowerCase().trim()}`;
+      }
+      paths.add(p);
+    }
+    await cacheSetJson(cacheKey, Array.from(paths), 600).catch(() => {});
+    return paths;
+  } catch {
+    return null;
   } finally {
     client.release();
   }

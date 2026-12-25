@@ -4,8 +4,8 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import SalaryReportView from '@/components/SalaryReportView';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
-import { TECH_DETAILS, DISPLAY_CITIES, DISPLAY_LEVELS, getTechSalaryTitleFilter } from '@/lib/salarios';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { TECH_DETAILS, DISPLAY_CITIES, DISPLAY_LEVELS, getIndexableSalaryPathsSet, getTechSalaryTitleFilter } from '@/lib/salarios';
 import { computeSalaryStatsSummary } from '@/lib/salary';
 
 export const revalidate = 3600; // Cache 1 hora
@@ -49,7 +49,7 @@ async function getSalaryStatsForTechCityAndLevel(techSlug: string, citySlug: str
       paramIndex++;
       return cond;
     }).join(' OR ');
-    
+
     sql += ` AND (${levelConditions})`;
     params.push(...levelInfo.keywords.map(k => `%${k}%`));
 
@@ -74,7 +74,7 @@ async function getRecentJobs(techSlug: string, techLabel: string, citySlug: stri
     let sql = `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency FROM jobs WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected')) AND ${titleFilter.clause}`;
     const params: string[] = [...titleFilter.params];
     let paramIndex = titleFilter.nextParamIndex;
-    
+
     if (citySlug === 'remoto') {
       sql += ` AND (work_mode = 'remote' OR location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3})`;
       params.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
@@ -90,12 +90,12 @@ async function getRecentJobs(techSlug: string, techLabel: string, citySlug: stri
       paramIndex++;
       return cond;
     }).join(' OR ');
-    
+
     sql += ` AND (${levelConditions})`;
     params.push(...levelInfo.keywords.map(k => `%${k}%`));
-    
+
     sql += " ORDER BY created_at DESC LIMIT 3";
-    
+
     const result = await client.query(sql, params);
     return result.rows;
   } catch (error) {
@@ -111,13 +111,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const techSlug = tecnologia.toLowerCase();
   const citySlug = ciudad.toLowerCase();
   const levelSlug = nivel.toLowerCase();
-  
+
   const techInfo = TECH_DETAILS[techSlug];
   const cityInfo = DISPLAY_CITIES[citySlug];
   const levelInfo = DISPLAY_LEVELS[levelSlug];
-  
+
   if (!techInfo || !cityInfo || !levelInfo) {
-    return { title: 'Página no encontrada' };
+    notFound();
   }
 
   const stats = await getSalaryStatsForTechCityAndLevel(techSlug, citySlug, levelSlug);
@@ -166,7 +166,7 @@ export async function generateStaticParams() {
   const cities = ['madrid', 'barcelona', 'valencia', 'remoto'];
   const levels = ['junior', 'mid', 'senior'];
   const params = [];
-  
+
   for (const tech of STATIC_TECHS) {
     for (const city of cities) {
       for (const level of levels) {
@@ -191,7 +191,7 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
   const techSlug = tecnologia.toLowerCase();
   const citySlug = ciudad.toLowerCase();
   const levelSlug = nivel.toLowerCase();
-  
+
   const techInfo = TECH_DETAILS[techSlug];
   const cityInfo = DISPLAY_CITIES[citySlug];
   const levelInfo = DISPLAY_LEVELS[levelSlug];
@@ -200,8 +200,13 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
     notFound();
   }
 
-  const stats = await getSalaryStatsForTechCityAndLevel(techSlug, citySlug, levelSlug);
-  const recentJobs = await getRecentJobs(techSlug, techInfo.label, citySlug, levelSlug);
+  const [stats, recentJobs, indexableSalaryPaths] = await Promise.all([
+    getSalaryStatsForTechCityAndLevel(techSlug, citySlug, levelSlug),
+    getRecentJobs(techSlug, techInfo.label, citySlug, levelSlug),
+    getIndexableSalaryPathsSet(),
+  ]);
+  const isSalaryPathIndexable = (p: string) =>
+    indexableSalaryPaths === null ? true : indexableSalaryPaths.has(p);
 
   const locText = citySlug === 'remoto' ? 'en Remoto' : `en ${cityInfo.label}`;
 
@@ -222,17 +227,15 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
   const p75Val = hasSample && stats ? stats.p75 : null;
   const totalCount = stats?.count ?? 0;
 
-  const dynamicMarketText = `El mercado de trabajo para desarrolladores de ${techInfo.label} ${locText} se encuentra en una fase de ${
-    citySlug === 'remoto' 
-      ? 'alta expansión nacional con excelente flexibilidad para conciliar'
-      : `crecimiento constante en la región de ${cityInfo.label}, impulsado por empresas de producto y consultorías`
-  }. Un perfil de experiencia ${levelInfo.label.toLowerCase()} en esta tecnología suele enfrentarse a un mercado con ${
-    levelSlug === 'junior' 
-      ? 'oportunidades enfocadas en formación inicial, requiriendo conocimiento de bases y proactividad.' 
-      : levelSlug === 'mid' 
+  const dynamicMarketText = `El mercado de trabajo para desarrolladores de ${techInfo.label} ${locText} se encuentra en una fase de ${citySlug === 'remoto'
+    ? 'alta expansión nacional con excelente flexibilidad para conciliar'
+    : `crecimiento constante en la región de ${cityInfo.label}, impulsado por empresas de producto y consultorías`
+    }. Un perfil de experiencia ${levelInfo.label.toLowerCase()} en esta tecnología suele enfrentarse a un mercado con ${levelSlug === 'junior'
+      ? 'oportunidades enfocadas en formación inicial, requiriendo conocimiento de bases y proactividad.'
+      : levelSlug === 'mid'
         ? 'buena demanda de autonomía técnica, donde el dominio de frameworks secundarios y buenas prácticas de desarrollo es clave.'
         : 'alta competencia y salarios muy atractivos, donde la capacidad de arquitectura, liderazgo técnico y comunicación directa de valor marca la diferencia.'
-  }`;
+    }`;
 
   const faqJsonLd = {
     '@context': 'https://schema.org',
@@ -269,55 +272,64 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
     ]
   };
 
+  const visibleLevelEntries = Object.entries(DISPLAY_LEVELS).filter(
+    ([lKey]) => lKey === levelSlug || isSalaryPathIndexable(`/salarios/${techSlug}/${citySlug}/${lKey}`)
+  );
+  const visibleCityEntries = Object.entries(DISPLAY_CITIES).filter(
+    ([cKey]) => cKey === citySlug || isSalaryPathIndexable(`/salarios/${techSlug}/${cKey}/${levelSlug}`)
+  );
+
   const levelSidebarNav = (
     <>
-      <div className="ledger-card p-6 space-y-3">
-        <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0">
-          Cambiar nivel de experiencia
-        </h3>
-        <div className="flex flex-col gap-2">
-          {Object.entries(DISPLAY_LEVELS).map(([lKey, lVal]) => {
-            const isActive = lKey === levelSlug;
-            return (
-              <Link
-                key={lKey}
-                href={`/salarios/${techSlug}/${citySlug}/${lKey}`}
-                className={`min-h-[44px] px-4 py-2 rounded-[var(--r-md)] text-[14px] font-medium flex items-center transition-colors border ${
-                  isActive
+      {visibleLevelEntries.length > 0 && (
+        <div className="ledger-card p-6 space-y-3">
+          <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0">
+            Cambiar nivel de experiencia
+          </h3>
+          <div className="flex flex-col gap-2">
+            {visibleLevelEntries.map(([lKey, lVal]) => {
+              const isActive = lKey === levelSlug;
+              return (
+                <Link
+                  key={lKey}
+                  href={`/salarios/${techSlug}/${citySlug}/${lKey}`}
+                  className={`min-h-[44px] px-4 py-2 rounded-[var(--r-md)] text-[14px] font-medium flex items-center transition-colors border ${isActive
                     ? 'bg-[var(--accent-primary)] text-[var(--p-action-ink)] border-transparent'
                     : 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] border-[var(--border-subtle)]'
-                }`}
-              >
-                {techInfo.label} {lVal.label}
-              </Link>
-            );
-          })}
+                    }`}
+                >
+                  {techInfo.label} {lVal.label}
+                </Link>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
-      <div className="ledger-card p-6 space-y-3">
-        <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0">
-          Otras localidades
-        </h3>
-        <div className="flex flex-wrap gap-2">
-          {Object.entries(DISPLAY_CITIES).map(([cKey, cVal]) => {
-            const isActive = cKey === citySlug;
-            return (
-              <Link
-                key={cKey}
-                href={`/salarios/${techSlug}/${cKey}/${levelSlug}`}
-                className={`min-h-[44px] px-3 py-1 rounded-[var(--r-sm)] text-[13px] font-medium inline-flex items-center transition-colors border ${
-                  isActive
+      {visibleCityEntries.length > 0 && (
+        <div className="ledger-card p-6 space-y-3">
+          <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0">
+            Otras localidades
+          </h3>
+          <div className="flex flex-wrap gap-2">
+            {visibleCityEntries.map(([cKey, cVal]) => {
+              const isActive = cKey === citySlug;
+              return (
+                <Link
+                  key={cKey}
+                  href={`/salarios/${techSlug}/${cKey}/${levelSlug}`}
+                  className={`min-h-[44px] px-3 py-1 rounded-[var(--r-sm)] text-[13px] font-medium inline-flex items-center transition-colors border ${isActive
                     ? 'bg-[var(--accent-primary)] text-[var(--p-action-ink)] border-transparent'
                     : 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                }`}
-              >
-                {cVal.label}
-              </Link>
-            );
-          })}
+                    }`}
+                >
+                  {cVal.label}
+                </Link>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 

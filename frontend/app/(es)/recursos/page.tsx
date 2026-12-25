@@ -49,7 +49,7 @@ export default async function RecursosPage({ searchParams }: Props) {
   const resolvedSearchParams = await searchParams;
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const queryParam = '';
 
   const resources = {
     formacion: {
@@ -181,7 +181,7 @@ export default async function RecursosPage({ searchParams }: Props) {
       <div className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-12 px-4">
         <div className="wrap space-y-4">
           <Breadcrumbs items={[
-            { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
+            { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
             { label: isEnglish ? 'Resources' : 'Recursos' }
           ]} />
           <div>

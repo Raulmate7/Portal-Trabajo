@@ -2,7 +2,7 @@ import pool from '@/lib/db';
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import SalaryReportView from '@/components/SalaryReportView';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { TECH_DETAILS, getTechSalaryTitleFilter, SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
 import { computeSalaryStatsSummary } from '@/lib/salary';
 
@@ -43,7 +43,7 @@ async function getSalaryStatsForTech(techSlug: string) {
           max: m.salary_max_observed !== null ? Number(m.salary_max_observed) : null,
         };
       }
-    } catch {}
+    } catch { }
 
     const titleFilter = getTechSalaryTitleFilter(techSlug, techInfo.label, 1);
     const sql = `
@@ -93,9 +93,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { tecnologia } = await params;
   const techSlug = tecnologia.toLowerCase();
   const techInfo = TECH_DETAILS[techSlug];
-  
+
   if (!techInfo) {
-    return { title: 'Página no encontrada' };
+    notFound();
   }
 
   const stats = await getSalaryStatsForTech(techSlug);

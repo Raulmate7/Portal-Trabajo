@@ -225,7 +225,7 @@ export default async function Home({ searchParams }: Props) {
     experience
   } as const;
 
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const queryParam = '';
   const isPaged = validPage > 1;
   const hasSearchOrPage = Boolean(
     q.trim() ||
@@ -622,7 +622,7 @@ export default async function Home({ searchParams }: Props) {
                       <span>{isEnglish ? 'Featured roles' : 'Ofertas destacadas'}</span>
                     </div>
                     <Link
-                      href={isEnglish ? '/publicar-oferta?plan=destacada&lang=en' : '/publicar-oferta?plan=destacada'}
+                      href="/publicar-oferta?plan=destacada"
                       className="text-[var(--text-secondary)] hover:text-[var(--accent-primary)] transition-colors"
                     >
                       {isEnglish ? 'Feature a role →' : 'Destacar vacante →'}
@@ -753,14 +753,14 @@ export default async function Home({ searchParams }: Props) {
 
                       <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                         <Link
-                          href={isEnglish ? '/?lang=en#explorador' : '/#explorador'}
+                          href={isEnglish ? '/en#explorador' : '/#explorador'}
                           className="btn-primary text-[14px] min-h-[44px]"
                         >
                           {isEnglish ? 'Clear all filters' : 'Limpiar todos los filtros'}
                         </Link>
                         {loc.trim() && (
                           <Link
-                            href={`/${q ? `?q=${encodeURIComponent(q)}${isEnglish ? '&lang=en' : ''}` : queryParam}#explorador`}
+                            href={`${isEnglish ? '/en' : '/'}${q ? `?q=${encodeURIComponent(q)}` : ''}#explorador`}
                             className="btn-secondary text-[14px] min-h-[44px]"
                           >
                             {isEnglish ? 'Remove location filter' : 'Quitar filtro de ubicación'}
@@ -768,7 +768,7 @@ export default async function Home({ searchParams }: Props) {
                         )}
                         {modality !== 'remoto' && (
                           <Link
-                            href={`/?modality=remoto${q ? `&q=${encodeURIComponent(q)}` : ''}${isEnglish ? '&lang=en' : ''}#explorador`}
+                            href={`${isEnglish ? '/en' : '/'}?modality=remoto${q ? `&q=${encodeURIComponent(q)}` : ''}#explorador`}
                             className="btn-secondary text-[14px] min-h-[44px]"
                           >
                             {isEnglish ? 'View 100% Remote' : 'Ver en 100% Remoto'}

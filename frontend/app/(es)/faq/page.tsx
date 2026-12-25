@@ -129,7 +129,7 @@ const FAQ_DATA_EN: FaqCategory[] = [
       {
         q: 'Why do some job posts not list a salary?',
         plainText: 'Unfortunately, many companies in Spain still publish openings without indicating a salary range. We show the data exactly as published by the original employer, without guessing salaries. For those without data, we recommend our IT Salary Calculator for a real market benchmark.',
-        links: [{ match: 'IT Salary Calculator', href: '/salarios?lang=en' }]
+        links: [{ match: 'IT Salary Calculator', href: '/salarios' }]
       },
       {
         q: 'How are duplicate listings removed?',
@@ -139,8 +139,8 @@ const FAQ_DATA_EN: FaqCategory[] = [
         q: 'How can I filter by remote or hybrid work?',
         plainText: 'In our IT Job Search you will find quick work-mode filters (100% Remote, Hybrid, On-site). You can also go directly to our Remote Jobs section with top openings requiring zero commuting.',
         links: [
-          { match: 'IT Job Search', href: '/trabajos/informatica-tecnologia?lang=en' },
-          { match: 'Remote Jobs', href: '/trabajo-remoto' },
+          { match: 'IT Job Search', href: '/en/trabajos/informatica-tecnologia' },
+          { match: 'Remote Jobs', href: '/en/trabajo-remoto' },
         ]
       },
     ],
@@ -152,7 +152,7 @@ const FAQ_DATA_EN: FaqCategory[] = [
       {
         q: 'How does the IT Salary Calculator work?',
         plainText: 'Our IT Salary Calculator aggregates real salary ranges extracted from active openings to compute market percentiles (P25, median P50, and P75) by technology, seniority (Junior / Mid / Senior), and work mode.',
-        links: [{ match: 'IT Salary Calculator', href: '/salarios?lang=en' }]
+        links: [{ match: 'IT Salary Calculator', href: '/salarios' }]
       },
       {
         q: 'Are listed salaries gross or net?',
@@ -240,22 +240,20 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     ? 'Everything you need to know about the IT Job Portal, tech vacancies in Spain, salaries, and how to make the most of the search engine.'
     : 'Todo lo que necesitas saber sobre el funcionamiento del portal, las ofertas de empleo tecnológico en España, los salarios y cómo buscar trabajo.';
 
-  const queryParam = isEnglish ? '?lang=en' : '';
   return {
     title: isEnglish ? { absolute: `${title} | IT Job Portal` } : title,
     description,
     alternates: {
-      canonical: `${BASE_URL}/faq${queryParam}`,
+      canonical: `${BASE_URL}/faq`,
       languages: {
         'es-ES': `${BASE_URL}/faq`,
-        'en': `${BASE_URL}/faq?lang=en`,
         'x-default': `${BASE_URL}/faq`,
       }
     },
     openGraph: {
       title: ogTitle,
       description,
-      url: `${BASE_URL}/faq${queryParam}`,
+      url: `${BASE_URL}/faq`,
       siteName: 'Portal Trabajo IT',
       locale: isEnglish ? 'en_US' : 'es_ES',
     }
@@ -332,13 +330,13 @@ export default async function FaqPage({ searchParams }: Props) {
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link
-              href={isEnglish ? "/contacto?lang=en" : "/contacto"}
+              href="/contacto"
               className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px] font-medium"
             >
               {isEnglish ? 'Contact Support' : 'Contactar con el Equipo'}
             </Link>
             <Link
-              href={isEnglish ? "/trabajos/informatica-tecnologia?lang=en" : "/trabajos/informatica-tecnologia"}
+              href={isEnglish ? "/en/trabajos/informatica-tecnologia" : "/trabajos/informatica-tecnologia"}
               className="btn-secondary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px] font-medium"
             >
               {isEnglish ? 'Search IT Jobs' : 'Buscar Ofertas IT'}

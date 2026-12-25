@@ -162,7 +162,7 @@ function RecuperarPasswordContent() {
           resetCompleted ? (
             <div className="p-4 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[14px] font-medium text-[var(--status-emerald)] space-y-3">
               <p className="m-0">{statusMsg || (isEnglish ? 'Your password has been updated.' : 'Tu contraseña ha sido actualizada.')}</p>
-              <Link href={loginHref} className="btn-primary w-full min-h-[44px] inline-flex items-center justify-center text-[14px]">
+              <Link href={loginHref} rel="nofollow" className="btn-primary w-full min-h-[44px] inline-flex items-center justify-center text-[14px]">
                 {isEnglish ? 'Sign in with my new password →' : 'Iniciar sesión con mi nueva contraseña →'}
               </Link>
             </div>
@@ -253,7 +253,7 @@ function RecuperarPasswordContent() {
             {statusMsg && (
               <div className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[13px] font-medium text-[var(--status-emerald)] space-y-2">
                 <p>{statusMsg}</p>
-                <Link href={loginHref} className="inline-block font-medium underline">
+                <Link href={loginHref} rel="nofollow" className="inline-block font-medium underline">
                   {isEnglish ? 'Go to Sign in →' : 'Ir a Iniciar sesión →'}
                 </Link>
               </div>
@@ -273,7 +273,7 @@ function RecuperarPasswordContent() {
           requestSent ? (
             <div className="p-4 rounded-[var(--r-md)] bg-[var(--status-emerald-tint)] border border-[var(--border-featured)] text-[14px] font-medium text-[var(--status-emerald)] space-y-3">
               <p className="m-0">{statusMsg || (isEnglish ? 'Check your inbox for the reset link.' : 'Revisa tu bandeja de entrada para restablecer la contraseña.')}</p>
-              <Link href={loginHref} className="btn-primary w-full min-h-[44px] inline-flex items-center justify-center text-[14px]">
+              <Link href={loginHref} rel="nofollow" className="btn-primary w-full min-h-[44px] inline-flex items-center justify-center text-[14px]">
                 {isEnglish ? 'Go to Sign in →' : 'Ir a Iniciar sesión →'}
               </Link>
             </div>
@@ -339,7 +339,7 @@ function RecuperarPasswordContent() {
         )}
 
         <p className="text-center text-[13px] text-[var(--text-muted)]">
-          <Link href={loginHref} className="font-medium text-[var(--accent-primary)] hover:underline">
+          <Link href={loginHref} rel="nofollow" className="font-medium text-[var(--accent-primary)] hover:underline">
             ← {isEnglish ? 'Back to Sign in' : 'Volver a Iniciar sesión'}
           </Link>
         </p>

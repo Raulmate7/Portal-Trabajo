@@ -17,6 +17,7 @@ const DISALLOW_PRIVATE_ROUTES = [
   '/offline',
   '/redirect/',
   '/ref/',
+  '/cdn-cgi/',
 ];
 
 // Bloqueo estricto de facetas, ordenación y parámetros de tracking (permite ?page= exclusivamente)

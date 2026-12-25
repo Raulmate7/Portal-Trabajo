@@ -153,13 +153,13 @@ export default async function PortfolioPage({ searchParams }: Props) {
               {isEnglish ? 'More Resources' : 'Más Recursos'}
             </h3>
             <div className="flex flex-col gap-2 text-[14px] font-medium">
-              <Link href={isEnglish ? '/recursos/plantillas-cv?lang=en' : '/recursos/plantillas-cv'} className="link-arrow min-h-[44px] flex items-center">
+              <Link href="/recursos/plantillas-cv" className="link-arrow min-h-[44px] flex items-center">
                 {isEnglish ? 'ATS-Friendly Resume Templates' : 'Plantillas de CV optimizadas ATS'}
               </Link>
-              <Link href={isEnglish ? '/recursos/guia-entrevistas?lang=en' : '/recursos/guia-entrevistas'} className="link-arrow min-h-[44px] flex items-center">
+              <Link href="/recursos/guia-entrevistas" className="link-arrow min-h-[44px] flex items-center">
                 {isEnglish ? 'Technical Interview Guide' : 'Guía de Entrevistas Técnicas IT'}
               </Link>
-              <Link href={isEnglish ? '/trabajos/informatica-tecnologia?lang=en' : '/trabajos/informatica-tecnologia'} className="link-arrow min-h-[44px] flex items-center">
+              <Link href={isEnglish ? '/en/trabajos/informatica-tecnologia' : '/trabajos/informatica-tecnologia'} className="link-arrow min-h-[44px] flex items-center">
                 {isEnglish ? 'Browse Tech Jobs' : 'Buscar Ofertas de Empleo'}
               </Link>
             </div>

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
 import SalariosCalculator from '@/components/SalariosCalculator';
 import Breadcrumbs from '@/components/Breadcrumbs';
-import { calculateSalaryStats, getPrecomputedTechSalaryMap, TECH_DETAILS } from '@/lib/salarios';
+import { calculateSalaryStats, getIndexableSalaryPathsSet, getPrecomputedTechSalaryMap, TECH_DETAILS } from '@/lib/salarios';
 import { getServerEcbRates } from '@/lib/fxServer';
 import { Metadata } from 'next';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
@@ -82,10 +82,11 @@ export default async function SalariosPage({ searchParams }: Props) {
   const location = typeof resolvedSearchParams.location === 'string' ? resolvedSearchParams.location : '';
   const experience = typeof resolvedSearchParams.experience === 'string' ? resolvedSearchParams.experience : '';
 
-  // Pre-calcular estadísticas y tasas FX BCE cacheadas en Redis en el servidor
-  const [initialData, fxRates] = await Promise.all([
+  // Pre-calcular estadísticas, rutas indexables y tasas FX BCE cacheadas en Redis en el servidor
+  const [initialData, fxRates, indexableSalaryPaths] = await Promise.all([
     getCachedSalaryStats(tech, location, experience),
     getServerEcbRates(),
+    getIndexableSalaryPathsSet(),
   ]);
 
   const initialParams = {
@@ -277,101 +278,6 @@ export default async function SalariosPage({ searchParams }: Props) {
                 <strong className="font-medium text-[var(--text-secondary)]">Transparencia Retributiva (Directiva UE 2023/970 y Ley 15/2022):</strong> Métricas estadísticas agregadas del mercado IT en España con finalidad estrictamente orientativa.
               </p>
             </div>
-          <section className="mt-6 pt-5 border-t border-[var(--border-subtle)] space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <Link
-                href="/salarios/por-empresa"
-                className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
-              >
-                <span>Salarios por empresa</span>
-                <span aria-hidden="true">→</span>
-              </Link>
-              <Link
-                href="/salarios/por-nivel"
-                className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
-              >
-                <span>Salarios por nivel</span>
-                <span aria-hidden="true">→</span>
-              </Link>
-              <Link
-                href="/mapa-empleo"
-                className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
-              >
-                <span>Mapa del empleo IT</span>
-                <span aria-hidden="true">→</span>
-              </Link>
-              <Link
-                href="/tendencias"
-                className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
-              >
-                <span>Tendencias de mercado</span>
-                <span aria-hidden="true">→</span>
-              </Link>
-            </div>
-
-            <div>
-              <h3 className="text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-2.5 mt-0">
-                Todas las tecnologías monitorizadas ({Object.keys(TECH_DETAILS).length})
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {Object.entries(TECH_DETAILS).map(([slug, info]) => (
-                  <Link
-                    key={slug}
-                    href={`/salarios/${slug}`}
-                    className="px-2.5 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--accent-primary)] transition-colors"
-                  >
-                    {info.label}
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <h3 className="text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-2.5 mt-0">
-                Guías rápidas por rol
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { slug: 'desarrollador-python', label: 'Desarrollador Python' },
-                  { slug: 'desarrollador-react', label: 'Desarrollador React' },
-                  { slug: 'ingeniero-devops', label: 'Ingeniero DevOps' },
-                  { slug: 'desarrollador-java', label: 'Desarrollador Java' },
-                  { slug: 'data-engineer', label: 'Data Engineer' },
-                  { slug: 'ciberseguridad', label: 'Especialista Ciberseguridad' },
-                ].map((role) => (
-                  <Link
-                    key={role.slug}
-                    href={`/cuanto-gana-un-${role.slug}-en-espana`}
-                    className="px-2.5 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--accent-primary)] transition-colors"
-                  >
-                    {role.label}
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)] text-[13px] text-[var(--text-secondary)]">
-              <div className="flex flex-wrap gap-3">
-                <Link href="/calculadora-sueldo-neto" className="text-[var(--accent-primary)] font-medium hover:underline">
-                  Calculadora Sueldo Neto IRPF →
-                </Link>
-                <span>·</span>
-                <Link href="/mejores-empresas-espana" className="text-[var(--accent-primary)] font-medium hover:underline">
-                  Ranking empresas IT →
-                </Link>
-                <span>·</span>
-                <Link href="/glosario" className="text-[var(--accent-primary)] font-medium hover:underline">
-                  Glosario técnico IT →
-                </Link>
-              </div>
-              <a
-                href="/api/salarios?summary=all&format=csv"
-                className="text-[var(--accent-primary)] font-medium hover:underline"
-              >
-                Descargar Dataset CSV →
-              </a>
-            </div>
-          </section>
           </section>
 
           {/* Metodología Editorial E-E-A-T */}
@@ -389,239 +295,151 @@ export default async function SalariosPage({ searchParams }: Props) {
                 <li><strong className="font-medium text-[var(--text-primary)]">Comparativa por stack:</strong> Evalúa qué especialidades ofrecen mejores bandas en tu ciudad o en remoto.</li>
               </ul>
             </div>
-          <section className="mt-6 pt-5 border-t border-[var(--border-subtle)] space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <Link
-                href="/salarios/por-empresa"
-                className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
-              >
-                <span>Salarios por empresa</span>
-                <span aria-hidden="true">→</span>
-              </Link>
-              <Link
-                href="/salarios/por-nivel"
-                className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
-              >
-                <span>Salarios por nivel</span>
-                <span aria-hidden="true">→</span>
-              </Link>
-              <Link
-                href="/mapa-empleo"
-                className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
-              >
-                <span>Mapa del empleo IT</span>
-                <span aria-hidden="true">→</span>
-              </Link>
-              <Link
-                href="/tendencias"
-                className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
-              >
-                <span>Tendencias de mercado</span>
-                <span aria-hidden="true">→</span>
-              </Link>
-            </div>
-
-            <div>
-              <h3 className="text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-2.5 mt-0">
-                Todas las tecnologías monitorizadas ({Object.keys(TECH_DETAILS).length})
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {Object.entries(TECH_DETAILS).map(([slug, info]) => (
-                  <Link
-                    key={slug}
-                    href={`/salarios/${slug}`}
-                    className="px-2.5 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--accent-primary)] transition-colors"
-                  >
-                    {info.label}
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <h3 className="text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-2.5 mt-0">
-                Guías rápidas por rol
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { slug: 'desarrollador-python', label: 'Desarrollador Python' },
-                  { slug: 'desarrollador-react', label: 'Desarrollador React' },
-                  { slug: 'ingeniero-devops', label: 'Ingeniero DevOps' },
-                  { slug: 'desarrollador-java', label: 'Desarrollador Java' },
-                  { slug: 'data-engineer', label: 'Data Engineer' },
-                  { slug: 'ciberseguridad', label: 'Especialista Ciberseguridad' },
-                ].map((role) => (
-                  <Link
-                    key={role.slug}
-                    href={`/cuanto-gana-un-${role.slug}-en-espana`}
-                    className="px-2.5 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--accent-primary)] transition-colors"
-                  >
-                    {role.label}
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)] text-[13px] text-[var(--text-secondary)]">
-              <div className="flex flex-wrap gap-3">
-                <Link href="/calculadora-sueldo-neto" className="text-[var(--accent-primary)] font-medium hover:underline">
-                  Calculadora Sueldo Neto IRPF →
-                </Link>
-                <span>·</span>
-                <Link href="/mejores-empresas-espana" className="text-[var(--accent-primary)] font-medium hover:underline">
-                  Ranking empresas IT →
-                </Link>
-                <span>·</span>
-                <Link href="/glosario" className="text-[var(--accent-primary)] font-medium hover:underline">
-                  Glosario técnico IT →
-                </Link>
-              </div>
-              <a
-                href="/api/salarios?summary=all&format=csv"
-                className="text-[var(--accent-primary)] font-medium hover:underline"
-              >
-                Descargar Dataset CSV →
-              </a>
-            </div>
-          </section>
           </section>
 
-          {/* Sección de Interlinking de Informes Salariales */}
-          <section className="ledger-card p-6 md:p-8 space-y-5">
-            <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
-              Informes salariales IT por tecnología, ciudad y nivel
-            </h2>
+          {/* Sección única de Interlinking de Informes Salariales (alineada con seo_category_metrics >= 5) */}
+          {(() => {
+            const isIdx = (p: string) => (indexableSalaryPaths === null ? true : indexableSalaryPaths.has(p));
+            const techEntries = Object.entries(TECH_DETAILS).filter(([slug]) => isIdx(`/salarios/${slug}`));
+            const techLinks = [
+              { href: '/salarios/react', label: 'React Developer' },
+              { href: '/salarios/node', label: 'Node.js Developer' },
+              { href: '/salarios/python', label: 'Python Developer' },
+              { href: '/salarios/java', label: 'Java Developer' },
+              { href: '/salarios/typescript', label: 'TypeScript Developer' },
+            ].filter((l) => isIdx(l.href));
+            const cityLinks = [
+              { href: '/salarios/react/madrid', label: 'React en Madrid' },
+              { href: '/salarios/node/remoto', label: 'Node.js en Remoto' },
+              { href: '/salarios/python/barcelona', label: 'Python en Barcelona' },
+              { href: '/salarios/java/madrid', label: 'Java en Madrid' },
+              { href: '/salarios/typescript/remoto', label: 'TypeScript en Remoto' },
+            ].filter((l) => isIdx(l.href));
+            const levelLinks = [
+              { href: '/salarios/react/remoto/senior', label: 'React Senior en Remoto' },
+              { href: '/salarios/java/madrid/junior', label: 'Java Junior en Madrid' },
+              { href: '/salarios/node/remoto/senior', label: 'Node.js Senior en Remoto' },
+              { href: '/salarios/python/madrid/senior', label: 'Python Senior en Madrid' },
+              { href: '/salarios/typescript/barcelona/junior', label: 'TypeScript Junior en BCN' },
+            ].filter((l) => isIdx(l.href));
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 text-[14px]">
-              <div>
-                <h3 className="font-medium text-[var(--text-primary)] text-[15px] mb-2.5 border-b border-[var(--border-subtle)] pb-1.5 mt-0">Por tecnología</h3>
-                <ul className="space-y-2 list-none p-0 m-0 text-[var(--accent-primary)] font-medium">
-                  <li><Link href="/salarios/react" className="hover:underline">React Developer</Link></li>
-                  <li><Link href="/salarios/node" className="hover:underline">Node.js Developer</Link></li>
-                  <li><Link href="/salarios/python" className="hover:underline">Python Developer</Link></li>
-                  <li><Link href="/salarios/java" className="hover:underline">Java Developer</Link></li>
-                  <li><Link href="/salarios/typescript" className="hover:underline">TypeScript Developer</Link></li>
-                </ul>
-              </div>
+            return (
+              <section className="ledger-card p-6 md:p-8 space-y-5">
+                <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                  Informes salariales IT con muestra verificada
+                </h2>
 
-              <div>
-                <h3 className="font-medium text-[var(--text-primary)] text-[15px] mb-2.5 border-b border-[var(--border-subtle)] pb-1.5 mt-0">Por ciudad</h3>
-                <ul className="space-y-2 list-none p-0 m-0 text-[var(--accent-primary)] font-medium">
-                  <li><Link href="/salarios/react/madrid" className="hover:underline">React en Madrid</Link></li>
-                  <li><Link href="/salarios/node/remoto" className="hover:underline">Node.js en Remoto</Link></li>
-                  <li><Link href="/salarios/python/barcelona" className="hover:underline">Python en Barcelona</Link></li>
-                  <li><Link href="/salarios/java/madrid" className="hover:underline">Java en Madrid</Link></li>
-                  <li><Link href="/salarios/typescript/remoto" className="hover:underline">TypeScript en Remoto</Link></li>
-                </ul>
-              </div>
+                {(techLinks.length > 0 || cityLinks.length > 0 || levelLinks.length > 0) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 text-[14px]">
+                    {techLinks.length > 0 && (
+                      <div>
+                        <h3 className="font-medium text-[var(--text-primary)] text-[15px] mb-2.5 border-b border-[var(--border-subtle)] pb-1.5 mt-0">Por tecnología</h3>
+                        <ul className="space-y-2 list-none p-0 m-0 text-[var(--accent-primary)] font-medium">
+                          {techLinks.map((l) => (
+                            <li key={l.href}><Link href={l.href} className="hover:underline">{l.label}</Link></li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {cityLinks.length > 0 && (
+                      <div>
+                        <h3 className="font-medium text-[var(--text-primary)] text-[15px] mb-2.5 border-b border-[var(--border-subtle)] pb-1.5 mt-0">Por ciudad</h3>
+                        <ul className="space-y-2 list-none p-0 m-0 text-[var(--accent-primary)] font-medium">
+                          {cityLinks.map((l) => (
+                            <li key={l.href}><Link href={l.href} className="hover:underline">{l.label}</Link></li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {levelLinks.length > 0 && (
+                      <div>
+                        <h3 className="font-medium text-[var(--text-primary)] text-[15px] mb-2.5 border-b border-[var(--border-subtle)] pb-1.5 mt-0">Por experiencia</h3>
+                        <ul className="space-y-2 list-none p-0 m-0 text-[var(--accent-primary)] font-medium">
+                          {levelLinks.map((l) => (
+                            <li key={l.href}><Link href={l.href} className="hover:underline">{l.label}</Link></li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
 
-              <div>
-                <h3 className="font-medium text-[var(--text-primary)] text-[15px] mb-2.5 border-b border-[var(--border-subtle)] pb-1.5 mt-0">Por experiencia</h3>
-                <ul className="space-y-2 list-none p-0 m-0 text-[var(--accent-primary)] font-medium">
-                  <li><Link href="/salarios/react/remoto/senior" className="hover:underline">React Senior en Remoto</Link></li>
-                  <li><Link href="/salarios/java/madrid/junior" className="hover:underline">Java Junior en Madrid</Link></li>
-                  <li><Link href="/salarios/node/remoto/senior" className="hover:underline">Node.js Senior en Remoto</Link></li>
-                  <li><Link href="/salarios/python/madrid/senior" className="hover:underline">Python Senior en Madrid</Link></li>
-                  <li><Link href="/salarios/typescript/barcelona/junior" className="hover:underline">TypeScript Junior en BCN</Link></li>
-                </ul>
-              </div>
-            </div>
-          <section className="mt-6 pt-5 border-t border-[var(--border-subtle)] space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <Link
-                href="/salarios/por-empresa"
-                className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
-              >
-                <span>Salarios por empresa</span>
-                <span aria-hidden="true">→</span>
-              </Link>
-              <Link
-                href="/salarios/por-nivel"
-                className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
-              >
-                <span>Salarios por nivel</span>
-                <span aria-hidden="true">→</span>
-              </Link>
-              <Link
-                href="/mapa-empleo"
-                className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
-              >
-                <span>Mapa del empleo IT</span>
-                <span aria-hidden="true">→</span>
-              </Link>
-              <Link
-                href="/tendencias"
-                className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
-              >
-                <span>Tendencias de mercado</span>
-                <span aria-hidden="true">→</span>
-              </Link>
-            </div>
+                <div className="pt-5 border-t border-[var(--border-subtle)] space-y-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <Link
+                      href="/salarios/por-empresa"
+                      className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
+                    >
+                      <span>Salarios por empresa</span>
+                      <span aria-hidden="true">→</span>
+                    </Link>
+                    <Link
+                      href="/salarios/por-nivel"
+                      className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
+                    >
+                      <span>Salarios por nivel</span>
+                      <span aria-hidden="true">→</span>
+                    </Link>
+                    <Link
+                      href="/mapa-empleo"
+                      className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
+                    >
+                      <span>Mapa del empleo IT</span>
+                      <span aria-hidden="true">→</span>
+                    </Link>
+                    <Link
+                      href="/tendencias"
+                      className="flex items-center justify-between p-3.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-md)] hover:border-[var(--accent-primary)] transition-colors text-[13px] font-medium text-[var(--text-primary)]"
+                    >
+                      <span>Tendencias de mercado</span>
+                      <span aria-hidden="true">→</span>
+                    </Link>
+                  </div>
 
-            <div>
-              <h3 className="text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-2.5 mt-0">
-                Todas las tecnologías monitorizadas ({Object.keys(TECH_DETAILS).length})
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {Object.entries(TECH_DETAILS).map(([slug, info]) => (
-                  <Link
-                    key={slug}
-                    href={`/salarios/${slug}`}
-                    className="px-2.5 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--accent-primary)] transition-colors"
-                  >
-                    {info.label}
-                  </Link>
-                ))}
-              </div>
-            </div>
+                  {techEntries.length > 0 && (
+                    <div>
+                      <h3 className="text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-2.5 mt-0">
+                        Tecnologías con informe publicado ({techEntries.length})
+                      </h3>
+                      <div className="flex flex-wrap gap-2">
+                        {techEntries.map(([slug, info]) => (
+                          <Link
+                            key={slug}
+                            href={`/salarios/${slug}`}
+                            className="px-2.5 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--accent-primary)] transition-colors"
+                          >
+                            {info.label}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
-            <div>
-              <h3 className="text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-2.5 mt-0">
-                Guías rápidas por rol
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { slug: 'desarrollador-python', label: 'Desarrollador Python' },
-                  { slug: 'desarrollador-react', label: 'Desarrollador React' },
-                  { slug: 'ingeniero-devops', label: 'Ingeniero DevOps' },
-                  { slug: 'desarrollador-java', label: 'Desarrollador Java' },
-                  { slug: 'data-engineer', label: 'Data Engineer' },
-                  { slug: 'ciberseguridad', label: 'Especialista Ciberseguridad' },
-                ].map((role) => (
-                  <Link
-                    key={role.slug}
-                    href={`/cuanto-gana-un-${role.slug}-en-espana`}
-                    className="px-2.5 py-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--r-sm)] text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--accent-primary)] transition-colors"
-                  >
-                    {role.label}
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)] text-[13px] text-[var(--text-secondary)]">
-              <div className="flex flex-wrap gap-3">
-                <Link href="/calculadora-sueldo-neto" className="text-[var(--accent-primary)] font-medium hover:underline">
-                  Calculadora Sueldo Neto IRPF →
-                </Link>
-                <span>·</span>
-                <Link href="/mejores-empresas-espana" className="text-[var(--accent-primary)] font-medium hover:underline">
-                  Ranking empresas IT →
-                </Link>
-                <span>·</span>
-                <Link href="/glosario" className="text-[var(--accent-primary)] font-medium hover:underline">
-                  Glosario técnico IT →
-                </Link>
-              </div>
-              <a
-                href="/api/salarios?summary=all&format=csv"
-                className="text-[var(--accent-primary)] font-medium hover:underline"
-              >
-                Descargar Dataset CSV →
-              </a>
-            </div>
-          </section>
-          </section>
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)] text-[13px] text-[var(--text-secondary)]">
+                    <div className="flex flex-wrap gap-3">
+                      <Link href="/informe-mercado-it" className="text-[var(--accent-primary)] font-medium hover:underline">
+                        Informe mercado IT →
+                      </Link>
+                      <span>·</span>
+                      <Link href="/ranking-empresas-it" className="text-[var(--accent-primary)] font-medium hover:underline">
+                        Ranking empresas IT →
+                      </Link>
+                      <span>·</span>
+                      <Link href="/glosario" className="text-[var(--accent-primary)] font-medium hover:underline">
+                        Glosario técnico IT →
+                      </Link>
+                    </div>
+                    <a
+                      href="/api/salarios?summary=all&format=csv"
+                      className="text-[var(--accent-primary)] font-medium hover:underline"
+                    >
+                      Descargar Dataset CSV →
+                    </a>
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
 
           <AdBanner variant="inline" />
         </div>

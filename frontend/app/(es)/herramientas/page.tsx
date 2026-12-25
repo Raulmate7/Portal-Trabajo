@@ -33,7 +33,6 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       canonical: `${BASE_URL}/herramientas`,
       languages: {
         'es-ES': `${BASE_URL}/herramientas`,
-        'en': `${BASE_URL}/herramientas?lang=en`,
         'x-default': `${BASE_URL}/herramientas`,
       }
     },

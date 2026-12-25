@@ -251,7 +251,7 @@ export default async function RemoteCountryLandingPage({
               <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
                 {isEnglish ? `Active openings from ${countryNameEn}` : `Ofertas activas en ${countryName}`}
               </h2>
-              <Link href={isEnglish ? '/trabajo-remoto?lang=en' : '/trabajo-remoto'} className="link-arrow text-[14px] text-[var(--accent-primary)]">
+              <Link href={isEnglish ? '/en/trabajo-remoto' : '/trabajo-remoto'} className="link-arrow text-[14px] text-[var(--accent-primary)]">
                 {isEnglish ? '← All remote jobs' : '← Ver todo el trabajo remoto'}
               </Link>
             </div>
@@ -268,7 +268,7 @@ export default async function RemoteCountryLandingPage({
                 <div className="flex justify-between items-center pt-6 border-t border-[var(--border-subtle)]">
                   {isPaged ? (
                     <Link
-                      href={`/trabajo-remoto-${countryKey}?page=${validPage - 1}${isEnglish ? '&lang=en' : ''}`}
+                      href={`/trabajo-remoto-${countryKey}?page=${validPage - 1}`}
                       className="btn-secondary text-[14px]"
                     >
                       ← {isEnglish ? 'Previous' : 'Anterior'}
@@ -281,7 +281,7 @@ export default async function RemoteCountryLandingPage({
                   </span>
                   {hasNextPage ? (
                     <Link
-                      href={`/trabajo-remoto-${countryKey}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}`}
+                      href={`/trabajo-remoto-${countryKey}?page=${validPage + 1}`}
                       className="btn-secondary text-[14px]"
                     >
                       {isEnglish ? 'Next →' : 'Siguiente →'}
@@ -301,7 +301,7 @@ export default async function RemoteCountryLandingPage({
                     ? 'Check back later for new updates or check general remote opportunities.'
                     : 'Prueba a consultar el listado general de teletrabajo.'}
                 </p>
-                <Link href={isEnglish ? '/trabajo-remoto?lang=en' : '/trabajo-remoto'} className="link-arrow inline-flex mt-5 text-[14px] text-[var(--accent-primary)]">
+                <Link href={isEnglish ? '/en/trabajo-remoto' : '/trabajo-remoto'} className="link-arrow inline-flex mt-5 text-[14px] text-[var(--accent-primary)]">
                   {isEnglish ? 'View general remote jobs →' : 'Ver ofertas generales de remoto →'}
                 </Link>
               </div>

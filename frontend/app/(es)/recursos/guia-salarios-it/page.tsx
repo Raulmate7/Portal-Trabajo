@@ -5,6 +5,7 @@ import AdBanner from '@/components/AdBanner';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { getIndexableSalaryPathsSet } from '@/lib/salarios';
 
 export const revalidate = 86400; // Cache 24h
 
@@ -45,6 +46,13 @@ export default async function GuiaSalariosITPage({ searchParams }: Props) {
   const resolvedSearchParams = await searchParams;
   const lang = resolvedSearchParams.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
+  const indexableSalaryPaths = await getIndexableSalaryPathsSet();
+  const quickSalaryLinks = [
+    { href: '/salarios/react/madrid', es: 'Salario React en Madrid', en: 'React Salary in Madrid' },
+    { href: '/salarios/node/remoto', es: 'Salario Node.js en Remoto', en: 'Node.js Remote Salary' },
+    { href: '/salarios/python/barcelona', es: 'Salario Python en Barcelona', en: 'Python Salary in Barcelona' },
+    { href: '/salarios/java/madrid', es: 'Salario Java en Madrid', en: 'Java Salary in Madrid' },
+  ].filter((l) => (indexableSalaryPaths === null ? true : indexableSalaryPaths.has(l.href)));
 
   const currentYear = new Date().getFullYear();
   const articleSchema = {
@@ -258,7 +266,7 @@ export default async function GuiaSalariosITPage({ searchParams }: Props) {
             </p>
             <div>
               <Link 
-                href={isEnglish ? '/salarios?lang=en' : '/salarios'}
+                href="/salarios"
                 className="btn-primary inline-flex items-center justify-center min-h-[44px] px-6 text-[14px] font-medium"
               >
                 {isEnglish ? 'Open Salary Calculator →' : 'Ir a la Calculadora Salarial →'}
@@ -277,17 +285,13 @@ export default async function GuiaSalariosITPage({ searchParams }: Props) {
               {isEnglish ? 'Quick Benchmarks by City' : 'Accesos Rápidos por Ciudad'}
             </h3>
             <div className="flex flex-col gap-2 text-[14px] font-medium">
-              <Link href="/salarios/react/madrid" className="link-arrow min-h-[44px] flex items-center">
-                {isEnglish ? 'React Salary in Madrid' : 'Salario React en Madrid'}
-              </Link>
-              <Link href="/salarios/node/remoto" className="link-arrow min-h-[44px] flex items-center">
-                {isEnglish ? 'Node.js Remote Salary' : 'Salario Node.js en Remoto'}
-              </Link>
-              <Link href="/salarios/python/barcelona" className="link-arrow min-h-[44px] flex items-center">
-                {isEnglish ? 'Python Salary in Barcelona' : 'Salario Python en Barcelona'}
-              </Link>
-              <Link href="/salarios/java/madrid" className="link-arrow min-h-[44px] flex items-center">
-                {isEnglish ? 'Java Salary in Madrid' : 'Salario Java en Madrid'}
+              {quickSalaryLinks.map((l) => (
+                <Link key={l.href} href={l.href} className="link-arrow min-h-[44px] flex items-center">
+                  {isEnglish ? l.en : l.es}
+                </Link>
+              ))}
+              <Link href="/salarios" className="link-arrow min-h-[44px] flex items-center">
+                {isEnglish ? 'Full Salary Calculator' : 'Calculadora Salarial Completa'}
               </Link>
               <Link href="/empresas-remotas" className="text-[var(--status-emerald)] hover:underline min-h-[44px] flex items-center">
                 {isEnglish ? 'Top Remote Companies' : 'Ranking Empresas Remoto'}

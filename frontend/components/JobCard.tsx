@@ -161,7 +161,7 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
   const isUrgent = textToLower.includes('urgente') || textToLower.includes('incorporación inmediata') || textToLower.includes('incorporacion inmediata') || textToLower.includes('urgent');
 
   const jobSlug = job.id ? getJobSlug({ ...job, id: job.id }) : '';
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const queryParam = '';
   const detailUrl = job.id ? `/job/${jobSlug}${queryParam}` : job.url_source;
 
   const displayTitle = isEnglish ? job.title : (job.title_es || job.title);
@@ -333,6 +333,7 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
           {salaryTech && (
             <Link
               href={`/salarios/${salaryTech}`}
+              rel="nofollow"
               className="text-[13px] font-mono text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors inline-flex items-center gap-1 ml-1"
             >
               {isEnglish ? 'Salaries' : 'Salarios'}

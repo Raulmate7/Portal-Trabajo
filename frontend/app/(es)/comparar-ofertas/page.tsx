@@ -45,11 +45,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       ? 'Compare key attributes of multiple tech job listings in Spain side by side.'
       : 'Compara características clave de múltiples ofertas de empleo tecnológico en España lado a lado de forma interactiva.',
     alternates: {
-      canonical: isEnglish ? `${BASE_URL}/comparar-ofertas?lang=en` : `${BASE_URL}/comparar-ofertas`,
-      languages: {
-        'es-ES': `${BASE_URL}/comparar-ofertas`,
-        'en': `${BASE_URL}/comparar-ofertas?lang=en`,
-      },
+      canonical: `${BASE_URL}/comparar-ofertas`,
     },
   };
 }
@@ -96,7 +92,7 @@ export default async function CompararOfertasPage({ searchParams }: Props) {
       <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
         <div className="wrap space-y-4">
           <Breadcrumbs items={[
-            { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
+            { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
             { label: isEnglish ? 'Job comparison' : 'Comparador de ofertas' }
           ]} />
           <div className="max-w-3xl space-y-2">

@@ -2,7 +2,7 @@ import pool from '@/lib/db';
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import SalaryReportView from '@/components/SalaryReportView';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { TECH_DETAILS, DISPLAY_CITIES, getTechSalaryTitleFilter } from '@/lib/salarios';
 import { computeSalaryStatsSummary } from '@/lib/salary';
 
@@ -43,7 +43,7 @@ async function getSalaryStatsForTechAndCity(techSlug: string, citySlug: string) 
           max: m.salary_max_observed !== null ? Number(m.salary_max_observed) : null,
         };
       }
-    } catch {}
+    } catch { }
 
     const titleFilter = getTechSalaryTitleFilter(techSlug, techInfo.label, 1);
     const paramIdx = titleFilter.nextParamIndex;
@@ -82,7 +82,7 @@ async function getRecentJobs(techSlug: string, techLabel: string, citySlug: stri
     const paramIdx = titleFilter.nextParamIndex;
     let sql = `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency FROM jobs WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected')) AND ${titleFilter.clause}`;
     const params: string[] = [...titleFilter.params];
-    
+
     if (citySlug === 'remoto') {
       sql += ` AND (work_mode = 'remote' OR location ILIKE $${paramIdx} OR location ILIKE $${paramIdx + 1} OR location ILIKE $${paramIdx + 2} OR location ILIKE $${paramIdx + 3})`;
       params.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
@@ -90,9 +90,9 @@ async function getRecentJobs(techSlug: string, techLabel: string, citySlug: stri
       sql += ` AND location ILIKE $${paramIdx}`;
       params.push(`%${citySlug}%`);
     }
-    
+
     sql += " ORDER BY created_at DESC LIMIT 3";
-    
+
     const result = await client.query(sql, params);
     return result.rows;
   } catch (error) {
@@ -107,12 +107,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { tecnologia, ciudad } = await params;
   const techSlug = tecnologia.toLowerCase();
   const citySlug = ciudad.toLowerCase();
-  
+
   const techInfo = TECH_DETAILS[techSlug];
   const cityInfo = DISPLAY_CITIES[citySlug];
-  
+
   if (!techInfo || !cityInfo) {
-    return { title: 'Página no encontrada' };
+    notFound();
   }
 
   const stats = await getSalaryStatsForTechAndCity(techSlug, citySlug);
@@ -171,7 +171,7 @@ export async function generateStaticParams() {
   }
   const LIMIT = 300;
   return params.slice(0, LIMIT);
-  
+
 }
 export const dynamicParams = true;
 
@@ -184,7 +184,7 @@ export default async function SalarioTechCityPage({ params }: Props) {
   const { tecnologia, ciudad } = await params;
   const techSlug = tecnologia.toLowerCase();
   const citySlug = ciudad.toLowerCase();
-  
+
   const techInfo = TECH_DETAILS[techSlug];
   const cityInfo = DISPLAY_CITIES[citySlug];
 
@@ -213,15 +213,13 @@ export default async function SalarioTechCityPage({ params }: Props) {
   const p75Val = hasSample && stats ? stats.p75 : null;
   const totalCount = stats?.count ?? 0;
 
-  const dynamicMarketText = `El entorno laboral para profesionales de ${techInfo.label} ${locText} destaca por ser un sector de ${
-    citySlug === 'remoto' 
-      ? 'máxima flexibilidad y alta competencia, atrayendo a empresas que compiten a nivel nacional.' 
-      : `fuerte dinamismo en la provincia de ${cityInfo.label}, siendo una de las especialidades más demandadas por consultoras e integradoras de sistemas locales.`
-  } ${
-    hasSample && avg !== null
+  const dynamicMarketText = `El entorno laboral para profesionales de ${techInfo.label} ${locText} destaca por ser un sector de ${citySlug === 'remoto'
+    ? 'máxima flexibilidad y alta competencia, atrayendo a empresas que compiten a nivel nacional.'
+    : `fuerte dinamismo en la provincia de ${cityInfo.label}, siendo una de las especialidades más demandadas por consultoras e integradoras de sistemas locales.`
+    } ${hasSample && avg !== null
       ? `La retribución media verificada de ${formatEur(avg)} brutos anuales refleja la solidez de este perfil sobre ${totalCount} ofertas activas.`
       : `Actualmente registramos ${totalCount} oferta${totalCount === 1 ? '' : 's'} activa${totalCount === 1 ? '' : 's'} con salario publicado ${locText} (mínimo 3 requeridas para calcular estadísticas).`
-  }`;
+    }`;
 
   const faqJsonLd = {
     '@context': 'https://schema.org',

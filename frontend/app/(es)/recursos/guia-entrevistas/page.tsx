@@ -211,13 +211,13 @@ export default async function GuiaEntrevistasPage({ searchParams }: Props) {
               {isEnglish ? 'Recommended Resources' : 'Recursos recomendados'}
             </h3>
             <div className="flex flex-col gap-2 text-[14px] font-medium">
-              <Link href={isEnglish ? '/recursos/plantillas-cv?lang=en' : '/recursos/plantillas-cv'} className="link-arrow min-h-[44px] flex items-center">
+              <Link href="/recursos/plantillas-cv" className="link-arrow min-h-[44px] flex items-center">
                 {isEnglish ? 'Download ATS Resume Templates' : 'Descargar Plantilla de CV (ATS)'}
               </Link>
-              <Link href={isEnglish ? '/recursos/portfolio?lang=en' : '/recursos/portfolio'} className="link-arrow min-h-[44px] flex items-center">
+              <Link href="/recursos/portfolio" className="link-arrow min-h-[44px] flex items-center">
                 {isEnglish ? 'GitHub Portfolio Guide' : 'Guía de Portfolio en GitHub'}
               </Link>
-              <Link href={isEnglish ? '/salarios?lang=en' : '/salarios'} className="link-arrow min-h-[44px] flex items-center">
+              <Link href="/salarios" className="link-arrow min-h-[44px] flex items-center">
                 {isEnglish ? 'Check IT Salary Benchmarks' : 'Consultar Banda Salarial IT'}
               </Link>
             </div>

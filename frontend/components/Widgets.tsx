@@ -24,7 +24,7 @@ export function JobOfTheDayWidget({ job, lang = 'es' }: { job: Job | null; lang?
   
   const isEnglish = lang === 'en';
   const jobSlug = getJobSlug(job);
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const queryParam = '';
   const detailUrl = `/job/${jobSlug}${queryParam}`;
   const dedicatedUrl = `/empleo-del-dia${queryParam}`;
   const displayTitle = isEnglish ? job.title : (job.title_es || job.title);
@@ -78,7 +78,7 @@ export function TrendingTechWidget({ trends, lang = 'es' }: { trends: Trend[]; l
   if (!trends || trends.length === 0) return null;
 
   const isEnglish = lang === 'en';
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const queryParam = '';
 
   return (
     <div className="ui-card rounded-[var(--r-lg)] p-5">
@@ -114,7 +114,7 @@ export function TrendingTechWidget({ trends, lang = 'es' }: { trends: Trend[]; l
 
 export function ReferralWidget({ lang = 'es' }: { lang?: string }) {
   const isEnglish = lang === 'en';
-  const queryParam = isEnglish ? '?lang=en' : '';
+  const queryParam = '';
 
   return (
     <div className="ledger-card p-5 relative overflow-hidden group">

@@ -217,8 +217,8 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
   const routeBase = isCatalan ? `/ca/trabajo-${citySlug}` : isBasque ? `/eu/trabajo-${citySlug}` : `/trabajo-${citySlug}`;
   const isPaged = validPage > 1;
   const hasNextPage = jobs.length === 20; // 20 por página
-  const prevUrl = isPaged ? `${BASE_URL}${routeBase}${validPage > 2 ? `?page=${validPage - 1}` : ''}${isEnglish ? (validPage > 2 ? '&lang=en' : '?lang=en') : ''}` : null;
-  const nextUrl = hasNextPage ? `${BASE_URL}${routeBase}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}` : null;
+  const prevUrl = isPaged ? `${BASE_URL}${routeBase}${validPage > 2 ? `?page=${validPage - 1}` : ''}` : null;
+  const nextUrl = hasNextPage ? `${BASE_URL}${routeBase}?page=${validPage + 1}` : null;
 
   const breadcrumbItems = [
     { label: isEnglish ? 'Home' : isCatalan ? 'Inici' : isBasque ? 'Hasiera' : 'Inicio', href: isEnglish ? '/en' : '/' },
@@ -313,8 +313,8 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
       <link 
         rel="alternate" 
         type="application/rss+xml" 
-        title={`Portal Trabajo IT — Feed de Empleo en ${cityName}`} 
-        href={`${BASE_URL}/feed.xml?location=${encodeURIComponent(cityName)}`} 
+        title="Portal Trabajo IT — Feed de Empleo IT" 
+        href={`${BASE_URL}/feed.xml`} 
       />
       
       <script 
@@ -486,7 +486,7 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
                 <div className="flex justify-between items-center pt-6 border-t border-[var(--border-subtle)]">
                   {validPage > 1 ? (
                     <Link
-                      href={`${routeBase}?page=${validPage - 1}${isEnglish ? '&lang=en' : ''}`}
+                      href={`${routeBase}?page=${validPage - 1}`}
                       className="ui-card ui-card-interactive ui-btn-press px-4 py-2 rounded-lg text-xs font-medium text-[var(--text-primary)]"
                     >
                       {isEnglish ? '← Previous' : isCatalan ? '← Anterior' : isBasque ? '← Aurrekoa' : '← Anterior'}
@@ -499,7 +499,7 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
                   </span>
                   {jobs.length === 20 ? (
                     <Link
-                      href={`${routeBase}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}`}
+                      href={`${routeBase}?page=${validPage + 1}`}
                       className="ui-card ui-card-interactive ui-btn-press px-4 py-2 rounded-lg text-xs font-medium text-[var(--text-primary)]"
                     >
                       {isEnglish ? 'Next →' : isCatalan ? 'Següent →' : isBasque ? 'Hurrengoa →' : 'Siguiente →'}
@@ -534,7 +534,7 @@ export default async function CityLandingPage({ citySlug, cityName, searchParams
                         ? 'Itzuli geroago eskaintza berriak ikusteko.'
                         : 'Vuelve más tarde para ver nuevas ofertas publicadas.'}
                 </p>
-                <Link href={isEnglish ? '/?lang=en' : '/'} className="inline-flex items-center min-h-[44px] mt-4 text-[13px] font-medium text-[var(--accent-primary)] hover:underline">
+                <Link href={isEnglish ? '/en' : '/'} className="inline-flex items-center min-h-[44px] mt-4 text-[13px] font-medium text-[var(--accent-primary)] hover:underline">
                   {isEnglish
                     ? 'Go back to main search →'
                     : isCatalan

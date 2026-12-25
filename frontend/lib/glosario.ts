@@ -316,8 +316,8 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
     term: 'Flutter',
     slug: 'flutter',
     letter: 'F',
-    definition: 'SDK de código abierto desarrollado por Google que permite construir aplicaciones compiladas nativamente para móvil, web y escritorio desde una base de código única.',
-    relevance: 'Es uno de los frameworks multiplataforma más populares para el desarrollo móvil en España, ideal para startups que buscan optimizar costes.',
+    definition: 'SDK de código abierto creado por Google que compila interfaces gráficas nativas para iOS, Android, web y escritorio a partir de una única base de código escrita en Dart. A diferencia de frameworks basados en puente JavaScript o WebView, Flutter dibuja cada componente con su propio motor de renderizado gráfico (Impeller en iOS/Android modernos y Skia en otras plataformas), logrando animaciones consistentes a 60–120 fps, estado predecible mediante arquitecturas como BLoC o Riverpod y ciclos de compilación rápidos gracias a Stateful Hot Reload.',
+    relevance: 'En el mercado español de desarrollo móvil, Flutter se consolida tanto en startups fintech y marketplaces que buscan lanzar MVP simultáneos en iOS y Android con un único equipo como en consultoras que modernizan apps heredadas. La demanda suele combinarse con integración de APIs REST/GraphQL, Firebase, CI/CD con Fastlane o Codemagic, pruebas de widgets y publicación automatizada en App Store y Google Play. Los perfiles con experiencia real en producción y optimización de rendimiento móvil acceden a bandas salariales competitivas en modalidad híbrida y 100% remota.',
     linkedJobsSlug: 'flutter',
     linkedSalariesSlug: 'flutter'
   },
@@ -1068,8 +1068,8 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
     term: 'Prometheus',
     slug: 'prometheus',
     letter: 'P',
-    definition: 'Sistema de monitorización y alerta de código abierto basado en métricas de series temporales, estándar de la CNCF.',
-    relevance: 'De facto el motor de métricas para entornos Kubernetes.',
+    definition: 'Sistema de monitorización, observabilidad y alerting de código abierto graduado en la CNCF que almacena métricas numéricas en una base de datos de series temporales (TSDB) etiquetada por pares clave-valor. Opera principalmente mediante un modelo pull —haciendo scrape periódico sobre endpoints HTTP /metrics expuestos por aplicaciones o exporters como node_exporter y kube-state-metrics—, incorpora el lenguaje de consulta multidimensional PromQL para calcular tasas, percentiles y SLOs, y delega el enrutamiento y deduplicación de notificaciones en Alertmanager.',
+    relevance: 'En España es un estándar técnico en posiciones de DevOps, SRE y Platform Engineering sobre Kubernetes (junto a Grafana, Loki, Tempo y OpenTelemetry). Las ofertas que mencionan Prometheus suelen exigir instrumentación de microservicios, definición de SLIs/SLOs y error budgets, optimización de cardinalidad en series temporales, reglas de alerta accionables y federación o almacenamiento a largo plazo mediante Thanos, Cortex o Grafana Mimir.',
     linkedJobsSlug: 'devops-engineer',
     linkedSalariesSlug: 'aws'
   },

@@ -160,7 +160,7 @@ export default async function BestJobsWeekPage({ searchParams }: Props) {
     '@context': 'https://schema.org',
     '@type': 'CollectionPage',
     name: isEnglish ? 'Best tech jobs of the week' : 'Mejores ofertas de empleo IT de la semana',
-    url: isEnglish ? `${BASE_URL}/mejores-ofertas-semana?lang=en` : `${BASE_URL}/mejores-ofertas-semana`,
+    url: `${BASE_URL}/mejores-ofertas-semana`,
     mainEntity: {
       '@type': 'ItemList',
       numberOfItems: totalCount,
@@ -174,7 +174,7 @@ export default async function BestJobsWeekPage({ searchParams }: Props) {
   };
 
   const breadcrumbItems = [
-    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
+    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
     { label: isEnglish ? 'Best Jobs of the Week' : 'Mejores Ofertas de la Semana' }
   ];
 
@@ -281,11 +281,11 @@ export default async function BestJobsWeekPage({ searchParams }: Props) {
                       {isEnglish ? 'Clear active filter' : 'Quitar filtro activo'}
                     </Link>
                   )}
-                  <Link href={isEnglish ? '/ofertas-hoy?lang=en' : '/ofertas-hoy'} className="btn-secondary text-[14px] min-h-[44px]">
+                  <Link href="/ofertas-hoy" className="btn-secondary text-[14px] min-h-[44px]">
                     {isEnglish ? 'Jobs posted today →' : 'Ofertas publicadas hoy →'}
                   </Link>
                   {techFilter && (
-                    <Link href={`/trabajos/${techFilter}${isEnglish ? '?lang=en' : ''}`} className="btn-secondary text-[14px] min-h-[44px]">
+                    <Link href={isEnglish ? `/en/trabajos/${techFilter}` : `/trabajos/${techFilter}`} className="btn-secondary text-[14px] min-h-[44px]">
                       {isEnglish ? `All ${techFilter} jobs` : `Ver todo de ${techFilter}`}
                     </Link>
                   )}
