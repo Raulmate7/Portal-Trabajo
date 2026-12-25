@@ -72,12 +72,15 @@ def main() -> int:
     dry_run = not args.apply
     safe_limit = max(1, min(5000, int(args.limit or 500)))
 
+    import pymysql
+
     conn = get_db_connection()
-    cur = conn.cursor(dictionary=True)
+    cur = conn.cursor(pymysql.cursors.DictCursor)
 
     try:
         from logic.classifier import extract_skills, infer_seniority
         from logic.dedup import compute_dedup_hash, normalize_company
+        from logic.slug import slugify
 
         # 1. Entidades HTML en columnas de texto (paginado por --limit)
         like_clauses = " OR ".join(f"{col} LIKE '%&%'" for col in ENTITY_FIELDS)
@@ -102,6 +105,7 @@ def main() -> int:
                 new_desc = str(updates.get("description_snippet") or row.get("description_snippet") or "")
                 if "company" in updates or "title" in updates:
                     updates["normalized_company"] = normalize_company(new_company)[:120] or None
+                    updates["company_slug"] = slugify(new_company)[:255] or None
                     updates["dedup_hash"] = compute_dedup_hash(new_company, new_title, str(row.get("work_mode") or ""))
                 if "title" in updates or "description_snippet" in updates:
                     import json as _json
