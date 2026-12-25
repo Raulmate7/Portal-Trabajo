@@ -45,14 +45,28 @@ export async function GET(request: NextRequest) {
 
   const client = await pool.connect();
   try {
-    const res = await client.query(
-      `SELECT jti, user_agent, created_at, expires_at
-       FROM user_sessions
-       WHERE user_id = $1 AND revoked = FALSE AND expires_at > $2
-       ORDER BY created_at DESC
-       LIMIT 25`,
-      [user.id, Date.now()]
-    );
+    const res = await client
+      .query(
+        `SELECT jti, user_agent, created_at, expires_at, last_active_at
+         FROM user_sessions
+         WHERE user_id = $1 AND revoked = FALSE AND expires_at > $2
+         ORDER BY created_at DESC
+         LIMIT 25`,
+        [user.id, Date.now()]
+      )
+      .catch(async (err: any) => {
+        if (err?.code === 'ER_BAD_FIELD_ERROR' || Number(err?.errno || 0) === 1054) {
+          return client.query(
+            `SELECT jti, user_agent, created_at, expires_at
+             FROM user_sessions
+             WHERE user_id = $1 AND revoked = FALSE AND expires_at > $2
+             ORDER BY created_at DESC
+             LIMIT 25`,
+            [user.id, Date.now()]
+          );
+        }
+        throw err;
+      });
 
     const sessions = (res.rows || []).map((row: any) => {
       const jti = String(row.jti || '');
@@ -61,6 +75,7 @@ export async function GET(request: NextRequest) {
         device: summarizeUserAgent(row.user_agent),
         createdAt: row.created_at ? new Date(row.created_at).toISOString() : null,
         expiresAt: row.expires_at ? new Date(Number(row.expires_at)).toISOString() : null,
+        lastActiveAt: row.last_active_at ? new Date(row.last_active_at).toISOString() : null,
         isCurrent: jti === user.jti,
       };
     });

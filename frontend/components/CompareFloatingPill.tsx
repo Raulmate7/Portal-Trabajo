@@ -2,16 +2,19 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { readComparedJobIds, writeComparedJobIds } from '@/lib/savedJobsStorage';
 
 export default function CompareFloatingPill() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const isEnglish = searchParams.get('lang') === 'en';
   const [ids, setIds] = useState<string[]>([]);
   const [mounted, setMounted] = useState(false);
   const [cookieBannerOpen, setCookieBannerOpen] = useState(false);
   const [welcomeToastOpen, setWelcomeToastOpen] = useState(false);
   const [inAppToastOpen, setInAppToastOpen] = useState(false);
+  const [saveToastOpen, setSaveToastOpen] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -34,6 +37,8 @@ export default function CompareFloatingPill() {
       const detail = (e as CustomEvent<{ visible?: boolean }>).detail;
       setInAppToastOpen(Boolean(detail?.visible));
     };
+    const handleSaveToastOpen = () => setSaveToastOpen(true);
+    const handleSaveToastClose = () => setSaveToastOpen(false);
 
     readCompared();
     window.addEventListener('compared_jobs_updated', readCompared);
@@ -41,20 +46,25 @@ export default function CompareFloatingPill() {
     window.addEventListener('cookie_banner_visibility', handleBannerVisibility);
     window.addEventListener('welcome_toast_visibility', handleWelcomeVisibility);
     window.addEventListener('inapp_toast_visibility', handleInAppVisibility);
+    window.addEventListener('portal_save_toast', handleSaveToastOpen);
+    window.addEventListener('portal_save_toast_close', handleSaveToastClose);
     return () => {
       window.removeEventListener('compared_jobs_updated', readCompared);
       window.removeEventListener('storage', readCompared);
       window.removeEventListener('cookie_banner_visibility', handleBannerVisibility);
       window.removeEventListener('welcome_toast_visibility', handleWelcomeVisibility);
       window.removeEventListener('inapp_toast_visibility', handleInAppVisibility);
+      window.removeEventListener('portal_save_toast', handleSaveToastOpen);
+      window.removeEventListener('portal_save_toast_close', handleSaveToastClose);
     };
   }, []);
 
-  if (!mounted || ids.length === 0 || cookieBannerOpen || pathname?.startsWith('/comparar-ofertas')) {
+  if (!mounted || ids.length === 0 || cookieBannerOpen || saveToastOpen || pathname?.startsWith('/comparar-ofertas')) {
     return null;
   }
 
   const anyToastOpen = welcomeToastOpen || inAppToastOpen;
+  const compareHref = `/comparar-ofertas?ids=${ids.join(',')}${isEnglish ? '&lang=en' : ''}`;
 
   return (
     <div
@@ -71,21 +81,21 @@ export default function CompareFloatingPill() {
     >
       <div className="inline-flex items-center rounded-[var(--r-md)] bg-[var(--p-inv-bg)] text-[var(--p-inv-ink)] border border-[var(--border-strong)] shadow-[var(--shadow-overlay)] overflow-hidden">
         <Link
-          href={`/comparar-ofertas?ids=${ids.join(',')}`}
+          href={compareHref}
           className="inline-flex items-center gap-2.5 min-h-[44px] pl-4 pr-2 font-mono text-[13px] font-medium tabular-nums ui-btn-press"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--p-inv-accent)] shrink-0" aria-hidden="true" />
           <span>
             {ids.length === 1
-              ? '1 para comparar · añade otra'
-              : `Comparar (${ids.length}) ofertas →`}
+              ? (isEnglish ? '1 selected · add another' : '1 para comparar · añade otra')
+              : (isEnglish ? `Compare (${ids.length}) jobs →` : `Comparar (${ids.length}) ofertas →`)}
           </span>
         </Link>
         <button
           type="button"
           onClick={() => writeComparedJobIds([])}
-          aria-label="Vaciar comparador"
-          title="Vaciar comparador"
+          aria-label={isEnglish ? 'Clear comparator' : 'Vaciar comparador'}
+          title={isEnglish ? 'Clear comparator' : 'Vaciar comparador'}
           className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--text-muted-inverse)] hover:text-white border-l border-white/15 cursor-pointer"
         >
           ×

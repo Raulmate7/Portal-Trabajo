@@ -95,7 +95,61 @@ export function decryptReferralCode(code: string): string | null {
 }
 
 /**
- * Resuelve la cookie referrer_email almacenada estrictamente como código cifrado (ref_...).
+ * R3-M02-016: Genera un código de referido corto y opaco sin PII (10 caracteres base32/hex).
+ */
+export function generateOpaqueReferralCode(): string {
+  return crypto.randomBytes(5).toString('hex');
+}
+
+/**
+ * R3-M02-016: Obtiene o asigna de forma idempotente un referral_code corto en subscribers.
+ */
+export async function getOrCreateReferralCode(
+  client: { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> },
+  email: string
+): Promise<string | null> {
+  const cleanEmail = (email || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) return null;
+  try {
+    const existing = await client.query(
+      "SELECT referral_code FROM subscribers WHERE email = $1 AND (status IS NULL OR status != 'erased') LIMIT 1",
+      [cleanEmail]
+    );
+    const current = String(existing.rows?.[0]?.referral_code || '').trim();
+    if (/^[a-f0-9]{8,16}$/i.test(current)) {
+      return current;
+    }
+    if (!existing.rows || existing.rows.length === 0) {
+      return null;
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const code = generateOpaqueReferralCode();
+      try {
+        await client.query(
+          'UPDATE subscribers SET referral_code = $1 WHERE email = $2 AND referral_code IS NULL',
+          [code, cleanEmail]
+        );
+        const verify = await client.query(
+          'SELECT referral_code FROM subscribers WHERE email = $1 LIMIT 1',
+          [cleanEmail]
+        );
+        const saved = String(verify.rows?.[0]?.referral_code || '').trim();
+        if (saved) return saved;
+      } catch (err: any) {
+        if (err?.code === 'ER_BAD_FIELD_ERROR' || Number(err?.errno || 0) === 1054) {
+          return null;
+        }
+        // Colisión única improbable: reintentar
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resuelve la cookie referrer_email almacenada como código opaco corto o legado cifrado (ref_...).
  */
 export function resolveReferrerEmailFromCookie(cookieVal: string | null | undefined, candidateEmail?: string): string | null {
   if (!cookieVal || typeof cookieVal !== 'string') return null;
@@ -111,7 +165,7 @@ export function resolveReferrerEmailFromCookie(cookieVal: string | null | undefi
 }
 
 /**
- * M02-043: Cuenta referidos activos confirmados y activa is_premium automáticamente al llegar a 3.
+ * M02-043 + R3-M02-016: Cuenta referidos activos confirmados y activa is_premium automáticamente al llegar a 3.
  */
 export async function syncReferrerRewards(
   client: { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> },
@@ -140,7 +194,8 @@ export async function syncReferrerRewards(
       [total, cleanRef]
     );
     return total;
-  } catch {
+  } catch (err) {
+    console.error('[referral] Error sincronizando recompensas de referido:', err);
     return 0;
   }
 }

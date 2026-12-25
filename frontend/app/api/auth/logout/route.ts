@@ -10,22 +10,20 @@ export async function POST(request: NextRequest) {
   await revokeUserSession(token);
 
   const response = NextResponse.json({ success: true });
-  for (const name of new Set([getUserSessionCookieName(), USER_SESSION_COOKIE_NAME])) {
-    response.cookies.set(name, '', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 0,
-    });
-  }
-  response.cookies.set(MAGIC_SESSION_COOKIE, '', {
+  const expireOpts = {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    sameSite: 'lax' as const,
     path: '/',
     maxAge: 0,
-  });
+  };
+  for (const name of new Set([getUserSessionCookieName(), USER_SESSION_COOKIE_NAME])) {
+    response.cookies.set(name, '', expireOpts);
+  }
+  response.cookies.set(MAGIC_SESSION_COOKIE, '', expireOpts);
+  // R3-M02-005: Limpiar cookie de racha al cerrar sesión para evitar contaminación entre cuentas
+  response.cookies.set('portal_streak_sig', '', expireOpts);
+  response.cookies.set('__Host-portal_streak_sig', '', expireOpts);
 
   return response;
 }

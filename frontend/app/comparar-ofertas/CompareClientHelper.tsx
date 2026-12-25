@@ -59,7 +59,9 @@ export default function CompareClientHelper({ jobs, queryParam }: CompareClientH
   const [loadingLocal, setLoadingLocal] = useState(false);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [quickFillOptions, setQuickFillOptions] = useState<QuickFillOption[]>([]);
+  const isEnglish = queryParam.includes('lang=en');
 
   const langQueryPrefix = queryParam ? `${queryParam}&` : '?';
 
@@ -134,7 +136,13 @@ export default function CompareClientHelper({ jobs, queryParam }: CompareClientH
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled) return;
-        const list = Array.isArray(data) ? (data as CompareJob[]) : [];
+        const rawList = Array.isArray(data) ? (data as CompareJob[]) : [];
+        const orderMap = new Map(storedIds.map((id, idx) => [id, idx]));
+        const list = rawList.sort((a, b) => (orderMap.get(String(a.id)) ?? 99) - (orderMap.get(String(b.id)) ?? 99));
+        // R3-M02-023: Podar IDs muertos de localStorage.compared_jobs
+        if (list.length !== storedIds.length) {
+          writeComparedJobIds(list.map((j) => String(j.id)));
+        }
         if (list.length > 0) {
           setLocalJobs(list);
           router.replace(`/comparar-ofertas${langQueryPrefix}ids=${list.map((j) => encodeURIComponent(String(j.id))).join(',')}`);
@@ -191,11 +199,33 @@ export default function CompareClientHelper({ jobs, queryParam }: CompareClientH
   };
 
   const handleCopyShareUrl = async () => {
+    setCopyFailed(false);
     try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2500);
-    } catch {}
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(window.location.href);
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 2500);
+        return;
+      }
+      throw new Error('clipboard unavailable');
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = window.location.href;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) {
+          setCopiedLink(true);
+          setTimeout(() => setCopiedLink(false), 2500);
+          return;
+        }
+      } catch {}
+      setCopyFailed(true);
+    }
   };
 
   const getDaysAgo = (dateStr: string) => {
@@ -220,20 +250,26 @@ export default function CompareClientHelper({ jobs, queryParam }: CompareClientH
   if (localJobs.length === 0) {
     return (
       <div className="ledger-card p-12 text-center space-y-4">
-        <span className="font-mono text-[13px] text-[var(--text-muted)] block">0 ofertas seleccionadas</span>
-        <h2 className="text-xl font-medium text-[var(--text-primary)]">Tu comparador está vacío</h2>
+        <span className="font-mono text-[13px] text-[var(--text-muted)] block">
+          {isEnglish ? '0 jobs selected' : '0 ofertas seleccionadas'}
+        </span>
+        <h2 className="text-xl font-medium text-[var(--text-primary)]">
+          {isEnglish ? 'Your comparator is empty' : 'Tu comparador está vacío'}
+        </h2>
         <p className="text-[var(--text-secondary)] text-[14px] max-w-md mx-auto leading-relaxed">
-          Para comparar ofertas, pulsa el botón &quot;Comparar&quot; disponible en cada ficha de empleo (puedes elegir hasta 3 ofertas simultáneamente).
+          {isEnglish
+            ? 'Click "Compare" on any job listing to add up to 3 roles side by side.'
+            : 'Para comparar ofertas, pulsa el botón "Comparar" disponible en cada ficha de empleo (puedes elegir hasta 3 ofertas simultáneamente).'}
         </p>
         {quickFillOptions.length > 0 && (
           <div className="max-w-sm mx-auto pt-2">
             <select
-              aria-label="Añadir oferta guardada o reciente al comparador"
+              aria-label={isEnglish ? 'Add a saved or recent job' : 'Añadir oferta guardada o reciente al comparador'}
               defaultValue=""
               onChange={(e) => handleQuickAddId(e.target.value)}
               className="w-full min-h-[44px] px-3 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[14px] text-[var(--text-primary)]"
             >
-              <option value="">+ Elegir desde tus guardadas / recientes...</option>
+              <option value="">{isEnglish ? '+ Pick from saved / recent...' : '+ Elegir desde tus guardadas / recientes...'}</option>
               {quickFillOptions.map((opt) => (
                 <option key={opt.id} value={opt.id}>
                   {opt.title} · {opt.company}
@@ -243,8 +279,13 @@ export default function CompareClientHelper({ jobs, queryParam }: CompareClientH
           </div>
         )}
         <Link href={`/${queryParam}`} className="btn-primary px-6 min-h-[44px] inline-flex items-center text-[14px]">
-          Explorar ofertas IT →
+          {isEnglish ? 'Browse IT jobs →' : 'Explorar ofertas IT →'}
         </Link>
+        {copyFailed && (
+          <p role="status" className="text-[12px] text-[var(--status-danger)] m-0">
+            {isEnglish ? 'Could not copy link automatically.' : 'No se pudo copiar el enlace automáticamente.'}
+          </p>
+        )}
       </div>
     );
   }
@@ -407,7 +448,7 @@ export default function CompareClientHelper({ jobs, queryParam }: CompareClientH
                     aria-label="Añadir oferta desde tus guardadas o recientes"
                     defaultValue=""
                     onChange={(e) => handleQuickAddId(e.target.value)}
-                    className="w-full min-w-0 min-h-[36px] px-2 bg-[var(--bg-surface)] text-[12px] text-[var(--text-primary)] rounded-[var(--r-sm)]"
+                    className="w-full min-w-0 min-h-[44px] px-2 bg-[var(--bg-surface)] text-[12px] text-[var(--text-primary)] rounded-[var(--r-sm)]"
                   >
                     <option value="">+ Añadir oferta</option>
                     {quickFillOptions.map((opt) => (

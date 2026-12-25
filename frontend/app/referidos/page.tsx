@@ -103,8 +103,11 @@ export default function ReferidosPage() {
 
       <div className="wrap py-10">
         {/* Tabs Selector */}
-        <div className="max-w-sm mx-auto mb-8 bg-[var(--bg-surface)] p-1.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] flex gap-1">
+        <div role="tablist" aria-label="Tipo de programa de referidos" className="max-w-sm mx-auto mb-8 bg-[var(--bg-surface)] p-1.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] flex gap-1">
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'candidato'}
             onClick={() => {
               setActiveTab('candidato');
               setStats(null);
@@ -119,6 +122,9 @@ export default function ReferidosPage() {
             Para Candidatos
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'reclutador'}
             onClick={() => {
               setActiveTab('reclutador');
               setStats(null);

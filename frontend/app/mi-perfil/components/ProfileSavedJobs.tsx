@@ -30,6 +30,9 @@ export default function ProfileSavedJobs({
   onRetry,
 }: ProfileSavedJobsProps) {
   const [statusError, setStatusError] = React.useState('');
+  const [openNoteId, setOpenNoteId] = React.useState<string | null>(null);
+  const [noteDrafts, setNoteDrafts] = React.useState<Record<string, string>>({});
+  const [savingNoteId, setSavingNoteId] = React.useState<string | null>(null);
 
   return (
     <div id="profile-saved-jobs" className="ui-card rounded-xl p-6 md:p-7 space-y-4">
@@ -101,41 +104,101 @@ export default function ProfileSavedJobs({
                     {j.company} · {j.location}
                   </p>
                   {authMode === 'session' && (
-                    <select
-                      aria-label={`Estado de candidatura para ${j.title}`}
-                      value={j.applicationStatus || 'saved'}
-                      onChange={async (e) => {
-                        const nextStatus = e.target.value as ApplicationStatus;
-                        const prevJobs = savedJobs;
-                        const prevLocal = readLocalSavedJobs();
-                        setStatusError('');
-                        setSavedJobs((prev) =>
-                          prev.map((item) =>
-                            String(item.id) === String(j.id) ? { ...item, applicationStatus: nextStatus } : item
-                          )
-                        );
-                        updateLocalSavedJobMeta(j.id, { applicationStatus: nextStatus });
-                        const res = await fetchJson('/api/auth/saved-jobs', {
-                          method: 'PATCH',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ jobId: String(j.id), applicationStatus: nextStatus }),
-                        });
-                        if (!res.ok) {
-                          setSavedJobs(prevJobs);
-                          writeLocalSavedJobs(prevLocal);
-                          setStatusError(res.error || 'No se pudo actualizar el estado. Inténtalo de nuevo.');
-                        } else {
-                          invalidateSharedSavedJobs();
-                        }
-                      }}
-                      className="mt-1.5 min-h-[34px] px-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[12px] text-[var(--text-primary)]"
-                    >
-                      {(Object.keys(STATUS_LABELS) as ApplicationStatus[]).map((st) => (
-                        <option key={st} value={st}>
-                          {STATUS_LABELS[st]}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="mt-1.5 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label={`Estado de candidatura para ${j.title}`}
+                          value={j.applicationStatus || 'saved'}
+                          onChange={async (e) => {
+                            const nextStatus = e.target.value as ApplicationStatus;
+                            const prevJobs = savedJobs;
+                            const prevLocal = readLocalSavedJobs();
+                            setStatusError('');
+                            setSavedJobs((prev) =>
+                              prev.map((item) =>
+                                String(item.id) === String(j.id) ? { ...item, applicationStatus: nextStatus } : item
+                              )
+                            );
+                            updateLocalSavedJobMeta(j.id, { applicationStatus: nextStatus }, { silent: true });
+                            const res = await fetchJson('/api/auth/saved-jobs', {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ jobId: String(j.id), applicationStatus: nextStatus }),
+                            });
+                            if (!res.ok) {
+                              setSavedJobs(prevJobs);
+                              writeLocalSavedJobs(prevLocal, { silent: true });
+                              setStatusError(res.error || 'No se pudo actualizar el estado. Inténtalo de nuevo.');
+                            } else {
+                              invalidateSharedSavedJobs();
+                            }
+                          }}
+                          className="min-h-[44px] px-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[13px] text-[var(--text-primary)]"
+                        >
+                          {(Object.keys(STATUS_LABELS) as ApplicationStatus[]).map((st) => (
+                            <option key={st} value={st}>
+                              {STATUS_LABELS[st]}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenNoteId((cur) => (cur === String(j.id) ? null : String(j.id)))
+                          }
+                          className="min-h-[44px] px-2.5 text-[12px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                        >
+                          {j.personalNote
+                            ? (isEnglish ? 'Edit note' : 'Editar nota')
+                            : (isEnglish ? '+ Private note' : '+ Nota privada')}
+                        </button>
+                      </div>
+                      {openNoteId === String(j.id) && (
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <textarea
+                            rows={2}
+                            maxLength={500}
+                            value={noteDrafts[String(j.id)] ?? j.personalNote ?? ''}
+                            onChange={(e) =>
+                              setNoteDrafts((prev) => ({ ...prev, [String(j.id)]: e.target.value }))
+                            }
+                            placeholder={isEnglish ? 'e.g. Salary range, recruiter contact...' : 'Ej. Banda salarial, contacto RRHH...'}
+                            className="flex-1 p-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[13px] text-[var(--text-primary)]"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingNoteId === String(j.id)}
+                            onClick={async () => {
+                              const idStr = String(j.id);
+                              const nextNote = (noteDrafts[idStr] ?? j.personalNote ?? '').trim().slice(0, 500);
+                              setSavingNoteId(idStr);
+                              setStatusError('');
+                              const res = await fetchJson('/api/auth/saved-jobs', {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ jobId: idStr, personalNote: nextNote }),
+                              });
+                              setSavingNoteId(null);
+                              if (!res.ok) {
+                                setStatusError(res.error || (isEnglish ? 'Could not save note.' : 'No se pudo guardar la nota.'));
+                                return;
+                              }
+                              setSavedJobs((prev) =>
+                                prev.map((item) =>
+                                  String(item.id) === idStr ? { ...item, personalNote: nextNote } : item
+                                )
+                              );
+                              updateLocalSavedJobMeta(j.id, { personalNote: nextNote }, { silent: true });
+                              invalidateSharedSavedJobs();
+                              setOpenNoteId(null);
+                            }}
+                            className="btn-primary min-h-[44px] px-3.5 text-[13px] cursor-pointer disabled:opacity-60"
+                          >
+                            {savingNoteId === String(j.id) ? (isEnglish ? 'Saving...' : 'Guardando...') : (isEnglish ? 'Save' : 'Guardar')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">

@@ -100,6 +100,7 @@ function MiPerfilContent() {
   const [showCurrPwd, setShowCurrPwd] = useState(false);
   const [showNewPwd, setShowNewPwd] = useState(false);
   const [showDeletePwd, setShowDeletePwd] = useState(false);
+  const [passwordLoading, setPasswordLoading] = useState(false);
   const [passwordMsg, setPasswordMsg] = useState('');
   const [passwordErr, setPasswordErr] = useState('');
   const [deletePassword, setDeletePassword] = useState('');
@@ -340,6 +341,7 @@ function MiPerfilContent() {
                 location: r.location || 'Remoto',
                 salary: r.salary || null,
                 applicationStatus: (r.applicationStatus || r.application_status || 'saved') as ApplicationStatus,
+                personalNote: typeof r.personalNote === 'string' ? r.personalNote : (typeof r.personal_note === 'string' ? r.personal_note : ''),
                 isExpired: Boolean(r.isExpired),
                 daysRemaining: typeof r.daysRemaining === 'number' ? r.daysRemaining : null,
               }));
@@ -589,7 +591,8 @@ function MiPerfilContent() {
           techKeywords,
           locationPref,
           frequency,
-          techKeywordsJson
+          techKeywordsJson,
+          Number.isFinite(parsedMinSalary as number) ? parsedMinSalary : null
         );
         if (res.success) {
           if (res.sessionToken) setSessionToken(res.sessionToken);
@@ -609,6 +612,7 @@ function MiPerfilContent() {
 
   async function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
+    if (passwordLoading) return;
     setPasswordMsg('');
     setPasswordErr('');
     if (newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/\d/.test(newPassword)) {
@@ -619,6 +623,7 @@ function MiPerfilContent() {
       );
       return;
     }
+    setPasswordLoading(true);
     try {
       const res = await fetch('/api/auth/me', {
         method: 'PATCH',
@@ -630,11 +635,22 @@ function MiPerfilContent() {
         setPasswordMsg(isEnglish ? 'Password updated.' : 'Contraseña actualizada correctamente.');
         setCurrentPassword('');
         setNewPassword('');
+        // R3-M02-027: Recargar sesiones activas tras revocar las demás sesiones
+        fetch('/api/auth/sessions', { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (d?.success && Array.isArray(d.sessions)) {
+              setActiveSessions(d.sessions);
+            }
+          })
+          .catch(() => {});
       } else {
         setPasswordErr(data.error || 'No se pudo cambiar la contraseña.');
       }
     } catch {
       setPasswordErr('Error de red.');
+    } finally {
+      setPasswordLoading(false);
     }
   }
 
@@ -748,10 +764,11 @@ function MiPerfilContent() {
   const handleLogout = async () => {
     if (authMode === 'session') {
       await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-      resetSharedAuthState({ broadcast: true, dispatchLocal: true });
     } else {
       await fetch('/api/auth/magic-session', { method: 'DELETE' }).catch(() => {});
     }
+    purgeCandidateBrowserStorage();
+    resetSharedAuthState({ broadcast: true, dispatchLocal: true });
     setSessionToken('');
     setAuthenticated(false);
     setAuthMode('none');
@@ -1032,6 +1049,7 @@ function MiPerfilContent() {
                   showNewPwd={showNewPwd}
                   setShowNewPwd={setShowNewPwd}
                   onChangePassword={handleChangePassword}
+                  passwordLoading={passwordLoading}
                   passwordMsg={passwordMsg}
                   passwordErr={passwordErr}
                   deletePassword={deletePassword}

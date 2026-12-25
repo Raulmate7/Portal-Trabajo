@@ -5,6 +5,8 @@ export interface SendEmailOptions {
   subject: string;
   html: string;
   from?: string;
+  replyTo?: string;
+  headers?: Record<string, string>;
   context: string;
   timeoutMs?: number;
 }
@@ -38,39 +40,54 @@ export async function sendTransactionalEmail(opts: SendEmailOptions): Promise<Se
     process.env.RESEND_FROM_EMAIL ||
     'Portal Trabajo IT <no-reply@portalempleoit.com>';
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), opts.timeoutMs ?? 4500);
+  const payload: Record<string, unknown> = {
+    from,
+    to: opts.to,
+    subject: opts.subject,
+    html: opts.html,
+  };
+  if (opts.replyTo) payload.reply_to = opts.replyTo;
+  if (opts.headers && Object.keys(opts.headers).length > 0) payload.headers = opts.headers;
 
-  try {
-    const resp = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from,
-        to: opts.to,
-        subject: opts.subject,
-        html: opts.html,
-      }),
-    });
+  const maxAttempts = 2;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), opts.timeoutMs ?? 4500);
+    try {
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
 
-    if (!resp.ok) {
-      await logSecurityEvent('SECURITY_WARN', 'resend_delivery_failed', {
-        context: opts.context,
-        statusCode: resp.status,
-      }).catch(() => {});
-      console.error(`[EMAIL_ERROR] Resend devolvió HTTP ${resp.status} en ${opts.context}.`);
-      return { sent: false, reason: 'http_error', statusCode: resp.status };
+      if (!resp.ok) {
+        if ((resp.status === 429 || resp.status >= 500) && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 350));
+          continue;
+        }
+        await logSecurityEvent('SECURITY_WARN', 'resend_delivery_failed', {
+          context: opts.context,
+          statusCode: resp.status,
+        }).catch(() => {});
+        console.error(`[EMAIL_ERROR] Resend devolvió HTTP ${resp.status} en ${opts.context}.`);
+        return { sent: false, reason: 'http_error', statusCode: resp.status };
+      }
+
+      return { sent: true, statusCode: resp.status };
+    } catch (err: any) {
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 350));
+        continue;
+      }
+      console.error(`[EMAIL_ERROR] Excepción enviando correo (${opts.context}):`, err?.message || err);
+      return { sent: false, reason: 'network_error' };
+    } finally {
+      clearTimeout(timeoutId);
     }
-
-    return { sent: true, statusCode: resp.status };
-  } catch (err: any) {
-    console.error(`[EMAIL_ERROR] Excepción enviando correo (${opts.context}):`, err?.message || err);
-    return { sent: false, reason: 'network_error' };
-  } finally {
-    clearTimeout(timeoutId);
   }
+  return { sent: false, reason: 'network_error' };
 }

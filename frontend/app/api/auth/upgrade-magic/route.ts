@@ -3,13 +3,12 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import pool from '@/lib/db';
 import { getCurrentMagicSessionEmail, MAGIC_SESSION_COOKIE } from '@/lib/magicSessionCookie';
+import { hashClientIp } from '@/lib/ipHash';
 import {
   createAndPersistUserSession,
   ensureUserAuthTables,
-  getUserSessionCookieName,
   getUserSessionCookieOptions,
   hashPassword,
-  USER_SESSION_COOKIE_NAME,
 } from '@/lib/userAuth';
 import { actionsRateLimiter, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 
@@ -68,13 +67,24 @@ export async function POST(request: NextRequest) {
     const pwdHash = await hashPassword(parsed.data.password);
 
     await client.query('START TRANSACTION');
+    // R3-M02-014: Verificar suscripción activa no suprimida antes de habilitar email_notifications_enabled
+    const subRes = await client.query(
+      'SELECT is_active, status FROM subscribers WHERE email = $1 LIMIT 1',
+      [magicEmail]
+    ).catch(() => ({ rows: [] as any[] }));
+    const subRow = subRes.rows?.[0];
+    const emailNotifActive = Boolean(subRow?.is_active) && (!subRow?.status || subRow.status !== 'erased');
+    const consentIpHash = hashClientIp(clientIp);
+    const emailHash = crypto.createHash('sha256').update(magicEmail).digest('hex');
+
     await client.query(
       `INSERT INTO users (
          uuid, email, password_hash, full_name, role, email_verified,
-         email_notifications_enabled, email_consent_updated_at, session_version, is_active, created_at
+         email_notifications_enabled, email_consent_updated_at,
+         privacy_policy_version, consent_ip_hash, session_version, last_login_at, is_active, created_at
        )
-       VALUES ($1, $2, $3, $4, 'candidate', TRUE, TRUE, NOW(), 1, TRUE, NOW())`,
-      [userUuid, magicEmail, pwdHash, parsed.data.fullName]
+       VALUES ($1, $2, $3, $4, 'candidate', TRUE, $5, NOW(), 'v2026.11', $6, 1, NOW(), TRUE, NOW())`,
+      [userUuid, magicEmail, pwdHash, parsed.data.fullName, emailNotifActive, consentIpHash]
     );
 
     const createdRes = await client.query('SELECT id FROM users WHERE uuid = $1 LIMIT 1', [userUuid]);
@@ -84,8 +94,13 @@ export async function POST(request: NextRequest) {
     }
 
     await client.query('UPDATE subscribers SET user_id = $1 WHERE email = $2', [userId, magicEmail]).catch(() => {});
-    await client.query('COMMIT');
+    await client.query(
+      `INSERT INTO consent_audit_log (email_hash, action, policy_version, marketing_accepted, ip_hash, created_at)
+       VALUES ($1, 'upgrade_magic_account', 'v2026.11', $2, $3, NOW())`,
+      [emailHash, emailNotifActive, consentIpHash]
+    ).catch(() => {});
 
+    // Crear sesión antes de COMMIT para evitar estado inconsistente 500 -> 409
     const session = await createAndPersistUserSession({
       userId,
       sessionVersion: 1,
@@ -94,16 +109,13 @@ export async function POST(request: NextRequest) {
       userAgent: request.headers.get('user-agent'),
     });
 
+    await client.query('COMMIT');
+
     const response = NextResponse.json({
       success: true,
       message: 'Cuenta creada y vinculada correctamente.',
     });
     const { name, ...cookieOpts } = getUserSessionCookieOptions(session.maxAgeSeconds);
-    for (const cName of new Set([getUserSessionCookieName(), USER_SESSION_COOKIE_NAME])) {
-      if (cName === name) {
-        response.cookies.set(cName, session.token, cookieOpts);
-      }
-    }
     response.cookies.set(name, session.token, cookieOpts);
     response.cookies.set(MAGIC_SESSION_COOKIE, '', {
       httpOnly: true,

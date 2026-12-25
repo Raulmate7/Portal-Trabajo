@@ -4,6 +4,7 @@ import { z } from 'zod';
 import pool from '@/lib/db';
 import { ensureUserAuthTables, hashPassword } from '@/lib/userAuth';
 import { passwordResetLimiter, userLoginLimiter, getClientIp } from '@/lib/rate-limit';
+import { syncEmailNotificationPreference } from '@/lib/emailSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,10 +83,50 @@ export async function POST(request: NextRequest) {
         [newHash, userId]
       );
       await client.query('UPDATE user_sessions SET revoked = TRUE WHERE user_id = $1', [userId]);
-      const emailRes = await client.query('SELECT email FROM users WHERE id = $1 LIMIT 1', [userId]);
-      await client.query('COMMIT');
-
+      const emailRes = await client.query(
+        'SELECT email, pending_prefs_json FROM users WHERE id = $1 LIMIT 1',
+        [userId]
+      );
       const cleanEmail = String(emailRes.rows?.[0]?.email || '').trim().toLowerCase();
+
+      // R3-M02-012: Activar suscripciones pending_verification o aplicar pending_prefs_json tras verificar propiedad por reset
+      if (cleanEmail) {
+        let pendingPrefs: any = null;
+        try {
+          if (emailRes.rows?.[0]?.pending_prefs_json) {
+            pendingPrefs = JSON.parse(String(emailRes.rows[0].pending_prefs_json));
+          }
+        } catch {}
+
+        const subRes = await client.query(
+          'SELECT status, tech_keywords, tech_keywords_json, location_pref, frequency, min_salary_pref FROM subscribers WHERE email = $1 LIMIT 1',
+          [cleanEmail]
+        ).catch(() => ({ rows: [] as any[] }));
+        const subRow = subRes.rows?.[0];
+        if (subRow?.status === 'pending_verification' || pendingPrefs?.wantsEmails) {
+          await client.query('UPDATE users SET email_notifications_enabled = TRUE, pending_prefs_json = NULL WHERE id = $1', [userId]);
+          await syncEmailNotificationPreference({
+            client,
+            userId,
+            email: cleanEmail,
+            enabled: true,
+            emailNotificationsChanged: true,
+            emailVerified: true,
+            clientIp,
+            action: 'profile_email_verified',
+            techKeywords: pendingPrefs?.techKeywords || subRow?.tech_keywords || undefined,
+            locationPref: pendingPrefs?.locationPref || subRow?.location_pref || undefined,
+            frequency: pendingPrefs?.frequency || subRow?.frequency || undefined,
+            techKeywordsJson: pendingPrefs?.techKeywordsJson || subRow?.tech_keywords_json || undefined,
+            minSalaryPref:
+              pendingPrefs?.minSalaryPref !== undefined
+                ? pendingPrefs.minSalaryPref
+                : subRow?.min_salary_pref,
+          });
+        }
+      }
+
+      await client.query('COMMIT');
       if (cleanEmail) {
         const emailHash = crypto.createHash('sha256').update(cleanEmail).digest('hex');
         await userLoginLimiter.resetAsync(`ip_email_${clientIp}_${emailHash}`).catch(() => {});

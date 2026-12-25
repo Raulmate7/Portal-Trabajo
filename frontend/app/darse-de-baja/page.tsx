@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useEffect, useRef, Suspense } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import TurnstileWidget from '@/components/TurnstileWidget';
 
 function UnsubscribeContent() {
   const searchParams = useSearchParams();
+  const isEnglish = searchParams.get('lang') === 'en';
   const rawEmail = searchParams.get('email') || '';
   const rawToken = searchParams.get('token') || '';
   const successParam = searchParams.get('success') === 'true';
@@ -25,44 +26,23 @@ function UnsubscribeContent() {
   const [downgradedWeekly, setDowngradedWeekly] = useState(false);
   const [downgradeLoading, setDowngradeLoading] = useState(false);
   const [downgradeError, setDowngradeError] = useState('');
-  const autoTriggeredRef = useRef(false);
 
-  // LEG-013 & CAND-032: Mantener email/token en estado hasta completar POST y solo limpiar URL al confirmar
+  // R3-M02-008: Cero auto-POST destructivo al montar (protege frente a escáneres Safe Links/Barracuda con JS).
   useEffect(() => {
     const targetEmail = rawToken ? rawEmail : '';
     const targetToken = rawToken;
     if (targetEmail && targetToken) {
       setEmail(targetEmail);
       setToken(targetToken);
-    }
-    if (!targetEmail || !targetToken || confirmed || autoTriggeredRef.current) return;
-    autoTriggeredRef.current = true;
-    setLoading(true);
-    fetch('/api/unsubscribe', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: targetEmail, token: targetToken }),
-    })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.success) {
+    } else if (!confirmed && typeof window !== 'undefined') {
+      try {
+        const stored = sessionStorage.getItem('unsub_confirmed_email');
+        if (stored) {
+          setEmail(stored);
           setConfirmed(true);
-          if (typeof window !== 'undefined') {
-            const url = new URL(window.location.href);
-            url.searchParams.delete('email');
-            url.searchParams.delete('token');
-            window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
-          }
-        } else {
-          setError(data.error || 'No se pudo verificar el enlace de cancelación.');
         }
-      })
-      .catch(() => {
-        setError('Error de conexión al procesar la baja.');
-      })
-      .finally(() => {
-        setLoading(false);
-      });
+      } catch {}
+    }
   }, [rawEmail, rawToken, confirmed]);
 
   const handleRequestLink = async (e: React.FormEvent) => {
@@ -117,13 +97,16 @@ function UnsubscribeContent() {
       if (res.ok && data.success) {
         setConfirmed(true);
         if (typeof window !== 'undefined') {
+          try {
+            sessionStorage.setItem('unsub_confirmed_email', email);
+          } catch {}
           const url = new URL(window.location.href);
           url.searchParams.delete('email');
           url.searchParams.delete('token');
           window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
         }
       } else {
-        setError(data.error || 'No se pudo verificar el enlace de cancelación.');
+        setError(data.error || (isEnglish ? 'Could not verify the unsubscribe link.' : 'No se pudo verificar el enlace de cancelación.'));
       }
     } catch {
       setError('Error de conexión al procesar la baja.');
@@ -161,23 +144,33 @@ function UnsubscribeContent() {
         {confirmed ? (
           <>
             <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-danger-tint)] text-[var(--status-danger)] font-mono text-[13px] font-medium mb-4">
-              {downgradedWeekly ? 'Preferencia actualizada' : 'Baja confirmada'}
+              {downgradedWeekly
+                ? (isEnglish ? 'Preference updated' : 'Preferencia actualizada')
+                : (isEnglish ? 'Unsubscribed' : 'Baja confirmada')}
             </span>
 
             <h1 className="text-2xl md:text-3xl font-medium mb-4 tracking-tight text-[var(--text-primary)]">
-              {downgradedWeekly ? 'Resumen semanal activado' : 'Suscripción Cancelada'}
+              {downgradedWeekly
+                ? (isEnglish ? 'Weekly digest enabled' : 'Resumen semanal activado')
+                : (isEnglish ? 'Subscription cancelled' : 'Suscripción Cancelada')}
             </h1>
 
             <p className="text-[var(--text-secondary)] text-[14px] md:text-[15px] leading-relaxed mb-6">
               {downgradedWeekly
-                ? `Hemos cambiado tus alertas${email ? ` (${email})` : ''} a un único resumen semanal seleccionado sin spam.`
-                : `Sentimos verte marchar${email ? ` (${email})` : ''}. Hemos eliminado tu dirección de correo electrónico de nuestra lista de envíos y ya no recibirás alertas de empleo.`}
+                ? (isEnglish
+                    ? `We switched your alerts${email ? ` (${email})` : ''} to a single curated weekly digest.`
+                    : `Hemos cambiado tus alertas${email ? ` (${email})` : ''} a un único resumen semanal seleccionado sin spam.`)
+                : (isEnglish
+                    ? `We are sorry to see you go${email ? ` (${email})` : ''}. Your email has been removed from our mailing list.`
+                    : `Sentimos verte marchar${email ? ` (${email})` : ''}. Hemos eliminado tu dirección de correo electrónico de nuestra lista de envíos y ya no recibirás alertas de empleo.`)}
             </p>
 
             {!downgradedWeekly && email && token && (
               <div className="p-4 mb-6 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-left space-y-2">
                 <p className="text-[13px] text-[var(--text-secondary)] m-0">
-                  ¿Recibías demasiados correos? Puedes pasar a recibir solo 1 resumen semanal con las mejores ofertas.
+                  {isEnglish
+                    ? 'Receiving too many emails? Switch to just 1 curated weekly digest.'
+                    : '¿Recibías demasiados correos? Puedes pasar a recibir solo 1 resumen semanal con las mejores ofertas.'}
                 </p>
                 <button
                   type="button"
@@ -185,7 +178,9 @@ function UnsubscribeContent() {
                   disabled={downgradeLoading}
                   className="btn-secondary w-full min-h-[44px] text-[13px] cursor-pointer disabled:opacity-60"
                 >
-                  {downgradeLoading ? 'Actualizando...' : 'Cambiar a resumen semanal →'}
+                  {downgradeLoading
+                    ? (isEnglish ? 'Updating...' : 'Actualizando...')
+                    : (isEnglish ? 'Switch to weekly digest →' : 'Cambiar a resumen semanal →')}
                 </button>
                 {downgradeError && (
                   <p role="alert" className="text-[12px] text-[var(--status-danger)] m-0">{downgradeError}</p>
@@ -194,30 +189,34 @@ function UnsubscribeContent() {
             )}
 
             <p className="text-[var(--text-muted)] text-[13px] mb-8 leading-relaxed">
-              Si te has dado de baja por error, puedes volver a suscribirte en cualquier momento desde la página de inicio.
+              {isEnglish
+                ? 'If you unsubscribed by mistake, you can subscribe again at any time from the homepage.'
+                : 'Si te has dado de baja por error, puedes volver a suscribirte en cualquier momento desde la página de inicio.'}
             </p>
 
             <div className="flex flex-col gap-3">
               <Link
-                href="/"
+                href={isEnglish ? '/?lang=en' : '/'}
                 className="btn-primary w-full min-h-[44px] flex items-center justify-center text-[14px]"
               >
-                Ir al Buscador General
+                {isEnglish ? 'Go to job board' : 'Ir al Buscador General'}
               </Link>
             </div>
           </>
         ) : email && token ? (
           <>
             <span className="inline-flex items-center px-3 py-1 rounded-[var(--r-sm)] bg-[var(--status-amber-tint)] text-[var(--status-amber)] font-mono text-[13px] font-medium mb-4">
-              Confirmación requerida
+              {isEnglish ? 'Confirmation required' : 'Confirmación requerida'}
             </span>
 
             <h1 className="text-2xl md:text-3xl font-medium mb-4 tracking-tight text-[var(--text-primary)]">
-              Confirmar Cancelación
+              {isEnglish ? 'Confirm Unsubscribe' : 'Confirmar Cancelación'}
             </h1>
 
             <p className="text-[var(--text-secondary)] text-[14px] md:text-[15px] leading-relaxed mb-3">
-              ¿Estás seguro de que deseas cancelar la recepción de ofertas de empleo para:
+              {isEnglish
+                ? 'Are you sure you want to stop receiving job alerts for:'
+                : '¿Estás seguro de que deseas cancelar la recepción de ofertas de empleo para:'}
             </p>
             <p className="text-[var(--accent-primary)] font-mono text-[14px] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] px-3 py-1.5 rounded-[var(--r-sm)] inline-block mb-6 break-all">
               {email}
@@ -235,14 +234,16 @@ function UnsubscribeContent() {
                 disabled={loading}
                 className="w-full min-h-[48px] bg-[var(--status-danger)] hover:opacity-90 disabled:opacity-50 text-white font-medium px-6 rounded-[var(--r-btn)] transition-opacity text-[14px] cursor-pointer"
               >
-                {loading ? 'Cancelando suscripción...' : 'Sí, confirmar baja definitiva'}
+                {loading
+                  ? (isEnglish ? 'Unsubscribing...' : 'Cancelando suscripción...')
+                  : (isEnglish ? 'Yes, confirm unsubscribe' : 'Sí, confirmar baja definitiva')}
               </button>
 
               <Link
-                href="/"
+                href={isEnglish ? '/?lang=en' : '/'}
                 className="btn-secondary w-full min-h-[44px] flex items-center justify-center text-[13px]"
               >
-                No, mantener mi suscripción
+                {isEnglish ? 'No, keep my subscription' : 'No, mantener mi suscripción'}
               </Link>
             </div>
           </>

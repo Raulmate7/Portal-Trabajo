@@ -116,7 +116,13 @@ function RecuperarPasswordContent() {
         setResetCompleted(true);
         setStatusMsg(data.message);
       } else {
-        setErrorMsg(data.error || 'El enlace ha caducado o no es válido.');
+        // R3-M02-019: Si el token caducó o ya se usó (400), limpiar sessionStorage para no atrapar al usuario
+        if (res.status === 400) {
+          try {
+            sessionStorage.removeItem(RESET_TOKEN_SESSION_KEY);
+          } catch {}
+        }
+        setErrorMsg(data.error || (isEnglish ? 'This link has expired or is invalid.' : 'El enlace ha caducado o no es válido.'));
       }
     } catch {
       setErrorMsg('Error de red.');
@@ -130,7 +136,7 @@ function RecuperarPasswordContent() {
       <div className="ledger-card w-full max-w-md bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
         <div className="space-y-2">
           <span className="inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider">
-            Seguridad
+            {isEnglish ? 'Security' : 'Seguridad'}
           </span>
           <h1 className="text-2xl font-medium text-[var(--text-primary)] tracking-tight">
             {token
@@ -175,7 +181,10 @@ function RecuperarPasswordContent() {
                   maxLength={128}
                   autoComplete="new-password"
                   value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    if (errorMsg) setErrorMsg('');
+                  }}
                   placeholder="••••••••"
                   className="w-full min-h-[48px] px-4 pr-20 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-[16px]"
                 />
@@ -205,7 +214,10 @@ function RecuperarPasswordContent() {
                   maxLength={128}
                   autoComplete="new-password"
                   value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (errorMsg) setErrorMsg('');
+                  }}
                   placeholder="••••••••"
                   className="w-full min-h-[48px] px-4 pr-20 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-[16px]"
                 />
@@ -220,8 +232,22 @@ function RecuperarPasswordContent() {
             </div>
 
             {errorMsg && (
-              <div role="alert" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)]">
-                {errorMsg}
+              <div role="alert" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)] space-y-2.5">
+                <p className="m-0">{errorMsg}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      sessionStorage.removeItem(RESET_TOKEN_SESSION_KEY);
+                    } catch {}
+                    setToken('');
+                    setErrorMsg('');
+                    setStatusMsg('');
+                  }}
+                  className="btn-secondary w-full min-h-[44px] px-4 text-[13px] cursor-pointer"
+                >
+                  {isEnglish ? 'Request a new recovery link' : 'Solicitar un nuevo enlace de recuperación'}
+                </button>
               </div>
             )}
             {statusMsg && (
@@ -276,8 +302,22 @@ function RecuperarPasswordContent() {
             />
 
             {errorMsg && (
-              <div role="alert" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)]">
-                {errorMsg}
+              <div role="alert" className="p-3.5 rounded-[var(--r-md)] bg-[var(--status-danger-tint)] border border-[var(--border-subtle)] text-[13px] font-medium text-[var(--status-danger)] space-y-2.5">
+                <p className="m-0">{errorMsg}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      sessionStorage.removeItem(RESET_TOKEN_SESSION_KEY);
+                    } catch {}
+                    setToken('');
+                    setErrorMsg('');
+                    setStatusMsg('');
+                  }}
+                  className="btn-secondary w-full min-h-[44px] px-4 text-[13px] cursor-pointer"
+                >
+                  {isEnglish ? 'Request a new recovery link' : 'Solicitar un nuevo enlace de recuperación'}
+                </button>
               </div>
             )}
             {statusMsg && (

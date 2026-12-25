@@ -208,12 +208,46 @@ export async function createAndPersistUserSession(params: {
     : null;
   const ua = (params.userAgent || '').slice(0, 250) || null;
 
+  // R3-M02-027: Límite máximo de 15 sesiones activas simultáneas por usuario (revocar las más antiguas)
+  try {
+    const activeRes = await pool.query(
+      `SELECT jti FROM user_sessions
+       WHERE user_id = $1 AND revoked = FALSE AND expires_at > $2
+       ORDER BY created_at DESC
+       LIMIT 100`,
+      [params.userId, Date.now()]
+    );
+    const activeRows = activeRes.rows || [];
+    if (activeRows.length >= 15) {
+      const toRevoke = activeRows
+        .slice(14)
+        .map((r: { jti?: unknown }) => String(r.jti))
+        .filter(Boolean);
+      if (toRevoke.length > 0) {
+        const ph = toRevoke.map((_: string, i: number) => `$${i + 1}`).join(',');
+        await pool.query(`UPDATE user_sessions SET revoked = TRUE WHERE jti IN (${ph})`, toRevoke);
+      }
+    }
+  } catch {}
+
   // SEC-2026-020: Fail-closed — si falla la persistencia en BD no se emite sesión fantasma
-  await pool.query(
-    `INSERT INTO user_sessions (jti, user_id, ip_hash, user_agent, expires_at, revoked, created_at)
-     VALUES ($1, $2, $3, $4, $5, FALSE, NOW())`,
-    [jti, params.userId, ipHash, ua, expiresAt]
-  );
+  try {
+    await pool.query(
+      `INSERT INTO user_sessions (jti, user_id, ip_hash, user_agent, expires_at, revoked, created_at, last_active_at)
+       VALUES ($1, $2, $3, $4, $5, FALSE, NOW(), NOW())`,
+      [jti, params.userId, ipHash, ua, expiresAt]
+    );
+  } catch (err: any) {
+    if (err?.code === 'ER_BAD_FIELD_ERROR' || Number(err?.errno || 0) === 1054) {
+      await pool.query(
+        `INSERT INTO user_sessions (jti, user_id, ip_hash, user_agent, expires_at, revoked, created_at)
+         VALUES ($1, $2, $3, $4, $5, FALSE, NOW())`,
+        [jti, params.userId, ipHash, ua, expiresAt]
+      );
+    } else {
+      throw err;
+    }
+  }
 
   // CAND-041: Limpieza probabilística de sesiones caducadas o revocadas antiguas
   if (Math.random() < 0.05) {
@@ -286,6 +320,11 @@ export async function getCurrentUserWithStatus(): Promise<CurrentUserResult> {
     if (row.session_revoked === true || row.session_revoked === 1) return { user: null, status: 'invalid_or_revoked' };
     if (row.session_expires_at && Number(row.session_expires_at) < Date.now()) {
       return { user: null, status: 'invalid_or_revoked' };
+    }
+
+    // R3-M02-027: Actualizar last_active_at de forma muestreada/ligera
+    if (Math.random() < 0.25) {
+      pool.query('UPDATE user_sessions SET last_active_at = NOW() WHERE jti = $1', [parsed.jti]).catch(() => {});
     }
 
     return {

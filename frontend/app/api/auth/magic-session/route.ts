@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { getClientIp, subscribeLimiter } from '@/lib/rate-limit';
-import { consumeSecureToken } from '@/lib/magicTokens';
+import { consumeSecureToken, revokeSecureToken } from '@/lib/magicTokens';
 import {
   MAGIC_SESSION_COOKIE,
   MAGIC_SESSION_TTL_MS,
@@ -16,7 +16,7 @@ async function fetchSubscriberRow(email: string) {
   try {
     const res = await client.query(
       `SELECT email, tech_keywords, location_pref, frequency, tech_keywords_json,
-              referrals_count, is_active, status
+              referrals_count, min_salary_pref, is_premium, is_active, status
        FROM subscribers
        WHERE email = $1 AND is_active = TRUE AND (status IS NULL OR status != 'erased')
        LIMIT 1`,
@@ -67,6 +67,8 @@ export async function POST(request: NextRequest) {
   if (existingCookieEmail === email) {
     const sub = await fetchSubscriberRow(email).catch(() => null);
     if (sub) {
+      // R3-M02-011: Revocar igualmente el token entrante al reutilizar cookie existente
+      await revokeSecureToken(token).catch(() => {});
       return NextResponse.json({ success: true, subscriber: sub });
     }
   }

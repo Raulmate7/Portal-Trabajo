@@ -1836,7 +1836,8 @@ export async function updateSubscriberPreferences(
   techKeywords: string, 
   locationPref: string, 
   frequency: string, 
-  techKeywordsJson: string
+  techKeywordsJson: string,
+  minSalaryPref?: number | null
 ) {
   if (!await verifyCsrfOrigin()) {
     return { success: false, error: 'Petición rechazada por política de seguridad de origen (CSRF).' };
@@ -1894,15 +1895,31 @@ export async function updateSubscriberPreferences(
     }
   }
 
+  const cleanMinSalary =
+    typeof minSalaryPref === 'number' && Number.isFinite(minSalaryPref) && minSalaryPref >= 0 && minSalaryPref <= 300000
+      ? Math.floor(minSalaryPref)
+      : minSalaryPref === null
+        ? null
+        : undefined;
+
   const client = await pool.connect();
   try {
     try {
-      await client.query(
-        `UPDATE subscribers 
-         SET tech_keywords = $1, location_pref = $2, frequency = $3, tech_keywords_json = $4
-         WHERE email = $5`,
-        [cleanTech, cleanLocation, cleanFreq, validJson, email.trim().toLowerCase()]
-      );
+      if (cleanMinSalary !== undefined) {
+        await client.query(
+          `UPDATE subscribers 
+           SET tech_keywords = $1, location_pref = $2, frequency = $3, tech_keywords_json = $4, min_salary_pref = $5
+           WHERE email = $6`,
+          [cleanTech, cleanLocation, cleanFreq, validJson, cleanMinSalary, email.trim().toLowerCase()]
+        );
+      } else {
+        await client.query(
+          `UPDATE subscribers 
+           SET tech_keywords = $1, location_pref = $2, frequency = $3, tech_keywords_json = $4
+           WHERE email = $5`,
+          [cleanTech, cleanLocation, cleanFreq, validJson, email.trim().toLowerCase()]
+        );
+      }
     } catch {
       await client.query(
         `UPDATE subscribers 

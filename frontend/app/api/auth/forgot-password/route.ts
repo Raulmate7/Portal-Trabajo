@@ -6,6 +6,7 @@ import { getClientIp, passwordResetLimiter } from '@/lib/rate-limit';
 import { ensureUserAuthTables } from '@/lib/userAuth';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 import { sendTransactionalEmail } from '@/lib/emailSender';
+import { logSecurityEvent } from '@/lib/securityLogger';
 
 export const dynamic = 'force-dynamic';
 
@@ -79,23 +80,20 @@ export async function POST(request: NextRequest) {
         const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
         const expiresAt = Date.now() + 30 * 60 * 1000; // 30 minutos
 
-        // CAND-026: Invalidar tokens previos no utilizados antes de emitir uno nuevo
+        const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
+        const resetUrl = `${baseUrl}/recuperar-password?token=${encodeURIComponent(rawToken)}`;
+
+        // R3-M02-009: Transacción atómica — solo invalida tokens previos si el correo sale con éxito
+        await client.query('START TRANSACTION');
         await client.query(
           'UPDATE user_password_resets SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL',
           [userId]
         );
-
         await client.query(
           `INSERT INTO user_password_resets (token_hash, user_id, expires_at, created_at)
            VALUES ($1, $2, $3, NOW())`,
           [tokenHash, userId, expiresAt]
         );
-        if (Math.random() < 0.05) {
-          client.query('DELETE FROM user_password_resets WHERE expires_at < $1 LIMIT 250', [Date.now()]).catch(() => {});
-        }
-
-        const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://portalempleoit.com').replace(/\/+$/, '');
-        const resetUrl = `${baseUrl}/recuperar-password?token=${encodeURIComponent(rawToken)}`;
 
         const emailRes = await sendTransactionalEmail({
           to: cleanEmail,
@@ -122,14 +120,17 @@ export async function POST(request: NextRequest) {
         });
 
         if (!emailRes.sent) {
+          await client.query('ROLLBACK').catch(() => {});
+          await logSecurityEvent('SECURITY_CRITICAL', 'forgot_password_send_failed', {
+            reason: emailRes.reason || 'unknown',
+            statusCode: emailRes.statusCode ?? null,
+          }).catch(() => {});
           console.error('CRITICAL: Fallo enviando correo de recuperación de contraseña');
-          return NextResponse.json(
-            {
-              success: false,
-              error: 'El servicio de envío de correos no está disponible temporalmente. Inténtalo de nuevo en unos minutos.',
-            },
-            { status: 503 }
-          );
+        } else {
+          await client.query('COMMIT');
+          if (Math.random() < 0.05) {
+            client.query('DELETE FROM user_password_resets WHERE expires_at < $1 LIMIT 250', [Date.now()]).catch(() => {});
+          }
         }
       }
 

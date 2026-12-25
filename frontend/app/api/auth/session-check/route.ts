@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getCurrentUser } from '@/lib/userAuth';
+import { getCurrentUserWithStatus } from '@/lib/userAuth';
 import {
   isStrictLoopbackRequest,
   verifyInternalSessionCheckTokenNode,
@@ -23,7 +23,13 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const user = await getCurrentUser();
+  const { user, status } = await getCurrentUserWithStatus();
+  if (status === 'db_error') {
+    return NextResponse.json(
+      { valid: false, transientError: true },
+      { status: 503, headers: { 'Cache-Control': 'private, no-store, max-age=0' } }
+    );
+  }
   const valid = Boolean(user);
   return NextResponse.json(
     { valid },

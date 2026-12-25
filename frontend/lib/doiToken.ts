@@ -7,16 +7,28 @@ function getDoiSecret(overrideSecret?: string): string {
   if (overrideSecret && overrideSecret.trim().length >= 16) {
     return overrideSecret.trim();
   }
+  const isProd = process.env.NODE_ENV === 'production';
+  // R3-M02-029: Desacoplar DOI de CRON_SECRET en producción
   const explicit = (
     process.env.UNSUBSCRIBE_SECRET ||
-    process.env.CRON_SECRET ||
-    process.env.APP_SECRET ||
-    ''
+    (isProd ? '' : process.env.CRON_SECRET || process.env.APP_SECRET || '')
   ).trim();
   if (explicit.length >= 16) {
     return explicit;
   }
-  return resolveDomainSecret('double_opt_in', ['UNSUBSCRIBE_SECRET', 'CRON_SECRET', 'APP_SECRET']);
+  return resolveDomainSecret(
+    'double_opt_in',
+    isProd ? ['UNSUBSCRIBE_SECRET'] : ['UNSUBSCRIBE_SECRET', 'CRON_SECRET', 'APP_SECRET']
+  );
+}
+
+function getDoiVerifySecrets(overrideSecret?: string): string[] {
+  const list = [getDoiSecret(overrideSecret)];
+  const prev = (process.env.UNSUBSCRIBE_SECRET_PREVIOUS || '').trim();
+  if (!overrideSecret && prev.length >= 16 && !list.includes(prev)) {
+    list.push(prev);
+  }
+  return list;
 }
 
 export function createDoubleOptInToken(
@@ -59,15 +71,14 @@ export function verifyDoubleOptInToken(
   }
 
   const cleanEmail = email.trim().toLowerCase();
-  const secret = getDoiSecret(overrideSecret);
-  const expected = crypto
-    .createHmac('sha256', secret)
-    .update(`confirm:${cleanEmail}:${expStr}`)
-    .digest('hex');
-
-  if (sigHex.length !== expected.length) {
-    return { valid: false, reason: 'invalid_sig' };
-  }
-  const ok = crypto.timingSafeEqual(Buffer.from(sigHex, 'utf8'), Buffer.from(expected, 'utf8'));
+  const secrets = getDoiVerifySecrets(overrideSecret);
+  const ok = secrets.some((secret) => {
+    const expected = crypto
+      .createHmac('sha256', secret)
+      .update(`confirm:${cleanEmail}:${expStr}`)
+      .digest('hex');
+    if (sigHex.length !== expected.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(sigHex, 'utf8'), Buffer.from(expected, 'utf8'));
+  });
   return ok ? { valid: true } : { valid: false, reason: 'invalid_sig' };
 }

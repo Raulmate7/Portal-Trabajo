@@ -164,45 +164,66 @@ export async function POST(request: NextRequest) {
     await client.query('UPDATE users SET email_verified = TRUE WHERE id = $1', [userId]);
 
     const userPrefRes = await client.query(
-      'SELECT email_notifications_enabled FROM users WHERE id = $1 LIMIT 1',
+      'SELECT email_notifications_enabled, pending_prefs_json FROM users WHERE id = $1 LIMIT 1',
       [userId]
+    ).catch(async () =>
+      client.query('SELECT email_notifications_enabled FROM users WHERE id = $1 LIMIT 1', [userId])
     );
+    let pendingPrefs: any = null;
+    try {
+      if (userPrefRes.rows?.[0]?.pending_prefs_json) {
+        pendingPrefs = JSON.parse(String(userPrefRes.rows[0].pending_prefs_json));
+      }
+    } catch {}
+
     const pendingSubRes = await client.query(
-      `SELECT id, tech_keywords, tech_keywords_json, location_pref, frequency, status, is_active, referred_by
+      `SELECT id, tech_keywords, tech_keywords_json, location_pref, frequency, min_salary_pref, status, is_active, referred_by
        FROM subscribers
        WHERE email = $1
        LIMIT 1`,
       [email]
     );
     const pendingSub = pendingSubRes.rows?.[0];
-    const hasPendingOptIn = pendingSub?.status === 'pending_verification';
+    const hasPendingOptIn = pendingSub?.status === 'pending_verification' || Boolean(pendingPrefs?.wantsEmails);
     const wantsEmails =
       Boolean(userPrefRes.rows?.[0]?.email_notifications_enabled) ||
       hasPendingOptIn ||
       Boolean(pendingSub?.is_active);
 
     if (wantsEmails) {
-      await client.query('UPDATE users SET email_notifications_enabled = TRUE WHERE id = $1', [userId]);
+      await client.query(
+        'UPDATE users SET email_notifications_enabled = TRUE, pending_prefs_json = NULL WHERE id = $1',
+        [userId]
+      ).catch(async () =>
+        client.query('UPDATE users SET email_notifications_enabled = TRUE WHERE id = $1', [userId])
+      );
       await syncEmailNotificationPreference({
         client,
         userId,
         email,
         enabled: true,
+        emailNotificationsChanged: true,
         emailVerified: true,
         clientIp,
         action: 'profile_email_verified',
-        techKeywords: pendingSub?.tech_keywords || undefined,
-        locationPref: pendingSub?.location_pref || undefined,
-        frequency: pendingSub?.frequency || undefined,
-        techKeywordsJson: pendingSub?.tech_keywords_json || undefined,
+        techKeywords: pendingPrefs?.techKeywords || pendingSub?.tech_keywords || undefined,
+        locationPref: pendingPrefs?.locationPref || pendingSub?.location_pref || undefined,
+        frequency: pendingPrefs?.frequency || pendingSub?.frequency || undefined,
+        techKeywordsJson: pendingPrefs?.techKeywordsJson || pendingSub?.tech_keywords_json || undefined,
+        minSalaryPref:
+          pendingPrefs?.minSalaryPref !== undefined
+            ? pendingPrefs.minSalaryPref
+            : pendingSub?.min_salary_pref,
       });
 
       // CAND-030 + M02-043: Actualizar referrals_count e is_premium del recomendador con referidos activos
-      const refEmail = String(pendingSub?.referred_by || '').trim().toLowerCase();
+      const refEmail = String(pendingPrefs?.referredBy || pendingSub?.referred_by || '').trim().toLowerCase();
       if (refEmail && refEmail !== email) {
         const { syncReferrerRewards } = await import('@/lib/referral');
         await syncReferrerRewards(client, refEmail, email);
       }
+    } else if (pendingPrefs) {
+      await client.query('UPDATE users SET pending_prefs_json = NULL WHERE id = $1', [userId]).catch(() => {});
     }
 
     await client.query('COMMIT');

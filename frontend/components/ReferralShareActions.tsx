@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
 interface ReferralShareActionsProps {
   url: string;
@@ -16,14 +16,42 @@ export default function ReferralShareActions({
   isEnglish = false,
 }: ReferralShareActionsProps) {
   const [copied, setCopied] = useState(false);
-  const [canNativeShare] = useState(() => typeof navigator !== 'undefined' && typeof navigator.share === 'function');
+  const [copyFailed, setCopyFailed] = useState(false);
+  // R3-M02-024: Inicializar en false y detectar en useEffect para evitar mismatch de hidratación #418
+  const [canNativeShare, setCanNativeShare] = useState(false);
+
+  useEffect(() => {
+    setCanNativeShare(typeof navigator !== 'undefined' && typeof navigator.share === 'function');
+  }, []);
 
   const handleCopy = async () => {
+    setCopyFailed(false);
     try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {}
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2500);
+        return;
+      }
+      throw new Error('clipboard unavailable');
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2500);
+          return;
+        }
+      } catch {}
+      setCopyFailed(true);
+    }
   };
 
   const handleNativeShare = async () => {
@@ -82,6 +110,11 @@ export default function ReferralShareActions({
       >
         LinkedIn
       </a>
+      {copyFailed && (
+        <span role="status" className="w-full text-[12px] text-[var(--status-danger)]">
+          {isEnglish ? 'Could not copy automatically. Select and copy the link manually.' : 'No se pudo copiar automáticamente. Selecciona el enlace manualmente.'}
+        </span>
+      )}
     </div>
   );
 }

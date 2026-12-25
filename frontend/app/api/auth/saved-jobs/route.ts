@@ -104,19 +104,53 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, synced: 0, validJobIds: [] });
     }
 
-    const placeholders: string[] = [];
-    const params: unknown[] = [];
-    for (const jobId of validJobIds) {
-      const userParamIdx = params.length + 1;
-      const jobParamIdx = params.length + 2;
-      placeholders.push(`($${userParamIdx}, $${jobParamIdx}, NOW())`);
-      params.push(user.id, jobId);
-    }
-    await client.query(
-      `INSERT IGNORE INTO user_saved_jobs (user_id, job_id, saved_at) VALUES ${placeholders.join(', ')}`,
-      params
+    // R3-M02-017: Comprobar cupo máximo total de 200 ofertas guardadas por usuario antes de insertar
+    const countRes = await client.query(
+      'SELECT COUNT(*) AS total FROM user_saved_jobs WHERE user_id = $1',
+      [user.id]
     );
-    return NextResponse.json({ success: true, synced: validJobIds.length, validJobIds });
+    const currentCount = Number(countRes.rows?.[0]?.total || 0);
+    const existingSavedRes = await client.query(
+      `SELECT job_id FROM user_saved_jobs WHERE user_id = $1 AND job_id IN (${existPlaceholders})`,
+      [user.id, ...uniqueJobIds]
+    ).catch(() => ({ rows: [] as any[] }));
+    const alreadySavedSet = new Set((existingSavedRes.rows || []).map((r: any) => String(r.job_id)));
+    const newJobIds = validJobIds.filter((id) => !alreadySavedSet.has(id));
+    const remainingSlots = Math.max(0, 200 - currentCount);
+
+    if (newJobIds.length > 0 && remainingSlots === 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Has alcanzado el límite de 200 ofertas guardadas. Elimina algunas antes de añadir más.',
+          validJobIds: validJobIds.filter((id) => alreadySavedSet.has(id)),
+        },
+        { status: 409 }
+      );
+    }
+
+    const toInsert = newJobIds.slice(0, remainingSlots);
+    if (toInsert.length > 0) {
+      const placeholders: string[] = [];
+      const params: unknown[] = [];
+      for (const jobId of toInsert) {
+        const userParamIdx = params.length + 1;
+        const jobParamIdx = params.length + 2;
+        placeholders.push(`($${userParamIdx}, $${jobParamIdx}, NOW())`);
+        params.push(user.id, jobId);
+      }
+      await client.query(
+        `INSERT IGNORE INTO user_saved_jobs (user_id, job_id, saved_at) VALUES ${placeholders.join(', ')}`,
+        params
+      );
+    }
+    const confirmedIds = [...Array.from(alreadySavedSet), ...toInsert];
+    return NextResponse.json({
+      success: true,
+      synced: toInsert.length,
+      validJobIds: confirmedIds,
+      capped: newJobIds.length > toInsert.length,
+    });
   } finally {
     client.release();
   }
@@ -165,10 +199,16 @@ export async function PATCH(request: NextRequest) {
     }
 
     params.push(user.id, jobId);
-    await client.query(
+    const updRes = await client.query(
       `UPDATE user_saved_jobs SET ${sets.join(', ')} WHERE user_id = $${params.length - 1} AND job_id = $${params.length}`,
       params
     );
+    if (!updRes.rowCount || updRes.rowCount === 0) {
+      return NextResponse.json(
+        { success: false, error: 'Oferta guardada no encontrada.' },
+        { status: 404 }
+      );
+    }
     return NextResponse.json({ success: true });
   } finally {
     client.release();
@@ -186,19 +226,30 @@ export async function DELETE(request: NextRequest) {
     return rateLimitResponse(rateLimit);
   }
 
+  const purgeExpired = request.nextUrl.searchParams.get('expired') === '1';
   const jobId = request.nextUrl.searchParams.get('jobId') || '';
-  if (!jobId) {
+  if (!purgeExpired && !jobId) {
     return NextResponse.json({ success: false, error: 'Falta jobId.' }, { status: 400 });
   }
 
   await ensureUserAuthTables();
   const client = await pool.connect();
   try {
-    await client.query('DELETE FROM user_saved_jobs WHERE user_id = $1 AND job_id = $2', [
+    if (purgeExpired) {
+      const delRes = await client.query(
+        `DELETE u FROM user_saved_jobs u
+         LEFT JOIN jobs j ON j.id = u.job_id
+         WHERE u.user_id = $1
+           AND (j.id IS NULL OR j.is_active = FALSE OR COALESCE(j.expired_at, DATE_ADD(j.created_at, INTERVAL 45 DAY)) <= NOW())`,
+        [user.id]
+      );
+      return NextResponse.json({ success: true, removed: Number(delRes.rowCount || 0) });
+    }
+    const delRes = await client.query('DELETE FROM user_saved_jobs WHERE user_id = $1 AND job_id = $2', [
       user.id,
       jobId.slice(0, 255),
     ]);
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, removed: Number(delRes.rowCount || 0) });
   } finally {
     client.release();
   }

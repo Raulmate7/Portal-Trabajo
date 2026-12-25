@@ -139,7 +139,7 @@ function RegisterContent() {
       <div className="ledger-card w-full max-w-lg bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
         <div className="space-y-2">
           <span className="inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider">
-            Registro
+            {isEnglish ? 'Register' : 'Registro'}
           </span>
           <h1 className="text-2xl sm:text-3xl font-medium text-[var(--text-primary)] tracking-tight">
             {isEnglish ? 'Create your account' : 'Crear cuenta en Portal Trabajo IT'}
@@ -336,6 +336,7 @@ function RegisterContent() {
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={role === opt.id}
                   onClick={() => setRole(opt.id as 'candidate' | 'company' | 'recruiter')}
                   className={`min-h-[44px] px-3 rounded-[var(--r-md)] text-[13px] font-medium border transition-colors cursor-pointer ${
                     role === opt.id

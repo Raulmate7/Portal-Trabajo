@@ -18,6 +18,7 @@ import {
 } from '@/lib/userAuth';
 import { syncEmailNotificationPreference } from '@/lib/emailSync';
 import { eraseGdprSubjectData } from '@/lib/gdprSubject';
+import { MAGIC_SESSION_COOKIE } from '@/lib/magicSessionCookie';
 
 export const dynamic = 'force-dynamic';
 
@@ -232,10 +233,17 @@ export async function PATCH(request: NextRequest) {
       );
       await client.query('UPDATE user_sessions SET revoked = TRUE WHERE user_id = $1', [user.id]);
 
+      // R3-M02-027: Preservar duración restante aproximada de la sesión actual al rotar contraseña
+      const curSessRes = await client
+        .query('SELECT expires_at FROM user_sessions WHERE jti = $1 LIMIT 1', [user.jti])
+        .catch(() => ({ rows: [] as any[] }));
+      const curExpMs = Number(curSessRes.rows?.[0]?.expires_at || 0);
+      const keepRememberMe = curExpMs ? curExpMs - Date.now() > 24 * 60 * 60 * 1000 : true;
+
       const newSession = await createAndPersistUserSession({
         userId: user.id,
         sessionVersion: nextVersion,
-        rememberMe: true,
+        rememberMe: keepRememberMe,
         clientIp,
         userAgent: request.headers.get('user-agent'),
       });
@@ -370,7 +378,10 @@ export async function DELETE(request: NextRequest) {
       response.cookies.set(name, '', clearSessionOpts);
     }
     response.cookies.set('portal_streak_sig', '', clearSessionOpts);
+    response.cookies.set('__Host-portal_streak_sig', '', clearSessionOpts);
     response.cookies.set('referrer_email', '', clearSessionOpts);
+    // R3-M02-014: Limpiar también cookie de enlace mágico al eliminar la cuenta
+    response.cookies.set(MAGIC_SESSION_COOKIE, '', clearSessionOpts);
     return response;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => { });

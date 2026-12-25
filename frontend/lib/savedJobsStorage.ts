@@ -215,15 +215,29 @@ export async function syncLocalCandidateActionsToCloud(knownCloudIds?: Set<strin
     ? Array.from(idsToSync).filter((id) => !knownCloudIds.has(id))
     : Array.from(idsToSync);
 
+  // R3-M02-017: Solo devolver IDs confirmados por el servidor (nunca falsear sincronización en fallo de red/4xx/5xx)
+  const confirmedIds: string[] = [];
   if (missingCloudIds.length > 0) {
     try {
-      await fetch('/api/auth/saved-jobs', {
+      const resp = await fetch('/api/auth/saved-jobs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jobIds: missingCloudIds.slice(0, 200) }),
       });
+      if (resp.ok) {
+        const data = await resp.json().catch(() => null);
+        if (Array.isArray(data?.validJobIds)) {
+          for (const id of data.validJobIds) {
+            confirmedIds.push(String(id));
+          }
+        }
+      } else if (pending?.type === 'save_job') {
+        setPendingAuthAction(pending);
+      }
     } catch {
-      // Mantiene copia local intacta si falla la red
+      if (pending?.type === 'save_job') {
+        setPendingAuthAction(pending);
+      }
     }
   }
 
@@ -249,7 +263,7 @@ export async function syncLocalCandidateActionsToCloud(knownCloudIds?: Set<strin
     }
   } catch {}
 
-  return Array.from(idsToSync);
+  return confirmedIds;
 }
 
 /**

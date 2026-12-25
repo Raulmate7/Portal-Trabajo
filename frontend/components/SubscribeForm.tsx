@@ -85,7 +85,7 @@ export default function SubscribeForm({
   }, [showOptions, selectedTech, remoteOnly, operator]);
 
   useEffect(() => {
-    // Asignación de la variante para el test A/B respetando consentimiento de cookies (LSSI Art. 22.2)
+    // R3-M02-021: Mantener variante 'A' sin consentimiento para evitar flicker A/B tras la hidratación
     if (hasAnalyticsConsent()) {
       const savedVariant = localStorage.getItem('newsletter_cta_variant');
       if (savedVariant === 'A' || savedVariant === 'B') {
@@ -95,8 +95,6 @@ export default function SubscribeForm({
         localStorage.setItem('newsletter_cta_variant', chosenVariant);
         setCtaVariant(chosenVariant);
       }
-    } else {
-      setCtaVariant(Math.random() < 0.5 ? 'A' : 'B');
     }
   }, []);
 
@@ -120,16 +118,18 @@ export default function SubscribeForm({
       setStatus('success');
       setMessage(result.message);
       if (emailRef.current) emailRef.current.value = '';
-      // Guardar palabras clave y estado de suscripción no sensible para fricción cero en ApplyButton
+      const isPendingDoi = Boolean((result as any)?.doubleOptInPending);
+      syncOneSignalNonPiiTags({ techs: selectedTech, remoteOnly, persistLocal: !isPendingDoi });
+      sendSafeGAEvent({ event: 'newsletter_signup', value: ctaVariant });
+
+      if (isPendingDoi) {
+        // R3-M02-021: No marcar portal_subscribed='1' antes de confirmar Double Opt-In
+        return;
+      }
       try {
         localStorage.setItem('subscriber_tech_keywords', selectedTech.join(','));
         localStorage.setItem('portal_subscribed', '1');
       } catch {}
-      syncOneSignalNonPiiTags({ techs: selectedTech, remoteOnly });
-      // Evento de GA4 para registrar la conversión y su respectiva variante A/B con consentimiento verificado
-      sendSafeGAEvent({ event: 'newsletter_signup', value: ctaVariant });
-      
-      // Redirigir a página de gracias
       window.location.href = '/gracias';
     } else {
       setStatus('error');
@@ -193,6 +193,8 @@ export default function SubscribeForm({
           {/* Botón para mostrar opciones de personalización */}
           <button
             type="button"
+            aria-expanded={showOptions}
+            aria-controls="subscribe-filter-panel"
             onClick={() => setShowOptions(!showOptions)}
             className="w-full min-h-[44px] text-[13px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
@@ -208,7 +210,7 @@ export default function SubscribeForm({
           </button>
 
           {showOptions && (
-            <div className="space-y-3 p-3.5 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)]">
+            <div id="subscribe-filter-panel" className="space-y-3 p-3.5 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)]">
               {/* Selección de stack tecnológico */}
               <div>
                 <label className="font-mono text-[13px] uppercase tracking-wider text-[var(--text-muted)] font-medium mb-1.5 block">Tecnología</label>
@@ -217,6 +219,7 @@ export default function SubscribeForm({
                     <button
                       key={tech.value}
                       type="button"
+                      aria-pressed={selectedTech.includes(tech.value)}
                       onClick={() => {
                         setSelectedTech(prev =>
                           prev.includes(tech.value)
@@ -265,6 +268,7 @@ export default function SubscribeForm({
                     <button
                       key={op}
                       type="button"
+                      aria-pressed={operator === op}
                       onClick={() => setOperator(op as 'OR' | 'AND')}
                       className={`flex-1 min-h-[44px] text-[13px] rounded-[var(--r-sm)] border font-medium transition-colors cursor-pointer ${
                         operator === op
@@ -286,6 +290,7 @@ export default function SubscribeForm({
                     <button
                       key={f}
                       type="button"
+                      aria-pressed={frequency === f}
                       onClick={() => setFrequency(f as 'daily' | 'weekly')}
                       className={`flex-1 min-h-[44px] text-[13px] rounded-[var(--r-sm)] border font-medium transition-colors cursor-pointer ${
                         frequency === f

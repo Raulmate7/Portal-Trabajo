@@ -114,31 +114,45 @@ export async function POST(request: NextRequest) {
 
   const emailHash = crypto.createHash('sha256').update(email).digest('hex');
   const client = await pool.connect();
+  let newlyConfirmed = false;
   try {
     // SEC-2026-031: Nunca activar una suscripción suprimida por RGPD Art. 17 desde Double Opt-In público
-    try {
-      const supRes = await client.query(
-        'SELECT reason FROM email_suppression_list WHERE email_hash = $1 LIMIT 1',
-        [emailHash]
+    const supRes = await client.query(
+      'SELECT reason FROM email_suppression_list WHERE email_hash = $1 LIMIT 1',
+      [emailHash]
+    ).catch(() => ({ rows: [] as any[] }));
+    const supReason = supRes.rows?.[0]?.reason ? String(supRes.rows[0].reason).toLowerCase() : null;
+    if (supReason && GDPR_SUPPRESSION_REASONS.has(supReason)) {
+      return NextResponse.json(
+        { success: false, error: 'Este correo tiene una supresión RGPD activa y no puede reactivarse desde este enlace.' },
+        { status: 403 }
       );
-      if (supRes.rows && supRes.rows.length > 0) {
-        const reason = String(supRes.rows[0]?.reason || '').toLowerCase();
-        if (GDPR_SUPPRESSION_REASONS.has(reason)) {
-          return NextResponse.json(
-            { success: false, error: 'Este correo tiene una supresión RGPD activa y no puede reactivarse desde este enlace.' },
-            { status: 403 }
-          );
-        }
-        await client.query('DELETE FROM email_suppression_list WHERE email_hash = $1', [emailHash]);
-      }
-    } catch {}
+    }
 
+    // R3-M02-006: Consumo estricto de un solo uso — solo confirma si está pending_confirmation y sin confirmed_at
     await client.query('START TRANSACTION');
     try {
-      await client.query(
-        "UPDATE subscribers SET is_active = TRUE, status = 'active', confirmed_at = NOW(), consent_alerts_at = COALESCE(consent_alerts_at, NOW()) WHERE email = $1",
+      const claimSub = await client.query(
+        `UPDATE subscribers
+         SET is_active = TRUE, status = 'active', confirmed_at = NOW(), consent_alerts_at = COALESCE(consent_alerts_at, NOW())
+         WHERE email = $1 AND status = 'pending_confirmation' AND confirmed_at IS NULL`,
         [email]
       );
+      if (!claimSub.rowCount || claimSub.rowCount !== 1) {
+        await client.query('ROLLBACK').catch(() => {});
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Este enlace de confirmación ya fue utilizado o la suscripción no está pendiente de activación.',
+          },
+          { status: 409 }
+        );
+      }
+      newlyConfirmed = true;
+
+      if (supReason) {
+        await client.query('DELETE FROM email_suppression_list WHERE email_hash = $1', [emailHash]).catch(() => {});
+      }
       try {
         const userLookup = await client.query('SELECT id FROM users WHERE email = $1 LIMIT 1', [email]);
         const matchedUserId = userLookup.rows?.[0]?.id;
@@ -205,7 +219,7 @@ export async function POST(request: NextRequest) {
   if (activeUser && activeUser.email.trim().toLowerCase() === email) {
     return NextResponse.redirect(`${baseUrl}/mi-perfil?confirmed=true`, 303);
   }
-  // Verificar si ya existe cuenta en users; si no existe, conceder magic session directa para configurar alertas en /mi-perfil
+  // Verificar si ya existe cuenta en users; si no existe y acaba de confirmarse, conceder magic session directa
   let hasAccount = false;
   const checkClient = await pool.connect();
   try {
@@ -214,7 +228,7 @@ export async function POST(request: NextRequest) {
   } catch {} finally {
     checkClient.release();
   }
-  if (!hasAccount) {
+  if (!hasAccount && newlyConfirmed) {
     const res = NextResponse.redirect(`${baseUrl}/mi-perfil?confirmed=true`, 303);
     res.cookies.set(MAGIC_SESSION_COOKIE, signMagicCookie(email), {
       httpOnly: true,

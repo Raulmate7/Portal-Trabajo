@@ -81,7 +81,10 @@ export default async function CompararOfertasPage({ searchParams }: Props) {
          WHERE id IN (${placeholders})`,
         idList
       );
-      jobs = (res.rows || []) as CompareJob[];
+      const rawJobs = (res.rows || []) as CompareJob[];
+      // R3-M02-023: Preservar el orden exacto de ?ids=
+      const orderMap = new Map(idList.map((id, idx) => [id, idx]));
+      jobs = rawJobs.sort((a, b) => (orderMap.get(String(a.id)) ?? 99) - (orderMap.get(String(b.id)) ?? 99));
     } catch (e) {
       console.error('Error retrieving compared jobs:', e);
     }
@@ -93,18 +96,20 @@ export default async function CompararOfertasPage({ searchParams }: Props) {
       <header className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] pt-[calc(var(--nav)+24px)] pb-8">
         <div className="wrap space-y-4">
           <Breadcrumbs items={[
-            { label: 'Inicio', href: '/' },
-            { label: 'Comparador de ofertas' }
+            { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
+            { label: isEnglish ? 'Job comparison' : 'Comparador de ofertas' }
           ]} />
           <div className="max-w-3xl space-y-2">
             <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] block">
-              EVALUACIÓN LADO A LADO
+              {isEnglish ? 'SIDE-BY-SIDE EVALUATION' : 'EVALUACIÓN LADO A LADO'}
             </span>
             <h1 className="text-[length:var(--t-h2)] font-medium leading-[1.08] tracking-[var(--display-tracking)] text-[var(--text-primary)] m-0">
-              Comparador de ofertas de empleo
+              {isEnglish ? 'IT job comparison tool' : 'Comparador de ofertas de empleo'}
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
-              Compara salarios, ubicación, modalidad y stacks tecnológicos de tus ofertas seleccionadas.
+              {isEnglish
+                ? 'Compare salaries, location, work mode, and tech stacks for your selected jobs.'
+                : 'Compara salarios, ubicación, modalidad y stacks tecnológicos de tus ofertas seleccionadas.'}
             </p>
           </div>
         </div>

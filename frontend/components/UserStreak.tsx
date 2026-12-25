@@ -134,14 +134,25 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
   useEffect(() => {
     setMounted(true);
     let active = true;
-    import('@/lib/clientAuthState')
-      .then(({ getSharedAuthState }) => getSharedAuthState())
-      .then((auth) => {
-        if (active && auth.authenticated && auth.user?.emailVerified && auth.user.email) {
-          setAuthVerifiedEmail(auth.user.email);
-        }
-      })
-      .catch(() => {});
+    const syncAuthEmail = () => {
+      import('@/lib/clientAuthState')
+        .then(({ getSharedAuthState }) => getSharedAuthState())
+        .then((auth) => {
+          if (!active) return;
+          if (auth.authenticated && auth.user?.emailVerified && auth.user.email) {
+            setAuthVerifiedEmail(auth.user.email);
+          } else {
+            setAuthVerifiedEmail(null);
+            cachedStreakResponse = null;
+            try {
+              sessionStorage.removeItem(STREAK_SESSION_KEY);
+            } catch {}
+          }
+        })
+        .catch(() => {});
+    };
+    syncAuthEmail();
+    window.addEventListener('auth_state_changed', syncAuthEmail);
     fetchDailyStreakOnce().then((serverData: any) => {
       if (!active) return;
       if (serverData && typeof serverData.count === 'number') {
@@ -182,6 +193,7 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
     });
     return () => {
       active = false;
+      window.removeEventListener('auth_state_changed', syncAuthEmail);
     };
   }, []);
 
@@ -373,13 +385,14 @@ export default function UserStreak({ lang = 'es' }: { lang?: string }) {
             </div>
           )}
 
+          {freezeUsed && (
+            <div role="status" className="mb-4 px-3 py-2 rounded-[var(--r-md)] bg-[var(--accent-tint)] border border-[var(--border-accent)] text-[12px] text-[var(--accent-primary)] font-mono">
+              {isEnglish ? 'Weekly streak shield protected your streak!' : '¡Escudo semanal activado: conservaste tu racha!'}
+            </div>
+          )}
+
           {!emailSaved ? (
             <div className="border-t border-[var(--border-subtle)] pt-4">
-              {freezeUsed && (
-                <p className="text-[12px] text-[var(--accent-primary)] font-mono mb-2">
-                  {isEnglish ? 'Weekly streak shield protected your streak!' : '¡Escudo semanal activado: conservaste tu racha!'}
-                </p>
-              )}
               {authVerifiedEmail ? (
                 <div className="space-y-3">
                   <button

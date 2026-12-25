@@ -7,7 +7,8 @@ import { hashClientIp } from '@/lib/ipHash';
 import { canOverrideEmailSuppression } from '@/lib/emailSync';
 import { createDoubleOptInToken } from '@/lib/doiToken';
 import { sendTransactionalEmail } from '@/lib/emailSender';
-import { resolveReferrerEmailFromCookie } from '@/lib/referral';
+import { resolveReferrerEmailFromCookie, syncReferrerRewards } from '@/lib/referral';
+import { normalizeTechKeywordsPayload } from '@/lib/techOptions';
 
 export const dynamic = 'force-dynamic';
 
@@ -127,8 +128,26 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      const frequency = 'weekly';
-      const techKeywords = 'todas';
+      // R3-M02-013: Aceptar preferencias validadas en POST /api/subscribe sin hardcodear 'weekly'/'todas'
+      const rawFreq = String(body.frequency || '').trim().toLowerCase();
+      const frequency = rawFreq === 'daily' || rawFreq === 'weekly' || rawFreq === 'biweekly' || rawFreq === 'monthly'
+        ? rawFreq
+        : 'weekly';
+      const techKeywords = typeof body.tech_keywords === 'string' && body.tech_keywords.trim()
+        ? body.tech_keywords.trim().slice(0, 500)
+        : 'todas';
+      const locationPref = typeof body.location_pref === 'string' && body.location_pref.trim()
+        ? body.location_pref.trim().slice(0, 100)
+        : 'Remoto/España';
+      const parsedJsonPayload = normalizeTechKeywordsPayload(body.tech_keywords_json ?? body.techKeywordsJson);
+      const techKeywordsJson = parsedJsonPayload
+        ? JSON.stringify(parsedJsonPayload)
+        : null;
+      const rawMinSalary = Number(body.min_salary_pref ?? body.minSalaryPref);
+      const minSalaryPref =
+        Number.isFinite(rawMinSalary) && rawMinSalary >= 0 && rawMinSalary <= 300000
+          ? Math.floor(rawMinSalary)
+          : null;
 
       // RGPD Art. 7.1: Trazabilidad del consentimiento y Double Opt-In con token expirado (48h)
       const consentIpHash = hashClientIp(clientIp);
@@ -146,6 +165,9 @@ export async function POST(request: NextRequest) {
             await client.query(
               `UPDATE subscribers
                SET tech_keywords = COALESCE(NULLIF(tech_keywords, ''), $2),
+                   tech_keywords_json = COALESCE($12, tech_keywords_json),
+                   location_pref = COALESCE(NULLIF(location_pref, ''), $13),
+                   min_salary_pref = COALESCE($14, min_salary_pref),
                    frequency = COALESCE(NULLIF(frequency, ''), $3),
                    source = $4,
                    is_active = $5,
@@ -160,7 +182,7 @@ export async function POST(request: NextRequest) {
                    consent_marketing_at = CASE WHEN $9 THEN NOW() ELSE consent_marketing_at END,
                    streak_reminder_enabled = CASE WHEN $11 THEN TRUE ELSE streak_reminder_enabled END
                WHERE id = $1`,
-              [existingSub.id, techKeywords, frequency, source, initialActive, initialStatus, consentIpHash, consentPolicyVersion, marketingAccepted, referredBy, isStreakReminder ? 1 : 0]
+              [existingSub.id, techKeywords, frequency, source, initialActive, initialStatus, consentIpHash, consentPolicyVersion, marketingAccepted, referredBy, isStreakReminder ? 1 : 0, techKeywordsJson, locationPref, minSalaryPref]
             );
           } catch (updErr: any) {
             const msg = (updErr?.message || '').toLowerCase();
@@ -176,9 +198,9 @@ export async function POST(request: NextRequest) {
         } else {
           try {
             await client.query(
-              `INSERT INTO subscribers (email, tech_keywords, location_pref, frequency, source, is_active, status, referred_by, created_at, consent_timestamp, consent_ip_hash, consent_policy_version, marketing_accepted, consent_alerts_at, consent_marketing_at, streak_reminder_enabled)
-               VALUES ($1, $2, 'Remoto/España', $3, $4, $5, $6, $7, NOW(), NOW(), $8, $9, $10, NOW(), ${marketingAccepted ? 'NOW()' : 'NULL'}, $11)`,
-              [email, techKeywords, frequency, source, initialActive, initialStatus, referredBy, consentIpHash, consentPolicyVersion, marketingAccepted, isStreakReminder ? 1 : 0]
+              `INSERT INTO subscribers (email, tech_keywords, tech_keywords_json, location_pref, min_salary_pref, frequency, source, is_active, status, referred_by, created_at, consent_timestamp, consent_ip_hash, consent_policy_version, marketing_accepted, consent_alerts_at, consent_marketing_at, streak_reminder_enabled)
+               VALUES ($1, $2, $12, $13, $14, $3, $4, $5, $6, $7, NOW(), NOW(), $8, $9, $10, NOW(), ${marketingAccepted ? 'NOW()' : 'NULL'}, $11)`,
+              [email, techKeywords, frequency, source, initialActive, initialStatus, referredBy, consentIpHash, consentPolicyVersion, marketingAccepted, isStreakReminder ? 1 : 0, techKeywordsJson, locationPref, minSalaryPref]
             );
           } catch (insertErr: any) {
             const msg = (insertErr?.message || '').toLowerCase();
@@ -195,17 +217,7 @@ export async function POST(request: NextRequest) {
         }
 
         if (initialActive && referredBy) {
-          try {
-            const countRes = await client.query(
-              'SELECT COUNT(*) AS total FROM subscribers WHERE referred_by = $1 AND is_active = TRUE',
-              [referredBy]
-            );
-            const total = Number(countRes.rows?.[0]?.total || 0);
-            await client.query(
-              'UPDATE subscribers SET referrals_count = $1, is_premium = CASE WHEN $1 >= 3 THEN TRUE ELSE is_premium END WHERE email = $2',
-              [total, referredBy]
-            );
-          } catch {}
+          await syncReferrerRewards(client, referredBy, email);
         }
 
         try {

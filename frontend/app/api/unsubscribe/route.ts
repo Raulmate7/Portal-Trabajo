@@ -4,6 +4,8 @@ import crypto from 'crypto';
 import { getClientIp, unsubscribeLinkLimiter } from '@/lib/rate-limit';
 import { sendTransactionalEmail } from '@/lib/emailSender';
 import { canOverrideEmailSuppression } from '@/lib/emailSync';
+import { hashClientIp } from '@/lib/ipHash';
+import { logSecurityEvent } from '@/lib/securityLogger';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +19,10 @@ async function enforceConstantMinLatency(startedAt: number, targetMinMs: number 
 }
 
 function getUnsubscribeSecret(): string | null {
-  const secret = process.env.UNSUBSCRIBE_SECRET || process.env.CRON_SECRET;
+  // R3-M02-029: Desacoplar UNSUBSCRIBE_SECRET de CRON_SECRET en producción
+  const secret =
+    process.env.UNSUBSCRIBE_SECRET ||
+    (process.env.NODE_ENV === 'production' ? undefined : process.env.CRON_SECRET);
   return secret && secret.trim().length > 0 ? secret.trim() : null;
 }
 
@@ -221,14 +226,12 @@ export async function POST(request: NextRequest) {
         });
 
         if (!mailResult.sent) {
-          await enforceConstantMinLatency(startedAt, 380);
-          return NextResponse.json(
-            {
-              success: false,
-              error: 'No se pudo enviar el enlace de baja por correo en este momento. Inténtalo de nuevo en unos minutos.',
-            },
-            { status: 503 }
-          );
+          // R3-M02-009: Responder siempre 200 neutral con latencia constante para no filtrar existencia de correos
+          await logSecurityEvent('SECURITY_CRITICAL', 'unsubscribe_link_send_failed', {
+            reason: mailResult.reason || 'unknown',
+            statusCode: mailResult.statusCode ?? null,
+          }).catch(() => {});
+          console.error('CRITICAL: Fallo enviando enlace de baja en /api/unsubscribe');
         }
       }
 
@@ -239,12 +242,28 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // M02-012: Opción de retención post-baja ("Cambiar a resumen semanal") usando el mismo token HMAC verificado
+    // M02-012 + R3-M02-006: Opción de retención post-baja ("Cambiar a resumen semanal") endurecida
     if (body.action === 'downgrade_weekly') {
+      const clientIp = getClientIp(request);
+      const rl = await unsubscribeLinkLimiter.limitKeyAsync(`downgrade:${clientIp}`);
+      if (!rl.success) {
+        return NextResponse.json(
+          { success: false, error: 'Demasiados intentos. Espera unos minutos.' },
+          { status: 429 }
+        );
+      }
       if (!email || !token || !verifyUnsubscribeToken(email, token)) {
         return NextResponse.json({ success: false, error: 'Token de seguridad inválido o caducado.' }, { status: 403 });
       }
       const emailHash = crypto.createHash('sha256').update(email).digest('hex');
+      const emailRl = await unsubscribeLinkLimiter.limitKeyAsync(`downgrade_email:${emailHash}`);
+      if (!emailRl.success) {
+        return NextResponse.json(
+          { success: false, error: 'Has cambiado tus preferencias hace poco. Espera unos minutos.' },
+          { status: 429 }
+        );
+      }
+      const ipHash = hashClientIp(clientIp);
       const client = await pool.connect();
       try {
         const supRes = await client.query(
@@ -259,9 +278,29 @@ export async function POST(request: NextRequest) {
           );
         }
 
+        const subCheck = await client.query(
+          'SELECT marketing_accepted, unsubscribed_at, status FROM subscribers WHERE email = $1 LIMIT 1',
+          [email]
+        );
+        const subRow = subCheck.rows?.[0];
+        if (!subRow || subRow.status !== 'unsubscribed' || !subRow.unsubscribed_at) {
+          return NextResponse.json(
+            { success: false, error: 'No hay una baja reciente elegible para cambiar a resumen semanal.' },
+            { status: 409 }
+          );
+        }
+        const unsubAtMs = new Date(subRow.unsubscribed_at).getTime();
+        if (!Number.isFinite(unsubAtMs) || Date.now() - unsubAtMs > 24 * 60 * 60 * 1000) {
+          return NextResponse.json(
+            { success: false, error: 'El plazo de 24 horas para revertir la baja ha caducado. Puedes suscribirte de nuevo desde la web.' },
+            { status: 410 }
+          );
+        }
+        const keepMarketing = Boolean(subRow.marketing_accepted);
+
         await client.query('START TRANSACTION');
         await client.query(
-          "UPDATE subscribers SET is_active = TRUE, status = 'active', frequency = 'weekly', marketing_accepted = TRUE, unsubscribed_at = NULL WHERE email = $1",
+          "UPDATE subscribers SET is_active = TRUE, status = 'active', frequency = 'weekly', unsubscribed_at = NULL WHERE email = $1",
           [email]
         );
         await client.query(
@@ -273,8 +312,8 @@ export async function POST(request: NextRequest) {
           [emailHash]
         ).catch(() => {});
         await client.query(
-          "INSERT INTO consent_audit_log (email_hash, action, marketing_accepted, created_at) VALUES ($1, 'downgrade_weekly_reactivation', TRUE, NOW())",
-          [emailHash]
+          "INSERT INTO consent_audit_log (email_hash, action, policy_version, marketing_accepted, ip_hash, created_at) VALUES ($1, 'downgrade_weekly_reactivation', 'v2026.11', $2, $3, NOW())",
+          [emailHash, keepMarketing, ipHash]
         ).catch(() => {});
         await client.query('COMMIT');
         return NextResponse.json({

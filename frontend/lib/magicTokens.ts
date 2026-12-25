@@ -57,8 +57,8 @@ export function extractMagicJti(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-export async function revokeSecureToken(token: string, ttlMs: number = MAGIC_LINK_TTL_MS): Promise<void> {
-  if (!token || typeof token !== 'string') return;
+export async function revokeSecureToken(token: string, ttlMs: number = MAGIC_LINK_TTL_MS): Promise<boolean> {
+  if (!token || typeof token !== 'string') return false;
   const expiresAt = Date.now() + ttlMs;
   const jti = extractMagicJti(token);
 
@@ -78,28 +78,19 @@ export async function revokeSecureToken(token: string, ttlMs: number = MAGIC_LIN
     } catch {}
   }
 
-  const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
-  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (redisUrl && redisToken) {
-    try {
-      await fetch(`${redisUrl}/set/magic_revoked:${encodeURIComponent(jti)}/1/EX/${ttlSec}`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${redisToken}` },
-        cache: 'no-store',
-      });
-    } catch {}
-  }
-
   await ensureMagicTokenTable();
   try {
-    await pool.query(
+    const dbRes = await pool.query(
       'INSERT IGNORE INTO revoked_magic_tokens (jti, expires_at) VALUES ($1, $2)',
       [jti, expiresAt]
     );
     if (Math.random() < 0.05) {
       pool.query('DELETE FROM revoked_magic_tokens WHERE expires_at < $1 LIMIT 250', [Date.now()]).catch(() => {});
     }
-  } catch {}
+    return Number((dbRes as any)?.rowCount ?? 0) === 1;
+  } catch {
+    return false;
+  }
 }
 
 export function generateSecureToken(email: string): string {
@@ -133,24 +124,6 @@ export async function isTokenRevokedAsync(token: string): Promise<boolean> {
     } catch {}
   }
 
-  const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
-  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (redisUrl && redisToken) {
-    try {
-      const r = await fetch(`${redisUrl}/get/magic_revoked:${encodeURIComponent(jti)}`, {
-        headers: { Authorization: `Bearer ${redisToken}` },
-        cache: 'no-store',
-      });
-      if (r.ok) {
-        const d = await r.json();
-        if (d?.result) {
-          revokedMagicTokens.set(jti, now + MAGIC_LINK_TTL_MS);
-          return true;
-        }
-      }
-    } catch {}
-  }
-
   await ensureMagicTokenTable();
   try {
     const dbRes = await pool.query(
@@ -166,10 +139,9 @@ export async function isTokenRevokedAsync(token: string): Promise<boolean> {
 }
 
 export async function verifySecureToken(email: string, token: string): Promise<boolean> {
+  // R3-M02-011: Retirar fallback CRON_SECRET en producción (exige MAGIC_LINK_SECRET dedicado)
   const primarySecret = getMagicLinkSecret();
-  const legacySecret =
-    process.env.NODE_ENV === 'production' ? (process.env.CRON_SECRET || '').trim() : '';
-  if ((!primarySecret && !legacySecret) || !token || !token.includes('.')) return false;
+  if (!primarySecret || !token || !token.includes('.')) return false;
 
   if (revokedMagicTokens.has(token)) {
     return false;
@@ -189,19 +161,12 @@ export async function verifySecureToken(email: string, token: string): Promise<b
   const jti = extractMagicJti(token);
   if (revokedMagicTokens.has(jti)) return false;
 
-  const matchesWith = (sec: string): boolean => {
-    const expectedHash = crypto
-      .createHmac('sha256', sec)
-      .update(`${cleanEmail}:${timestampStr}:${nonce}`)
-      .digest('hex');
-    if (!hash || hash.length !== expectedHash.length) return false;
-    return crypto.timingSafeEqual(Buffer.from(hash, 'utf-8'), Buffer.from(expectedHash, 'utf-8'));
-  };
-
-  const sigValid =
-    (primarySecret ? matchesWith(primarySecret) : false) ||
-    (legacySecret && legacySecret !== primarySecret ? matchesWith(legacySecret) : false);
-  if (!sigValid) {
+  const expectedHash = crypto
+    .createHmac('sha256', primarySecret)
+    .update(`${cleanEmail}:${timestampStr}:${nonce}`)
+    .digest('hex');
+  if (!hash || hash.length !== expectedHash.length) return false;
+  if (!crypto.timingSafeEqual(Buffer.from(hash, 'utf-8'), Buffer.from(expectedHash, 'utf-8'))) {
     return false;
   }
 
@@ -212,24 +177,6 @@ export async function verifySecureToken(email: string, token: string): Promise<b
       if (val) {
         revokedMagicTokens.set(jti, now + MAGIC_LINK_TTL_MS);
         return false;
-      }
-    } catch {}
-  }
-
-  const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
-  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (redisUrl && redisToken) {
-    try {
-      const r = await fetch(`${redisUrl}/get/magic_revoked:${encodeURIComponent(jti)}`, {
-        headers: { Authorization: `Bearer ${redisToken}` },
-        cache: 'no-store',
-      });
-      if (r.ok) {
-        const d = await r.json();
-        if (d?.result) {
-          revokedMagicTokens.set(jti, now + MAGIC_LINK_TTL_MS);
-          return false;
-        }
       }
     } catch {}
   }
@@ -262,6 +209,7 @@ export async function consumeSecureToken(
 
   const jti = extractMagicJti(token);
   const ttlSec = Math.max(1, Math.ceil(ttlMs / 1000));
+  let redisClaimed = false;
   const localRedisUrl = process.env.REDIS_URL;
   if (localRedisUrl) {
     try {
@@ -272,10 +220,15 @@ export async function consumeSecureToken(
         revokedMagicTokens.set(jti, Date.now() + ttlMs);
         return false;
       }
+      redisClaimed = true;
     } catch {}
   }
 
-  await revokeSecureToken(token, ttlMs);
+  // R3-M02-011: Si Redis no confirmó el lock NX, exigir INSERT IGNORE con rowCount === 1 en MySQL (anti-TOCTOU)
+  const dbClaimed = await revokeSecureToken(token, ttlMs);
+  if (!redisClaimed && !dbClaimed) {
+    return false;
+  }
   return true;
 }
 

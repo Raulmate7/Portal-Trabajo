@@ -68,6 +68,9 @@ export async function GET(request: NextRequest) {
       { success: true, reactions },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );
+  } catch (err) {
+    console.error('Error en GET /api/auth/reactions:', err);
+    return NextResponse.json({ success: false, error: 'Error al consultar valoraciones.' }, { status: 500 });
   } finally {
     client.release();
   }
@@ -141,6 +144,41 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ success: true, synced: validItems.length, reactions: syncedReactions });
+  } catch (err) {
+    console.error('Error en POST /api/auth/reactions:', err);
+    return NextResponse.json({ success: false, error: 'Error al guardar valoraciones.' }, { status: 500 });
+  } finally {
+    client.release();
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ success: false, error: 'No autorizado.' }, { status: 401 });
+  }
+
+  const clientIp = getClientIp(request);
+  const rl = await actionsRateLimiter.limitKeyAsync(`reactions_del:${user.id}:${clientIp}`);
+  if (!rl.success) {
+    return rateLimitResponse(rl);
+  }
+
+  const jobId = (request.nextUrl.searchParams.get('jobId') || '').trim().slice(0, 255);
+  if (!jobId) {
+    return NextResponse.json({ success: false, error: 'Falta jobId.' }, { status: 400 });
+  }
+
+  const client = await pool.connect();
+  try {
+    const delRes = await client.query(
+      'DELETE FROM job_reactions WHERE user_id = $1 AND job_id = $2',
+      [user.id, jobId]
+    );
+    return NextResponse.json({ success: true, removed: Number(delRes.rowCount || 0) });
+  } catch (err) {
+    console.error('Error en DELETE /api/auth/reactions:', err);
+    return NextResponse.json({ success: false, error: 'Error al eliminar la valoración.' }, { status: 500 });
   } finally {
     client.release();
   }

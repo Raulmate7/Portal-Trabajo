@@ -64,18 +64,27 @@ export default function ReactionButton({ jobId, initialLikes, initialDislikes }:
     readSaved();
     reconcileCloudReaction(false);
 
-    const onAuthChanged = () => {
-      readSaved();
-      reconcileCloudReaction(true);
+    const onAuthChanged = async () => {
+      try {
+        const authState = await getSharedAuthState();
+        if (!active) return;
+        if (!authState.authenticated) {
+          setUserReaction(null);
+          return;
+        }
+        await reconcileCloudReaction(true);
+      } catch {}
     };
 
     window.addEventListener('storage', readSaved);
     window.addEventListener('auth_state_changed', onAuthChanged);
+    window.addEventListener('portal_reactions_updated', onAuthChanged);
     window.addEventListener(REACTION_UPDATED_EVENT, onReactionUpdated);
     return () => {
       active = false;
       window.removeEventListener('storage', readSaved);
       window.removeEventListener('auth_state_changed', onAuthChanged);
+      window.removeEventListener('portal_reactions_updated', onAuthChanged);
       window.removeEventListener(REACTION_UPDATED_EVENT, onReactionUpdated);
     };
   }, [jobId]);

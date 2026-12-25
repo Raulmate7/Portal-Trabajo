@@ -7,6 +7,7 @@ export function syncOneSignalNonPiiTags(params: {
   techs?: string[];
   remoteOnly?: boolean;
   lang?: string;
+  persistLocal?: boolean;
 }): void {
   if (typeof window === 'undefined') return;
   const cleanTechs = Array.from(
@@ -23,15 +24,23 @@ export function syncOneSignalNonPiiTags(params: {
     lang: params.lang === 'en' ? 'en' : 'es',
   };
 
-  try {
-    localStorage.setItem('subscriber_tech_keywords', cleanTechs.join(','));
-  } catch {}
+  if (params.persistLocal) {
+    try {
+      localStorage.setItem('subscriber_tech_keywords', cleanTechs.join(','));
+    } catch {}
+  }
 
   const deferred = (window as any).OneSignalDeferred;
   if (!Array.isArray(deferred)) return;
   try {
     deferred.push(function (OneSignal: any) {
-      if (OneSignal?.User?.addTags && OneSignal?.User?.PushSubscription?.optedIn) {
+      const optedIn = Boolean(OneSignal?.User?.PushSubscription?.optedIn);
+      if (optedIn && !params.persistLocal) {
+        try {
+          localStorage.setItem('subscriber_tech_keywords', cleanTechs.join(','));
+        } catch {}
+      }
+      if (OneSignal?.User?.addTags && optedIn) {
         Promise.resolve(OneSignal.User.addTags(tags)).catch(() => {});
       }
     });

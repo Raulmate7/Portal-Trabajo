@@ -9,6 +9,7 @@ import { ensureUserAuthTables, hashPassword } from '@/lib/userAuth';
 import { sendTransactionalEmail } from '@/lib/emailSender';
 import { sanitizeNextUrl } from '@/lib/urlSafety';
 import { resolveReferrerEmailFromCookie } from '@/lib/referral';
+import { normalizeTechKeywordsPayload } from '@/lib/techOptions';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,8 +37,10 @@ const registerSchema = z.object({
   }),
   wantsEmails: z.boolean().optional().default(false),
   techKeywords: z.string().max(500).optional(),
+  techKeywordsJson: z.string().max(4000).nullable().optional(),
   locationPref: z.string().max(100).optional(),
   frequency: z.enum(['daily', 'weekly']).optional(),
+  minSalaryPref: z.number().int().min(0).max(300000).nullable().optional(),
   next: z.string().max(300).optional(),
   turnstileToken: z.string().optional(),
   'cf-turnstile-response': z.string().optional(),
@@ -103,16 +106,56 @@ export async function POST(request: NextRequest) {
         cleanEmail
       );
 
-      // CAND-004: No activar email_notifications_enabled hasta verificar el correo electrónico
-      const insertRes = await client.query(
-        `INSERT INTO users (
-           uuid, email, password_hash, full_name, role, email_verified,
-           email_notifications_enabled, email_consent_updated_at,
-           privacy_policy_version, consent_ip_hash, session_version, last_login_at, is_active
-         )
-         VALUES ($1, $2, $3, $4, $5, FALSE, FALSE, NOW(), 'v2026.11', $6, 1, NOW(), TRUE)`,
-        [userUuid, cleanEmail, passwordHash, data.fullName, data.role, consentIpHash]
+      // CAND-004 + R3-M02-012 + R3-M02-013 + R3-M02-030:
+      // No activar email_notifications_enabled ni last_login_at hasta verificar el correo e iniciar sesión.
+      const cleanTech = (data.techKeywords || 'todas').trim().slice(0, 500) || 'todas';
+      const cleanLoc = (data.locationPref || 'Remoto/España').trim().slice(0, 100) || 'Remoto/España';
+      const cleanFreq = data.frequency || 'weekly';
+      const parsedTechPayload = normalizeTechKeywordsPayload(data.techKeywordsJson);
+      const techJson = JSON.stringify(
+        parsedTechPayload || {
+          keywords: cleanTech === 'todas' ? [] : cleanTech.split(',').map((s) => s.trim()).filter(Boolean),
+          operator: 'OR',
+        }
       );
+      const cleanMinSalary =
+        typeof data.minSalaryPref === 'number' && data.minSalaryPref > 0 ? data.minSalaryPref : null;
+      const pendingPrefsJson = JSON.stringify({
+        wantsEmails: data.wantsEmails,
+        techKeywords: cleanTech,
+        techKeywordsJson: techJson,
+        locationPref: cleanLoc,
+        frequency: cleanFreq,
+        minSalaryPref: cleanMinSalary,
+        referredBy,
+      });
+
+      let insertRes: any;
+      try {
+        insertRes = await client.query(
+          `INSERT INTO users (
+             uuid, email, password_hash, full_name, role, email_verified,
+             email_notifications_enabled, email_consent_updated_at,
+             privacy_policy_version, consent_ip_hash, session_version, last_login_at, is_active, pending_prefs_json
+           )
+           VALUES ($1, $2, $3, $4, $5, FALSE, FALSE, NOW(), 'v2026.11', $6, 1, NULL, TRUE, $7)`,
+          [userUuid, cleanEmail, passwordHash, data.fullName, data.role, consentIpHash, pendingPrefsJson]
+        );
+      } catch (insErr: any) {
+        if (insErr?.code === 'ER_BAD_FIELD_ERROR' || Number(insErr?.errno || 0) === 1054) {
+          insertRes = await client.query(
+            `INSERT INTO users (
+               uuid, email, password_hash, full_name, role, email_verified,
+               email_notifications_enabled, email_consent_updated_at,
+               privacy_policy_version, consent_ip_hash, session_version, last_login_at, is_active
+             )
+             VALUES ($1, $2, $3, $4, $5, FALSE, FALSE, NOW(), 'v2026.11', $6, 1, NULL, TRUE)`,
+            [userUuid, cleanEmail, passwordHash, data.fullName, data.role, consentIpHash]
+          );
+        } else {
+          throw insErr;
+        }
+      }
 
       let userId = Number((insertRes as any).insertId || 0);
       if (!userId) {
@@ -120,58 +163,36 @@ export async function POST(request: NextRequest) {
         userId = Number(lookup.rows[0]?.id || 0);
       }
 
-      // CAND-004: Guardar preferencias pendientes sin desactivar suscriptores previos ni perder tech/loc/frequency
-      const cleanTech = (data.techKeywords || 'todas').trim().slice(0, 500) || 'todas';
-      const cleanLoc = (data.locationPref || 'Remoto/España').trim().slice(0, 100) || 'Remoto/España';
-      const cleanFreq = data.frequency || 'weekly';
-      const techJson = JSON.stringify({
-        keywords: cleanTech.split(',').map((s) => s.trim()).filter(Boolean),
-        operator: 'OR',
-      });
-
+      // R3-M02-012: Nunca mutar filas existentes de subscribers antes de verificar el correo electrónico.
       const existingSub = await client.query(
         'SELECT id, is_active, status FROM subscribers WHERE email = $1 LIMIT 1',
         [cleanEmail]
       );
 
-      if (existingSub.rows && existingSub.rows.length > 0) {
-        const subRow = existingSub.rows[0];
-        if (data.wantsEmails && !subRow.is_active && subRow.status !== 'erased') {
+      if (!existingSub.rows || existingSub.rows.length === 0) {
+        if (data.wantsEmails || referredBy) {
           await client.query(
-            `UPDATE subscribers
-             SET user_id = $1, tech_keywords = $2, tech_keywords_json = $3,
-                 location_pref = $4, frequency = $5, status = 'pending_verification',
-                 referred_by = COALESCE(referred_by, $6)
-             WHERE id = $7`,
-            [userId, cleanTech, techJson, cleanLoc, cleanFreq, referredBy, subRow.id]
-          );
-        } else {
-          await client.query(
-            'UPDATE subscribers SET user_id = COALESCE(user_id, $1) WHERE id = $2',
-            [userId, subRow.id]
+            `INSERT INTO subscribers (
+               email, user_id, tech_keywords, tech_keywords_json, location_pref, frequency, min_salary_pref,
+               referred_by, source, is_active, status, created_at, consent_timestamp,
+               consent_ip_hash, consent_policy_version, marketing_accepted
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'account_register', FALSE, $9, NOW(), NOW(), $10, 'v2026.11', $11)`,
+            [
+              cleanEmail,
+              userId,
+              cleanTech,
+              techJson,
+              cleanLoc,
+              cleanFreq,
+              cleanMinSalary,
+              referredBy,
+              data.wantsEmails ? 'pending_verification' : 'account_only_no_email',
+              consentIpHash,
+              data.wantsEmails,
+            ]
           );
         }
-      } else if (data.wantsEmails || referredBy) {
-        await client.query(
-          `INSERT INTO subscribers (
-             email, user_id, tech_keywords, tech_keywords_json, location_pref, frequency,
-             referred_by, source, is_active, status, created_at, consent_timestamp,
-             consent_ip_hash, consent_policy_version, marketing_accepted
-           )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'account_register', FALSE, $8, NOW(), NOW(), $9, 'v2026.11', $10)`,
-          [
-            cleanEmail,
-            userId,
-            cleanTech,
-            techJson,
-            cleanLoc,
-            cleanFreq,
-            referredBy,
-            data.wantsEmails ? 'pending_verification' : 'account_only_no_email',
-            consentIpHash,
-            data.wantsEmails,
-          ]
-        );
       }
 
       const verifRawToken = crypto.randomBytes(32).toString('hex');

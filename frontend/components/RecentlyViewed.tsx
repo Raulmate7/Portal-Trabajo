@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { getJobSlug } from '@/lib/slug';
 import { readLocalSavedJobs } from '@/lib/savedJobsStorage';
+import { getSharedAuthState } from '@/lib/clientAuthState';
 import { formatSalaryEur } from '@/lib/salary';
 
 interface ViewedJob {
@@ -58,6 +59,7 @@ export function RecentlyViewedList({ lang = 'es' }: { lang?: string }) {
   const isEnglish = lang === 'en';
 
   useEffect(() => {
+    let active = true;
     const readList = () => {
       try {
         const raw = localStorage.getItem('recently-viewed-jobs');
@@ -72,17 +74,33 @@ export function RecentlyViewedList({ lang = 'es' }: { lang?: string }) {
       }
     };
     const readSaved = () => {
-      setSavedIds(new Set(readLocalSavedJobs().map((j) => String(j.id))));
+      const merged = new Set(readLocalSavedJobs().map((j) => String(j.id)));
+      setSavedIds(merged);
+      getSharedAuthState()
+        .then((auth) => {
+          if (!active || !auth.authenticated) return;
+          const next = new Set(merged);
+          for (const id of auth.savedJobIds) next.add(String(id));
+          setSavedIds(next);
+        })
+        .catch(() => {});
+    };
+    const handleStorage = () => {
+      readList();
+      readSaved();
     };
     readList();
     readSaved();
     window.addEventListener('recently_viewed_updated', readList);
     window.addEventListener('saved_jobs_changed', readSaved);
-    window.addEventListener('storage', readList);
+    window.addEventListener('auth_state_changed', readSaved);
+    window.addEventListener('storage', handleStorage);
     return () => {
+      active = false;
       window.removeEventListener('recently_viewed_updated', readList);
       window.removeEventListener('saved_jobs_changed', readSaved);
-      window.removeEventListener('storage', readList);
+      window.removeEventListener('auth_state_changed', readSaved);
+      window.removeEventListener('storage', handleStorage);
     };
   }, []);
 
@@ -125,7 +143,7 @@ export function RecentlyViewedList({ lang = 'es' }: { lang?: string }) {
 
           return (
             <div key={job.id} className="group border-b border-[var(--border-subtle)] pb-2.5 last:border-b-0 last:pb-0">
-              <Link href={detailUrl} className="block min-h-[44px] flex flex-col justify-center">
+              <Link href={detailUrl} className="min-h-[44px] flex flex-col justify-center">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="text-[14px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors line-clamp-1">
                     {job.title}

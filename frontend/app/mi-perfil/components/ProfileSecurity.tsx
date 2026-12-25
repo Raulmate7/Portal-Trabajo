@@ -17,6 +17,7 @@ interface ProfileSecurityProps {
   showNewPwd: boolean;
   setShowNewPwd: React.Dispatch<React.SetStateAction<boolean>>;
   onChangePassword: (e: React.FormEvent) => void;
+  passwordLoading?: boolean;
   passwordMsg: string;
   passwordErr: string;
   deletePassword: string;
@@ -45,6 +46,7 @@ export default function ProfileSecurity({
   showNewPwd,
   setShowNewPwd,
   onChangePassword,
+  passwordLoading = false,
   passwordMsg,
   passwordErr,
   deletePassword,
@@ -58,35 +60,83 @@ export default function ProfileSecurity({
   setDeleteError,
   onDeleteAccount,
 }: ProfileSecurityProps) {
+  const [exportLoading, setExportLoading] = React.useState(false);
+  const [exportError, setExportError] = React.useState('');
+
+  // R3-M02-015: Descarga segura via fetch + Blob para no descargar JSON de error en 401/429/503
+  const handleExportData = async () => {
+    if (exportLoading) return;
+    setExportLoading(true);
+    setExportError('');
+    try {
+      const res = await fetch('/api/auth/export', { cache: 'no-store' });
+      if (!res.ok) {
+        const d = await res.json().catch(() => null);
+        setExportError(
+          d?.error ||
+            (isEnglish
+              ? 'Could not export your data right now. Please try again later.'
+              : 'No se pudieron exportar tus datos ahora mismo. Inténtalo más tarde.')
+        );
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'portalempleoit-mis-datos.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setExportError(
+        isEnglish
+          ? 'Network error exporting your data.'
+          : 'Error de red al exportar tus datos.'
+      );
+    } finally {
+      setExportLoading(false);
+    }
+  };
+
   return (
     <div className="ui-card rounded-xl p-6 md:p-7 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-[var(--text-primary)] m-0">
           {isEnglish ? 'Security & Data Control' : 'Seguridad de Cuenta y Privacidad'}
         </h2>
-        <a
-          href="/api/auth/export"
-          download="portalempleoit-mis-datos.json"
-          className="btn-secondary min-h-[44px] px-4 inline-flex items-center text-[13px] font-medium"
+        <button
+          type="button"
+          onClick={handleExportData}
+          disabled={exportLoading}
+          className="btn-secondary min-h-[44px] px-4 inline-flex items-center text-[13px] font-medium cursor-pointer disabled:opacity-60"
         >
-          {isEnglish ? 'Download my data (JSON)' : 'Descargar mis datos (JSON)'}
-        </a>
+          {exportLoading
+            ? (isEnglish ? 'Exporting...' : 'Exportando...')
+            : (isEnglish ? 'Download my data (JSON)' : 'Descargar mis datos (JSON)')}
+        </button>
       </div>
+      {exportError && (
+        <p role="alert" className="text-[13px] font-medium text-[var(--status-danger)] m-0">
+          {exportError}
+        </p>
+      )}
 
       {activeSessions.length > 0 && (
         <div className="p-4 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-[var(--text-primary)] m-0">
-              Dispositivos conectados ({activeSessions.length})
+              {isEnglish ? `Connected devices (${activeSessions.length})` : `Dispositivos conectados (${activeSessions.length})`}
             </h3>
             {activeSessions.some((s) => !s.isCurrent) && (
               <button
                 type="button"
                 disabled={sessionsLoading}
                 onClick={() => onRevokeSessions()}
-                className="text-[12px] font-medium text-[var(--status-danger)] hover:underline min-h-[36px] px-2 cursor-pointer disabled:opacity-50"
+                className="text-[12px] font-medium text-[var(--status-danger)] hover:underline min-h-[44px] px-2 cursor-pointer disabled:opacity-50"
               >
-                Cerrar otros dispositivos
+                {isEnglish ? 'Sign out other devices' : 'Cerrar otros dispositivos'}
               </button>
             )}
           </div>
@@ -97,12 +147,12 @@ export default function ProfileSecurity({
                   <span className="font-medium text-[var(--text-primary)]">{sess.device}</span>
                   {sess.isCurrent && (
                     <span className="ml-2 px-2 py-0.5 rounded-[var(--r-sm)] font-mono text-[11px] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)]">
-                      Sesión actual
+                      {isEnglish ? 'Current session' : 'Sesión actual'}
                     </span>
                   )}
                   {sess.createdAt && (
                     <span className="block text-[12px] text-[var(--text-muted)]">
-                      Iniciada: {sess.createdAt.slice(0, 10)}
+                      {isEnglish ? `Started: ${sess.createdAt.slice(0, 10)}` : `Iniciada: ${sess.createdAt.slice(0, 10)}`}
                     </span>
                   )}
                 </div>
@@ -111,9 +161,9 @@ export default function ProfileSecurity({
                     type="button"
                     disabled={sessionsLoading}
                     onClick={() => onRevokeSessions(sess.id)}
-                    className="btn-secondary min-h-[36px] px-3 text-[12px] text-[var(--status-danger)] cursor-pointer disabled:opacity-50"
+                    className="btn-secondary min-h-[44px] px-3 text-[12px] text-[var(--status-danger)] cursor-pointer disabled:opacity-50"
                   >
-                    Cerrar sesión
+                    {isEnglish ? 'Sign out' : 'Cerrar sesión'}
                   </button>
                 )}
               </li>
@@ -171,9 +221,10 @@ export default function ProfileSecurity({
         </div>
         <button
           type="submit"
-          className="ui-btn-press min-h-[44px] py-2 px-4 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-medium cursor-pointer transition-colors"
+          disabled={passwordLoading}
+          className="ui-btn-press min-h-[44px] py-2 px-4 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-60 text-white text-[13px] font-medium cursor-pointer transition-colors"
         >
-          Cambiar contraseña
+          {passwordLoading ? (isEnglish ? 'Updating...' : 'Actualizando...') : (isEnglish ? 'Change password' : 'Cambiar contraseña')}
         </button>
       </form>
       {passwordMsg && <p role="status" className="text-[13px] font-medium text-[var(--status-emerald)]">{passwordMsg}</p>}

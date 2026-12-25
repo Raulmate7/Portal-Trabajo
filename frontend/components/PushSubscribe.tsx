@@ -41,10 +41,17 @@ export default function PushSubscribe({ lang = 'es' }: { lang?: string }) {
     getSharedAuthState()
       .then((auth) => {
         if (!active || !auth?.authenticated) return;
-        // Solo pre-rellenar preferencia técnica local si no hay stacks locales
         const localSaved = localStorage.getItem('subscriber_tech_keywords') || '';
         if (!localSaved) {
-          setQuickStacks((prev) => prev);
+          const rawPrefs = String(auth.preferences?.tech_keywords || '');
+          const matched = rawPrefs
+            .split(',')
+            .map((s) => s.trim().toLowerCase())
+            .filter((s) => QUICK_PUSH_STACKS.includes(s))
+            .slice(0, 3);
+          if (matched.length > 0) {
+            setQuickStacks(matched);
+          }
         }
       })
       .catch(() => {});
@@ -110,6 +117,8 @@ export default function PushSubscribe({ lang = 'es' }: { lang?: string }) {
 
     window.OneSignalDeferred = window.OneSignalDeferred || [];
     window.OneSignalDeferred.push(async function (OneSignal: any) {
+      // R3-M02-020: Cancelar timeout en cuanto el SDK arranca para no fallar mientras el usuario lee el diálogo nativo
+      clearTimeout(timeoutId);
       try {
         if (isSubscribed) {
           await OneSignal.User.PushSubscription.optOut();
@@ -170,7 +179,7 @@ export default function PushSubscribe({ lang = 'es' }: { lang?: string }) {
                 type="button"
                 onClick={() => toggleQuickStack(stack)}
                 aria-pressed={active}
-                className={`px-2.5 py-1 min-h-[34px] rounded-[var(--r-sm)] font-mono text-[12px] border cursor-pointer transition-colors ${
+                className={`px-3 py-1.5 min-h-[44px] rounded-[var(--r-sm)] font-mono text-[12px] border cursor-pointer transition-colors ${
                   active
                     ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
                     : 'bg-white/5 border-white/15 text-[var(--text-muted-inverse)] hover:text-white'

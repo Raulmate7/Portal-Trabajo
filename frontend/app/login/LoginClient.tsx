@@ -118,7 +118,7 @@ function LoginContent() {
       <div className="ledger-card w-full max-w-md bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
         <div className="space-y-2">
           <span className="inline-flex items-center px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] text-[var(--accent-primary)] font-mono text-[13px] font-medium uppercase tracking-wider">
-            Acceso
+            {isEnglish ? 'Sign in' : 'Acceso'}
           </span>
           <h1 className="text-2xl sm:text-3xl font-medium text-[var(--text-primary)] tracking-tight">
             {isEnglish ? 'Sign in' : 'Iniciar sesión'}
@@ -145,7 +145,7 @@ function LoginContent() {
                 onChange={(e) => setResendEmail(e.target.value)}
                 placeholder="tu@email.com"
                 aria-label={isEnglish ? 'Email for verification resend' : 'Correo para reenviar verificación'}
-                className="w-full min-h-[40px] px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[14px]"
+                className="w-full min-h-[44px] px-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[14px]"
               />
               <TurnstileWidget onTokenChange={setResendTurnstileToken} resetKey={resendTurnstileReset} className="flex justify-center" />
               <button
@@ -172,7 +172,7 @@ function LoginContent() {
                     setResendLoading(false);
                   }
                 }}
-                className="btn-secondary w-full min-h-[40px] text-[13px] cursor-pointer disabled:opacity-50"
+                className="btn-secondary w-full min-h-[44px] text-[13px] cursor-pointer disabled:opacity-50"
               >
                 {resendLoading
                   ? (isEnglish ? 'Sending...' : 'Enviando...')

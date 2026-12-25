@@ -17,6 +17,7 @@ export interface SavedJob {
   location: string;
   salary?: string | null;
   applicationStatus?: ApplicationStatus;
+  personalNote?: string;
   isExpired?: boolean;
   daysRemaining?: number | null;
 }

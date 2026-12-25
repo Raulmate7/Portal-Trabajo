@@ -45,13 +45,34 @@ export default function ProfileAlertFilters({
   disabledNote,
   onSavePreferences,
 }: ProfileAlertFiltersProps) {
+  const [kwNotice, setKwNotice] = React.useState('');
+
   const addCustomKeyword = () => {
     const clean = sanitizeCustomTechKeyword(customKeywordInput);
     const currentCustom = selectedTechs.filter((k) => !TECH_VALUE_SET.has(k));
-    if (clean && !selectedTechs.includes(clean) && currentCustom.length < 8) {
-      setSelectedTechs((prev) => [...prev, clean]);
-      setCustomKeywordInput('');
+    if (!clean) {
+      setKwNotice(
+        isEnglish
+          ? 'Enter a valid keyword (letters, numbers, +, #, ., -).'
+          : 'Introduce una keyword válida (letras, números, +, #, ., -).'
+      );
+      return;
     }
+    if (selectedTechs.includes(clean)) {
+      setKwNotice(isEnglish ? 'That keyword is already added.' : 'Esa keyword ya está añadida.');
+      return;
+    }
+    if (currentCustom.length >= 8) {
+      setKwNotice(
+        isEnglish
+          ? 'Maximum 8 custom keywords reached.'
+          : 'Has alcanzado el máximo de 8 keywords personalizadas.'
+      );
+      return;
+    }
+    setKwNotice('');
+    setSelectedTechs((prev) => [...prev, clean]);
+    setCustomKeywordInput('');
   };
 
   return (
@@ -119,7 +140,10 @@ export default function ProfileAlertFilters({
             <input
               type="text"
               value={customKeywordInput}
-              onChange={(e) => setCustomKeywordInput(e.target.value)}
+              onChange={(e) => {
+                setCustomKeywordInput(e.target.value);
+                if (kwNotice) setKwNotice('');
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
@@ -138,6 +162,11 @@ export default function ProfileAlertFilters({
               + Añadir
             </button>
           </div>
+          {kwNotice && (
+            <p role="status" className="mt-1.5 text-[12px] text-[var(--status-amber)] m-0">
+              {kwNotice}
+            </p>
+          )}
         </div>
 
         <div>

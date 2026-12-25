@@ -46,9 +46,15 @@ function getAuthBroadcastChannel(): BroadcastChannel | null {
         cachedState = null;
         if (msgType === 'auth_changed') {
           syncedForUserUuid = null;
+          invalidateSharedSavedJobs();
+          resetSharedReactionsCache();
           window.dispatchEvent(new Event('auth_state_changed'));
         } else if (msgType === 'saved_changed') {
+          invalidateSharedSavedJobs();
           window.dispatchEvent(new Event('saved_jobs_changed'));
+        } else if (msgType === 'reaction_changed') {
+          resetSharedReactionsCache();
+          window.dispatchEvent(new Event('portal_reactions_updated'));
         }
       });
     } catch {
@@ -62,12 +68,14 @@ if (typeof window !== 'undefined') {
   getAuthBroadcastChannel();
 }
 
-export function broadcastAuthSync(type: 'auth_changed' | 'saved_changed'): void {
+export function broadcastAuthSync(type: 'auth_changed' | 'saved_changed' | 'reaction_changed'): void {
   try {
     const ch = getAuthBroadcastChannel();
     ch?.postMessage({ type });
   } catch {}
 }
+
+export { purgeCandidateBrowserStorage } from '@/lib/savedJobsStorage';
 
 export function resetSharedAuthState(options?: { broadcast?: boolean; dispatchLocal?: boolean }): void {
   inFlightPromise = null;
@@ -131,16 +139,17 @@ export async function getSharedAuthState(forceRefresh = false): Promise<SharedAu
         };
         cachedState = state;
 
-        // Sincronizar favoritos locales en background una única vez por sesión autenticada (CAND-001/CAND-002)
+        // Sincronizar favoritos locales en background una única vez por sesión autenticada (CAND-001/CAND-002, R3-M02-017)
         const userUuid = String(data.user.uuid || data.user.email || '');
         if (userUuid && syncedForUserUuid !== userUuid) {
           syncedForUserUuid = userUuid;
           syncLocalCandidateActionsToCloud(savedSet)
             .then((syncedIds) => {
-              if (syncedIds.length > 0 && cachedState?.authenticated) {
+              if (Array.isArray(syncedIds) && syncedIds.length > 0 && cachedState?.authenticated) {
                 for (const id of syncedIds) {
                   cachedState.savedJobIds.add(id);
                 }
+                invalidateSharedSavedJobs();
                 window.dispatchEvent(new Event('saved_jobs_changed'));
               }
             })

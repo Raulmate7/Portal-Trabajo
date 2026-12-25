@@ -9,6 +9,7 @@ import {
   getUserSessionCookieOptions,
   verifyPassword,
 } from '@/lib/userAuth';
+import { MAGIC_SESSION_COOKIE } from '@/lib/magicSessionCookie';
 
 export const dynamic = 'force-dynamic';
 
@@ -116,6 +117,14 @@ export async function POST(request: NextRequest) {
         sameSite: cookieOpts.sameSite,
         path: cookieOpts.path,
         maxAge: cookieOpts.maxAge,
+      });
+      // R3-M02-005: Evitar coexistencia de una magic session previa de otro correo
+      response.cookies.set(MAGIC_SESSION_COOKIE, '', {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 0,
       });
 
       return response;

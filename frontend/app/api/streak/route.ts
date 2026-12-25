@@ -61,38 +61,50 @@ function verifyState(raw: string | undefined): ServerStreakState | null {
   return null;
 }
 
+async function resolveMergedStreak(
+  cookieState: ServerStreakState | null,
+  user: { id: number } | null
+): Promise<ServerStreakState | null> {
+  let baseState: ServerStreakState | null = cookieState;
+  if (!user) return baseState;
+  try {
+    const res = await pool.query(
+      'SELECT streak_count, streak_last_date, streak_freeze_used_at FROM users WHERE id = $1 LIMIT 1',
+      [user.id]
+    );
+    const row = res.rows?.[0];
+    if (row && Number(row.streak_count || 0) > 0 && row.streak_last_date) {
+      const dbDate =
+        typeof row.streak_last_date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(row.streak_last_date)
+          ? row.streak_last_date.slice(0, 10)
+          : new Intl.DateTimeFormat('en-CA', {
+              timeZone: 'Europe/Madrid',
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+            }).format(new Date(row.streak_last_date));
+      const freezeDate = row.streak_freeze_used_at
+        ? (typeof row.streak_freeze_used_at === 'string'
+            ? row.streak_freeze_used_at.slice(0, 10)
+            : new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Europe/Madrid',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+              }).format(new Date(row.streak_freeze_used_at)))
+        : undefined;
+      if (!baseState || Number(row.streak_count) > baseState.count || dbDate > baseState.lastVisitDate) {
+        baseState = { count: Number(row.streak_count), lastVisitDate: dbDate, lastFreezeDate: freezeDate };
+      }
+    }
+  } catch {}
+  return baseState;
+}
+
 export async function GET(request: NextRequest) {
   const cookieState = verifyState(request.cookies.get(STREAK_COOKIE)?.value);
   const user = await getCurrentUser().catch(() => null);
-  let baseState: ServerStreakState | null = cookieState;
-
-  if (user) {
-    try {
-      const res = await pool.query(
-        'SELECT streak_count, streak_last_date, streak_freeze_used_at FROM users WHERE id = $1 LIMIT 1',
-        [user.id]
-      );
-      const row = res.rows?.[0];
-      if (row && Number(row.streak_count || 0) > 0 && row.streak_last_date) {
-        const dbDate =
-          typeof row.streak_last_date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(row.streak_last_date)
-            ? row.streak_last_date.slice(0, 10)
-            : new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
-                new Date(row.streak_last_date)
-              );
-        const freezeDate = row.streak_freeze_used_at
-          ? (typeof row.streak_freeze_used_at === 'string'
-              ? row.streak_freeze_used_at.slice(0, 10)
-              : new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
-                  new Date(row.streak_freeze_used_at)
-                ))
-          : undefined;
-        if (!baseState || Number(row.streak_count) > baseState.count || dbDate > baseState.lastVisitDate) {
-          baseState = { count: Number(row.streak_count), lastVisitDate: dbDate, lastFreezeDate: freezeDate };
-        }
-      }
-    } catch {}
-  }
+  const baseState = await resolveMergedStreak(cookieState, user);
 
   return NextResponse.json(
     {
@@ -115,48 +127,18 @@ export async function POST(request: NextRequest) {
   const cookieState = verifyState(request.cookies.get(STREAK_COOKIE)?.value);
   const user = await getCurrentUser().catch(() => null);
 
-  let baseState: ServerStreakState | null = cookieState;
-
-  if (user) {
-    try {
-      const res = await pool.query(
-        'SELECT streak_count, streak_last_date, streak_freeze_used_at FROM users WHERE id = $1 LIMIT 1',
-        [user.id]
-      );
-      const row = res.rows?.[0];
-      if (row && Number(row.streak_count || 0) > 0 && row.streak_last_date) {
-        const dbDate =
-          typeof row.streak_last_date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(row.streak_last_date)
-            ? row.streak_last_date.slice(0, 10)
-            : new Intl.DateTimeFormat('en-CA', {
-                timeZone: 'Europe/Madrid',
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit',
-              }).format(new Date(row.streak_last_date));
-        const freezeDate = row.streak_freeze_used_at
-          ? (typeof row.streak_freeze_used_at === 'string'
-              ? row.streak_freeze_used_at.slice(0, 10)
-              : new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
-                  new Date(row.streak_freeze_used_at)
-                ))
-          : undefined;
-        if (!baseState || Number(row.streak_count) > baseState.count || dbDate > baseState.lastVisitDate) {
-          baseState = { count: Number(row.streak_count), lastVisitDate: dbDate, lastFreezeDate: freezeDate };
-        }
-      }
-    } catch {}
-  }
-
+  const baseState = await resolveMergedStreak(cookieState, user);
   const { nextState, milestoneReached, freezeUsed } = computeNextStreak(baseState, todayStr);
 
   if (user) {
-    pool
+    await pool
       .query(
         'UPDATE users SET streak_count = $1, streak_last_date = $2, streak_freeze_used_at = COALESCE($3, streak_freeze_used_at) WHERE id = $4',
         [nextState.count, nextState.lastVisitDate, nextState.lastFreezeDate || null, user.id]
       )
-      .catch(() => {});
+      .catch((err) => {
+        console.error('[streak] Error persistiendo racha de usuario:', err);
+      });
   }
 
   const response = NextResponse.json({
@@ -197,6 +179,19 @@ export async function DELETE(request: NextRequest) {
       { cleared: true, reminderDisabled: Boolean(user?.email) },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );
+  }
+
+  // R3-M02-022: Soportar reinicio explícito de racha en BD con ?scope=all
+  const scopeAll = request.nextUrl.searchParams.get('scope') === 'all';
+  if (scopeAll) {
+    const user = await getCurrentUser().catch(() => null);
+    if (user?.id) {
+      await pool
+        .query('UPDATE users SET streak_count = 0, streak_last_date = NULL, streak_freeze_used_at = NULL WHERE id = $1', [
+          user.id,
+        ])
+        .catch(() => {});
+    }
   }
 
   const response = NextResponse.json(

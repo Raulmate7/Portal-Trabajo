@@ -5,7 +5,7 @@ import { getCurrentUser } from '@/lib/userAuth';
 import { BASE_URL } from '@/lib/constants';
 import { isValidApiOrigin } from '@/lib/urlSafety';
 import { actionsRateLimiter, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
-import { cacheGetJson, cacheSetJson } from '@/lib/redis';
+import { cacheDeleteKey, cacheGetJson, cacheSetJson } from '@/lib/redis';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,8 +62,8 @@ export async function GET(request: NextRequest) {
   } catch (err) {
     console.error('Error consultando estado de suscripción Stripe:', err);
     return NextResponse.json(
-      { status: 'unknown', currentPeriodEnd: null, cancelAtPeriodEnd: false },
-      { status: 200, headers: { 'Cache-Control': 'private, no-store' } }
+      { error: 'No se pudo consultar el estado de facturación en Stripe.', status: 'unknown', currentPeriodEnd: null, cancelAtPeriodEnd: false },
+      { status: 502, headers: { 'Cache-Control': 'private, no-store' } }
     );
   } finally {
     client.release();
@@ -103,6 +103,9 @@ export async function POST(request: NextRequest) {
       customer: stripeCustomerId,
       return_url: `${BASE_URL}/mi-perfil`,
     });
+
+    // R3-M02-027: Invalidar caché de estado de suscripción al abrir el portal de Stripe
+    await cacheDeleteKey(`billing_sub_status:v1:${user.id}`).catch(() => {});
 
     return NextResponse.json({ url: portalSession.url });
   } catch (err) {

@@ -131,10 +131,14 @@ export default function ProfileSidebar({
       )}
 
       <div className="ui-card rounded-xl p-5 space-y-3.5">
-        <h3 className="font-semibold text-[var(--text-primary)] text-sm">Racha de Visitas Diarias</h3>
+        <h3 className="font-semibold text-[var(--text-primary)] text-sm">
+          {isEnglish ? 'Daily Visit Streak' : 'Racha de Visitas Diarias'}
+        </h3>
         <div className="flex items-baseline gap-2">
           <span className="font-mono tabular-nums text-3xl font-bold text-[var(--status-amber)]">{streakCount}</span>
-          <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider">Días activos</span>
+          <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider">
+            {isEnglish ? 'Active days' : 'Días activos'}
+          </span>
         </div>
         <div className="w-full bg-[var(--bg-subtle)] h-2 rounded-full overflow-hidden border border-[var(--border-subtle)]">
           <div
@@ -143,22 +147,28 @@ export default function ProfileSidebar({
           />
         </div>
         <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
-          Visita diariamente para mantener tu racha y desbloquear guías de salarios y recursos.
+          {isEnglish
+            ? 'Visit daily to keep your streak and unlock salary guides and resources.'
+            : 'Visita diariamente para mantener tu racha y desbloquear guías de salarios y recursos.'}
         </p>
       </div>
 
       <div className="ui-card rounded-xl p-5 space-y-3.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-semibold text-[var(--text-primary)] text-sm m-0">Programa de Recomendación</h3>
+          <h3 className="font-semibold text-[var(--text-primary)] text-sm m-0">
+            {isEnglish ? 'Referral Program' : 'Programa de Recomendación'}
+          </h3>
           {referralCount >= 3 && (
             <span className="px-2 py-0.5 rounded-[var(--r-sm)] font-mono text-[11px] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)]">
-              ¡Premium desbloqueado!
+              {isEnglish ? 'Premium unlocked!' : '¡Premium desbloqueado!'}
             </span>
           )}
         </div>
         <div className="flex items-baseline gap-2">
           <span className="font-mono tabular-nums text-3xl font-bold text-[var(--accent-primary)]">{referralCount}</span>
-          <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider">Amigos suscritos ({Math.min(referralCount, 3)}/3)</span>
+          <span className="font-mono text-[13px] text-[var(--text-muted)] uppercase tracking-wider">
+            {isEnglish ? `Friends subscribed (${Math.min(referralCount, 3)}/3)` : `Amigos suscritos (${Math.min(referralCount, 3)}/3)`}
+          </span>
         </div>
         <div className="w-full h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
           <div
@@ -167,13 +177,17 @@ export default function ProfileSidebar({
           />
         </div>
         <div className="text-[13px] text-[var(--text-secondary)] leading-relaxed space-y-2.5">
-          <p className="m-0">Consigue que 3 compañeros se unan y obtendrás acceso premium sin anuncios.</p>
+          <p className="m-0">
+            {isEnglish
+              ? 'Invite 3 colleagues and unlock ad-free premium access.'
+              : 'Consigue que 3 compañeros se unan y obtendrás acceso premium sin anuncios.'}
+          </p>
           <div className="pt-1 space-y-2">
             <label
               htmlFor="referral-link-input"
               className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--text-muted)] block"
             >
-              Tu enlace exclusivo:
+              {isEnglish ? 'Your exclusive link:' : 'Tu enlace exclusivo:'}
             </label>
             <input
               id="referral-link-input"
@@ -190,9 +204,12 @@ export default function ProfileSidebar({
         </div>
       </div>
 
-      <div className="sticky top-20">
-        <AdBanner variant="sidebar" enableRefresh={true} />
-      </div>
+      {/* R3-M02-016: Ocultar anuncios en usuarios isPremium */}
+      {!isPremium && (
+        <div className="sticky top-20">
+          <AdBanner variant="sidebar" enableRefresh={true} />
+        </div>
+      )}
     </div>
   );
 }

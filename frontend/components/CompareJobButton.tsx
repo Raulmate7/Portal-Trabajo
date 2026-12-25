@@ -60,13 +60,14 @@ export default function CompareJobButton({ job }: CompareJobButtonProps) {
     }
   };
 
-  if (!mounted || !job.id) return null;
+  if (!job.id) return null;
 
   return (
     <div className="relative inline-flex items-center">
       <button
         type="button"
         onClick={toggleCompare}
+        disabled={!mounted}
         className={`ui-btn-press min-h-[44px] px-3 rounded-[var(--r-md)] inline-flex items-center justify-center gap-1.5 transition-colors duration-150 border shrink-0 cursor-pointer text-[13px] font-medium ${
           isCompared
             ? 'bg-[var(--accent-tint)] text-[var(--accent-primary)] border-[var(--border-accent)]'

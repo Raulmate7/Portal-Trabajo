@@ -618,6 +618,18 @@ def _run_migration_steps(execute):
     ensure_column("newsletter_sponsors", "company_nif", "VARCHAR(64) NULL")
     ensure_column("newsletter_sponsors", "company_fiscal_address", "VARCHAR(300) NULL")
     ensure_column("newsletter_sponsors", "headline", "VARCHAR(120) NULL")
+    # R3-M02-012 / R3-M02-016 / R3-M02-027: columnas aditivas candidato/auth/referidos
+    ensure_column("users", "pending_prefs_json", "TEXT NULL")
+    ensure_column("user_sessions", "last_active_at", "TIMESTAMP NULL")
+    ensure_column("subscribers", "referral_code", "VARCHAR(16) NULL")
+    try:
+        idx_rows = execute("SHOW INDEX FROM subscribers WHERE Key_name = 'uq_subscribers_referral_code'")
+        if not idx_rows:
+            execute("CREATE UNIQUE INDEX uq_subscribers_referral_code ON subscribers (referral_code)")
+            print("  + Índice único 'uq_subscribers_referral_code' añadido a subscribers.")
+    except Exception as err:
+        if "1061" not in str(err) and "duplicate key" not in str(err).lower():
+            raise
     ensure_column("newsletter_sponsors", "ad_copy", "VARCHAR(280) NULL")
     ensure_column("newsletter_sponsors", "target_url", "VARCHAR(500) NULL")
     ensure_column("newsletter_sponsors", "scheduled_edition_date", "DATE NULL")

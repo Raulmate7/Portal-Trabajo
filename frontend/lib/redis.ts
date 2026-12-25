@@ -332,6 +332,18 @@ export async function cacheSetJson(
   }
 }
 
+export async function cacheDeleteKey(key: string): Promise<boolean> {
+  const redisUrl = (process.env.REDIS_URL || '').trim();
+  const cleanKey = key.trim();
+  if (!redisUrl || !cleanKey) return false;
+  try {
+    await execLocalRedisCommands(redisUrl, [['DEL', cleanKey]]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function cacheInvalidateTag(tag: string): Promise<number> {
   const redisUrl = (process.env.REDIS_URL || '').trim();
   const cleanTag = tag.trim();

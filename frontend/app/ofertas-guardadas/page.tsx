@@ -393,37 +393,37 @@ export default function OfertasGuardadasPage() {
                 type="button"
                 aria-pressed={hideExpired}
                 onClick={() => setHideExpired((v) => !v)}
-                className={`min-h-[36px] px-3 rounded-[var(--r-sm)] text-[13px] border cursor-pointer ${
+                className={`min-h-[44px] px-3 rounded-[var(--r-sm)] text-[13px] border cursor-pointer ${
                   hideExpired
                     ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
                     : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                 }`}
               >
-                Ocultar expiradas
+                {isEnglish ? 'Hide expired' : 'Ocultar expiradas'}
               </button>
               <button
                 type="button"
                 aria-pressed={onlyWithSalary}
                 onClick={() => setOnlyWithSalary((v) => !v)}
-                className={`min-h-[36px] px-3 rounded-[var(--r-sm)] text-[13px] border cursor-pointer ${
+                className={`min-h-[44px] px-3 rounded-[var(--r-sm)] text-[13px] border cursor-pointer ${
                   onlyWithSalary
                     ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
                     : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                 }`}
               >
-                Con salario
+                {isEnglish ? 'With salary' : 'Con salario'}
               </button>
               <button
                 type="button"
                 aria-pressed={onlyRemote}
                 onClick={() => setOnlyRemote((v) => !v)}
-                className={`min-h-[36px] px-3 rounded-[var(--r-sm)] text-[13px] border cursor-pointer ${
+                className={`min-h-[44px] px-3 rounded-[var(--r-sm)] text-[13px] border cursor-pointer ${
                   onlyRemote
                     ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
                     : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                 }`}
               >
-                Solo remoto
+                {isEnglish ? 'Remote only' : 'Solo remoto'}
               </button>
             </div>
           </div>
@@ -484,7 +484,7 @@ export default function OfertasGuardadasPage() {
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
-                          href={`/job/${slug}`}
+                          href={`/job/${slug}${isEnglish ? '?lang=en' : ''}`}
                           className="font-medium text-base text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors"
                         >
                           {title}
@@ -558,7 +558,7 @@ export default function OfertasGuardadasPage() {
                             type="button"
                             onClick={() => handleUpdateJobMeta(job.job_id, { applicationStatus: st })}
                             aria-pressed={active}
-                            className={`px-2.5 py-1 min-h-[34px] rounded-[var(--r-sm)] text-[12px] font-medium border cursor-pointer transition-colors ${
+                            className={`px-3 py-1.5 min-h-[44px] rounded-[var(--r-sm)] text-[12px] font-medium border cursor-pointer transition-colors ${
                               active
                                 ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
                                 : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
@@ -575,9 +575,9 @@ export default function OfertasGuardadasPage() {
                       onClick={() =>
                         setOpenNoteIds((prev) => ({ ...prev, [idStr]: !prev[idStr] }))
                       }
-                      className="text-[12px] font-medium text-[var(--accent-primary)] hover:underline min-h-[34px] px-2 cursor-pointer"
+                      className="text-[12px] font-medium text-[var(--accent-primary)] hover:underline min-h-[44px] px-2 cursor-pointer"
                     >
-                      {job.personalNote ? 'Editar nota' : '+ Nota privada'}
+                      {job.personalNote ? (isEnglish ? 'Edit note' : 'Editar nota') : (isEnglish ? '+ Private note' : '+ Nota privada')}
                     </button>
                   </div>
 
