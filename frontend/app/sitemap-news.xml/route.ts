@@ -1,35 +1,22 @@
 import pool from '@/lib/db';
-import { BASE_URL } from '@/lib/constants';
+import { BASE_URL, escapeXml } from '@/lib/sitemaps';
+import { getEditorialPath, toSafeIsoString } from '@/lib/blog-helpers';
 
 export const revalidate = 1800; // 30 minutos
-
-function escapeXml(unsafe: string | null | undefined): string {
-  if (!unsafe) return '';
-  return String(unsafe)
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x84\x86-\x9F\uFFFE\uFFFF]/g, '')
-    .replace(/[<>&'"]/g, (c) => {
-      switch (c) {
-        case '<': return '&lt;';
-        case '>': return '&gt;';
-        case '&': return '&amp;';
-        case '\'': return '&apos;';
-        case '"': return '&quot;';
-        default: return c;
-      }
-    });
-}
 
 interface NewsRow {
   slug: string;
   title: string;
   date: string | Date;
+  post_type?: string | null;
+  author?: string | null;
 }
 
 export async function GET() {
   const client = await pool.connect();
   try {
     const recentRes = await client.query(
-      `SELECT bp.slug, bp.title, bp.date
+      `SELECT bp.slug, bp.title, bp.date, bp.post_type, bp.author
        FROM blog_posts bp
        LEFT JOIN blog_tombstones bt ON bt.slug COLLATE utf8mb4_unicode_ci = bp.slug COLLATE utf8mb4_unicode_ci
        WHERE bt.slug IS NULL
@@ -41,17 +28,15 @@ export async function GET() {
 
     const newsRows = (recentRes.rows || []) as NewsRow[];
 
-    let newsNodes = '';
-    if (newsRows.length > 0) {
-      newsNodes = newsRows
-        .map((post) => {
-          const baseSegment = post.slug.startsWith('tendencias-') ? 'noticias' : 'blog';
-          const postUrl = `${BASE_URL}/${baseSegment}/${encodeURIComponent(post.slug)}`;
-          const postTitle = escapeXml(post.title);
-          const d = new Date(post.date);
-          const isoDate = !isNaN(d.getTime()) ? d.toISOString() : new Date().toISOString();
+    // R3-M06-010: Si no hay noticias en ventana <48h devolver <urlset> válido vacío (sin URLs carentes de <news:news>)
+    const newsNodes = newsRows
+      .map((post) => {
+        const isoDate = toSafeIsoString(post.date);
+        if (!isoDate) return '';
+        const postUrl = `${BASE_URL}${getEditorialPath(post)}`;
+        const postTitle = escapeXml(post.title);
 
-          return `
+        return `
   <url>
     <loc>${escapeXml(postUrl)}</loc>
     <news:news>
@@ -63,39 +48,13 @@ export async function GET() {
       <news:title>${postTitle}</news:title>
     </news:news>
   </url>`;
-        })
-        .join('');
-    } else {
-      // Si no hay noticias dentro de la ventana de 48h, devolver las 3 últimas sin <news:news> para evitar sitemap vacío en GSC
-      const fallbackRes = await client.query(
-        `SELECT bp.slug, bp.title, bp.date
-         FROM blog_posts bp
-         LEFT JOIN blog_tombstones bt ON bt.slug COLLATE utf8mb4_unicode_ci = bp.slug COLLATE utf8mb4_unicode_ci
-         WHERE bt.slug IS NULL
-           AND (bp.slug LIKE 'tendencias-%' OR bp.post_type = 'news' OR bp.author = 'Sistema de Tendencias IT')
-         ORDER BY bp.date DESC
-         LIMIT 3`
-      );
-      const latestRows = (fallbackRes.rows || []) as NewsRow[];
-      newsNodes = latestRows
-        .map((post) => {
-          const baseSegment = post.slug.startsWith('tendencias-') ? 'noticias' : 'blog';
-          const postUrl = `${BASE_URL}/${baseSegment}/${encodeURIComponent(post.slug)}`;
-          const d = new Date(post.date);
-          const isoDate = !isNaN(d.getTime()) ? d.toISOString() : new Date().toISOString();
-          return `
-  <url>
-    <loc>${escapeXml(postUrl)}</loc>
-    <lastmod>${isoDate}</lastmod>
-  </url>`;
-        })
-        .join('');
-    }
+      })
+      .filter(Boolean)
+      .join('');
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">
-  ${newsNodes}
+        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">${newsNodes}
 </urlset>`;
 
     return new Response(xml, {

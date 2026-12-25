@@ -2,17 +2,36 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { getBlogPosts } from '@/lib/blog';
 import { BLOG_CLUSTERS, classifyPostCluster } from '@/lib/blog-clusters';
-import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { BASE_URL, safeJsonLdString } from '@/lib/constants';
+import { isNewsPost, isOrganizationalAuthor, toSafeIsoString } from '@/lib/blog-helpers';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import AdBanner from '@/components/AdBanner';
 
-export const metadata: Metadata = {
-  title: 'Blog de Empleo Tech',
-  description: 'Consejos, guías salariales y recursos para encontrar trabajo como programador en España.',
-  alternates: {
-    canonical: `${BASE_URL}/blog`,
-  },
-};
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
+}): Promise<Metadata> {
+  const resolved = (searchParams ? await searchParams : {}) as Record<string, string | string[] | undefined>;
+  const topicParam = typeof resolved.topic === 'string' ? resolved.topic.trim().toLowerCase() : '';
+  const hasTopicFilter = Boolean(topicParam);
+
+  return {
+    title: 'Blog de Empleo Tech',
+    description: 'Consejos, guías salariales y recursos para encontrar trabajo como programador en España.',
+    alternates: {
+      canonical: `${BASE_URL}/blog`,
+    },
+    ...(hasTopicFilter
+      ? {
+          robots: {
+            index: false,
+            follow: true,
+          },
+        }
+      : {}),
+  };
+}
 
 export default async function BlogPage({
   searchParams,
@@ -23,9 +42,9 @@ export default async function BlogPage({
   const topicParam = typeof resolvedSearchParams.topic === 'string' ? resolvedSearchParams.topic.trim().toLowerCase() : '';
   const activeCluster = BLOG_CLUSTERS.find((c) => c.id === topicParam) || null;
   const allPosts = await getBlogPosts();
-  const blogOnlyPosts = allPosts.filter((p) => !p.slug.startsWith('tendencias-') && p.postType !== 'news');
+  const blogOnlyPosts = allPosts.filter((p) => !isNewsPost(p));
   const posts = activeCluster
-    ? blogOnlyPosts.filter((p) => classifyPostCluster(p.slug, p.title).id === activeCluster.id)
+    ? blogOnlyPosts.filter((p) => classifyPostCluster(p.slug, p.title, (p as { clusterId?: string | null }).clusterId).id === activeCluster.id)
     : blogOnlyPosts;
   const currentYear = new Date().getFullYear();
   
@@ -35,18 +54,22 @@ export default async function BlogPage({
     'name': 'Blog de Empleo Tech — Portal Trabajo IT',
     'description': 'Consejos, guías salariales y recursos para encontrar trabajo como programador en España.',
     'url': `${BASE_URL}/blog`,
-    'blogPost': posts.map(post => ({
-      '@type': 'BlogPosting',
-      'headline': post.title,
-      'description': post.excerpt,
-      'datePublished': new Date(post.date).toISOString(),
-      'url': `${BASE_URL}/blog/${post.slug}`,
-      'image': `${BASE_URL}/blog/${post.slug}/opengraph-image`,
-      'author': {
-        '@type': 'Person',
-        'name': post.author
-      }
-    }))
+    'blogPost': posts.map((post) => {
+      const safeDate = toSafeIsoString(post.date);
+      const isOrg = isOrganizationalAuthor(post.author);
+      return {
+        '@type': 'BlogPosting',
+        'headline': post.title,
+        'description': post.excerpt,
+        ...(safeDate ? { 'datePublished': safeDate } : {}),
+        'url': `${BASE_URL}/blog/${post.slug}`,
+        'image': `${BASE_URL}/blog/${post.slug}/opengraph-image`,
+        'author': {
+          '@type': isOrg ? 'Organization' : 'Person',
+          'name': /^equipo portal empleo$/i.test(post.author || '') ? 'Raúl M.' : (post.author || 'Equipo Portal Trabajo IT')
+        }
+      };
+    })
   };
 
   return (
@@ -54,8 +77,8 @@ export default async function BlogPage({
       <link 
         rel="alternate" 
         type="application/rss+xml" 
-        title="Portal Trabajo IT — Feed de Noticias y Artículos Tech" 
-        href={`${BASE_URL}/feed.xml`} 
+        title="Portal Trabajo IT — Blog y Guías IT" 
+        href={`${BASE_URL}/feed.xml?type=editorial`} 
       />
       <script
         type="application/ld+json"
@@ -77,7 +100,7 @@ export default async function BlogPage({
           </p>
         </div>
         <a 
-          href="/feed.xml" 
+          href="/feed.xml?type=editorial" 
           target="_blank" 
           rel="nofollow noopener noreferrer"
           className="btn-secondary min-h-[44px] inline-flex items-center gap-2 px-4 text-[13px] font-medium self-start md:self-center shrink-0 cursor-pointer"

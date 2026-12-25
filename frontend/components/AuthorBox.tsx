@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { slugify } from '@/lib/slug';
+import { isOrganizationalAuthor } from '@/lib/blog-helpers';
 
 interface Props {
   author: string;
@@ -10,6 +11,7 @@ interface Props {
   readingTimeMinutes?: number;
   emitSchema?: boolean;
   hideAiNotice?: boolean;
+  hideMetaBar?: boolean;
 }
 
 const AUTHOR_META: Record<string, { name: string; role: string; bio: string; initials: string }> = {
@@ -50,13 +52,23 @@ function formatDate(dateStr: string, locale = 'es-ES') {
   });
 }
 
-export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMinutes, emitSchema = true, hideAiNotice = false }: Props) {
+export default function AuthorBox({
+  author,
+  date,
+  updatedAt,
+  slug,
+  readingTimeMinutes,
+  emitSchema = true,
+  hideAiNotice = false,
+  hideMetaBar = false,
+}: Props) {
   const meta = getAuthorMeta(author);
-  const authorAnchor = slugify(meta.name) || 'equipo-editorial';
+  const isOrg = isOrganizationalAuthor(author);
+  const authorAnchor = isOrg ? 'equipo-editorial' : (slugify(meta.name) || 'raul-m');
   const authorUrl = `/sobre-nosotros#${authorAnchor}`;
   const publishedFormatted = formatDate(date);
   const updatedFormatted = updatedAt ? formatDate(updatedAt) : null;
-  const shouldEmitPersonSchema = emitSchema && !/sistema|equipo|redacci[oó]n/i.test(author);
+  const shouldEmitPersonSchema = emitSchema && !isOrg;
 
   const personJsonLd = {
     '@context': 'https://schema.org',
@@ -76,7 +88,8 @@ export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMi
       )}
       <div className="mt-10 pt-8 border-t border-[var(--border-subtle)]">
         {/* Metadata bar */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[13px] text-[var(--text-muted)] mb-6">
+        {!hideMetaBar && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[13px] text-[var(--text-muted)] mb-6">
           <span className="inline-flex items-center gap-1.5">
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -99,7 +112,8 @@ export default function AuthorBox({ author, date, updatedAt, slug, readingTimeMi
               {readingTimeMinutes} min de lectura
             </span>
           )}
-        </div>
+          </div>
+        )}
 
         {/* Author card */}
         <div className="flex items-start gap-4 bg-[var(--bg-canvas)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] p-5">

@@ -2,6 +2,26 @@ import crypto from 'crypto';
 import { BASE_URL } from './constants';
 import { execLocalRedisCommands } from './rate-limit';
 
+const PRIVATE_INDEXNOW_PREFIXES = [
+  '/api/',
+  '/admin',
+  '/login',
+  '/registro',
+  '/recuperar-password',
+  '/gracias',
+  '/darse-de-baja',
+  '/perfil',
+  '/ofertas-guardadas',
+  '/mi-perfil',
+  '/empresa-dashboard',
+  '/afiliados-empresa',
+  '/offline',
+  '/redirect/',
+  '/ref/',
+];
+
+const BLOCKED_INDEXNOW_PARAMS = ['q', 'lang', 'sort', 'order', 'location', 'ubicacion', 'scope', 'modality', 'min_salary', 'max_salary', 'experience', 'date_range', 'with_salary', 'utm_source', 'utm_medium', 'utm_campaign', 'fbclid', 'gclid'];
+
 export function filterCanonicalIndexNowUrls(urls: string[]): string[] {
   let parsedBase: URL;
   try {
@@ -22,6 +42,9 @@ export function filterCanonicalIndexNowUrls(urls: string[]): string[] {
       if (parsed.hostname !== parsedBase.hostname) continue;
       if (requireHttps && parsed.protocol !== 'https:') continue;
       if (!requireHttps && parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+      if (PRIVATE_INDEXNOW_PREFIXES.some((p) => parsed.pathname === p || parsed.pathname.startsWith(p))) continue;
+      if (parsed.hash) continue;
+      if (BLOCKED_INDEXNOW_PARAMS.some((param) => parsed.searchParams.has(param))) continue;
       seen.add(u);
       out.push(u);
       if (out.length >= 10000) break;
@@ -54,11 +77,17 @@ export async function submitUrlsToIndexNow(
       const candidateKeys = cleanUrls.map(
         (u) => `indexnow:sent:${crypto.createHash('sha256').update(u).digest('hex').slice(0, 20)}`
       );
-      const cachedFlags = await execLocalRedisCommands(redisUrl, [['MGET', ...candidateKeys]]);
-      const arr = Array.isArray(cachedFlags[0]) ? (cachedFlags[0] as unknown[]) : cachedFlags;
-      urlsToSend = cleanUrls.filter((_u, i) => !arr[i]);
+      const flags: unknown[] = [];
+      const CHUNK_SIZE = 200;
+      for (let i = 0; i < candidateKeys.length; i += CHUNK_SIZE) {
+        const chunk = candidateKeys.slice(i, i + CHUNK_SIZE);
+        const res = await execLocalRedisCommands(redisUrl, [['MGET', ...chunk]]);
+        const arr = Array.isArray(res[0]) ? (res[0] as unknown[]) : res;
+        flags.push(...arr);
+      }
+      urlsToSend = cleanUrls.filter((_u, i) => !flags[i]);
       cleanUrls.forEach((_u, i) => {
-        if (!arr[i]) dedupKeys.push(candidateKeys[i]);
+        if (!flags[i]) dedupKeys.push(candidateKeys[i]);
       });
     } catch {}
   }

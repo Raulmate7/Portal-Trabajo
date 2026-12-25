@@ -20,9 +20,12 @@ export async function GET() {
   try {
     const res = await client
       .query(`
-        SELECT slug, active_count, salary_p25, salary_median, salary_p75, remote_pct
+        SELECT slug, route_type, active_count, salary_p25, salary_median, salary_p75, remote_pct
         FROM seo_category_metrics
-        WHERE route_type IN ('jobs_sector', 'salary') AND city_slug IS NULL
+        WHERE route_type IN ('jobs_sector', 'salary')
+          AND city_slug IS NULL
+          AND seniority_slug IS NULL
+        ORDER BY CASE route_type WHEN 'salary' THEN 0 ELSE 1 END
       `)
       .catch(() => ({ rows: [] as any[] }));
 
@@ -50,11 +53,12 @@ export async function GET() {
     return `| ${info.label} | ${info.roleTitle} | ${m ? m.activeCount : 0} | ${fmtEur(m?.p25 ?? null)} | ${fmtEur(m?.median ?? null)} | ${fmtEur(m?.p75 ?? null)} | ${m ? `${m.remotePct}%` : 'N/D'} | ${BASE_URL}/salarios/${slug} |`;
   });
 
-  const body = `# Portal Trabajo IT España — Resumen Estructurado Completo (26 Roles)
+  const roleCount = Object.keys(PSEO_ROLES).length;
+  const body = `# Portal Trabajo IT España — Resumen Estructurado Completo (${roleCount} Roles)
 
 > Versión extendida para motores de respuesta e investigación técnica (GEO). Datos calculados en EUR brutos anuales sobre ofertas IT activas y moderadas en España.
 
-## Matriz Completa de Roles IT (${Object.keys(PSEO_ROLES).length} stacks)
+## Matriz Completa de Roles IT (${roleCount} stacks)
 
 | Stack | Rol principal | Vacantes activas | P25 (EUR/año) | Mediana P50 (EUR/año) | P75 (EUR/año) | % Remoto | Guía Salarial |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |

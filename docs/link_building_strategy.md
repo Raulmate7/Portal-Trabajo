@@ -1,87 +1,82 @@
-# 📈 Estrategia de Link Building para Portal Trabajo IT
+# Estrategia de Link Building y Autoridad Orgánica — Portal Trabajo IT
 
-Este documento describe la estrategia de adquisición de enlaces (backlinks) para el portal, orientada a mejorar la autoridad de dominio (DA), incrementar el tráfico orgánico a través de Google Search y potenciar la indexación de páginas programáticas.
-
----
-
-## 🎯 1. Estrategia Principal: Link Baiting con Informes de Salarios
-
-La mejor forma de conseguir enlaces naturales en el sector técnico es ofrecer **datos que nadie más tiene**. Usaremos el script del backend `generate_market_report.py` para compilar estadísticas reales de contratación, salarios y tendencias.
-
-### Acciones Mensuales:
-1.  **Publicación del Informe de Salarios**:
-    *   Generar el informe mensual en formato PDF o landing interactiva (ej: `/blog/estado-mercado-it-espana-2026`).
-    *   Incluir gráficos de salario medio por tecnología (React vs. Angular, Python vs. Java) y modalidad de trabajo (Remoto vs. Presencial).
-2.  **Envío a Medios Tecnológicos (Prensa)**:
-    *   Hacer un pitch a periodistas de medios como **Genbeta, Xataka, El Referente o ADSLZone**.
-    *   *Mensaje clave*: "Un análisis de más de 5.000 ofertas de empleo reales en España muestra que el salario de Python ha crecido un X% en el último trimestre".
-    *   *Enlace solicitado*: Enlace de atribución a la [Calculadora de Salarios IT](https://portalempleoit.com/salarios).
+Este documento define la estrategia ética y sostenible de adquisición de menciones y enlaces (backlinks) para `portalempleoit.com`, orientada a fortalecer la autoridad de dominio con datos verificados, herramientas embebibles y cumplimiento estricto de las políticas contra spam de enlaces de Google.
 
 ---
 
-## 👥 2. Participación en Comunidades y Foros de Programación
+## 1. Activos Linkbait Reales del Portal
 
-Participar en comunidades donde se reúnen los desarrolladores ayuda a conseguir tráfico cualificado de referencia y enlaces directos en perfiles o hilos de discusión.
+Antes de cualquier campaña de outreach, el enlace de destino debe apuntar siempre a URLs canónicas activas y útiles:
 
-### Comunidades Objetivo:
-1.  **Reddit (r/programmingEs)**:
-    *   Responder a hilos de usuarios que preguntan por salarios o consejos para buscar su primer empleo en España.
-    *   Enlazar de forma útil la calculadora de salarios o páginas de sectores (ej: `/trabajos/react`).
-2.  **Discord de Comunidades IT (MoureDev, Midudev, Carlos Azaustre)**:
-    *   Aportar valor en los canales de `#empleo` o `#salarios`.
-    *   Compartir de forma no intrusiva resúmenes semanales de ofertas destacadas.
-3.  **Hacker News en Español y Foros de Programadores**:
-    *   Compartir análisis técnicos o guías del blog que resuelvan dudas reales sobre entrevistas de código.
+| Activo | URL Canónica | Valor Diferencial |
+| :--- | :--- | :--- |
+| Calculadora y Bandas Salariales | `https://portalempleoit.com/salarios` | Percentiles P25 / P50 / P75 calculados en EUR anuales reales. |
+| Informe Anual del Mercado IT | `https://portalempleoit.com/informe-mercado-it` | Resumen ejecutivo, demanda por stack y evolución de teletrabajo. |
+| Artículo Pilar de Mercado | `https://portalempleoit.com/blog/mercado-laboral-it-espana-2026` | Análisis editorial citable por periodistas y blogs técnicos. |
+| Widget Embebible Gratuito | `https://portalempleoit.com/herramientas/widget-empleo` | Badge SVG / iframe con vacantes en vivo por tecnología y ciudad. |
+| Dataset Abierto (`CC-BY-4.0`) | `https://portalempleoit.com/llms-full.txt` | Tabla estructurada abierta para investigadores, periodistas y motores IA. |
 
----
-
-## 🎓 3. Alianzas con Bootcamps y Academias Tech
-
-Los bootcamps de programación (como Ironhack, The Bridge, 4Geeks Academy) necesitan recursos de empleabilidad para sus alumnos egresados.
-
-### Plan de Alianza:
-1.  **Intercambio de Recursos**:
-    *   Ofrecer a las academias un widget de empleo para su intranet o boletín de alumnos.
-    *   A cambio, solicitar un enlace de recurso en sus páginas de "Salidas Profesionales" o "Recursos recomendados para alumnos".
-2.  **Talleres de Empleabilidad**:
-    *   Proponer charlas gratuitas sobre "Cómo optimizar tu búsqueda de empleo en 2026 usando datos de salarios".
-    *   Conseguir backlinks en los posts de blog de los bootcamps que resuman el evento.
+> **Atribución y licencia (`CC-BY-4.0`):** Cualquier reutilización de tablas o percentiles del informe o de `/llms-full.txt` está permitida de forma gratuita citando explícitamente a `Portal Trabajo IT (https://portalempleoit.com)` con enlace atribuible.
 
 ---
 
-## 📝 4. Plantillas de Pitch (Email Outreach)
+## 2. Política Anti-Link-Scheme (Cumplimiento Google Search)
 
-### A. Para Periodistas (Medios Tecnológicos):
-> **Asunto**: Estudio: Los salarios en el sector IT de España en 2026 [Datos y Gráficos]
->
-> Hola [Nombre del Periodista],
->
-> Sigo de cerca tus artículos sobre tecnología y mercado laboral en [Medio].
->
-> Acabamos de compilar nuestro informe del mercado laboral de desarrollo en España, analizando miles de vacantes reales del último trimestre. Destacan algunos datos curiosos:
-> * El salario medio para desarrolladores remotos en React ya roza los [Monto]€.
-> * Las ofertas que requieren inglés se pagan, de media, un [Porcentaje]% más.
->
-> Puedes ver todos los gráficos y tablas en este enlace: [Enlace al informe].
->
-> Si te resulta útil para alguna noticia, puedes citar los datos y enlazar libremente. Estamos a tu disposición si necesitas desgloses adicionales o comentarios sobre el sector.
->
-> Un saludo,
-> [Tu Nombre]
-> Portal Trabajo IT
+Para proteger el dominio frente a penalizaciones manuales o algorítmicas:
 
-### B. Para Bootcamps / Academias:
-> **Asunto**: Recurso de empleo gratuito para los graduados de [Nombre del Bootcamp]
+- **Prohibidos los intercambios recíprocos forzados** (*"te pongo un enlace si me pones un enlace"*). Los recursos gratuitos (widget, dataset, calculadora) se ofrecen sin obligación de enlace de vuelta.
+- **Sin compra de enlaces ni granjas de reseñas.** Cualquier colaboración comercial o patrocinio que incluya enlace debe usar obligatoriamente `rel="sponsored"` (o `rel="nofollow"`).
+- **Textos ancla naturales:** Priorizar marca (`Portal Trabajo IT`) o descripción editorial natural (`informe salarial IT en España`), nunca *exact-match* repetitivo artificial.
+
+---
+
+## 3. Canales de Difusión y Convención UTM
+
+Usa siempre UTMs consistentes para medir atribución real en analítica sin contaminar URLs canónicas:
+
+- Prensa y medios tech: `?utm_source=outreach&utm_medium=pr&utm_campaign=informe_salarios`
+- Bootcamps, universidades y asociaciones: `?utm_source=outreach&utm_medium=bootcamp&utm_campaign=recursos_carrera`
+- Comunidades de desarrollo: `?utm_source=community&utm_medium=referral&utm_campaign=salarios`
+
+### A. Prensa y Medios Tecnológicos
+- Compilar cifras reales con `backend/generate_market_report.py` (cero PII, solo agregados estadísticos).
+- Compartir el [Informe de Mercado IT](https://portalempleoit.com/informe-mercado-it?utm_source=outreach&utm_medium=pr&utm_campaign=informe_salarios) y el [Dataset abierto CC-BY-4.0](https://portalempleoit.com/llms-full.txt) con redactores de tecnología, economía laboral y RR.HH.
+
+### B. Bootcamps, Universidades y Escuelas Técnicas
+- Ofrecer de forma gratuita y **sin contraprestación obligatoria** la [Calculadora de Salarios IT](https://portalempleoit.com/salarios?utm_source=outreach&utm_medium=bootcamp&utm_campaign=recursos_carrera) y el [Widget de Empleo](https://portalempleoit.com/herramientas/widget-empleo?utm_source=outreach&utm_medium=bootcamp&utm_campaign=widget_it) para que sus departamentos de salidas profesionales los valoren editorialmente.
+
+### C. Comunidades de Programación
+- Participar aportando datos reales verificables (sin spam ni enlaces masivos) en comunidades hispanohablantes de desarrollo cuando se soliciten referencias salariales o información de contratación remota (`/trabajo-remoto`).
+
+---
+
+## 4. Plantillas de Pitch (Email Outreach)
+
+### A. Periodistas y Medios
+> **Asunto**: Datos reales de salarios IT en España (P25–P75) — Licencia abierta CC-BY-4.0
 >
-> Hola [Nombre del Contacto],
+> Hola [Nombre],
 >
-> Enhorabuena por el trabajo que hacéis con vuestros alumnos de desarrollo.
+> Acabamos de publicar la actualización del [Informe de Mercado IT](https://portalempleoit.com/informe-mercado-it?utm_source=outreach&utm_medium=pr&utm_campaign=informe_salarios) con datos agregados de ofertas activas en España normalizadas en EUR brutos anuales.
 >
-> Como sabemos que la inserción laboral es clave, os escribimos de Portal Trabajo IT. Hemos desarrollado una **calculadora de salarios interactiva** basada en ofertas reales de España, que ayuda a los desarrolladores junior a saber qué rangos se mueven en su especialidad para negociar su primer sueldo.
+> También dispones de la tabla estructurada en abierto bajo licencia **CC-BY-4.0** en https://portalempleoit.com/llms-full.txt para consulta o verificación rápida.
 >
-> Queríamos ofreceros este recurso gratuito para vuestros alumnos: [Enlace a salarios].
+> Si te resulta útil para algún artículo, puedes citar los datos libremente mencionando la fuente. Quedo a tu disposición si necesitas algún corte agregado adicional.
 >
-> Si os parece valioso, nos encantaría que lo recomendarais en vuestra sección de recursos o blog de orientación profesional.
+> Un saludo,  
+> [Nombre] — Portal Trabajo IT
+
+### B. Bootcamps y Carreras Universitarias
+> **Asunto**: Recurso gratuito de salarios y vacantes IT para alumnado de [Centro]
 >
-> Un saludo cordial,
-> [Tu Nombre]
+> Hola [Nombre],
+>
+> Desde Portal Trabajo IT mantenemos dos recursos públicos gratuitos pensados para perfiles junior y alumnado en transición al sector tech:
+>
+> - Calculadora de rangos salariales reales: https://portalempleoit.com/salarios?utm_source=outreach&utm_medium=bootcamp&utm_campaign=recursos_carrera
+> - Widget embebible de vacantes actualizadas: https://portalempleoit.com/herramientas/widget-empleo?utm_source=outreach&utm_medium=bootcamp&utm_campaign=widget_it
+>
+> No requiere registro ni ninguna contraprestación: si consideráis que aporta valor editorial en vuestra guía de orientación laboral, podéis compartirlo libremente con vuestros alumnos.
+>
+> Un saludo cordial,  
+> [Nombre] — Portal Trabajo IT

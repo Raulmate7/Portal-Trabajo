@@ -7,8 +7,9 @@ import { CERTIFICATIONS } from '@/lib/certificaciones';
 import { INTERVIEW_TECHS } from '@/lib/entrevistas';
 import { ALL_COMPARE_SLUGS } from '@/lib/comparar';
 import { BASE_URL, buildUrlSetXml, SitemapUrlEntry, STRUCTURAL_FALLBACK_DATE, xmlResponse } from '@/lib/sitemaps';
-import { NEWSLETTER_EDITIONS } from '@/lib/newsletter-archive';
-import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
+import { getNewsletterEditions } from '@/lib/newsletter-archive';
+import { ACTIVE_MODERATED_JOB_SQL, FEED_ELIGIBLE_JOB_SQL } from '@/lib/jobFiltersSql';
+import { getEditorialPath } from '@/lib/blog-helpers';
 
 export const revalidate = 14400; // 4h
 
@@ -36,16 +37,12 @@ const STATIC_EDITORIAL_PATHS = [
   '/recursos/node',
   '/recursos/aws',
   '/recursos/docker',
+  '/recursos/devops',
   '/recursos/typescript',
   '/recursos/frontend',
   '/recursos/backend',
   '/recursos/data',
-  '/trabajos/empresas-internacionales',
-  '/trabajos/ingles-requerido',
   '/orientacion-profesional',
-  '/trabajo-freelance-it',
-  '/practicas-informatica',
-  '/trabajo-media-jornada-it',
   '/mejores-ofertas-semana',
   '/ofertas-hoy',
   '/empleo-del-dia',
@@ -75,6 +72,14 @@ const REMOTE_COUNTRY_CHECKS: Array<{ key: string; path: string; regex: string }>
   { key: 'latam', path: '/trabajo-remoto-latinoamerica', regex: '(^|[^a-z])(latam|latinoam[ée]rica|south america|latin america)([^a-z]|$)' },
 ];
 
+const DYNAMIC_VERTICAL_CHECKS: Array<{ key: string; path: string }> = [
+  { key: 'practicas', path: '/practicas-informatica' },
+  { key: 'freelance', path: '/trabajo-freelance-it' },
+  { key: 'media_jornada', path: '/trabajo-media-jornada-it' },
+  { key: 'internacionales', path: '/trabajos/empresas-internacionales' },
+  { key: 'ingles', path: '/trabajos/ingles-requerido' },
+];
+
 const SITEMAP_EDITORIAL_CACHE_KEY = 'sitemap:v1:editorial';
 const ALL_COMPARATIVAS = ALL_COMPARE_SLUGS;
 
@@ -83,6 +88,7 @@ export async function GET() {
   if (cached?.xml) {
     return xmlResponse(cached.xml, 14400);
   }
+  const newsletterEditions = await getNewsletterEditions().catch(() => []);
   const entries: SitemapUrlEntry[] = [
     {
       url: BASE_URL,
@@ -131,7 +137,7 @@ export async function GET() {
       changeFrequency: 'monthly' as const,
       priority: 0.7,
     })),
-    ...NEWSLETTER_EDITIONS.map((ed) => ({
+    ...newsletterEditions.map((ed) => ({
       url: `${BASE_URL}/newsletter/archivo/${ed.slug}`,
       lastModified: ed.date ? new Date(ed.date) : STRUCTURAL_FALLBACK_DATE,
       changeFrequency: 'monthly' as const,
@@ -142,8 +148,7 @@ export async function GET() {
   const seen = new Set(entries.map((e) => e.url));
   const posts = await getBlogPosts();
   for (const post of posts) {
-    const seg = post.slug.startsWith('tendencias-') ? 'noticias' : 'blog';
-    const postUrl = `${BASE_URL}/${seg}/${post.slug}`;
+    const postUrl = `${BASE_URL}${getEditorialPath(post)}`;
     if (!seen.has(postUrl)) {
       seen.add(postUrl);
       entries.push({
@@ -155,19 +160,31 @@ export async function GET() {
     }
   }
 
-  // Incluir landings remotas por país en una sola consulta agregada (>=5 ofertas activas)
+  // Incluir landings remotas por país y 5 verticales dinámicos en consultas agregadas
   const client = await pool.connect();
   try {
     const sumCols = REMOTE_COUNTRY_CHECKS.map(
       (c, i) => `SUM(CASE WHEN LOWER(location) REGEXP $${i + 1} THEN 1 ELSE 0 END) AS ${c.key}`
     ).join(', ');
-    const cntRes = await client.query(
-      `SELECT ${sumCols}
-       FROM jobs
-       WHERE ${ACTIVE_MODERATED_JOB_SQL}
-         AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%anywhere%' OR location ILIKE '%worldwide%')`,
-      REMOTE_COUNTRY_CHECKS.map((c) => c.regex)
-    ).catch(() => ({ rows: [] as any[] }));
+    const [cntRes, vertRes] = await Promise.all([
+      client.query(
+        `SELECT ${sumCols}
+         FROM jobs
+         WHERE ${ACTIVE_MODERATED_JOB_SQL}
+           AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%anywhere%' OR location ILIKE '%worldwide%')`,
+        REMOTE_COUNTRY_CHECKS.map((c) => c.regex)
+      ).catch(() => ({ rows: [] as any[] })),
+      client.query(
+        `SELECT
+           SUM(CASE WHEN LOWER(CONCAT(COALESCE(title,''),' ',COALESCE(description_snippet,''))) REGEXP '(^|[^a-z])(practicas|prácticas|beca|becario|trainee|internship)([^a-z]|$)' THEN 1 ELSE 0 END) AS practicas,
+           SUM(CASE WHEN LOWER(CONCAT(COALESCE(title,''),' ',COALESCE(description_snippet,''))) REGEXP '(^|[^a-z])(freelance|autonomo|autónomo|contractor|b2b)([^a-z]|$)' THEN 1 ELSE 0 END) AS freelance,
+           SUM(CASE WHEN LOWER(CONCAT(COALESCE(title,''),' ',COALESCE(description_snippet,''))) REGEXP '(media jornada|part[- ]time|jornada parcial)' THEN 1 ELSE 0 END) AS media_jornada,
+           SUM(CASE WHEN (${FEED_ELIGIBLE_JOB_SQL}) AND (url_source ILIKE '%weworkremotely%' OR url_source ILIKE '%remoteok%' OR url_source ILIKE '%remote.co%' OR url_source ILIKE '%flexjobs%') THEN 1 ELSE 0 END) AS internacionales,
+           SUM(CASE WHEN LOWER(CONCAT(COALESCE(title,''),' ',COALESCE(description_snippet,''))) REGEXP '(^|[^a-z])(english|ingles|inglés|bilingual|bilingue|bilingüe)([^a-z]|$)' THEN 1 ELSE 0 END) AS ingles
+         FROM jobs
+         WHERE ${ACTIVE_MODERATED_JOB_SQL}`
+      ).catch(() => ({ rows: [] as any[] })),
+    ]);
     const aggRow = cntRes.rows?.[0] || {};
     for (const country of REMOTE_COUNTRY_CHECKS) {
       if (Number(aggRow[country.key] || 0) >= 5) {
@@ -183,10 +200,25 @@ export async function GET() {
         }
       }
     }
+    const vertRow = vertRes.rows?.[0] || {};
+    for (const vert of DYNAMIC_VERTICAL_CHECKS) {
+      if (Number(vertRow[vert.key] || 0) >= 3) {
+        const url = `${BASE_URL}${vert.path}`;
+        if (!seen.has(url)) {
+          seen.add(url);
+          entries.push({
+            url,
+            lastModified: STRUCTURAL_FALLBACK_DATE,
+            changeFrequency: 'weekly',
+            priority: 0.8,
+          });
+        }
+      }
+    }
 
     // Asegurar noticias en BD si las hay fuera de getBlogPosts (excluyendo tombstones)
     const newsRes = await client.query(
-      `SELECT bp.slug, bp.date
+      `SELECT bp.slug, bp.date, bp.post_type, bp.author
        FROM blog_posts bp
        LEFT JOIN blog_tombstones bt ON bt.slug COLLATE utf8mb4_unicode_ci = bp.slug COLLATE utf8mb4_unicode_ci
        WHERE bt.slug IS NULL
@@ -195,7 +227,7 @@ export async function GET() {
        LIMIT 500`
     );
     for (const row of newsRes.rows || []) {
-      const url = `${BASE_URL}/noticias/${row.slug}`;
+      const url = `${BASE_URL}${getEditorialPath(row)}`;
       if (!seen.has(url)) {
         seen.add(url);
         entries.push({

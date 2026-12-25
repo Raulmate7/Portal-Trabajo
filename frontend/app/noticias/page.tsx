@@ -4,6 +4,7 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 import AdBanner from '@/components/AdBanner';
 import pool from '@/lib/db';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
+import { formatEsDate } from '@/lib/blog-helpers';
 
 export const revalidate = 3600; // Cache 1 hora (ISR)
 
@@ -38,7 +39,7 @@ async function fetchLocalNews(): Promise<LocalNewsItem[]> {
        FROM blog_posts bp
        LEFT JOIN blog_tombstones bt ON bt.slug COLLATE utf8mb4_unicode_ci = bp.slug COLLATE utf8mb4_unicode_ci
        WHERE bt.slug IS NULL
-         AND (bp.slug LIKE 'tendencias-%' OR bp.author = 'Sistema de Tendencias IT')
+         AND (bp.slug LIKE 'tendencias-%' OR bp.post_type = 'news' OR bp.author = 'Sistema de Tendencias IT')
        ORDER BY bp.date DESC LIMIT 8`
     );
     return res.rows.map((row: any) => ({
@@ -72,7 +73,16 @@ async function fetchRssFeed(url: string, sourceName: string): Promise<NewsItem[]
       const pubDateMatch = itemContent.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
 
       const title = titleMatch ? titleMatch[1].trim() : '';
-      const link = linkMatch ? linkMatch[1].trim() : '';
+      const rawLink = linkMatch ? linkMatch[1].trim() : '';
+      let safeLink = '';
+      if (rawLink) {
+        try {
+          const parsedUrl = new URL(rawLink);
+          if (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') {
+            safeLink = parsedUrl.toString();
+          }
+        } catch {}
+      }
       
       let rawDesc = descMatch ? descMatch[1].trim() : '';
       rawDesc = rawDesc.replace(/<[^>]*>?/gm, '');
@@ -81,10 +91,10 @@ async function fetchRssFeed(url: string, sourceName: string): Promise<NewsItem[]
       const pubDate = pubDateMatch ? pubDateMatch[1].trim() : '';
       const parsedDate = pubDate ? new Date(pubDate) : new Date();
 
-      if (title && link) {
+      if (title && safeLink) {
         items.push({
           title,
-          link,
+          link: safeLink,
           description,
           pubDate,
           source: sourceName,
@@ -178,7 +188,7 @@ export default async function NoticiasPage() {
                         </p>
                       </div>
                       <div className="flex justify-between items-center mt-2 border-t border-[var(--border-subtle)] pt-4">
-                        <span className="font-mono text-[13px] text-[var(--text-muted)] tabular-nums">{news.date}</span>
+                        <span className="font-mono text-[13px] text-[var(--text-muted)] tabular-nums">{formatEsDate(news.date)}</span>
                         <Link 
                           href={`/noticias/${news.slug}`} 
                           className="link-arrow text-[14px] font-medium min-h-[44px] inline-flex items-center"

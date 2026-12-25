@@ -1,8 +1,12 @@
-import { NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { cacheGetJson, cacheSetJson } from '@/lib/redis';
-import { BASE_URL } from '@/lib/constants';
-import { STRUCTURAL_FALLBACK_DATE } from '@/lib/sitemaps';
+import {
+  BASE_URL,
+  buildUrlSetXml,
+  SitemapUrlEntry,
+  STRUCTURAL_FALLBACK_DATE,
+  xmlResponse,
+} from '@/lib/sitemaps';
 import { KNOWN_SECTOR_SLUGS } from '@/lib/sectorParser';
 
 export const revalidate = 3600;
@@ -11,17 +15,11 @@ const SITEMAP_CACHE_KEY = 'sitemap:v1:international';
 export async function GET() {
   const cached = await cacheGetJson<{ xml: string }>(SITEMAP_CACHE_KEY).catch(() => null);
   if (cached?.xml) {
-    return new NextResponse(cached.xml, {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/xml; charset=utf-8',
-        'Cache-Control': 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=7200',
-      },
-    });
+    return xmlResponse(cached.xml, 3600);
   }
 
-  const sectorSlugs = new Set<string>();
-  let lastmodIso = STRUCTURAL_FALLBACK_DATE.toISOString();
+  const sectorDates = new Map<string, Date>();
+  let maxDate: Date = STRUCTURAL_FALLBACK_DATE;
 
   const client = await pool.connect();
   try {
@@ -36,56 +34,68 @@ export async function GET() {
     for (const row of res.rows || []) {
       const s = String(row.slug || '').trim().toLowerCase();
       if (!s || !KNOWN_SECTOR_SLUGS.has(s)) continue;
-      sectorSlugs.add(s);
+      let d = STRUCTURAL_FALLBACK_DATE;
       if (row.updated_at) {
-        const d = new Date(row.updated_at);
-        if (!isNaN(d.getTime())) lastmodIso = d.toISOString();
+        const parsed = new Date(row.updated_at);
+        if (!Number.isNaN(parsed.getTime())) {
+          d = parsed;
+          if (d > maxDate) maxDate = d;
+        }
+      }
+      const prev = sectorDates.get(s);
+      if (!prev || d > prev) {
+        sectorDates.set(s, d);
       }
     }
   } catch {
     for (const base of ['react', 'python', 'node', 'java', 'typescript', 'aws', 'docker', 'kubernetes', 'backend', 'frontend', 'fullstack']) {
-      sectorSlugs.add(base);
+      sectorDates.set(base, STRUCTURAL_FALLBACK_DATE);
     }
   } finally {
     client.release();
   }
 
-  const staticRoutes = [
-    { url: `${BASE_URL}/en`, priority: '0.9', freq: 'hourly' },
-    { url: `${BASE_URL}/en/trabajo-remoto`, priority: '0.85', freq: 'hourly' },
+  const entries: SitemapUrlEntry[] = [
+    {
+      url: `${BASE_URL}/en`,
+      lastModified: maxDate,
+      changeFrequency: 'hourly',
+      priority: 0.9,
+      alternates: {
+        'es-ES': BASE_URL,
+        en: `${BASE_URL}/en`,
+        'x-default': BASE_URL,
+      },
+    },
+    {
+      url: `${BASE_URL}/en/trabajo-remoto`,
+      lastModified: maxDate,
+      changeFrequency: 'hourly',
+      priority: 0.85,
+      alternates: {
+        'es-ES': `${BASE_URL}/trabajo-remoto`,
+        en: `${BASE_URL}/en/trabajo-remoto`,
+        'x-default': `${BASE_URL}/trabajo-remoto`,
+      },
+    },
+    ...Array.from(sectorDates.entries()).map(([slug, lastMod]) => {
+      const esUrl = `${BASE_URL}/trabajos/${slug}`;
+      const enUrl = `${BASE_URL}/en/trabajos/${slug}`;
+      return {
+        url: enUrl,
+        lastModified: lastMod,
+        changeFrequency: 'daily' as const,
+        priority: 0.75,
+        alternates: {
+          'es-ES': esUrl,
+          en: enUrl,
+          'x-default': esUrl,
+        },
+      };
+    }),
   ];
 
-  const dynamicEntries = Array.from(sectorSlugs).map(
-    (slug) => `
-  <url>
-    <loc>${BASE_URL}/en/trabajos/${slug}</loc>
-    <lastmod>${lastmodIso}</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>0.75</priority>
-  </url>`
-  );
-
-  const staticEntries = staticRoutes.map(
-    (r) => `
-  <url>
-    <loc>${r.url}</loc>
-    <lastmod>${lastmodIso}</lastmod>
-    <changefreq>${r.freq}</changefreq>
-    <priority>${r.priority}</priority>
-  </url>`
-  );
-
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${staticEntries.join('')}${dynamicEntries.join('')}
-</urlset>`;
-
+  const xml = buildUrlSetXml(entries);
   await cacheSetJson(SITEMAP_CACHE_KEY, { xml }, 3600).catch(() => {});
-
-  return new NextResponse(xml, {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/xml; charset=utf-8',
-      'Cache-Control': 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=7200',
-    },
-  });
+  return xmlResponse(xml, 3600);
 }

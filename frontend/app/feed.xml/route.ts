@@ -7,25 +7,25 @@ import { escapeLikePattern } from '@/lib/sqlUtils';
 import { getJobSourcePolicy } from '@/lib/sourcePolicy';
 import { getBlogPosts } from '@/lib/blog';
 import { cacheGetJson, cacheSetJson } from '@/lib/redis';
+import { escapeXml } from '@/lib/sitemaps';
+import { getEditorialPath, isNewsPost } from '@/lib/blog-helpers';
 
 export const dynamic = 'force-dynamic';
+
+const ALLOWED_FEED_CATEGORIES = new Set([
+  'backend',
+  'frontend',
+  'data & ai',
+  'cloud & devops',
+  'mobile',
+  'cybersecurity',
+]);
 
 function cleanCdata(text: string | null | undefined): string {
   if (!text) return '';
   // Eliminar caracteres de control incompatibles con la especificación XML 1.0 (Vector 28)
   const clean = String(text).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x84\x86-\x9F\uFFFE\uFFFF]/g, '');
   return clean.replace(/\]\]>/g, ']]]]><![CDATA[>');
-}
-
-function escapeXml(text: string | null | undefined): string {
-  if (!text) return '';
-  return String(text)
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x84\x86-\x9F\uFFFE\uFFFF]/g, '')
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 }
 
 export async function GET(request: Request) {
@@ -40,8 +40,15 @@ export async function GET(request: Request) {
   const category = (searchParams.get('category') || '').trim().slice(0, 100); // Backend, Frontend, Data & AI, etc.
   const location = (searchParams.get('location') || '').trim().slice(0, 100); // remoto, madrid, etc.
 
-  const cacheKey = `rss:${feedType}:${q.toLowerCase()}:${category.toLowerCase()}:${location.toLowerCase()}`;
-  const cachedRss = await cacheGetJson<{ xml: string }>(cacheKey).catch(() => null);
+  // R3-M06-021: Solo cachear en Redis feeds sin filtros o en whitelist estricta para evitar evicción por ?q= arbitrario
+  const shouldCacheInRedis =
+    !q &&
+    !location &&
+    (!category || ALLOWED_FEED_CATEGORIES.has(category.toLowerCase()));
+  const cacheKey = `rss:${feedType}:${category.toLowerCase()}`;
+  const cachedRss = shouldCacheInRedis
+    ? await cacheGetJson<{ xml: string }>(cacheKey).catch(() => null)
+    : null;
   if (cachedRss?.xml) {
     return new Response(cachedRss.xml, {
       headers: {
@@ -55,11 +62,15 @@ export async function GET(request: Request) {
   if (feedType === 'editorial') {
     const posts = (await getBlogPosts().catch(() => [])).slice(0, 30);
     const selfUrl = `${BASE_URL}/feed.xml?type=editorial`;
+    let latestEditorialMs = 0;
     const editorialItems = posts
       .map((post) => {
-        const isNews = post.slug.startsWith('tendencias-');
-        const postUrl = `${BASE_URL}/${isNews ? 'noticias' : 'blog'}/${post.slug}`;
+        const isNews = isNewsPost(post);
+        const postUrl = `${BASE_URL}${getEditorialPath(post)}`;
         const parsedDate = new Date(post.date);
+        if (!isNaN(parsedDate.getTime()) && parsedDate.getTime() > latestEditorialMs) {
+          latestEditorialMs = parsedDate.getTime();
+        }
         const pubDate = !isNaN(parsedDate.getTime()) ? parsedDate.toUTCString() : new Date().toUTCString();
         return `
     <item>
@@ -73,6 +84,7 @@ export async function GET(request: Request) {
     </item>`;
       })
       .join('');
+    const editorialLastBuild = latestEditorialMs > 0 ? new Date(latestEditorialMs).toUTCString() : new Date(0).toUTCString();
 
     const editorialRss = `<?xml version="1.0" encoding="UTF-8" ?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
@@ -81,13 +93,15 @@ export async function GET(request: Request) {
     <link>${escapeXml(`${BASE_URL}/blog`)}</link>
     <description>${escapeXml('Artículos técnicos, informes salariales y análisis de empleo tecnológico en España.')}</description>
     <language>es-ES</language>
-    <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
+    <lastBuildDate>${editorialLastBuild}</lastBuildDate>
     <atom:link href="${escapeXml(selfUrl)}" rel="self" type="application/rss+xml" />
     ${editorialItems}
   </channel>
 </rss>`;
 
-    await cacheSetJson(cacheKey, { xml: editorialRss }, 900).catch(() => {});
+    if (shouldCacheInRedis) {
+      await cacheSetJson(cacheKey, { xml: editorialRss }, 900).catch(() => {});
+    }
     return new Response(editorialRss, {
       headers: {
         'Content-Type': 'application/xml; charset=utf-8',
@@ -141,6 +155,7 @@ export async function GET(request: Request) {
     if (category) selfUrl.searchParams.set('category', category);
     if (location) selfUrl.searchParams.set('location', location);
 
+    let latestJobMs = 0;
     const feedItems = jobs.filter((job: any) => getJobSourcePolicy(job).allowThirdPartyFeeds).map((job: any) => {
       let salaryText = '';
       if (job.salary_min || job.salary_max) {
@@ -161,6 +176,9 @@ export async function GET(request: Request) {
       const fullDescription = `📍 ${job.location || 'Remoto'} · ${desc}`;
       const safeTitle = `${job.title_es || job.title || 'Oferta'} — ${job.company || 'Empresa'}${salaryText}`;
       const itemDate = new Date(job.created_at);
+      if (!isNaN(itemDate.getTime()) && itemDate.getTime() > latestJobMs) {
+        latestJobMs = itemDate.getTime();
+      }
       const pubDate = !isNaN(itemDate.getTime()) ? itemDate.toUTCString() : new Date().toUTCString();
 
       const jobUrl = `${BASE_URL}/job/${getJobSlug(job)}`;
@@ -175,6 +193,7 @@ export async function GET(request: Request) {
       <source url="${escapeXml(BASE_URL)}">Portal Trabajo IT</source>
     </item>`;
     }).join('');
+    const jobsLastBuild = latestJobMs > 0 ? new Date(latestJobMs).toUTCString() : new Date(0).toUTCString();
 
     const rss = `<?xml version="1.0" encoding="UTF-8" ?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
@@ -183,7 +202,7 @@ export async function GET(request: Request) {
     <link>${escapeXml(BASE_URL)}</link>
     <description>${escapeXml(feedDescription)}</description>
     <language>es-ES</language>
-    <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
+    <lastBuildDate>${jobsLastBuild}</lastBuildDate>
     <atom:link href="${escapeXml(selfUrl.toString())}" rel="self" type="application/rss+xml" />
     <image>
       <url>${escapeXml(`${BASE_URL}/og-image.png`)}</url>
@@ -194,7 +213,9 @@ export async function GET(request: Request) {
   </channel>
 </rss>`;
 
-    await cacheSetJson(cacheKey, { xml: rss }, 900).catch(() => {});
+    if (shouldCacheInRedis) {
+      await cacheSetJson(cacheKey, { xml: rss }, 900).catch(() => {});
+    }
     return new Response(rss, {
       headers: {
         'Content-Type': 'application/xml; charset=utf-8',

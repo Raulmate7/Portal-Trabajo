@@ -128,7 +128,7 @@ export async function GET() {
             });
           }
         }
-        if (Math.floor((activeCount * Number(r.remote_pct || 0)) / 100) >= 6) {
+        if (Math.ceil((activeCount * Number(r.remote_pct || 0)) / 100) >= 5) {
           const remUrl = `${BASE_URL}/empresas-remotas/${slug}`;
           if (!seen.has(remUrl)) {
             seen.add(remUrl);

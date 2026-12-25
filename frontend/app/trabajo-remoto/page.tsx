@@ -112,7 +112,6 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const currentYear = new Date().getFullYear();
 
   const stats = await getRemoteStats();
-  const hasNextPage = page * 30 < stats.total;
   const canonicalBase = isEnglish ? `${BASE_URL}/en/trabajo-remoto` : `${BASE_URL}/trabajo-remoto`;
 
   const countLabel = stats.total > 0 ? `${stats.total} ` : '';

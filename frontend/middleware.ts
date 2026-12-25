@@ -674,6 +674,7 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/mi-perfil') ||
     pathname.startsWith('/ofertas-guardadas') ||
     pathname.startsWith('/empresa-dashboard') ||
+    pathname.startsWith('/afiliados-empresa') ||
     pathname === '/offline'
   ) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');

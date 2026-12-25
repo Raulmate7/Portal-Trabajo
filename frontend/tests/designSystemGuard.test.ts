@@ -73,7 +73,8 @@ test('M01-015/029/031/037 & M05-049 & M06-013/014/027/048 & M08-047: contratos L
   assert.doesNotMatch(noticiasOg, /export \{ default.*\} from/);
 
   const homeOg = fs.readFileSync(path.join(FRONTEND_DIR, 'app/opengraph-image.tsx'), 'utf8');
-  assert.match(homeOg, /moderation_status/);
+  assert.match(homeOg, /ACTIVE_MODERATED_JOB_SQL|moderation_status/);
+  assert.match(homeOg, /RELEVANT_IT_SCOPE_SQL/);
   assert.match(homeOg, /buildOgFontsOption/);
 
   const oficinaSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'app/admin/oficina/OficinaPixelScene.tsx'), 'utf8');

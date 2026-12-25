@@ -10,6 +10,7 @@ export interface IndexingResponse {
 
 let cachedAccessToken: { token: string; expiresAt: number } | null = null;
 const REDIS_OAUTH_KEY = 'indexing:google:oauth_token:v1';
+const REDIS_QUEUE_KEY = 'indexing:google:queue:v1';
 const DAILY_UPDATED_SOFT_LIMIT = 180;
 const DAILY_TOTAL_HARD_LIMIT = 200;
 
@@ -21,6 +22,7 @@ export function isEligibleGoogleIndexingUrl(rawUrl: string): boolean {
       parsed.hostname === base.hostname ||
       (process.env.NODE_ENV !== 'production' && parsed.hostname === 'localhost');
     if (!isSameHost) return false;
+    if (parsed.search || parsed.hash) return false;
     return parsed.pathname.startsWith('/job/');
   } catch {
     return false;
@@ -140,22 +142,34 @@ export async function requestGoogleIndexing(
   const todayStr = new Date().toISOString().slice(0, 10);
   const quotaKey = `indexing:quota:${todayStr}`;
 
+  let quotaReserved = false;
+
   if (redisUrl) {
     try {
-      const [dedupSet, currentQuotaRaw] = await execLocalRedisCommands(redisUrl, [
+      const [dedupSet, reservedQuotaRaw] = await execLocalRedisCommands(redisUrl, [
         ['SET', dedupKey, '1', 'EX', '21600', 'NX'],
-        ['GET', quotaKey],
+        ['INCR', quotaKey],
+        ['EXPIRE', quotaKey, '90000'],
       ]);
       if (dedupSet === null) {
+        // Liberar reserva de cuota si la URL estaba deduplicada
+        await execLocalRedisCommands(redisUrl, [['DECR', quotaKey]]).catch(() => {});
         return { success: true, message: 'Deduplicated recent indexing request', skippedReason: 'deduplicated' };
       }
-      const currentQuota = parseInt(String(currentQuotaRaw || '0'), 10) || 0;
+      quotaReserved = true;
+      const reservedQuota = parseInt(String(reservedQuotaRaw || '0'), 10) || 0;
       const maxAllowed = type === 'URL_DELETED' ? DAILY_TOTAL_HARD_LIMIT : DAILY_UPDATED_SOFT_LIMIT;
-      if (currentQuota >= maxAllowed) {
-        await execLocalRedisCommands(redisUrl, [['DEL', dedupKey]]);
+      if (reservedQuota > maxAllowed) {
+        await execLocalRedisCommands(redisUrl, [
+          ['DECR', quotaKey],
+          ['DEL', dedupKey],
+          ['RPUSH', REDIS_QUEUE_KEY, JSON.stringify({ url, type, queuedAt: new Date().toISOString() })],
+          ['LTRIM', REDIS_QUEUE_KEY, '-1000', '-1'],
+        ]).catch(() => {});
+        quotaReserved = false;
         return {
           success: false,
-          message: `Daily Google Indexing quota cap reached (${currentQuota}/${maxAllowed})`,
+          message: `Daily Google Indexing quota cap reached (${reservedQuota - 1}/${maxAllowed}); queued in Redis`,
           skippedReason: 'quota_exhausted',
         };
       }
@@ -180,22 +194,13 @@ export async function requestGoogleIndexing(
       throw new Error(`Google Indexing error: ${JSON.stringify(publishData)}`);
     }
 
-    if (redisUrl) {
-      try {
-        await execLocalRedisCommands(redisUrl, [
-          ['INCR', quotaKey],
-          ['EXPIRE', quotaKey, '90000'],
-        ]);
-      } catch {}
-    }
-
     console.log(`✅ Google Indexing API: Notificación enviada (${type}) para ${url}`);
     return { success: true, message: 'URL successfully notified' };
   } catch (error: any) {
     if (redisUrl) {
-      try {
-        await execLocalRedisCommands(redisUrl, [['DEL', dedupKey]]);
-      } catch {}
+      const rollbackCmds: string[][] = [['DEL', dedupKey]];
+      if (quotaReserved) rollbackCmds.push(['DECR', quotaKey]);
+      await execLocalRedisCommands(redisUrl, rollbackCmds).catch(() => {});
     }
     console.error('❌ Google Indexing API Error:', error.message || error);
     return { success: false, message: error.message || 'Unknown error' };

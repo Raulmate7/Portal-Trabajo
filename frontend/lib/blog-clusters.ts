@@ -1,5 +1,6 @@
 // Estructura de Pillar Pages y Clusters de Contenido del Blog
 // Cada pillar page es un artículo "paraguas" que enlaza a los artículos satélite del mismo tema.
+import { isNewsPost } from './blog-helpers';
 
 export interface BlogCluster {
   id: string;
@@ -103,7 +104,7 @@ export function getRelatedPostsForCluster<T extends { slug: string; title: strin
   const currentPost = allPosts.find((p) => p.slug === currentSlug);
   const cluster = classifyPostCluster(currentSlug, currentPost?.title || '', explicitClusterId ?? currentPost?.clusterId);
   return allPosts
-    .filter((p) => p.slug !== currentSlug && !p.slug.startsWith('tendencias-'))
+    .filter((p) => p.slug !== currentSlug && !isNewsPost(p))
     .filter((p) => classifyPostCluster(p.slug, p.title, p.clusterId).id === cluster.id)
     .slice(0, maxItems)
     .map((p) => ({ ...p, cluster }));

@@ -28,37 +28,52 @@ export default function EventsPage() {
   const upcomingEvents = IT_EVENTS.filter((e) => new Date(e.endDate) >= now);
   const pastEvents = IT_EVENTS.filter((e) => new Date(e.endDate) < now);
 
-  const eventsJsonLd = IT_EVENTS.map((event) => {
-    const isPast = new Date(event.endDate) < now;
-    return {
-      '@context': 'https://schema.org',
-      '@type': 'Event',
-      name: event.name,
-      url: event.url,
-      image: `${BASE_URL}/og-image.png`,
-      startDate: event.startDate,
-      endDate: event.endDate,
-      eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-      eventStatus: isPast
-        ? 'https://schema.org/EventCompleted'
-        : 'https://schema.org/EventScheduled',
-      location: {
-        '@type': 'Place',
-        name: event.locationName,
-        address: {
-          '@type': 'PostalAddress',
-          addressLocality: event.city,
-          addressCountry: 'ES'
-        }
-      },
-      description: event.description,
-      organizer: {
-        '@type': 'Organization',
-        name: event.organizer,
-        url: event.url
+  const formatMadridIso = (dateStr: string, hour: string) => {
+    const clean = dateStr.trim();
+    if (/T\d{2}:\d{2}/.test(clean)) return clean;
+    const month = Number(clean.slice(5, 7));
+    const offset = month >= 4 && month <= 10 ? '+02:00' : '+01:00';
+    return `${clean}T${hour}${offset}`;
+  };
+
+  const eventsJsonLd = upcomingEvents.map((event) => ({
+    '@context': 'https://schema.org',
+    '@type': 'Event',
+    name: event.name,
+    url: event.url,
+    image: `${BASE_URL}/og-image.png`,
+    startDate: formatMadridIso(event.startDate, '09:00:00'),
+    endDate: formatMadridIso(event.endDate, '19:00:00'),
+    eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+    eventStatus: 'https://schema.org/EventScheduled',
+    location: {
+      '@type': 'Place',
+      name: event.locationName,
+      address: {
+        '@type': 'PostalAddress',
+        addressLocality: event.city,
+        addressCountry: 'ES'
       }
-    };
-  });
+    },
+    description: event.description,
+    organizer: {
+      '@type': 'Organization',
+      name: event.organizer,
+      url: event.url
+    },
+    performer: {
+      '@type': 'Organization',
+      name: event.organizer,
+      url: event.url
+    },
+    offers: {
+      '@type': 'Offer',
+      url: event.url,
+      priceCurrency: 'EUR',
+      availability: 'https://schema.org/InStock',
+      validFrom: formatMadridIso(new Date().toISOString().slice(0, 10), '00:00:00')
+    }
+  }));
 
   const renderEventCard = (event: (typeof IT_EVENTS)[number], isPast: boolean) => (
     <div key={event.slug} className="ledger-card p-6 flex flex-col justify-between">
@@ -101,7 +116,7 @@ export default function EventsPage() {
   );
 
   return (
-    <main className="min-h-screen bg-gray-50 pb-12">
+    <main className="min-h-screen bg-[var(--bg-canvas)] pb-12">
       {eventsJsonLd.map((schema, idx) => (
         <script
           key={`event-schema-${idx}`}

@@ -1,6 +1,8 @@
 import SectorPage, { generateMetadata as baseGenerateMetadata } from '@/app/trabajos/[sector]/page';
 import { Metadata } from 'next';
 
+export const revalidate = 900;
+
 type Params = Promise<{ sector: string }>;
 type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
 

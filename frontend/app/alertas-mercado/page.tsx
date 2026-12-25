@@ -7,6 +7,7 @@ import StickyDesktopAd from '@/components/StickyDesktopAd';
 import pool from '@/lib/db';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import { extractAnnualSalaryEur } from '@/lib/salary';
+import { ACTIVE_MODERATED_JOB_SQL, RELEVANT_IT_SCOPE_SQL } from '@/lib/jobFiltersSql';
 
 export const revalidate = 7200; // 2 horas
 
@@ -31,20 +32,20 @@ interface DynamicMarketAlert {
   badge: string;
   title: string;
   description: string;
-  tech: string;
+  href: string;
   date: string;
 }
 
 async function getMarketAlertsData() {
   const client = await pool.connect();
   try {
-    const activeMod = `is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))`;
-    const totalSql = `SELECT COUNT(*) as total FROM jobs WHERE ${activeMod}`;
-    const remoteSql = `SELECT COUNT(*) as remote FROM jobs WHERE ${activeMod} AND (work_mode = 'remote' OR location ILIKE '%remoto%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%remote%')`;
+    const scopeWhere = `${ACTIVE_MODERATED_JOB_SQL} AND ${RELEVANT_IT_SCOPE_SQL}`;
+    const totalSql = `SELECT COUNT(*) as total, MAX(created_at) as latest_created FROM jobs WHERE ${scopeWhere}`;
+    const remoteSql = `SELECT COUNT(*) as remote FROM jobs WHERE ${scopeWhere} AND (work_mode = 'remote' OR location ILIKE '%remoto%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%remote%')`;
     const weeklySql = `
         SELECT title, salary, salary_min, salary_max, salary_currency, location, work_mode, created_at
         FROM jobs
-        WHERE ${activeMod}
+        WHERE ${scopeWhere}
           AND created_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)
         ORDER BY created_at DESC
         LIMIT 1200
@@ -56,6 +57,9 @@ async function getMarketAlertsData() {
     ]);
 
     const totalJobs = parseInt(totalJobsRes.rows[0]?.total || '0', 10);
+    const latestCreatedRaw = totalJobsRes.rows[0]?.latest_created;
+    const latestCreatedDate = latestCreatedRaw ? new Date(latestCreatedRaw) : null;
+    const hasValidLatest = Boolean(latestCreatedDate && !Number.isNaN(latestCreatedDate.getTime()));
     const remoteJobs = parseInt(remoteRes.rows[0]?.remote || '0', 10);
     const remotePct = totalJobs > 0 ? Math.round((remoteJobs / totalJobs) * 100) : 0;
 
@@ -111,7 +115,7 @@ async function getMarketAlertsData() {
           ? `${top.label} registra +${deltaPct}% en los últimos 7 días (${top.cur} nuevas vacantes)`
           : `${top.label} lidera la actividad reciente con ${top.cur} nuevas vacantes`,
         description: `Actividad medida sobre ofertas activas y moderadas publicadas durante la última semana frente a los 7 días anteriores.`,
-        tech: top.slug,
+        href: `/trabajos/${top.slug}`,
         date: 'Últimos 7 días',
       });
     }
@@ -123,7 +127,7 @@ async function getMarketAlertsData() {
         badge: '💰 Referencia salarial',
         title: `Media salarial semanal observada: ${avgSal.toLocaleString('es-ES')}€ brutos anuales`,
         description: `Calculado en euros anuales (con conversión FX automática) sobre ${salariesRecent.length} vacantes con banda salarial publicada en los últimos 7 días.`,
-        tech: 'informatica-tecnologia',
+        href: '/trabajos/informatica-tecnologia',
         date: 'Últimos 7 días',
       });
     }
@@ -135,7 +139,7 @@ async function getMarketAlertsData() {
         badge: '📍 Teletrabajo',
         title: `El ${rem7dPct}% de las vacantes publicadas esta semana permiten trabajo remoto`,
         description: `De ${total7d} ofertas recientes en los últimos 7 días, ${remote7d} incluyen modalidad 100% remota o teletrabajo.`,
-        tech: 'informatica-tecnologia-remoto',
+        href: '/trabajo-remoto',
         date: 'Últimos 7 días',
       });
     }
@@ -143,12 +147,15 @@ async function getMarketAlertsData() {
     return {
       totalJobs,
       remotePct,
-      updatedDate: new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }),
+      dateModifiedIso: hasValidLatest && latestCreatedDate ? latestCreatedDate.toISOString().split('T')[0] : undefined,
+      updatedDate: hasValidLatest && latestCreatedDate
+        ? latestCreatedDate.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })
+        : 'Reciente',
       alerts,
     };
   } catch (error) {
     console.error("Error fetching market alerts data:", error);
-    return { totalJobs: 0, remotePct: 0, updatedDate: 'Reciente', alerts: [] as DynamicMarketAlert[] };
+    return { totalJobs: 0, remotePct: 0, dateModifiedIso: undefined, updatedDate: 'Reciente', alerts: [] as DynamicMarketAlert[] };
   } finally {
     client.release();
   }
@@ -176,7 +183,14 @@ export default async function MarketAlertsPage() {
       address: { '@type': 'PostalAddress', addressCountry: 'ES' },
     },
     temporalCoverage: `${new Date().getFullYear() - 1}/${new Date().getFullYear()}`,
-    dateModified: new Date().toISOString().split('T')[0],
+    ...(marketStats.dateModifiedIso ? { dateModified: marketStats.dateModifiedIso } : {}),
+    distribution: [
+      {
+        '@type': 'DataDownload',
+        encodingFormat: 'text/markdown',
+        contentUrl: `${BASE_URL}/llms-full.txt`,
+      },
+    ],
     variableMeasured: ['Vacantes activas IT', 'Salario bruto anual EUR', 'Porcentaje de teletrabajo'],
     keywords: ['empleo IT', 'salarios programación', 'alertas mercado laboral', 'teletrabajo España']
   };
@@ -257,7 +271,7 @@ export default async function MarketAlertsPage() {
                 </p>
 
                 <div className="pt-2">
-                  <Link href={`/trabajos/${alert.tech}`} className="link-arrow text-[14px] font-medium min-h-[44px] inline-flex items-center">
+                  <Link href={alert.href} className="link-arrow text-[14px] font-medium min-h-[44px] inline-flex items-center">
                     Ver ofertas relacionadas →
                   </Link>
                 </div>

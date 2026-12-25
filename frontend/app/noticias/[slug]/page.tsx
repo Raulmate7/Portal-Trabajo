@@ -20,6 +20,7 @@ import { Markdown } from '@/lib/markdown';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { getJobSlug, slugify } from '@/lib/slug';
 import { PSEO_ROLES } from '@/lib/pseoMatrix';
+import { isNewsPost, isOrganizationalAuthor, stripCodeBlocks, toSafeIsoString } from '@/lib/blog-helpers';
 
 export const revalidate = 3600; // Cache de 1 hora (ISR)
 
@@ -32,10 +33,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const post = await getPostBySlug(resolvedParams.slug);
 
   if (!post) {
-    return { title: 'Noticia no encontrada' };
+    return {
+      title: 'Noticia no encontrada',
+      robots: { index: false, follow: false },
+    };
   }
-
-  const queryParam = ''; // Para canonical
 
   const displayTitle = post.title.replace(/\[(\d{4})-(\d{2})-(\d{2})\]/g, (_m, y, mo, d) => {
     const dt = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
@@ -89,9 +91,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export async function generateStaticParams() {
   const posts = await getBlogPosts();
-  // Solo pre-compilamos las noticias (slug comience con tendencias-)
   return posts
-    .filter(post => post.slug.startsWith('tendencias-'))
+    .filter((post) => isNewsPost(post))
     .map((post) => ({
       slug: post.slug,
     }));
@@ -109,12 +110,16 @@ export default async function NewsDetailPage({ params }: Props) {
     notFound();
   }
 
+  if (!isNewsPost(post)) {
+    permanentRedirect(`/blog/${resolvedParams.slug}`);
+  }
+
   const relatedJobs = await getRelatedJobsByPost(resolvedParams.slug, post.title, post.content);
   const detectedTech = detectPostTechnology(resolvedParams.slug, post.title, post.content);
   const roleInfo = detectedTech !== 'general' ? PSEO_ROLES[detectedTech] : undefined;
   const ctaSlug = roleInfo ? detectedTech : 'informatica-tecnologia';
   const salaryHref = roleInfo ? `/salarios/${ctaSlug}` : '/salarios';
-  const isOrgAuthor = /sistema|equipo|redacci[oó]n|podcast|editorial/i.test(post.author || '');
+  const isOrgAuthor = isOrganizationalAuthor(post.author);
 
   // Dividir el contenido del post en el primer encabezado H2 para insertar publicidad contextual en medio del artículo
   let intro = post.content;
@@ -136,17 +141,25 @@ export default async function NewsDetailPage({ params }: Props) {
     }
   }
 
-  // Extraer encabezados H2 para la tabla de contenidos (TOC) sincronizados con slugify
+  // Extraer encabezados H2 ignorando bloques de código cercados (R3-M06-017)
+  const contentWithoutCode = stripCodeBlocks(post.content);
   const headings: { id: string; text: string }[] = [];
   const h2Regex = /^##\s+([^\n]+)/gm;
   let matchH2;
-  while ((matchH2 = h2Regex.exec(post.content)) !== null) {
+  while ((matchH2 = h2Regex.exec(contentWithoutCode)) !== null) {
     const text = matchH2[1].trim();
     const id = slugify(text.replace(/<[^>]*>?/gm, ''));
     if (id && text) {
       headings.push({ id, text });
     }
   }
+
+  const safePublishedIso = toSafeIsoString(post.date);
+  const safeModifiedIso = toSafeIsoString(post.updatedAt, post.date);
+  const authorDisplayName = /^equipo portal empleo$/i.test(post.author || '') ? 'Raúl M.' : (post.author || 'Equipo Portal Trabajo IT');
+  const authorAnchorUrl = isOrgAuthor
+    ? `${BASE_URL}/sobre-nosotros#equipo-editorial`
+    : `${BASE_URL}/sobre-nosotros#${slugify(authorDisplayName) || 'raul-m'}`;
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -158,12 +171,12 @@ export default async function NewsDetailPage({ params }: Props) {
     image: [
       `${BASE_URL}/noticias/${resolvedParams.slug}/opengraph-image`
     ],
-    datePublished: new Date(post.date).toISOString(),
-    dateModified: post.updatedAt ? new Date(post.updatedAt).toISOString() : new Date(post.date).toISOString(),
+    ...(safePublishedIso ? { datePublished: safePublishedIso } : {}),
+    ...(safeModifiedIso ? { dateModified: safeModifiedIso } : {}),
     author: {
       '@type': isOrgAuthor ? 'Organization' : 'Person',
-      name: post.author || 'Equipo Portal Trabajo IT',
-      url: `${BASE_URL}/sobre-nosotros`
+      name: authorDisplayName,
+      url: authorAnchorUrl
     },
     publisher: {
       '@type': 'Organization',
@@ -344,8 +357,9 @@ export default async function NewsDetailPage({ params }: Props) {
                 updatedAt={post.updatedAt}
                 slug={resolvedParams.slug}
                 readingTimeMinutes={Math.max(1, Math.ceil(post.content.split(/\s+/).length / 220))}
-                emitSchema={!isOrgAuthor}
+                emitSchema={false}
                 hideAiNotice={true}
+                hideMetaBar={true}
               />
             </article>
           </div>

@@ -132,7 +132,21 @@ export async function generateRemoteCountryMetadata(
       title: typeof title === 'string' ? title : title.absolute,
       description,
       url: canonicalUrl,
-    }
+      images: [
+        {
+          url: `${BASE_URL}/og-image.png`,
+          width: 1200,
+          height: 630,
+          alt: typeof title === 'string' ? title : title.absolute,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: typeof title === 'string' ? title : title.absolute,
+      description,
+      images: [`${BASE_URL}/og-image.png`],
+    },
   };
 
   if (isPaged) {
@@ -162,9 +176,8 @@ export default async function RemoteCountryLandingPage({
   const isPaged = validPage > 1;
   const hasNextPage = validPage * 30 < stats.total;
   
-  const queryParam = isEnglish ? '?lang=en' : '';
-  const prevUrl = isPaged ? `/trabajo-remoto-${countryKey}${validPage > 2 ? `?page=${validPage - 1}` : ''}${isEnglish ? (validPage > 2 ? '&lang=en' : '?lang=en') : ''}` : null;
-  const nextUrl = hasNextPage ? `/trabajo-remoto-${countryKey}?page=${validPage + 1}${isEnglish ? '&lang=en' : ''}` : null;
+  const prevUrl = isPaged ? `/trabajo-remoto-${countryKey}${validPage > 2 ? `?page=${validPage - 1}` : ''}` : null;
+  const nextUrl = hasNextPage ? `/trabajo-remoto-${countryKey}?page=${validPage + 1}` : null;
 
   return (
     <main className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">

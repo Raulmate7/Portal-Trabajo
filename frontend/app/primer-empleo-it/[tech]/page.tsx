@@ -80,7 +80,7 @@ export default async function PrimerEmpleoTechPage({ params }: Props) {
   };
 
   return (
-    <main className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-10 px-4 sm:px-6 lg:px-8">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }} />
       <div className="max-w-5xl mx-auto space-y-8">
         <Breadcrumbs items={breadcrumbItems} />

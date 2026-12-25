@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
 import { buildOgFontsOption } from '@/lib/ogFont';
+import { ACTIVE_MODERATED_JOB_SQL, RELEVANT_IT_SCOPE_SQL } from '@/lib/jobFiltersSql';
 
 export const alt = 'Portal Trabajo IT — Ofertas de Empleo Tecnológico';
 export const size = {
@@ -14,7 +15,7 @@ async function getJobsCount(): Promise<number> {
   const client = await pool.connect();
   try {
     const result = await client.query(
-      "SELECT COUNT(*) AS count FROM jobs WHERE is_active = TRUE AND COALESCE(moderation_status, 'auto_scraper') NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected')"
+      `SELECT COUNT(*) AS count FROM jobs WHERE ${ACTIVE_MODERATED_JOB_SQL} AND ${RELEVANT_IT_SCOPE_SQL}`
     );
     const val = result.rows?.[0]?.count ?? 0;
     const parsed = parseInt(String(val), 10);

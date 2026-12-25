@@ -1,7 +1,7 @@
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { NEWSLETTER_EDITIONS, getNewsletterEdition, getNewsletterEditions } from '@/lib/newsletter-archive';
+import { getNewsletterEditionBySlug, getNewsletterEditions } from '@/lib/newsletter-archive';
 import { getIndexableSectorSlugsSet } from '@/lib/seoInsights';
 import AdBanner from '@/components/AdBanner';
 import SubscribeForm from '@/components/SubscribeForm';
@@ -16,17 +16,21 @@ type Props = {
 };
 
 export async function generateStaticParams() {
-  return NEWSLETTER_EDITIONS.map((e) => ({
+  const editions = await getNewsletterEditions().catch(() => []);
+  return editions.map((e) => ({
     slug: e.slug,
   }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const edition = getNewsletterEdition(slug);
+  const edition = await getNewsletterEditionBySlug(slug);
 
   if (!edition) {
-    return { title: 'Edición de Newsletter no encontrada' };
+    return {
+      title: 'Edición de Newsletter no encontrada',
+      robots: { index: false, follow: false },
+    };
   }
 
   const cleanTitle = edition.title.trim();
@@ -63,8 +67,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function NewsletterEditionPage({ params }: Props) {
   const { slug } = await params;
-  const allEditions = await getNewsletterEditions().catch(() => NEWSLETTER_EDITIONS);
-  const edition = allEditions.find((e) => e.slug === slug) || getNewsletterEdition(slug);
+  const edition = await getNewsletterEditionBySlug(slug);
 
   if (!edition) {
     notFound();

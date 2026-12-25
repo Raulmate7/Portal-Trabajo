@@ -17,7 +17,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const currentYear = new Date().getFullYear();
   const title = `Feina d'Informàtica i Programació a Barcelona${isPaged ? ` - Pàgina ${page}` : ''} [${currentYear}]`;
 
-  const description = `Trobada de les millors ofertes de feina d'informàtica i desenvolupament de programari a Barcelona. Oportunitats en React, Java, Python, DevOps i més.${isPaged ? ` (Pàgina ${page})` : ''}`;
+  const description = `Troba les millors ofertes de feina d'informàtica i desenvolupament de programari a Barcelona. Oportunitats en React, Java, Python, DevOps i més.${isPaged ? ` (Pàgina ${page})` : ''}`;
 
   const metadata: Metadata = {
     title: { absolute: `${title} | Portal Treball IT` },
@@ -38,6 +38,20 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       title: `Ofertes de Feina IT a Barcelona — Hub Tecnològic`,
       description,
       url: `${BASE_URL}/ca/trabajo-barcelona`,
+      images: [
+        {
+          url: `${BASE_URL}/og-image.png`,
+          width: 1200,
+          height: 630,
+          alt: 'Ofertes de Feina IT a Barcelona — Portal Treball IT',
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: `Ofertes de Feina IT a Barcelona — Hub Tecnològic`,
+      description,
+      images: [`${BASE_URL}/og-image.png`],
     },
   };
 

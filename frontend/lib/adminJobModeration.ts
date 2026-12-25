@@ -2,6 +2,7 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { requestGoogleIndexing } from './googleIndexing';
 import { submitUrlsToIndexNow } from './indexNow';
 import { getJobSlug, slugify } from './slug';
+import { categoryToSectorSlug } from './sectorParser';
 import { BASE_URL } from './constants';
 import { cleanupResolvedTelegramMessages } from './telegramAdmin';
 import { recordAdminAuditLog } from './adminAuth';
@@ -147,13 +148,13 @@ export async function moderateAdminJob(params: {
     revalidateTag('salaries:stats');
     revalidatePath('/');
     revalidatePath('/trabajos/informatica-tecnologia');
+    revalidatePath('/sitemap.xml');
     revalidatePath('/sitemaps/jobs-today.xml');
-    revalidatePath('/sitemaps/jobs.xml');
     if (jobRow?.company) {
       revalidatePath(`/empresas/${slugify(jobRow.company)}`);
     }
     if (jobRow?.category) {
-      revalidatePath(`/trabajos/${slugify(jobRow.category)}`);
+      revalidatePath(`/trabajos/${categoryToSectorSlug(jobRow.category)}`);
     }
   } catch {}
 
@@ -162,7 +163,7 @@ export async function moderateAdminJob(params: {
       const jobUrl = `${BASE_URL}/job/${getJobSlug(jobRow)}`;
       const indexNowUrls = [jobUrl];
       if (jobRow.company) indexNowUrls.push(`${BASE_URL}/empresas/${slugify(jobRow.company)}`);
-      if (jobRow.category) indexNowUrls.push(`${BASE_URL}/trabajos/${slugify(jobRow.category)}`);
+      if (jobRow.category) indexNowUrls.push(`${BASE_URL}/trabajos/${categoryToSectorSlug(jobRow.category)}`);
 
       const [googleRes] = await Promise.allSettled([
         requestGoogleIndexing(jobUrl, 'URL_UPDATED'),

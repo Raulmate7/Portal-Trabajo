@@ -21,9 +21,10 @@ import { Markdown } from '@/lib/markdown';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { getJobSlug, slugify } from '@/lib/slug';
 import { PSEO_ROLES } from '@/lib/pseoMatrix';
-import Image from 'next/image';
 import AffiliateCourseCard from '@/components/AffiliateCourseCard';
 import ReadingProgressBar from '@/components/ReadingProgressBar';
+import { isNewsPost, isOrganizationalAuthor, stripCodeBlocks, toSafeIsoString } from '@/lib/blog-helpers';
+import { getIndexableSectorSlugsSet } from '@/lib/seoInsights';
 
 export const revalidate = 3600;
 
@@ -36,7 +37,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const post = await getPostBySlug(resolvedParams.slug);
 
   if (!post) {
-    return { title: 'Artículo no encontrado' };
+    return {
+      title: 'Artículo no encontrado',
+      robots: { index: false, follow: false },
+    };
   }
 
   const cleanTitle = post.title.trim();
@@ -90,12 +94,12 @@ export async function generateStaticParams() {
 
 export default async function BlogPostPage({ params }: Props) {
   const resolvedParams = await params;
-  if (resolvedParams.slug.startsWith('tendencias-')) {
-    permanentRedirect(`/noticias/${resolvedParams.slug}`);
-  }
   const post = await getPostBySlug(resolvedParams.slug);
 
   if (!post) {
+    if (resolvedParams.slug.startsWith('tendencias-')) {
+      permanentRedirect(`/noticias/${resolvedParams.slug}`);
+    }
     const tomb = await getBlogTombstone(resolvedParams.slug);
     if (tomb?.httpAction === '301' && tomb.redirectTo) {
       permanentRedirect(tomb.redirectTo);
@@ -103,9 +107,18 @@ export default async function BlogPostPage({ params }: Props) {
     notFound();
   }
 
-  const [relatedJobs, allPosts] = await Promise.all([
+  if (isNewsPost(post)) {
+    permanentRedirect(`/noticias/${resolvedParams.slug}`);
+  }
+
+  const [relatedJobs, allPosts, allowedSlugs] = await Promise.all([
     getRelatedJobsByPost(resolvedParams.slug, post.title, post.content),
     getBlogPosts().catch(() => []),
+    getIndexableSectorSlugsSet([
+      'javascript', 'typescript', 'node', 'nextjs', 'kubernetes', 'flutter',
+      'angular', 'react', 'python', 'docker', 'kotlin', 'swift', 'java',
+      'ruby', 'aws', 'php', 'csharp', 'go', 'informatica-tecnologia',
+    ]).catch(() => null),
   ]);
   const cluster = getClusterBySlug(resolvedParams.slug, post.title);
   const clusterPosts = getRelatedPostsForCluster(resolvedParams.slug, allPosts, 3);
@@ -130,18 +143,18 @@ export default async function BlogPostPage({ params }: Props) {
     }
   }
 
-  // Extraer encabezados H2 para la tabla de contenidos (TOC) usando slugify idéntico al renderer Markdown
+  // Extraer encabezados H2 ignorando bloques de código cercados (R3-M06-017)
+  const contentWithoutCode = stripCodeBlocks(post.content);
   const headings: { id: string; text: string; summaryText: string }[] = [];
   const h2Regex = /^##\s+([^\n]+)/gm;
   let matchH2;
-  while ((matchH2 = h2Regex.exec(post.content)) !== null) {
+  while ((matchH2 = h2Regex.exec(contentWithoutCode)) !== null) {
     const text = matchH2[1].trim();
     const cleanText = text.replace(/<[^>]*>?/gm, '');
     const id = slugify(cleanText);
     const startIdx = matchH2.index + matchH2[0].length;
-    const nextSection = post.content.slice(startIdx).search(/\n##\s+/);
-    const sectionBody = (nextSection >= 0 ? post.content.slice(startIdx, startIdx + nextSection) : post.content.slice(startIdx))
-      .replace(/```[\s\S]*?```/g, ' ')
+    const nextSection = contentWithoutCode.slice(startIdx).search(/\n##\s+/);
+    const sectionBody = (nextSection >= 0 ? contentWithoutCode.slice(startIdx, startIdx + nextSection) : contentWithoutCode.slice(startIdx))
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
       .replace(/[*_`>#]/g, ' ')
       .replace(/\s+/g, ' ')
@@ -154,7 +167,13 @@ export default async function BlogPostPage({ params }: Props) {
 
   const imageUrl = `${BASE_URL}/blog/${resolvedParams.slug}/opengraph-image`;
   const wordCount = post.content.trim().split(/\s+/).filter(Boolean).length;
-  const isOrgAuthor = /sistema|equipo|redacci[oó]n|podcast|editorial/i.test(post.author || '');
+  const isOrgAuthor = isOrganizationalAuthor(post.author);
+  const safePublishedIso = toSafeIsoString(post.date);
+  const safeModifiedIso = toSafeIsoString(post.updatedAt, post.date);
+  const authorDisplayName = /^equipo portal empleo$/i.test(post.author || '') ? 'Raúl M.' : (post.author || 'Equipo Portal Trabajo IT');
+  const authorAnchorUrl = isOrgAuthor
+    ? `${BASE_URL}/sobre-nosotros#equipo-editorial`
+    : `${BASE_URL}/sobre-nosotros#${slugify(authorDisplayName) || 'raul-m'}`;
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -172,8 +191,8 @@ export default async function BlogPostPage({ params }: Props) {
     },
     author: {
       '@type': isOrgAuthor ? 'Organization' : 'Person',
-      name: post.author || 'Equipo Portal Trabajo IT',
-      url: `${BASE_URL}/sobre-nosotros`
+      name: authorDisplayName,
+      url: authorAnchorUrl
     },
     publisher: {
       '@type': 'Organization',
@@ -185,8 +204,8 @@ export default async function BlogPostPage({ params }: Props) {
         height: 512
       }
     },
-    datePublished: new Date(post.date).toISOString(),
-    dateModified: post.updatedAt ? new Date(post.updatedAt).toISOString() : new Date(post.date).toISOString(),
+    ...(safePublishedIso ? { datePublished: safePublishedIso } : {}),
+    ...(safeModifiedIso ? { dateModified: safeModifiedIso } : {}),
     mainEntityOfPage: {
       '@type': 'WebPage',
       '@id': `${BASE_URL}/blog/${resolvedParams.slug}`
@@ -242,8 +261,8 @@ export default async function BlogPostPage({ params }: Props) {
       <link
         rel="alternate"
         type="application/rss+xml"
-        title="Portal Trabajo IT — Feed de Noticias y Artículos Tech"
-        href={`${BASE_URL}/feed.xml`}
+        title="Portal Trabajo IT — Blog y Guías IT"
+        href={`${BASE_URL}/feed.xml?type=editorial`}
       />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(jsonLd) }} />
       {howToJsonLd && (
@@ -323,26 +342,29 @@ export default async function BlogPostPage({ params }: Props) {
                 </div>
               </header>
 
-              {/* Cover image optimizada con priority para LCP */}
-              <div className="relative w-full h-[240px] sm:h-[340px] rounded-[var(--r-lg)] overflow-hidden mb-10 border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center">
-                <Image
+              {/* Cover image servida directamente sin doble recomposición sharp/libvips (R3-M06-019) */}
+              <div className="relative w-full aspect-[1200/630] max-h-[400px] rounded-[var(--r-lg)] overflow-hidden mb-10 border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
                   src={`/blog/${resolvedParams.slug}/opengraph-image`}
                   alt={`Imagen de portada para ${post.title}`}
-                  fill
-                  priority
-                  sizes="(max-width: 768px) 100vw, 800px"
-                  className="object-cover"
+                  width={1200}
+                  height={630}
+                  loading="eager"
+                  decoding="async"
+                  fetchPriority="high"
+                  className="w-full h-full object-cover"
                 />
               </div>
 
               <div className="measure prose max-w-none text-[var(--text-primary)] leading-[1.7] text-[17px] mb-8">
-                <Markdown content={intro} autoLink={true} isEnglish={false} />
+                <Markdown content={intro} autoLink={true} isEnglish={false} allowedSlugs={allowedSlugs ?? undefined} />
                 {restFirst && (
                   <>
                     <div className="my-8">
                       <AdBanner variant="inline" />
                     </div>
-                    <Markdown content={restFirst} autoLink={true} isEnglish={false} />
+                    <Markdown content={restFirst} autoLink={true} isEnglish={false} allowedSlugs={allowedSlugs ?? undefined} />
                   </>
                 )}
                 {restSecond && (
@@ -353,7 +375,7 @@ export default async function BlogPostPage({ params }: Props) {
                     <div className="my-8">
                       <SubscribeForm location="España" />
                     </div>
-                    <Markdown content={restSecond} autoLink={true} isEnglish={false} />
+                    <Markdown content={restSecond} autoLink={true} isEnglish={false} allowedSlugs={allowedSlugs ?? undefined} />
                   </>
                 )}
               </div>
@@ -413,7 +435,8 @@ export default async function BlogPostPage({ params }: Props) {
                 updatedAt={post.updatedAt}
                 slug={resolvedParams.slug}
                 readingTimeMinutes={Math.max(1, Math.ceil(post.content.split(/\s+/).length / 220))}
-                emitSchema={!isOrgAuthor}
+                emitSchema={false}
+                hideMetaBar={true}
               />
 
               {/* Bloque de artículos del mismo cluster (Pillar + Cluster linking) */}

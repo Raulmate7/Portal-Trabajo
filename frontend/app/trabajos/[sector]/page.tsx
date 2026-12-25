@@ -13,7 +13,7 @@ import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { ACTIVE_MODERATED_JOB_SQL } from "@/lib/jobFiltersSql";
 import { getJobSlug, slugify } from "@/lib/slug";
 import StickyDesktopAd from "@/components/StickyDesktopAd";
-import { getIndexableSectorSlugsSet } from "@/lib/seoInsights";
+import { getIndexableSectorSlugsSet, getProgrammaticMarketInsights } from "@/lib/seoInsights";
 import { extractAnnualSalaryEur } from "@/lib/salary";
 import {
   buildSectorJobsWhereClause,
@@ -229,13 +229,13 @@ export async function generateMetadata({ params, searchParams }: { params: Param
     };
   }
   
-  const [jobs, totalCount] = await Promise.all([
+  const [jobs, totalCount, marketInsights] = await Promise.all([
     getJobs(tec, ciudad, dbCategory, experiencia, modalidad, contrato, validPage, salaryMin, salaryMax),
-    getJobsCount(tec, ciudad, dbCategory, experiencia, modalidad, contrato, salaryMin, salaryMax)
+    getJobsCount(tec, ciudad, dbCategory, experiencia, modalidad, contrato, salaryMin, salaryMax),
+    getProgrammaticMarketInsights(sectorSlug),
   ]);
   
   const isThinPage = totalCount < 5;
-  const jobCount = jobs.length;
 
   const displayNameMapUsed = isEnglish ? SECTOR_DISPLAY_NAME_MAP_EN : SECTOR_DISPLAY_NAME_MAP;
   const categoriaBonita = displayNameMapUsed[tec] || dbCategory || tec.replace(/-/g, ' ');
@@ -258,19 +258,24 @@ export async function generateMetadata({ params, searchParams }: { params: Param
   let tituloBase = "";
   let descBase = "";
 
-  const mes = now.toLocaleDateString(isEnglish ? 'en-US' : 'es-ES', { month: 'long' });
   const anio = now.getFullYear();
-  const mesCapitalizado = mes.charAt(0).toUpperCase() + mes.slice(1);
 
   const stats = calculateStats(jobs);
-  const remotePct = jobs.length > 0
-    ? Math.round(
-        (jobs.filter((j: any) => /remoto|remote|teletrabajo/i.test(`${j.location || ''} ${j.work_mode || ''}`)).length /
-          jobs.length) *
-          100
-      )
-    : 0;
-  const avgK = stats.averageSalary ? `${Math.round(stats.averageSalary / 1000)}k€` : null;
+  const effectiveAvgSalary =
+    marketInsights?.salaryAvg && marketInsights.salaryAvg > 0
+      ? Math.round(marketInsights.salaryAvg)
+      : stats.averageSalary;
+  const remotePct =
+    marketInsights && marketInsights.activeCount > 0
+      ? Math.round(marketInsights.remotePct)
+      : jobs.length > 0
+        ? Math.round(
+            (jobs.filter((j: any) => /remoto|remote|teletrabajo/i.test(`${j.location || ''} ${j.work_mode || ''}`)).length /
+              jobs.length) *
+              100
+          )
+        : 0;
+  const avgK = effectiveAvgSalary ? `${Math.round(effectiveAvgSalary / 1000)}k€` : null;
   const cityLabel = ciudad ? ciudad.charAt(0).toUpperCase() + ciudad.slice(1) : null;
 
   if (isEnglish) {
@@ -279,8 +284,8 @@ export async function generateMetadata({ params, searchParams }: { params: Param
     tituloBase = `${totalText}${categoriaBonita}${modLabelEn}${expLabel} Jobs in ${locEn} [${anio}]`;
     if (avgK && tituloBase.length <= 50) tituloBase += ` · ${avgK}`;
     descBase = `Apply to ${totalText}active ${categoriaBonita}${modLabelEn}${expLabel ? ` (${expLabel.trim()})` : ''}${contractLabel ? ` (${contractLabel.trim()})` : ''}${salaryLabel} jobs in ${locEn}.`;
-    if (stats.averageSalary) {
-      descBase += ` Avg salary: ${stats.averageSalary.toLocaleString('es-ES')}€/yr.`;
+    if (effectiveAvgSalary) {
+      descBase += ` Avg salary: ${effectiveAvgSalary.toLocaleString('es-ES')}€/yr.`;
     }
     if (remotePct > 0) descBase += ` ${remotePct}% remote.`;
     descBase += ' Updated today.';
@@ -290,8 +295,8 @@ export async function generateMetadata({ params, searchParams }: { params: Param
     tituloBase = `${totalText}Empleos ${categoriaBonita}${modLabel}${expLabel} en ${locEs} [${anio}]`;
     if (avgK && tituloBase.length <= 50) tituloBase += ` · ${avgK}`;
     descBase = `Aplica a ${totalText}ofertas de ${categoriaBonita}${modLabel}${expLabel ? ` (${expLabel.trim()})` : ''}${contractLabel ? ` con ${contractLabel.trim()}` : ''}${salaryLabel} en ${locEs}.`;
-    if (stats.averageSalary) {
-      descBase += ` Media: ${stats.averageSalary.toLocaleString('es-ES')}€/año.`;
+    if (effectiveAvgSalary) {
+      descBase += ` Media: ${effectiveAvgSalary.toLocaleString('es-ES')}€/año.`;
     }
     if (remotePct > 0) descBase += ` ${remotePct}% remoto.`;
     descBase += ' Actualizado hoy.';
@@ -338,6 +343,18 @@ export async function generateMetadata({ params, searchParams }: { params: Param
       : `${BASE_URL}/trabajos/${sectorSlug}`;
   const effectiveCanonical = isPaged ? `${canonicalUrl}?page=${validPage}` : canonicalUrl;
 
+  const allowHreflang =
+    !isPaged &&
+    !isThinPage &&
+    !isCityHubDuplicate &&
+    !ciudad &&
+    !experiencia &&
+    !modalidad &&
+    !contrato &&
+    !salaryMin &&
+    !salaryMax &&
+    KNOWN_SECTOR_SLUGS.has(tec);
+
   return {
     title: isEnglish
       ? { absolute: tituloSeo.length <= 48 ? `${tituloSeo} | IT Job Portal` : tituloSeo }
@@ -349,13 +366,15 @@ export async function generateMetadata({ params, searchParams }: { params: Param
       : `${descBase} ${isPaged ? ` (Página ${validPage})` : ''}`,
     alternates: {
       canonical: effectiveCanonical,
-      ...(!isPaged && !isThinPage ? {
-        languages: {
-          'es-ES': `${BASE_URL}/trabajos/${sectorSlug}`,
-          'en': `${BASE_URL}/en/trabajos/${sectorSlug}`,
-          'x-default': `${BASE_URL}/trabajos/${sectorSlug}`,
-        },
-      } : {}),
+      ...(allowHreflang
+        ? {
+            languages: {
+              'es-ES': `${BASE_URL}/trabajos/${sectorSlug}`,
+              'en': `${BASE_URL}/en/trabajos/${sectorSlug}`,
+              'x-default': `${BASE_URL}/trabajos/${sectorSlug}`,
+            },
+          }
+        : {}),
       types: {
         'application/rss+xml': rssUrl,
       },
@@ -416,31 +435,6 @@ const getJobs = cache(async (
     client?.release();
   }
 });
-
-async function getFallbackJobs(tec: string, ciudad: string, dbCategory: string | undefined, page: number = 1) {
-  if (ciudad && ciudad !== 'remoto') {
-    const remoteJobs = await getJobs(tec, 'remoto', dbCategory, '', '', '', page);
-    if (remoteJobs.length > 0) {
-      return { jobs: remoteJobs, type: 'remote' };
-    }
-  }
-
-  if (ciudad) {
-    const nationalJobs = await getJobs(tec, '', dbCategory, '', '', '', page);
-    if (nationalJobs.length > 0) {
-      return { jobs: nationalJobs, type: 'national' };
-    }
-  }
-
-  if (tec !== 'informatica-tecnologia') {
-    const generalJobs = await getJobs('informatica-tecnologia', '', undefined, '', '', '', page);
-    if (generalJobs.length > 0) {
-      return { jobs: generalJobs, type: 'general' };
-    }
-  }
-
-  return { jobs: [], type: 'none' };
-}
 
 function calculateStats(jobs: any[]) {
   const salaries: number[] = [];
@@ -634,22 +628,11 @@ export default async function SectorPage({
     permanentRedirect(`/trabajo-${cleanCityKey}`);
   }
 
-  const [jobsInitial, totalCount] = await Promise.all([
+  const [jobs, totalCount] = await Promise.all([
     getJobs(tec, ciudad, dbCategory, experiencia, modalidad, contrato, validPage, salaryMin, salaryMax),
     getJobsCount(tec, ciudad, dbCategory, experiencia, modalidad, contrato, salaryMin, salaryMax)
   ]);
-  const jobs = jobsInitial;
-  let fallbackJobs: Job[] = [];
-  let isFallback = false;
-  let fallbackType = '';
-
-  if (jobs.length === 0) {
-    const fallbackResult = await getFallbackJobs(tec, ciudad, dbCategory, validPage);
-    fallbackJobs = fallbackResult.jobs;
-    isFallback = fallbackJobs.length > 0;
-    fallbackType = fallbackResult.type;
-  }
-  const displayJobs = jobs.length > 0 ? jobs : fallbackJobs;
+  const displayJobs = jobs;
   
   const ad = adMap[tec];
   
@@ -988,21 +971,6 @@ export default async function SectorPage({
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-8 space-y-6">
-            {isFallback && (
-              <div className="p-4 rounded-[var(--r-md)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-[14px] space-y-1">
-                <p className="font-medium text-[var(--text-primary)] m-0">
-                  {isEnglish
-                    ? `No vacancies found for ${categoriaBonita} in ${ciudad === 'remoto' ? 'remote' : ciudad.charAt(0).toUpperCase() + ciudad.slice(1)}.`
-                    : `No encontramos ofertas de ${categoriaBonita} en ${ciudad === 'remoto' ? 'remoto' : ciudad.charAt(0).toUpperCase() + ciudad.slice(1)}.`}
-                </p>
-                <p className="text-[var(--text-secondary)] text-[13px] m-0">
-                  {fallbackType === 'remote' && (isEnglish ? 'Showing 100% remote job offers instead:' : 'Mostramos ofertas 100% en remoto como alternativa:')}
-                  {fallbackType === 'national' && (isEnglish ? 'Showing job offers in other cities in Spain:' : 'Mostramos ofertas en otras ciudades de España:')}
-                  {fallbackType === 'general' && (isEnglish ? 'No active offers in this category. Here are general recent IT jobs:' : 'Mostramos las ofertas IT generales más recientes:')}
-                </p>
-              </div>
-            )}
-
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {displayJobs && displayJobs.length > 0 ? (
                 <>
@@ -1045,7 +1013,7 @@ export default async function SectorPage({
                     <span className="font-mono tabular-nums text-[13px] text-[var(--text-muted)]">
                       {isEnglish ? `Page ${validPage}` : `Página ${validPage}`}
                     </span>
-                    {!isFallback && jobs.length === 20 ? (
+                    {jobs.length === 20 ? (
                       <Link
                         href={`${sectorPrefix}/${sectorSlug}?page=${validPage + 1}`}
                         className="btn-secondary text-[14px]"
@@ -1058,13 +1026,23 @@ export default async function SectorPage({
                   </div>
                 </>
               ) : (
-                <div className="col-span-full ledger-card text-center py-16 px-6">
+                <div className="col-span-full ledger-card text-center py-14 px-6 space-y-4">
                   <p className="text-[17px] font-medium text-[var(--text-primary)] m-0">
-                    {isEnglish ? `No offers for ${tituloMostrado} right now.` : `No hay ofertas de ${tituloMostrado} ahora mismo.`}
+                    {isEnglish ? `No offers for ${tituloMostrado} right now.` : `No hay ofertas activas de ${tituloMostrado} ahora mismo.`}
                   </p>
-                  <p className="text-[14px] text-[var(--text-muted)] mt-2 mb-0">
-                    {isEnglish ? 'Check back tomorrow at 08:00.' : 'Vuelve mañana a las 08:00.'}
+                  <p className="text-[14px] text-[var(--text-muted)] m-0">
+                    {isEnglish
+                      ? 'Explore related categories with active vacancies below or create an alert.'
+                      : 'Explora abajo categorías relacionadas con vacantes activas o crea una alerta.'}
                   </p>
+                  <div className="flex flex-wrap justify-center gap-3 pt-2">
+                    <Link href={`${sectorPrefix}/informatica-tecnologia`} className="btn-secondary min-h-[44px] inline-flex items-center px-4 text-[14px]">
+                      {isEnglish ? 'Browse all IT jobs →' : 'Ver todas las ofertas IT →'}
+                    </Link>
+                    <Link href="/trabajo-remoto" className="btn-secondary min-h-[44px] inline-flex items-center px-4 text-[14px]">
+                      {isEnglish ? 'Remote jobs →' : 'Trabajo remoto →'}
+                    </Link>
+                  </div>
                 </div>
               )}
             </div>

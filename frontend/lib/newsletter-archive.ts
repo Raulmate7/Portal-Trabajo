@@ -1,4 +1,5 @@
 import pool from '@/lib/db';
+import { cache } from 'react';
 
 export interface NewsletterEdition {
   slug: string;
@@ -90,7 +91,7 @@ function safeParseJsonArray(val: unknown): string[] {
 /**
  * M06-049: Fusiona ediciones dinámicas desde MySQL (`newsletter_editions`) con el catálogo histórico.
  */
-export async function getNewsletterEditions(): Promise<NewsletterEdition[]> {
+export const getNewsletterEditions = cache(async (): Promise<NewsletterEdition[]> => {
   try {
     const res = await pool.query(
       `SELECT slug, title, summary, editorial_md, highlights_json, featured_techs_json, top_jobs_count, salary_trends, sponsored_note, published_at
@@ -126,7 +127,44 @@ export async function getNewsletterEditions(): Promise<NewsletterEdition[]> {
   } catch {
     return NEWSLETTER_EDITIONS;
   }
-}
+});
+
+export const getNewsletterEditionBySlug = cache(async (slug: string): Promise<NewsletterEdition | null> => {
+  const cleanSlug = String(slug || '').trim();
+  if (!cleanSlug) return null;
+  try {
+    const res = await pool.query(
+      `SELECT slug, title, summary, editorial_md, highlights_json, featured_techs_json, top_jobs_count, salary_trends, sponsored_note, published_at
+       FROM newsletter_editions
+       WHERE slug = $1
+       LIMIT 1`,
+      [cleanSlug]
+    );
+    const r = res.rows?.[0];
+    if (r) {
+      const editorialText = String(r.editorial_md || r.summary || '');
+      const pubDate = r.published_at ? new Date(r.published_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
+      return {
+        slug: String(r.slug),
+        title: String(r.title),
+        date: pubDate,
+        summary: String(r.summary || ''),
+        highlights: safeParseJsonArray(r.highlights_json),
+        featuredTechs: safeParseJsonArray(r.featured_techs_json),
+        readTimeMinutes: Math.max(2, Math.ceil(editorialText.split(/\s+/).length / 180)),
+        content: {
+          editorial: editorialText,
+          topJobsCount: Number(r.top_jobs_count || 0),
+          salaryTrends: String(r.salary_trends || ''),
+          ...(r.sponsored_note ? { sponsoredNote: String(r.sponsored_note) } : {}),
+        },
+      };
+    }
+  } catch {
+    // Fallback al array estático si MySQL no responde
+  }
+  return NEWSLETTER_EDITIONS.find((e) => e.slug === cleanSlug) || null;
+});
 
 export function getNewsletterEdition(slug: string): NewsletterEdition | undefined {
   return NEWSLETTER_EDITIONS.find(e => e.slug === slug);

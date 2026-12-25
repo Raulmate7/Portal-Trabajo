@@ -10,6 +10,35 @@ export const SECTOR_CATEGORY_MAP: Record<string, string> = {
   'inteligencia-artificial': 'Data & AI',
 };
 
+/**
+ * R3-M06-015: Mapeo canónico inverso de `jobs.category` al slug válido de `/trabajos/[sector]`.
+ * Evita enviar slugs 404 como `data-ai` o `cloud-devops` a revalidatePath / IndexNow.
+ */
+export const CATEGORY_TO_SECTOR_SLUG: Record<string, string> = {
+  backend: 'backend',
+  frontend: 'frontend',
+  'data & ai': 'data',
+  'data-ai': 'data',
+  'data & analytics': 'data',
+  data: 'data',
+  'cloud & devops': 'cloud',
+  'cloud-devops': 'cloud',
+  cloud: 'cloud',
+  devops: 'cloud',
+  mobile: 'mobile',
+  'cybersecurity': 'cybersecurity',
+  ciberseguridad: 'cybersecurity',
+  fullstack: 'fullstack',
+  'full stack': 'fullstack',
+  otros: 'informatica-tecnologia',
+};
+
+export function categoryToSectorSlug(category: string | null | undefined): string {
+  const key = String(category || '').trim().toLowerCase();
+  if (!key) return 'informatica-tecnologia';
+  return CATEGORY_TO_SECTOR_SLUG[key] || 'informatica-tecnologia';
+}
+
 const TAXONOMY_SECTOR_NAMES: Record<string, string> = Object.fromEntries(
   TECH_TAXONOMY.map((t) => [t.jobsSlug, t.displayName])
 );

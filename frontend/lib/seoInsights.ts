@@ -94,11 +94,28 @@ export interface ProgrammaticMarketInsights {
 }
 
 export async function getProgrammaticMarketInsights(slug: string): Promise<ProgrammaticMarketInsights | null> {
+  const cleanSlug = String(slug || '').toLowerCase().trim();
+  if (!cleanSlug) return null;
+
+  const cacheKey = `seo:market_insights:${cleanSlug}:v1`;
+  const cached = await cacheGetJson<ProgrammaticMarketInsights>(cacheKey).catch(() => null);
+  if (cached) {
+    return {
+      ...cached,
+      lastJobCreatedAt: cached.lastJobCreatedAt ? new Date(cached.lastJobCreatedAt) : null,
+    };
+  }
+
   const client = await pool.connect();
   try {
     const res = await client.query(
-      "SELECT * FROM seo_category_metrics WHERE route_type = 'jobs_sector' AND slug = $1 LIMIT 1",
-      [slug.toLowerCase()]
+      `SELECT * FROM seo_category_metrics
+       WHERE route_type = 'jobs_sector'
+         AND slug = $1
+         AND city_slug IS NULL
+         AND seniority_slug IS NULL
+       LIMIT 1`,
+      [cleanSlug]
     );
     const row = res.rows?.[0];
     if (!row) return null;
@@ -106,7 +123,7 @@ export async function getProgrammaticMarketInsights(slug: string): Promise<Progr
     const activeCount = Number(row.active_count || 0);
     const historical180dCount = Number(row.historical_180d_count || 0);
 
-    return {
+    const result: ProgrammaticMarketInsights = {
       activeCount,
       new72hCount: Number(row.new_72h_count || 0),
       historical180dCount,
@@ -128,6 +145,9 @@ export async function getProgrammaticMarketInsights(slug: string): Promise<Progr
       isIndexable: activeCount >= 5 || (activeCount >= 3 && historical180dCount >= 10),
       includeInSitemap: activeCount >= 5,
     };
+
+    await cacheSetJson(cacheKey, result, 600).catch(() => {});
+    return result;
   } catch {
     return null;
   } finally {
@@ -144,22 +164,33 @@ export async function getIndexableSectorSlugsSet(slugs: string[]): Promise<Set<s
   const cleanSlugs = Array.from(new Set(slugs.map((s) => s.toLowerCase().trim()).filter(Boolean)));
   if (cleanSlugs.length === 0) return new Set();
 
-  const client = await pool.connect();
-  try {
-    const check = await client.query(`SELECT 1 FROM seo_category_metrics LIMIT 1`).catch(() => ({ rows: [] as any[] }));
-    if (!check.rows || check.rows.length === 0) {
-      return null;
-    }
+  const allKey = 'seo:indexable_sectors:v1';
+  let allIndexable = await cacheGetJson<string[] | null>(allKey).catch(() => undefined);
 
-    const placeholders = cleanSlugs.map((_, idx) => `$${idx + 1}`).join(', ');
-    const res = await client.query(
-      `SELECT slug FROM seo_category_metrics WHERE route_type = 'jobs_sector' AND active_count >= 5 AND slug IN (${placeholders})`,
-      cleanSlugs
-    );
-    return new Set((res.rows || []).map((r: any) => String(r.slug).toLowerCase()));
-  } catch {
-    return null;
-  } finally {
-    client.release();
+  if (allIndexable === undefined) {
+    const client = await pool.connect();
+    try {
+      const res = await client.query(
+        `SELECT slug FROM seo_category_metrics WHERE route_type = 'jobs_sector' AND active_count >= 5 LIMIT 8000`
+      );
+      const list = (res.rows || []).map((r: any) => String(r.slug || '').toLowerCase()).filter(Boolean);
+      if (list.length === 0) {
+        return null;
+      }
+      allIndexable = list;
+      await cacheSetJson(allKey, allIndexable, 600).catch(() => {});
+    } catch {
+      return null;
+    } finally {
+      client.release();
+    }
   }
+
+  if (!Array.isArray(allIndexable) || allIndexable.length === 0) return null;
+  const fullSet = new Set(allIndexable);
+  const filtered = new Set<string>();
+  for (const s of cleanSlugs) {
+    if (fullSet.has(s)) filtered.add(s);
+  }
+  return filtered;
 }

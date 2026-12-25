@@ -1,23 +1,6 @@
-import { BASE_URL } from '@/lib/constants';
+import { BASE_URL, escapeXml } from '@/lib/sitemaps';
 
 export const revalidate = 86400; // 24 horas (activos estáticos verificados)
-
-function escapeXml(unsafe: string | null | undefined): string {
-  if (!unsafe) return '';
-  // Eliminar caracteres de control incompatibles con la especificación XML 1.0 (Vector 28)
-  return String(unsafe)
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x84\x86-\x9F\uFFFE\uFFFF]/g, '')
-    .replace(/[<>&'"]/g, (c) => {
-      switch (c) {
-        case '<': return '&lt;';
-        case '>': return '&gt;';
-        case '&': return '&amp;';
-        case '\'': return '&apos;';
-        case '"': return '&quot;';
-        default: return c;
-      }
-    });
-}
 
 export async function GET() {
   // Evitar enumerar miles de rutas dinámicas /opengraph-image (Satori/Resvg),
@@ -28,11 +11,13 @@ export async function GET() {
       images: [
         {
           imageLoc: `${BASE_URL}/og-image.png`,
-          title: 'Portal Trabajo IT — Ofertas de Empleo Tecnológico',
+          title: 'Portal Trabajo IT — Ofertas de Empleo Tecnológico en España',
+          caption: 'Agregador especializado de ofertas IT, salarios reales y empresas tecnológicas en España.',
         },
         {
           imageLoc: `${BASE_URL}/logo.png`,
-          title: 'Logo Portal Trabajo IT',
+          title: 'Logotipo oficial de Portal Trabajo IT',
+          caption: 'Identidad visual de Portal Trabajo IT España.',
         },
       ],
     },
@@ -41,7 +26,8 @@ export async function GET() {
       images: [
         {
           imageLoc: `${BASE_URL}/og-image.png`,
-          title: 'Calculadora de Salarios IT en España',
+          title: 'Calculadora de Salarios IT en España — Percentiles P25, P50 y P75',
+          caption: 'Consulta rangos salariales reales brutos anuales por stack, ciudad y senioridad.',
         },
       ],
     },
@@ -50,7 +36,58 @@ export async function GET() {
       images: [
         {
           imageLoc: `${BASE_URL}/og-image.png`,
-          title: 'Ofertas de Trabajo Remoto IT en España',
+          title: 'Ofertas de Trabajo Remoto IT en España y Europa',
+          caption: 'Vacantes 100% teletrabajo para desarrolladores, DevOps y especialistas en datos.',
+        },
+      ],
+    },
+    {
+      loc: `${BASE_URL}/tendencias`,
+      images: [
+        {
+          imageLoc: `${BASE_URL}/og-image.png`,
+          title: 'Tendencias del Mercado Laboral IT en España',
+          caption: 'Evolución semanal de demanda tecnológica y remuneración en el sector software.',
+        },
+      ],
+    },
+    {
+      loc: `${BASE_URL}/informe-mercado-it`,
+      images: [
+        {
+          imageLoc: `${BASE_URL}/og-image.png`,
+          title: 'Informe Anual del Mercado IT y Salarios en España',
+          caption: 'Análisis estadístico de ofertas verificadas, tecnologías líderes y modalidades.',
+        },
+      ],
+    },
+    {
+      loc: `${BASE_URL}/mapa-empleo`,
+      images: [
+        {
+          imageLoc: `${BASE_URL}/og-image.png`,
+          title: 'Mapa de Empleo Tecnológico en España por Comunidades Autónomas',
+          caption: 'Distribución geográfica de vacantes IT y salarios medios en España.',
+        },
+      ],
+    },
+    {
+      loc: `${BASE_URL}/empresas-remotas`,
+      images: [
+        {
+          imageLoc: `${BASE_URL}/og-image.png`,
+          title: 'Ranking de Empresas Remotas Contratando Talento IT',
+          caption: 'Compañías con posiciones en remoto abiertas para profesionales tecnológicos.',
+        },
+      ],
+    },
+    {
+      loc: `${BASE_URL}/recursos`,
+      images: [
+        {
+          imageLoc: `${BASE_URL}/og-image.png`,
+          title: 'Recursos, Guías de Entrevista y Plantillas de CV para Programadores',
+          caption: 'Centro editorial gratuito de carrera tecnológica en España.',
         },
       ],
     },
@@ -66,6 +103,7 @@ export async function GET() {
     <image:image>
       <image:loc>${escapeXml(img.imageLoc)}</image:loc>
       <image:title>${escapeXml(img.title)}</image:title>
+      <image:caption>${escapeXml(img.caption)}</image:caption>
     </image:image>`
         )
         .join('')}

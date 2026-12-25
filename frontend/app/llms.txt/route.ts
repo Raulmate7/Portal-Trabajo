@@ -1,15 +1,18 @@
 import pool from '@/lib/db';
 import { BASE_URL } from '@/lib/constants';
-import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
+import { ACTIVE_MODERATED_JOB_SQL, RELEVANT_IT_SCOPE_SQL } from '@/lib/jobFiltersSql';
+import { getEditorialPath } from '@/lib/blog-helpers';
 
 export const revalidate = 3600;
+
+const DEDICATED_CITIES = new Set(['madrid', 'barcelona', 'valencia', 'malaga', 'sevilla', 'bilbao', 'zaragoza']);
 
 export async function GET() {
   let totalJobs = 0;
   let remotePct = 0;
   let topTechs: Array<{ slug: string; active_count: number; salary_avg: number | null }> = [];
   let topCities: Array<{ slug: string; active_count: number; salary_avg: number | null }> = [];
-  let latestReports: Array<{ slug: string; title: string; date: string }> = [];
+  let latestReports: Array<{ slug: string; title: string; date: string; post_type?: string | null; author?: string | null }> = [];
 
   const client = await pool.connect();
   try {
@@ -20,12 +23,13 @@ export async function GET() {
           SUM(CASE WHEN work_mode = 'remote' OR location LIKE '%remoto%' OR location LIKE '%remote%' OR location LIKE '%teletrabajo%' THEN 1 ELSE 0 END) AS remote_cnt
         FROM jobs
         WHERE ${ACTIVE_MODERATED_JOB_SQL}
+          AND ${RELEVANT_IT_SCOPE_SQL}
       `),
       client
         .query(`
           SELECT slug, active_count, salary_avg
           FROM seo_category_metrics
-          WHERE route_type = 'jobs_sector' AND city_slug IS NULL AND active_count >= 5
+          WHERE route_type = 'jobs_sector' AND city_slug IS NULL AND seniority_slug IS NULL AND active_count >= 5
           ORDER BY active_count DESC
           LIMIT 8
         `)
@@ -36,12 +40,12 @@ export async function GET() {
           FROM seo_category_metrics
           WHERE route_type = 'city_hub' AND active_count >= 5
           ORDER BY active_count DESC
-          LIMIT 6
+          LIMIT 12
         `)
         .catch(() => ({ rows: [] as any[] })),
       client
         .query(`
-          SELECT bp.slug, bp.title, bp.date
+          SELECT bp.slug, bp.title, bp.date, bp.post_type, bp.author
           FROM blog_posts bp
           LEFT JOIN blog_tombstones bt ON bt.slug COLLATE utf8mb4_unicode_ci = bp.slug COLLATE utf8mb4_unicode_ci
           WHERE bt.slug IS NULL
@@ -61,16 +65,21 @@ export async function GET() {
       salary_avg: r.salary_avg ? Number(r.salary_avg) : null,
     }));
 
-    topCities = (cityRes.rows || []).map((r: any) => ({
-      slug: r.city_slug || r.slug,
-      active_count: Number(r.active_count || 0),
-      salary_avg: r.salary_avg ? Number(r.salary_avg) : null,
-    }));
+    topCities = (cityRes.rows || [])
+      .map((r: any) => ({
+        slug: String(r.city_slug || r.slug || '').trim().toLowerCase(),
+        active_count: Number(r.active_count || 0),
+        salary_avg: r.salary_avg ? Number(r.salary_avg) : null,
+      }))
+      .filter((c: { slug: string }) => c.slug && (c.slug === 'remoto' || DEDICATED_CITIES.has(c.slug)))
+      .slice(0, 6);
 
     latestReports = (blogRes.rows || []).map((r: any) => ({
       slug: String(r.slug || ''),
       title: String(r.title || ''),
       date: String(r.date || '').slice(0, 10),
+      post_type: r.post_type ?? null,
+      author: r.author ?? null,
     }));
   } catch {
     // Fallback silencioso si la BD no está disponible en build time
@@ -92,8 +101,10 @@ export async function GET() {
     topCities.length > 0
       ? topCities
           .map(
-            (c) =>
-              `- [${c.slug}](${BASE_URL}/trabajo-${c.slug}): ${c.active_count} vacantes activas${c.salary_avg ? ` (media ${c.salary_avg.toLocaleString('es-ES')}€/año)` : ''}`
+            (c) => {
+              const href = c.slug === 'remoto' ? `${BASE_URL}/trabajo-remoto` : `${BASE_URL}/trabajo-${c.slug}`;
+              return `- [${c.slug}](${href}): ${c.active_count} vacantes activas${c.salary_avg ? ` (media ${c.salary_avg.toLocaleString('es-ES')}€/año)` : ''}`;
+            }
           )
           .join('\n')
       : `- [Madrid](${BASE_URL}/trabajo-madrid)\n- [Barcelona](${BASE_URL}/trabajo-barcelona)\n- [Valencia](${BASE_URL}/trabajo-valencia)\n- [Málaga](${BASE_URL}/trabajo-malaga)`;
@@ -101,10 +112,7 @@ export async function GET() {
   const reportsSection =
     latestReports.length > 0
       ? latestReports
-          .map((p) => {
-            const path = p.slug.startsWith('tendencias-') ? `/noticias/${p.slug}` : `/blog/${p.slug}`;
-            return `- [${p.title}](${BASE_URL}${path}) (${p.date})`;
-          })
+          .map((p) => `- [${p.title}](${BASE_URL}${getEditorialPath(p)}) (${p.date})`)
           .join('\n')
       : `- [Tendencias del Mercado IT](${BASE_URL}/tendencias)\n- [Blog de Ingeniería](${BASE_URL}/blog)`;
 

@@ -28,7 +28,7 @@ export async function GET() {
     `);
 
     const companyMap = new Map<string, { date: Date; totalCount: number }>();
-    const entries: any[] = [];
+    const companyCatMap = new Map<string, { date: Date; count: number; cSlug: string; catSlug: string }>();
 
     for (const row of res.rows || []) {
       const cSlug = slugify(row.company);
@@ -45,15 +45,31 @@ export async function GET() {
         });
       }
       const catSlug = row.category ? CATEGORY_SLUG_MAP[row.category] : null;
-      if (catSlug && cnt >= 3) {
-        entries.push({
-          url: `${BASE_URL}/empresas/${cSlug}/${catSlug}`,
-          lastModified: modDate,
-          changeFrequency: 'weekly' as const,
-          priority: 0.55,
-        });
+      if (catSlug) {
+        const catKey = `${cSlug}/${catSlug}`;
+        const prevCat = companyCatMap.get(catKey);
+        if (!prevCat) {
+          companyCatMap.set(catKey, { date: modDate, count: cnt, cSlug, catSlug });
+        } else {
+          companyCatMap.set(catKey, {
+            date: modDate > prevCat.date ? modDate : prevCat.date,
+            count: prevCat.count + cnt,
+            cSlug,
+            catSlug,
+          });
+        }
       }
     }
+
+    const entries = Array.from(companyCatMap.values())
+      .filter((info) => info.count >= 3)
+      .sort((a, b) => b.count - a.count)
+      .map((info) => ({
+        url: `${BASE_URL}/empresas/${info.cSlug}/${info.catSlug}`,
+        lastModified: info.date,
+        changeFrequency: 'weekly' as const,
+        priority: 0.55,
+      }));
 
     const companyEntries = Array.from(companyMap.entries())
       .filter(([, info]) => info.totalCount >= 2)

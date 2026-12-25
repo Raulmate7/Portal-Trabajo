@@ -62,7 +62,7 @@ const CITY_HUBS = [
 ];
 
 const RESOURCES_AND_TOOLS = [
-  { name: 'Guía de Salarios IT 2026', href: '/recursos/guia-salarios-it' },
+  { name: `Guía de Salarios IT ${new Date().getFullYear()}`, href: '/recursos/guia-salarios-it' },
   { name: 'Guía de Entrevistas Técnicas', href: '/recursos/guia-entrevistas' },
   { name: 'Plantillas de CV Tech', href: '/recursos/plantillas-cv' },
   { name: 'Guía de Portfolio para Devs', href: '/recursos/portfolio' },

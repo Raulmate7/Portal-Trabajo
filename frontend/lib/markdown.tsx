@@ -29,7 +29,7 @@ export function parseInline(text: string): string {
     const { safeHref, isExternal } = sanitizeMarkdownLinkUrl(rawUrl || '');
     const safeLabel = label.replace(/[<>]/g, '');
     const relAttr = isExternal ? 'nofollow ugc noopener noreferrer' : 'noopener noreferrer';
-    return `<a href="${safeHref}" class="text-[var(--accent-primary)] font-bold hover:underline" rel="${relAttr}">${safeLabel}</a>`;
+    return `<a href="${safeHref}" class="text-[var(--accent-primary)] font-medium hover:underline" rel="${relAttr}">${safeLabel}</a>`;
   });
   
   return sanitizeMarkdownHtml(escaped);
@@ -82,7 +82,7 @@ const techSlugMap: Record<string, string> = {
 export function autoLinkHtml(
   html: string, 
   isEnglish: boolean, 
-  context?: { linkCounts: Record<string, number>; totalLinks: number; maxTotal: number }
+  context?: { linkCounts: Record<string, number>; totalLinks: number; maxTotal: number; allowedSlugs?: Set<string> }
 ): string {
   const tokens = html.split(/(<\/?[a-zA-Z0-9]+(?:\s+[^>]*)?>)/);
   let inLink = false;
@@ -91,7 +91,7 @@ export function autoLinkHtml(
   const prefix = isEnglish ? '/en/trabajos' : '/trabajos';
   const localCounts = context?.linkCounts || {};
   const maxTotal = context?.maxTotal ?? 4;
-  const allowedSlugs = (context as { allowedSlugs?: Set<string> } | undefined)?.allowedSlugs;
+  const allowedSlugs = context?.allowedSlugs;
   const PARENT_FALLBACK: Record<string, string> = {
     'next.js': 'react',
     kotlin: 'mobile',
@@ -103,13 +103,13 @@ export function autoLinkHtml(
   const processed = tokens.map(token => {
     if (token.startsWith('<') && token.endsWith('>')) {
       const lowerTag = token.toLowerCase();
-      if (lowerTag.startsWith('<a') || lowerTag.startsWith('<link')) {
+      if (/^<(a|link)(\s|>|$)/.test(lowerTag)) {
         inLink = true;
-      } else if (lowerTag.startsWith('</a')) {
+      } else if (/^<\/(a|link)(\s|>|$)/.test(lowerTag)) {
         inLink = false;
-      } else if (lowerTag.startsWith('<code') || lowerTag.startsWith('<pre')) {
+      } else if (/^<(code|pre)(\s|>|$)/.test(lowerTag)) {
         inCode = true;
-      } else if (lowerTag.startsWith('</code') || lowerTag.startsWith('</pre')) {
+      } else if (/^<\/(code|pre)(\s|>|$)/.test(lowerTag)) {
         inCode = false;
       }
       return token;
@@ -147,7 +147,17 @@ export function autoLinkHtml(
   return processed.join('');
 }
 
-export function Markdown({ content, isEnglish = false, autoLink = false }: { content: string; isEnglish?: boolean; autoLink?: boolean }) {
+export function Markdown({
+  content,
+  isEnglish = false,
+  autoLink = false,
+  allowedSlugs,
+}: {
+  content: string;
+  isEnglish?: boolean;
+  autoLink?: boolean;
+  allowedSlugs?: Set<string>;
+}) {
   const lines = content.split('\n');
   const blocks: React.ReactNode[] = [];
   
@@ -158,7 +168,8 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
   const linkContext = {
     linkCounts: {} as Record<string, number>,
     totalLinks: 0,
-    maxTotal: 4
+    maxTotal: 4,
+    allowedSlugs,
   };
 
   const flushBlock = (key: string | number) => {
@@ -175,14 +186,14 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
           <SafeHtml
             key={key}
             as="p"
-            className="mb-4 text-gray-700 leading-relaxed text-lg"
+            className="mb-4 text-[var(--text-secondary)] leading-relaxed text-lg"
             html={htmlContent}
           />
         );
       }
     } else if (currentBlockType === 'ul') {
       blocks.push(
-        <ul key={key} className="list-disc pl-6 mb-6 space-y-2 text-gray-700 text-lg">
+        <ul key={key} className="list-disc pl-6 mb-6 space-y-2 text-[var(--text-secondary)] text-lg">
           {currentLines.map((line, idx) => {
             const cleanLine = line.replace(/^[\*\-]\s+/, '');
             let htmlContent = parseInline(cleanLine);
@@ -195,7 +206,7 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
       );
     } else if (currentBlockType === 'ol') {
       blocks.push(
-        <ol key={key} className="list-decimal pl-6 mb-6 space-y-2 text-gray-700 text-lg">
+        <ol key={key} className="list-decimal pl-6 mb-6 space-y-2 text-[var(--text-secondary)] text-lg">
           {currentLines.map((line, idx) => {
             const cleanLine = line.replace(/^\d+\.\s+/, '');
             let htmlContent = parseInline(cleanLine);
@@ -220,29 +231,29 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
         const headers = tableRows[0];
         const bodyRows = tableRows.slice(1);
         blocks.push(
-          <div key={key} className="overflow-x-auto my-8 rounded-xl border border-gray-200 shadow-sm">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
+          <div key={key} className="overflow-x-auto my-8 rounded-[var(--r-lg)] border border-[var(--border-subtle)]">
+            <table className="min-w-full divide-y divide-[var(--border-subtle)]">
+              <thead className="bg-[var(--bg-canvas)]">
                 <tr>
                   {headers.map((header, idx) => (
                     <th
                       key={idx}
                       scope="col"
-                      className="px-6 py-3.5 text-left text-sm font-bold text-gray-900 uppercase tracking-wider border-b border-gray-200"
+                      className="px-6 py-3.5 text-left text-sm font-medium text-[var(--text-primary)] uppercase tracking-wider border-b border-[var(--border-subtle)]"
                     >
                       <SafeHtml as="span" html={parseInline(header)} />
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="bg-white divide-y divide-gray-100">
+              <tbody className="bg-[var(--bg-surface)] divide-y divide-[var(--border-subtle)]">
                 {bodyRows.map((row, rowIdx) => (
-                  <tr key={rowIdx} className={rowIdx % 2 === 0 ? 'bg-white' : 'bg-gray-50/50'}>
+                  <tr key={rowIdx} className={rowIdx % 2 === 0 ? 'bg-[var(--bg-surface)]' : 'bg-[var(--bg-canvas)]'}>
                     {row.map((cell, cellIdx) => (
                       <SafeHtml
                         key={cellIdx}
                         as="td"
-                        className="px-6 py-4 text-sm text-gray-700 whitespace-nowrap"
+                        className="px-6 py-4 text-sm text-[var(--text-secondary)] whitespace-nowrap"
                         html={parseInline(cell)}
                       />
                     ))}
@@ -262,40 +273,40 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
         const type = alertMatch[1].toUpperCase();
         const remainingContent = currentLines.slice(1).join('\n').trim();
         
-        let bgColor = 'bg-blue-50 border-blue-200 text-blue-900';
+        let bgColor = 'bg-[var(--accent-tint)] border-[var(--border-subtle)] text-[var(--text-primary)]';
         let icon = 'ℹ️';
         let label = 'Nota';
         
         if (type === 'TIP') {
-          bgColor = 'bg-emerald-50 border-emerald-200 text-emerald-950';
+          bgColor = 'bg-[var(--status-emerald-tint)] border-[var(--border-featured)] text-[var(--text-primary)]';
           icon = '💡';
           label = 'Consejo';
         } else if (type === 'IMPORTANT') {
-          bgColor = 'bg-indigo-50 border-indigo-200 text-indigo-950';
+          bgColor = 'bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--text-primary)]';
           icon = '✨';
           label = 'Importante';
         } else if (type === 'WARNING') {
-          bgColor = 'bg-amber-50 border-amber-200 text-amber-950';
+          bgColor = 'bg-[var(--status-amber-tint)] border-[var(--border-featured)] text-[var(--text-primary)]';
           icon = '⚠️';
           label = 'Advertencia';
         } else if (type === 'CAUTION') {
-          bgColor = 'bg-rose-50 border-rose-200 text-rose-950';
+          bgColor = 'bg-[var(--status-amber-tint)] border-[var(--status-amber)] text-[var(--text-primary)]';
           icon = '🚨';
           label = 'Precaución';
         }
 
         blocks.push(
-          <div key={key} className={`p-5 rounded-2xl border ${bgColor} shadow-sm my-6 flex items-start gap-4`}>
+          <div key={key} className={`p-5 rounded-[var(--r-lg)] border ${bgColor} my-6 flex items-start gap-4`}>
             <span className="text-2xl shrink-0">{icon}</span>
             <div>
-              <h4 className="font-extrabold text-sm uppercase tracking-wider mb-1">{label}</h4>
-              <SafeHtml as="p" className="text-sm leading-relaxed m-0 animate-fade-in" html={parseInline(remainingContent)} />
+              <h4 className="font-medium text-sm uppercase tracking-wider mb-1 text-[var(--text-primary)]">{label}</h4>
+              <SafeHtml as="p" className="text-sm leading-relaxed m-0 text-[var(--text-secondary)]" html={parseInline(remainingContent)} />
             </div>
           </div>
         );
       } else {
         blocks.push(
-          <blockquote key={key} className="pl-4 border-l-4 border-indigo-500 italic text-gray-600 my-4 py-1 text-lg">
+          <blockquote key={key} className="pl-4 border-l-4 border-[var(--accent-primary)] italic text-[var(--text-secondary)] my-4 py-1 text-lg">
             <SafeHtml as="p" html={parseInline(joined)} />
           </blockquote>
         );
@@ -360,7 +371,7 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
       const cleanText = parseInline(text);
       
       if (level === 1) {
-        blocks.push(<SafeHtml key={blockIdx++} as="h2" className="text-2xl md:text-3xl font-bold text-[var(--text-primary)] mt-10 mb-4 pb-2 border-b border-[var(--border-subtle)] leading-tight" html={cleanText} />);
+        blocks.push(<SafeHtml key={blockIdx++} as="h2" className="text-2xl md:text-3xl font-medium text-[var(--text-primary)] mt-10 mb-4 pb-2 border-b border-[var(--border-subtle)] leading-tight" html={cleanText} />);
       } else if (level === 2) {
         const cleanTextStr = text.replace(/<[^>]*>?/gm, '');
         const headingId = slugify(cleanTextStr);
@@ -370,12 +381,12 @@ export function Markdown({ content, isEnglish = false, autoLink = false }: { con
             key={blockIdx++}
             as="h2"
             id={headingId}
-            className="text-2xl font-bold text-[var(--text-primary)] mt-8 mb-4 leading-tight scroll-mt-24"
+            className="text-2xl font-medium text-[var(--text-primary)] mt-8 mb-4 leading-tight scroll-mt-24"
             html={cleanText}
           />
         );
       } else {
-        blocks.push(<SafeHtml key={blockIdx++} as="h3" className="text-xl font-bold text-[var(--text-primary)] mt-6 mb-3 leading-tight" html={cleanText} />);
+        blocks.push(<SafeHtml key={blockIdx++} as="h3" className="text-xl font-medium text-[var(--text-primary)] mt-6 mb-3 leading-tight" html={cleanText} />);
       }
       continue;
     }

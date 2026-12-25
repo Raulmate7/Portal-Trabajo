@@ -48,7 +48,7 @@ test('Lote 8 GSC: enlaces internos a /login y /feed.xml usan rel="nofollow"', ()
   assert.match(footer, /href="\/feed\.xml"[\s\S]{0,120}rel="nofollow noopener noreferrer"/);
 
   const blog = fs.readFileSync(path.join(FE_DIR, 'app/blog/page.tsx'), 'utf8');
-  assert.match(blog, /href="\/feed\.xml"[\s\S]{0,120}rel="nofollow noopener noreferrer"/);
+  assert.match(blog, /href="\/feed\.xml\?type=editorial"[\s\S]{0,120}rel="nofollow noopener noreferrer"/);
 });
 
 test('Lote 8 GSC: /en/glosario y /en/entrevistas redirigen con permanent:true en next.config.ts', () => {

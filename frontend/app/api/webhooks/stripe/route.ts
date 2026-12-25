@@ -8,6 +8,7 @@ import { logSecurityEvent } from '@/lib/securityLogger';
 import { requestGoogleIndexing } from '@/lib/googleIndexing';
 import { submitUrlsToIndexNow } from '@/lib/indexNow';
 import { getJobSlug, slugify } from '@/lib/slug';
+import { categoryToSectorSlug } from '@/lib/sectorParser';
 import { getJobSourcePolicy } from '@/lib/sourcePolicy';
 import { BASE_URL } from '@/lib/constants';
 import { sendTransactionalEmail } from '@/lib/emailSender';
@@ -816,7 +817,7 @@ export async function POST(request: Request) {
               })}`;
               const indexNowUrls = [jobUrl];
               if (existingJob.company) indexNowUrls.push(`${BASE_URL}/empresas/${slugify(existingJob.company)}`);
-              if (existingJob.category) indexNowUrls.push(`${BASE_URL}/trabajos/${slugify(existingJob.category)}`);
+              if (existingJob.category) indexNowUrls.push(`${BASE_URL}/trabajos/${categoryToSectorSlug(existingJob.category)}`);
 
               const [googleRes] = await Promise.allSettled([
                 requestGoogleIndexing(jobUrl, 'URL_UPDATED'),

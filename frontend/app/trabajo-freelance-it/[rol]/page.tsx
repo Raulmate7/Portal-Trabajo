@@ -68,26 +68,26 @@ export default async function FreelanceRolePage({ params }: Props) {
   };
 
   return (
-    <main className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-10 px-4 sm:px-6 lg:px-8">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqSchema) }} />
       <div className="max-w-5xl mx-auto space-y-8">
         <Breadcrumbs items={breadcrumbItems} />
 
-        <header className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
-          <span className="inline-block text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full mb-3">
+        <header className="ledger-card bg-[var(--bg-surface)] p-6 sm:p-8">
+          <span className="inline-block font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--status-emerald)] bg-[var(--status-emerald-tint)] px-3 py-1 rounded-[var(--r-sm)] mb-3">
             Freelance &amp; Contractor B2B
           </span>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900">
+          <h1 className="text-3xl sm:text-4xl font-medium text-[var(--text-primary)] tracking-tight">
             Trabajo Freelance para {data.role.roleTitle}
           </h1>
-          <p className="mt-3 text-slate-600 text-base sm:text-lg">
-            Proyectos independientes, contratos por horas/día y colaboraciones autónomas en <strong>{data.role.label}</strong>.
+          <p className="mt-3 text-[var(--text-secondary)] text-base sm:text-lg">
+            Proyectos independientes, contratos por horas/día y colaboraciones autónomas en <strong className="font-medium text-[var(--text-primary)]">{data.role.label}</strong>.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">
-            <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
-              <div className="text-xs font-semibold text-slate-500 uppercase">Proyectos activos</div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1">{data.totalCount}</div>
+            <div className="bg-[var(--bg-canvas)] rounded-[var(--r-md)] p-4 border border-[var(--border-subtle)]">
+              <div className="font-mono text-[13px] text-[var(--text-muted)]">Proyectos activos</div>
+              <div className="font-mono tabular-nums text-[24px] font-medium text-[var(--text-primary)] mt-1">{data.totalCount}</div>
             </div>
             <div className="bg-[var(--bg-canvas)] rounded-[var(--r-md)] p-4 border border-[var(--border-subtle)]">
               <div className="font-mono text-[13px] text-[var(--text-muted)]">Compensación media</div>

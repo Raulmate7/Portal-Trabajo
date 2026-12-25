@@ -16,6 +16,8 @@ export async function GET() {
   let totalOlderActive = 0;
   let totalTodayActive = 0;
   const fallbackIso = STRUCTURAL_FALLBACK_DATE.toISOString();
+  let latestTodayJobDate = fallbackIso;
+  let latestOlderJobDate = fallbackIso;
   let latestJobDate = fallbackIso;
   let latestMetricsDate = fallbackIso;
   let latestEditorialDate = fallbackIso;
@@ -62,7 +64,11 @@ export async function GET() {
     totalTodayActive = Number(todayRes.rows?.[0]?.today_count || 0);
     recentNewsCount = Number(recentNewsRes.rows?.[0]?.cnt || 0);
 
-    const jobDateCandidate = todayRes.rows?.[0]?.latest_today || olderRes.rows?.[0]?.latest_created;
+    const todayCandidate = todayRes.rows?.[0]?.latest_today;
+    const olderCandidate = olderRes.rows?.[0]?.latest_created;
+    const jobDateCandidate = todayCandidate || olderCandidate;
+    latestTodayJobDate = toIsoOrFallback(todayCandidate || olderCandidate, STRUCTURAL_FALLBACK_DATE);
+    latestOlderJobDate = toIsoOrFallback(olderCandidate, STRUCTURAL_FALLBACK_DATE);
     latestJobDate = toIsoOrFallback(jobDateCandidate, STRUCTURAL_FALLBACK_DATE);
     latestMetricsDate = toIsoOrFallback(metricsRes.rows?.[0]?.latest_metric || jobDateCandidate, STRUCTURAL_FALLBACK_DATE);
     latestEditorialDate = toIsoOrFallback(blogRes.rows?.[0]?.latest_post, STRUCTURAL_FALLBACK_DATE);
@@ -80,7 +86,7 @@ export async function GET() {
     return `
   <sitemap>
     <loc>${loc}</loc>
-    <lastmod>${latestJobDate}</lastmod>
+    <lastmod>${latestTodayJobDate}</lastmod>
   </sitemap>`;
   }).join('');
 
@@ -88,7 +94,7 @@ export async function GET() {
   const jobActiveShards = Array.from({ length: olderShardCount }, (_, i) => `
   <sitemap>
     <loc>${BASE_URL}/sitemaps/jobs-active/${i + 1}.xml</loc>
-    <lastmod>${latestJobDate}</lastmod>
+    <lastmod>${latestOlderJobDate}</lastmod>
   </sitemap>`).join('');
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -119,7 +125,7 @@ export async function GET() {
   </sitemap>
   <sitemap>
     <loc>${BASE_URL}/sitemap-images.xml</loc>
-    <lastmod>${latestJobDate}</lastmod>
+    <lastmod>${fallbackIso}</lastmod>
   </sitemap>${recentNewsCount > 0 ? `
   <sitemap>
     <loc>${BASE_URL}/sitemap-news.xml</loc>

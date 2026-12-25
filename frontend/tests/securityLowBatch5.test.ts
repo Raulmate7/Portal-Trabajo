@@ -537,7 +537,7 @@ test('Lote 1E (M06-001/002/017/018/019/031): sitemaps, canibalización, moderaci
   const primerEmpSrc = fs.readFileSync(path.join(FE_DIR, 'app/primer-empleo-it/[tech]/page.tsx'), 'utf8');
 
   assert.equal(editorialXmlSrc.includes("'/afiliados-empresa'"), false);
-  assert.match(editorialXmlSrc, /NEWSLETTER_EDITIONS/);
+  assert.match(editorialXmlSrc, /getNewsletterEditions/);
   assert.match(pseoXmlSrc, /\/primer-empleo-it\//);
   assert.match(pseoXmlSrc, /\/trabajo-freelance-it\//);
   assert.match(pseoXmlSrc, /\/trabajos\/\$\{slug\}\/empresas/);
@@ -549,7 +549,7 @@ test('Lote 1E (M06-001/002/017/018/019/031): sitemaps, canibalización, moderaci
   assert.match(empleoTechSrc, /permanentRedirect/);
   assert.equal(empleoTechSrc.includes("'Softtek'"), false);
   assert.match(sectorPageSrc, /ACTIVE_MODERATED_JOB_SQL/);
-  assert.match(sectorPageSrc, /displayJobs = jobs\.length > 0 \? jobs : fallbackJobs/);
+  assert.equal(sectorPageSrc.includes('getFallbackJobs'), false);
 
   assert.equal(cityCompSrc.includes("'38.500€'"), false);
   assert.equal(remoteCountrySrc.includes("'48.000€'"), false);

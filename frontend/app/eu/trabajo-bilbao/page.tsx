@@ -37,6 +37,20 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       title: `IT Lan Eskaintzak Bilbon — Euskal Herria Tech`,
       description,
       url: `${BASE_URL}/eu/trabajo-bilbao`,
+      images: [
+        {
+          url: `${BASE_URL}/og-image.png`,
+          width: 1200,
+          height: 630,
+          alt: 'IT Lan Eskaintzak Bilbon — Lan Ataria IT',
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: `IT Lan Eskaintzak Bilbon — Euskal Herria Tech`,
+      description,
+      images: [`${BASE_URL}/og-image.png`],
     },
   };
 

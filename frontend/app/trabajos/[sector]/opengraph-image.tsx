@@ -2,6 +2,7 @@ import { ImageResponse } from 'next/og';
 import pool from '@/lib/db';
 import { extractAnnualSalaryEur } from '@/lib/salary';
 import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
+import { buildOgFontsOption } from '@/lib/ogFont';
 import {
   buildSectorJobsWhereClause,
   CONTRACT_TYPES,
@@ -24,24 +25,31 @@ type Props = {
   params: Promise<{ sector: string }>;
 };
 
-async function getJobsData(parsed: ParsedSectorSlug) {
+async function getJobsData(parsed: ParsedSectorSlug): Promise<{ jobs: any[]; totalCount: number }> {
   let client;
   try {
     client = await pool.connect();
     const { clauses, params } = buildSectorJobsWhereClause(parsed, 1);
     const extraWhere = clauses.length > 0 ? ` AND ${clauses.join(' AND ')}` : '';
-    const sql = `
+    const sampleSql = `
       SELECT salary, salary_min, salary_max, salary_currency, location, title, description_snippet
       FROM jobs
       WHERE ${ACTIVE_MODERATED_JOB_SQL}${extraWhere}
       ORDER BY created_at DESC
       LIMIT 250
     `;
-    const result = await client.query(sql, params);
-    return result.rows;
+    const countSql = `SELECT COUNT(*) AS total_cnt FROM jobs WHERE ${ACTIVE_MODERATED_JOB_SQL}${extraWhere}`;
+    const [sampleRes, countRes] = await Promise.all([
+      client.query(sampleSql, params),
+      client.query(countSql, params),
+    ]);
+    return {
+      jobs: sampleRes.rows || [],
+      totalCount: parseInt(String(countRes.rows?.[0]?.total_cnt ?? sampleRes.rows?.length ?? 0), 10) || 0,
+    };
   } catch (error) {
     console.error("Error loading jobs for dynamic OG category:", error);
-    return [];
+    return { jobs: [], totalCount: 0 };
   } finally {
     client?.release();
   }
@@ -53,9 +61,8 @@ export default async function Image({ params }: Props) {
   
   const parsed = parseSectorSlug(sectorSlug);
   const { tec, ciudad, experiencia, contrato, dbCategory } = parsed;
-  const jobs = await getJobsData(parsed);
-
-  const totalJobs = jobs.length;
+  const { jobs, totalCount: totalJobs } = await getJobsData(parsed);
+  const fonts = buildOgFontsOption();
 
   // Compute stats
   let countWithSalary = 0;
@@ -97,7 +104,7 @@ export default async function Image({ params }: Props) {
             justifyContent: 'space-between',
             background: 'linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #2e1065 100%)',
             padding: '80px',
-            fontFamily: 'sans-serif',
+            fontFamily: fonts ? '"Noto Sans", sans-serif' : 'sans-serif',
             color: 'white',
           }}
         >
@@ -222,6 +229,7 @@ export default async function Image({ params }: Props) {
       ),
       {
         ...size,
+        ...(fonts ? { fonts } : {}),
       }
     );
   } catch (error) {

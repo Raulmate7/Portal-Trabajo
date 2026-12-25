@@ -9,6 +9,7 @@ import { isSafePublicUrlWithDns } from '@/lib/urlSafetyServer';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 import { getRecruiterSessionEmail } from '@/lib/recruiterSession';
 import { getJobSlug, slugify } from '@/lib/slug';
+import { categoryToSectorSlug } from '@/lib/sectorParser';
 import { requestGoogleIndexing } from '@/lib/googleIndexing';
 import { submitUrlsToIndexNow } from '@/lib/indexNow';
 import { sendTelegramAdminMessage } from '@/lib/telegramAdmin';
@@ -221,7 +222,7 @@ export async function POST(request: Request) {
     const jobUrl = `${BASE_URL}/job/${jobSlug}`;
     const indexNowUrls = [jobUrl];
     if (company.trim()) indexNowUrls.push(`${BASE_URL}/empresas/${slugify(company.trim())}`);
-    if (cleanCategory) indexNowUrls.push(`${BASE_URL}/trabajos/${slugify(cleanCategory)}`);
+    if (cleanCategory) indexNowUrls.push(`${BASE_URL}/trabajos/${categoryToSectorSlug(cleanCategory)}`);
     await Promise.allSettled([
       requestGoogleIndexing(jobUrl, 'URL_UPDATED').then((gRes) => {
         if (gRes.success) {

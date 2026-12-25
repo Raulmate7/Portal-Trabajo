@@ -3,6 +3,7 @@ import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
 import { PSEO_ROLES } from './pseoMatrix';
 import { ACTIVE_MODERATED_JOB_SQL } from './jobFiltersSql';
+import { isNewsPost, refreshEvergreenYear } from './blog-helpers';
 
 export interface BlogPost {
   slug: string;
@@ -2914,13 +2915,12 @@ export const getBlogPosts = cache(async (): Promise<BlogPost[]> => {
     if (res.rows && res.rows.length > 0) {
       for (const post of res.rows) {
         const isEvergreen = post.isEvergreen === 1 || post.isEvergreen === true || post.isEvergreen === '1';
-        const postType: 'guide' | 'news' =
-          post.postType === 'news' || String(post.slug || '').startsWith('tendencias-') ? 'news' : 'guide';
+        const postType: 'guide' | 'news' = isNewsPost(post) ? 'news' : 'guide';
         mergedMap.set(post.slug, {
           slug: post.slug,
-          title: isEvergreen ? post.title.replace(/2026/g, currentYear) : post.title,
-          excerpt: isEvergreen ? post.excerpt.replace(/2026/g, currentYear) : post.excerpt,
-          content: isEvergreen ? post.content.replace(/2026/g, currentYear) : post.content,
+          title: isEvergreen ? refreshEvergreenYear(post.title, currentYear) : post.title,
+          excerpt: isEvergreen ? refreshEvergreenYear(post.excerpt, currentYear) : post.excerpt,
+          content: isEvergreen ? refreshEvergreenYear(post.content, currentYear) : post.content,
           date: post.date,
           author: post.author,
           updatedAt: post.updatedAt || undefined,
@@ -2946,10 +2946,65 @@ export const getBlogPosts = cache(async (): Promise<BlogPost[]> => {
   return Array.from(mergedMap.values()).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 });
 
-export async function getPostBySlug(slug: string): Promise<BlogPost | null> {
-  const posts = await getBlogPosts();
-  return posts.find(p => p.slug === slug) || null;
+async function fetchPostBySlugFromDbOrStatic(slug: string): Promise<BlogPost | null> {
+  const cleanSlug = String(slug || '').trim();
+  if (!cleanSlug) return null;
+  const currentYear = new Date().getFullYear().toString();
+
+  try {
+    const res = await pool.query(
+      `SELECT bp.slug, bp.title, bp.excerpt, bp.content, bp.date, bp.author, bp.updated_at AS updatedAt, bp.is_evergreen AS isEvergreen, bp.post_type AS postType
+       FROM blog_posts bp
+       LEFT JOIN blog_tombstones bt ON bt.slug COLLATE utf8mb4_unicode_ci = bp.slug COLLATE utf8mb4_unicode_ci
+       WHERE bp.slug = $1 AND bt.slug IS NULL
+       LIMIT 1`,
+      [cleanSlug]
+    ).catch(() =>
+      pool.query(
+        `SELECT bp.slug, bp.title, bp.excerpt, bp.content, bp.date, bp.author, bp.updated_at AS updatedAt, bp.is_evergreen AS isEvergreen
+         FROM blog_posts bp
+         LEFT JOIN blog_tombstones bt ON bt.slug COLLATE utf8mb4_unicode_ci = bp.slug COLLATE utf8mb4_unicode_ci
+         WHERE bp.slug = $1 AND bt.slug IS NULL
+         LIMIT 1`,
+        [cleanSlug]
+      )
+    );
+    const post = res.rows?.[0];
+    if (post) {
+      const isEvergreen = post.isEvergreen === 1 || post.isEvergreen === true || post.isEvergreen === '1';
+      return {
+        slug: post.slug,
+        title: isEvergreen ? refreshEvergreenYear(post.title, currentYear) : post.title,
+        excerpt: isEvergreen ? refreshEvergreenYear(post.excerpt, currentYear) : post.excerpt,
+        content: isEvergreen ? refreshEvergreenYear(post.content, currentYear) : post.content,
+        date: post.date,
+        author: post.author,
+        updatedAt: post.updatedAt || undefined,
+        isEvergreen,
+        postType: isNewsPost(post) ? 'news' : 'guide',
+      };
+    }
+
+    // Comprobar si existe un tombstone explícito para no resucitar posts estáticos borrados
+    const tomb = await getBlogTombstone(cleanSlug);
+    if (tomb) return null;
+  } catch (error) {
+    console.error('Error fetching post by slug from DB, using static fallback:', error);
+  }
+
+  return BLOG_POSTS.find((p) => p.slug === cleanSlug) || null;
 }
+
+export const getPostBySlug = cache(async (slug: string): Promise<BlogPost | null> => {
+  const cleanSlug = String(slug || '').trim();
+  if (!cleanSlug) return null;
+  const cachedFn = unstable_cache(
+    async () => fetchPostBySlugFromDbOrStatic(cleanSlug),
+    ['blog-post', cleanSlug],
+    { revalidate: 3600, tags: ['blog', `blog:${cleanSlug}`] }
+  );
+  return cachedFn();
+});
 
 /**
  * Obtiene solo los N posts más recientes de forma eficiente.
@@ -2964,7 +3019,9 @@ const getCachedLatestBlogPosts = unstable_cache(
   ): Promise<Pick<BlogPost, 'slug' | 'title' | 'excerpt' | 'date' | 'author'>[]> => {
     const currentYear = new Date().getFullYear().toString();
     try {
-      const newsClause = excludeNews ? " AND bp.slug NOT LIKE 'tendencias-%'" : '';
+      const newsClause = excludeNews
+        ? " AND bp.slug NOT LIKE 'tendencias-%' AND (bp.post_type IS NULL OR bp.post_type != 'news') AND (bp.author IS NULL OR bp.author != 'Sistema de Tendencias IT')"
+        : '';
       const res = await pool.query(
         `SELECT bp.slug, bp.title, bp.excerpt, bp.date, bp.author, bp.is_evergreen AS isEvergreen
          FROM blog_posts bp
@@ -2979,8 +3036,8 @@ const getCachedLatestBlogPosts = unstable_cache(
           const isEvergreen = post.isEvergreen === 1 || post.isEvergreen === true || post.isEvergreen === '1';
           return {
             slug: post.slug,
-            title: isEvergreen ? post.title.replace(/2026/g, currentYear) : post.title,
-            excerpt: isEvergreen ? post.excerpt.replace(/2026/g, currentYear) : post.excerpt,
+            title: isEvergreen ? refreshEvergreenYear(post.title, currentYear) : post.title,
+            excerpt: isEvergreen ? refreshEvergreenYear(post.excerpt, currentYear) : post.excerpt,
             date: post.date,
             author: post.author,
           };
@@ -2991,7 +3048,7 @@ const getCachedLatestBlogPosts = unstable_cache(
     }
     // Fallback: devolver los N primeros del array estático (sin cargar contenido completo)
     return BLOG_POSTS
-      .filter((p) => (!excludeNews || !p.slug.startsWith('tendencias-')))
+      .filter((p) => (!excludeNews || !isNewsPost(p)))
       .slice(0, limit)
       .map((p) => ({
         slug: p.slug,

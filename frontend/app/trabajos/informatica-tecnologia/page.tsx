@@ -12,7 +12,7 @@ import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import { getJobSlug } from '@/lib/slug';
 import { escapeLikePattern } from '@/lib/sqlUtils';
 import { execLocalRedisCommands } from '@/lib/rate-limit';
-import { ACTIVE_MODERATED_JOB_SQL } from '@/lib/jobFiltersSql';
+import { ACTIVE_MODERATED_JOB_SQL, RELEVANT_IT_SCOPE_SQL } from '@/lib/jobFiltersSql';
 import Breadcrumbs from '@/components/Breadcrumbs';
 
 export const revalidate = 600; // ISR base + caché Redis para ruta por defecto
@@ -73,7 +73,7 @@ async function getJobs(scopeFilter: string, locationFilter?: string, queryFilter
 
     // 1. LÓGICA DE PAÍS (ESPAÑA vs GLOBAL / REMOTO)
     if (scopeFilter === 'espana') {
-      sql += ` AND (work_mode = 'remote' OR LOWER(location) LIKE '%madrid%' OR LOWER(location) LIKE '%barcelona%' OR LOWER(location) LIKE '%valencia%' OR LOWER(location) LIKE '%sevilla%' OR LOWER(location) LIKE '%bilbao%' OR LOWER(location) LIKE '%spain%' OR LOWER(location) LIKE '%españa%' OR LOWER(location) LIKE '%málaga%' OR LOWER(location) LIKE '%malaga%' OR LOWER(location) LIKE '%remoto%' OR LOWER(location) LIKE '%remote%' OR LOWER(location) LIKE '%teletrabajo%')`;
+      sql += ` AND ${RELEVANT_IT_SCOPE_SQL} AND (work_mode = 'remote' OR LOWER(location) REGEXP '(madrid|barcelona|valencia|sevilla|bilbao|malaga|málaga|zaragoza|alicante|murcia|granada|coruna|coruña|palma|valladolid|vigo|santander|oviedo|pamplona|cordoba|córdoba|gijon|gijón|donostia|san sebastian|spain|españa|espana|remoto|remote|teletrabajo)')`;
     }
 
     // 2. Filtro de Ubicación (soporta ?ubicacion y ?location con escapeLikePattern)

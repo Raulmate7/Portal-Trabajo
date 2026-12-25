@@ -130,6 +130,18 @@ export default async function SobreNosotrosPage() {
               <li>Las estadísticas salariales que mostramos son 100% transparentes, calculadas mediante percentiles reales sobre la base de datos de ofertas recopiladas.</li>
             </ul>
           </div>
+          <div id="equipo-editorial" className="pt-4 grid grid-cols-1 md:grid-cols-2 gap-4 scroll-mt-24">
+            <div id="ana-garcia" className="p-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] scroll-mt-24 space-y-1">
+              <p className="font-medium text-[var(--text-primary)] m-0">Ana García</p>
+              <p className="text-[13px] text-[var(--accent-primary)] font-medium m-0">Analista de Mercado Laboral IT</p>
+              <p className="text-[13px] text-[var(--text-secondary)] m-0">Revisión editorial de estudios salariales y tendencias de contratación tecnológica en España.</p>
+            </div>
+            <div id="carlos-ruiz" className="p-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] scroll-mt-24 space-y-1">
+              <p className="font-medium text-[var(--text-primary)] m-0">Carlos Ruiz</p>
+              <p className="text-[13px] text-[var(--accent-primary)] font-medium m-0">Especialista en DevOps y Cloud</p>
+              <p className="text-[13px] text-[var(--text-secondary)] m-0">Colaborador técnico en guías de infraestructura, Kubernetes, CI/CD y arquitectura backend.</p>
+            </div>
+          </div>
         </section>
 
         {/* Section 3: Data flow */}
