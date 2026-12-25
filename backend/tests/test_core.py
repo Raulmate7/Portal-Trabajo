@@ -65,9 +65,9 @@ class TestCoreBackendLogic(unittest.TestCase):
             os.path.join(repo_root, "frontend", "app", "api", "auth", "login", "route.ts"),
             os.path.join(repo_root, "frontend", "app", "api", "auth", "logout", "route.ts"),
             os.path.join(repo_root, "frontend", "app", "api", "auth", "me", "route.ts"),
-            os.path.join(repo_root, "frontend", "app", "registro", "page.tsx"),
-            os.path.join(repo_root, "frontend", "app", "login", "page.tsx"),
-            os.path.join(repo_root, "frontend", "app", "recuperar-password", "page.tsx"),
+            os.path.join(repo_root, "frontend", "app", "(es)", "registro", "page.tsx"),
+            os.path.join(repo_root, "frontend", "app", "(es)", "login", "page.tsx"),
+            os.path.join(repo_root, "frontend", "app", "(es)", "recuperar-password", "page.tsx"),
         ]
         for path in required_files:
             self.assertTrue(os.path.exists(path), f"Falta archivo esperado: {path}")
