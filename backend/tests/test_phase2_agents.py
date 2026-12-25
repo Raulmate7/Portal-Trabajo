@@ -223,23 +223,42 @@ class TestBaseAgentRunner(unittest.TestCase):
 
 class TestFreshnessAgent(unittest.TestCase):
     def test_check_single_url_status_respects_ssrf_and_404_vs_403(self):
+        import httpx
+
+        class _FakeHttpxResp:
+            def __init__(self, status_code: int, content: bytes = b""):
+                self.status_code = status_code
+                self.headers = {}
+                self._content = content
+
+            @property
+            def text(self) -> str:
+                return self._content.decode("utf-8", errors="ignore")
+
+            async def aiter_bytes(self, chunk_size: int = 65536):
+                if self._content:
+                    yield self._content
+
+            async def aclose(self):
+                return None
+
+        class _FakePinnedAsyncClient(httpx.AsyncClient):
+            def build_request(self, method, url, headers=None, extensions=None, **kwargs):
+                return SimpleNamespace(method=method, url=str(url), headers=headers or {}, extensions=extensions or {})
+
+            async def send(self, request, stream=False, follow_redirects=False):
+                host = (request.headers.get("Host") or "").lower()
+                if request.method == "HEAD":
+                    if "dead.example" in host:
+                        return _FakeHttpxResp(404)
+                    if "blocked.example" in host:
+                        return _FakeHttpxResp(403)
+                return _FakeHttpxResp(200)
+
         async def run_cases():
             locks = {}
             last_ts = {}
-            client = MagicMock()
-
-            async def fake_head(url, headers=None):
-                if "dead.example" in url:
-                    return SimpleNamespace(status_code=404)
-                if "blocked.example" in url:
-                    return SimpleNamespace(status_code=403)
-                return SimpleNamespace(status_code=200)
-
-            async def fake_get(url, headers=None):
-                return SimpleNamespace(status_code=200)
-
-            client.head = fake_head
-            client.get = fake_get
+            client = _FakePinnedAsyncClient()
 
             with patch("agents.freshness.is_safe_public_url", side_effect=lambda u, resolve_dns=True: "127.0.0.1" not in u), \
                  patch("logic.ssrf.is_safe_public_url", side_effect=lambda u, resolve_dns=True: "127.0.0.1" not in u), \
@@ -261,6 +280,7 @@ class TestFreshnessAgent(unittest.TestCase):
                         await check_single_url_status(client, "https://ok.example/job/3", locks, last_ts),
                         "alive",
                     )
+            await client.aclose()
 
         asyncio.run(run_cases())
 
