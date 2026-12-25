@@ -2,11 +2,14 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { KNOWN_SECTOR_SLUGS } from '@/lib/sectorParser';
+import { slugify } from '@/lib/slug';
 
 export default function InAppNotification() {
   const [showToast, setShowToast] = useState(false);
   const [freshCount, setFreshCount] = useState(0);
   const [techList, setTechList] = useState('');
+  const [searchUrl, setSearchUrl] = useState('/trabajos/informatica-tecnologia');
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -16,19 +19,27 @@ export default function InAppNotification() {
     if (sessionStorage.getItem('fresh_alerts_shown') === 'true') return;
 
     let pendingReveal = false;
+    let deferTimer: ReturnType<typeof setTimeout> | null = null;
+
     const revealIfAllowed = () => {
       if (!pendingReveal) return;
       const bannerOpen = document.documentElement.dataset.cookieBannerOpen === '1';
       const welcomeOpen = document.documentElement.dataset.welcomeToastOpen === '1';
+      const saveToastOpen = document.documentElement.dataset.saveToastOpen === '1';
       const hasConsentChoice = Boolean(localStorage.getItem('cookies_consent'));
-      if (!bannerOpen && !welcomeOpen && hasConsentChoice) {
-        pendingReveal = false;
-        setShowToast(true);
-        sessionStorage.setItem('fresh_alerts_shown', 'true');
+      if (bannerOpen || welcomeOpen || !hasConsentChoice) return;
+      if (saveToastOpen) {
+        if (deferTimer) clearTimeout(deferTimer);
+        deferTimer = setTimeout(revealIfAllowed, 4000);
+        return;
       }
+      pendingReveal = false;
+      setShowToast(true);
+      sessionStorage.setItem('fresh_alerts_shown', 'true');
     };
 
     const timer = setTimeout(async () => {
+      if (document.hidden) return;
       const rawKws = localStorage.getItem('subscriber_tech_keywords');
       if (!rawKws) return;
 
@@ -40,8 +51,14 @@ export default function InAppNotification() {
         const data = await response.json();
 
         if (data.count && data.count > 0) {
+          const primaryKw = kws[0];
+          const primarySlug = slugify(primaryKw);
+          const nextUrl = KNOWN_SECTOR_SLUGS.has(primarySlug)
+            ? `/trabajos/${primarySlug}`
+            : `/?q=${encodeURIComponent(primaryKw)}`;
           setFreshCount(data.count);
-          setTechList(kws.join(', ').toUpperCase());
+          setTechList(kws.slice(0, 3).join(', '));
+          setSearchUrl(nextUrl);
           pendingReveal = true;
           revealIfAllowed();
         }
@@ -55,6 +72,7 @@ export default function InAppNotification() {
     window.addEventListener('welcome_toast_visibility', revealIfAllowed);
     return () => {
       clearTimeout(timer);
+      if (deferTimer) clearTimeout(deferTimer);
       window.removeEventListener('cookie_banner_visibility', revealIfAllowed);
       window.removeEventListener('cookie_consent_updated', revealIfAllowed);
       window.removeEventListener('welcome_toast_visibility', revealIfAllowed);
@@ -72,8 +90,6 @@ export default function InAppNotification() {
   }, [showToast]);
 
   if (!mounted || !showToast) return null;
-
-  const searchUrl = '/trabajos/informatica-tecnologia';
 
   return (
     <div
@@ -95,9 +111,11 @@ export default function InAppNotification() {
           type="button"
           onClick={() => setShowToast(false)}
           aria-label="Cerrar notificación"
-          className="w-11 h-11 -mt-2 -mr-2 flex items-center justify-center rounded-[var(--r-md)] text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] font-mono text-[14px] shrink-0 cursor-pointer"
+          className="w-11 h-11 -mt-2 -mr-2 flex items-center justify-center rounded-[var(--r-md)] text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] shrink-0 cursor-pointer"
         >
-          ✕
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
         </button>
       </div>
 

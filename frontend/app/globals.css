@@ -3,6 +3,7 @@
 @variant dark (.dark &);
 
 :root {
+  color-scheme: light;
   /* Rhythm & Layout Tokens (/aaaDiseño3 system.md) */
   --nav: 72px;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -144,6 +145,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   /* Evening Technical Grade: Blue-Black & Cornflower */
   --p-bg: #0a0d14;
   --p-surface: #131824;
@@ -311,13 +313,20 @@ button, [role="button"], .chip, .tab {
   outline-offset: 2px;
 }
 
-/* M04-002: Bandas oscuras invertidas preservan contraste 9.11:1 para foco y enlaces también en modo claro */
+/* M04-002 / R3-M04-021: Bandas oscuras invertidas preservan contraste completo también en modo claro */
 .closing,
 [data-band="inverse"] {
+  --bg-surface: var(--p-inv-surface);
+  --bg-subtle: var(--p-inv-surface);
   --accent-primary: var(--p-inv-accent);
   --accent-hover: #7cc8fd;
   --accent-ink: var(--p-inv-accent-ink);
   --text-primary: var(--p-inv-ink);
+  --text-secondary: var(--p-inv-muted);
+  --text-muted: var(--p-inv-muted);
+  --border-subtle: var(--p-inv-border);
+  --border-strong: var(--p-inv-border-control);
+  --border-control: var(--p-inv-border-control);
 }
 
 .skip-link {
@@ -549,6 +558,9 @@ button, [role="button"], .chip, .tab {
   }
   .btn-primary:active,
   .btn-secondary:active,
+  .btn-icon:active,
+  .btn-sm:active,
+  .btn-ghost-inverse:active,
   .ui-btn-press:active,
   .ledger-card-interactive:hover,
   .ui-card-interactive:hover {

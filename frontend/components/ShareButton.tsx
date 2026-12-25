@@ -1,73 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
+import AccessibleModal from './AccessibleModal';
 
 export default function ShareButton({ title, company }: { title: string; company: string }) {
   const [copied, setCopied] = useState(false);
-  const [unlocked, setUnlocked] = useState(false);
+  const [copyError, setCopyError] = useState(false);
+  const [sharedInline, setSharedInline] = useState(false);
   const [showPopup, setShowPopup] = useState(false);
-  const wrapperRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const wasOpenRef = useRef(false);
-
-  useEffect(() => {
-    if (showPopup) {
-      wasOpenRef.current = true;
-      window.requestAnimationFrame(() => {
-        const focusable = dialogRef.current?.querySelector<HTMLElement>(
-          'a[href], button:not([disabled])'
-        );
-        focusable?.focus();
-      });
-    } else if (wasOpenRef.current) {
-      wasOpenRef.current = false;
-      triggerRef.current?.focus();
-    }
-
-    if (!showPopup) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setShowPopup(false);
-        return;
-      }
-      if (e.key === 'Tab' && dialogRef.current) {
-        const focusables = Array.from(
-          dialogRef.current.querySelectorAll<HTMLElement>(
-            'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
-          )
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        const active = document.activeElement;
-        if (e.shiftKey) {
-          if (active === first || !dialogRef.current.contains(active)) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else if (active === last || !dialogRef.current.contains(active)) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    const handlePointerDown = (e: PointerEvent) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
-        setShowPopup(false);
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('pointerdown', handlePointerDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('pointerdown', handlePointerDown);
-    };
-  }, [showPopup]);
 
   const handleShare = async () => {
+    setCopyError(false);
     if (navigator.share) {
       try {
         await navigator.share({
@@ -75,36 +19,33 @@ export default function ShareButton({ title, company }: { title: string; company
           text: `Mira esta oferta de trabajo en ${company}`,
           url: window.location.href,
         });
-        setUnlocked(true);
-        setShowPopup(true);
+        setSharedInline(true);
       } catch {}
     } else {
       try {
         await navigator.clipboard.writeText(window.location.href);
         setCopied(true);
-        setUnlocked(true);
         setShowPopup(true);
-        setTimeout(() => setCopied(false), 2000);
-      } catch (err) {
-        console.error('Error al copiar', err);
+        setTimeout(() => setCopied(false), 4000);
+      } catch {
+        setCopyError(true);
       }
     }
   };
 
   return (
-    <div ref={wrapperRef} className="relative inline-block text-right">
+    <div className="relative inline-block text-right">
       <span className="sr-only" role="status" aria-live="polite">
         {copied ? 'Enlace de la oferta copiado al portapapeles' : ''}
       </span>
       <button
-        ref={triggerRef}
         type="button"
         onClick={handleShare}
-        aria-expanded={unlocked && showPopup}
+        aria-expanded={showPopup}
         className={`ui-btn-press min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-[var(--r-md)] font-medium transition-colors duration-150 cursor-pointer text-[14px] border ${
           copied
             ? 'bg-[var(--status-emerald-tint)] text-[var(--status-emerald)] border-[var(--status-emerald)]/30'
-            : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:bg-[var(--bg-subtle)] hover:border-[var(--border-strong)]'
+            : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-control)] hover:bg-[var(--bg-subtle)]'
         }`}
       >
         {copied ? (
@@ -124,14 +65,28 @@ export default function ShareButton({ title, company }: { title: string; company
         )}
       </button>
 
-      {unlocked && showPopup && (
-        <div
-          ref={dialogRef}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Recurso desbloqueado"
-          className="absolute left-0 sm:left-auto sm:right-0 mt-2 z-50 w-80 sm:w-96 max-w-[calc(100vw-2rem)] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--r-lg)] p-5 shadow-[var(--shadow-overlay)] text-left"
-        >
+      {copyError && (
+        <p role="alert" className="mt-1.5 text-[13px] text-[var(--status-danger)] font-medium text-left">
+          No se pudo copiar el enlace automáticamente.
+        </p>
+      )}
+
+      {sharedInline && !showPopup && (
+        <p className="mt-1.5 text-[13px] text-[var(--text-secondary)] text-left">
+          Gracias por compartir.{' '}
+          <Link href="/recursos/plantillas-cv" className="text-[var(--accent-primary)] hover:underline font-medium">
+            Abrir Plantilla CV →
+          </Link>
+        </p>
+      )}
+
+      <AccessibleModal
+        isOpen={showPopup}
+        onClose={() => setShowPopup(false)}
+        labelledBy="share-unlock-title"
+        overlayClassName="fixed inset-0 flex items-center justify-center z-[100] bg-[#0b0c0e]/70 p-4 modal-backdrop-enter"
+      >
+        <div className="relative w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border-control)] rounded-[var(--r-lg)] p-6 shadow-[var(--shadow-overlay)] text-left modal-panel-enter">
           <button
             type="button"
             onClick={() => setShowPopup(false)}
@@ -148,9 +103,9 @@ export default function ShareButton({ title, company }: { title: string; company
             Recurso desbloqueado
           </div>
 
-          <h4 className="text-[16px] font-medium text-[var(--text-primary)] mb-1">
+          <h2 id="share-unlock-title" className="text-[18px] font-medium text-[var(--text-primary)] mb-1">
             Gracias por compartir
-          </h4>
+          </h2>
 
           <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed mb-4">
             Accede a nuestra <strong className="font-medium text-[var(--text-primary)]">Plantilla de CV Técnico</strong> (ATS-friendly) optimizada para perfiles de ingeniería.
@@ -171,12 +126,12 @@ export default function ShareButton({ title, company }: { title: string; company
           <Link
             href="/recursos/plantillas-cv"
             onClick={() => setShowPopup(false)}
-            className="btn-primary w-full min-h-[44px] flex items-center justify-center gap-2 text-[14px]"
+            className="btn-primary w-full flex items-center justify-center gap-2"
           >
             <span>Abrir Plantilla CV Técnico →</span>
           </Link>
         </div>
-      )}
+      </AccessibleModal>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { getSharedAuthState, resetSharedAuthState } from '@/lib/clientAuthState'
 import { readLocalSavedJobs } from '@/lib/savedJobsStorage';
 import { buildAuthHref, isAuthFlowPath } from '@/lib/urlSafety';
 import { toUiLocale, type SupportedDocumentLocale, type UiLocale } from '@/lib/constants';
+import { getVisibleFocusables, isElementVisible } from '@/lib/focusTrap';
 import ThemeSwitcher from './ThemeSwitcher';
 
 function AdminNavIcon({ kind }: { kind: 'shield' | 'office' | 'chart' }) {
@@ -78,20 +79,24 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
   } | null>(null);
   const [showAdminShortcut, setShowAdminShortcut] = useState(false);
   const [savedCount, setSavedCount] = useState(0);
-  const [viewportSlot, setViewportSlot] = useState<'mobile' | 'tablet' | 'desktop' | null>(null);
+  const [viewportSlot, setViewportSlot] = useState<'mobile' | 'tablet' | 'desktop-lg' | 'desktop-xl' | null>(null);
 
   useEffect(() => {
+    const mqXl = window.matchMedia('(min-width: 1280px)');
     const mqLg = window.matchMedia('(min-width: 1024px)');
     const mqSm = window.matchMedia('(min-width: 640px)');
     const syncSlot = () => {
-      if (mqLg.matches) setViewportSlot('desktop');
+      if (mqXl.matches) setViewportSlot('desktop-xl');
+      else if (mqLg.matches) setViewportSlot('desktop-lg');
       else if (mqSm.matches) setViewportSlot('tablet');
       else setViewportSlot('mobile');
     };
     syncSlot();
+    mqXl.addEventListener('change', syncSlot);
     mqLg.addEventListener('change', syncSlot);
     mqSm.addEventListener('change', syncSlot);
     return () => {
+      mqXl.removeEventListener('change', syncSlot);
       mqLg.removeEventListener('change', syncSlot);
       mqSm.removeEventListener('change', syncSlot);
     };
@@ -171,12 +176,22 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
     }
     document.documentElement.dataset.mobileMenuOpen = 'true';
     wasMobileOpenRef.current = true;
-    const prevOverflow = document.body.style.overflow;
+    const savedScrollY = window.scrollY;
+    const prevBodyStyle = {
+      overflow: document.body.style.overflow,
+      position: document.body.style.position,
+      top: document.body.style.top,
+      width: document.body.style.width,
+    };
     document.body.style.overflow = 'hidden';
+    document.body.style.position = 'fixed';
+    document.body.style.top = `-${savedScrollY}px`;
+    document.body.style.width = '100%';
 
     const inertTargets = [
       document.getElementById('top'),
       document.getElementById('global-footer'),
+      document.getElementById('portal-global-overlays'),
     ].filter((el): el is HTMLElement => Boolean(el));
     const prevInert = inertTargets.map((el) => ({ el, hadInert: el.hasAttribute('inert') }));
     for (const el of inertTargets) {
@@ -184,15 +199,10 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
       el.setAttribute('inert', '');
     }
 
-    const FOCUSABLE_SEL =
-      'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
     const focusTimer = window.requestAnimationFrame(() => {
       const drawer = mobileDrawerRef.current;
       if (!drawer) return;
-      const focusables = Array.from(drawer.querySelectorAll<HTMLElement>(FOCUSABLE_SEL)).filter(
-        (el) => el.offsetParent !== null
-      );
+      const focusables = getVisibleFocusables(drawer);
       if (focusables.length > 0) {
         focusables[0].focus();
       } else {
@@ -209,11 +219,9 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
       if (e.key !== 'Tab') return;
       const drawer = mobileDrawerRef.current;
       if (!drawer) return;
-      const drawerFocusables = Array.from(drawer.querySelectorAll<HTMLElement>(FOCUSABLE_SEL)).filter(
-        (el) => el.offsetParent !== null
-      );
+      const drawerFocusables = getVisibleFocusables(drawer);
       const trigger = menuTriggerRef.current;
-      const loopEls = trigger && trigger.offsetParent !== null ? [trigger, ...drawerFocusables] : drawerFocusables;
+      const loopEls = trigger && isElementVisible(trigger) ? [trigger, ...drawerFocusables] : drawerFocusables;
       if (loopEls.length === 0) {
         e.preventDefault();
         return;
@@ -236,7 +244,11 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
     return () => {
       window.cancelAnimationFrame(focusTimer);
       document.removeEventListener('keydown', handleDrawerKeyDown);
-      document.body.style.overflow = prevOverflow;
+      document.body.style.overflow = prevBodyStyle.overflow;
+      document.body.style.position = prevBodyStyle.position;
+      document.body.style.top = prevBodyStyle.top;
+      document.body.style.width = prevBodyStyle.width;
+      window.scrollTo(0, savedScrollY);
       for (const { el, hadInert } of prevInert) {
         if (!hadInert) {
           el.inert = false;
@@ -326,6 +338,13 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
     closeTimerRef.current = setTimeout(() => setMegaOpen(false), 120);
   };
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, []);
 
   const queryParam = '';
   const enPrefix = paramLang === 'en' ? '/en' : '';
@@ -421,14 +440,16 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
       <div className="wrap h-full flex items-center justify-between gap-4 relative">
         <a
           className="skip-link"
-          href="#top"
+          href="#main-content"
           onClick={(e) => {
-            const mainEl = document.querySelector('main') as HTMLElement | null;
-            const target = mainEl || (document.getElementById('top') as HTMLElement | null);
-            if (target) {
+            const mainEl =
+              (document.getElementById('main-content') as HTMLElement | null) ||
+              (document.querySelector('main') as HTMLElement | null) ||
+              (document.getElementById('top') as HTMLElement | null);
+            if (mainEl) {
               e.preventDefault();
-              if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
-              target.focus({ preventScroll: false });
+              if (!mainEl.hasAttribute('tabindex')) mainEl.setAttribute('tabindex', '-1');
+              mainEl.focus({ preventScroll: false });
             }
           }}
         >
@@ -484,7 +505,15 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
               >
                 <Link
                   href={link.href}
-                  prefetch={true}
+                  prefetch={false}
+                  onPointerEnter={() => {
+                    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+                    if (!conn?.saveData) router.prefetch(link.href);
+                  }}
+                  onFocus={() => {
+                    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+                    if (!conn?.saveData) router.prefetch(link.href);
+                  }}
                   aria-current={active ? 'page' : undefined}
                   onClick={(e) => {
                     if (
@@ -577,7 +606,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
           </Link>
 
           <div className="hidden xl:flex items-center">
-            {viewportSlot === 'desktop' ? (
+            {viewportSlot === 'desktop-xl' ? (
               <UserStreak lang={lang} />
             ) : (
               <div className="w-20 h-11 rounded-[var(--r-md)] bg-[var(--bg-subtle)]" aria-hidden="true" />
@@ -730,7 +759,7 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
                     {isEnglish ? 'Saved jobs' : 'Ofertas guardadas'}
                   </Link>
                   <div className="px-3 py-2 border-t border-[var(--border-subtle)] mt-1 flex items-center justify-between gap-2">
-                    <span className="font-mono text-[12px] text-[var(--text-muted)]">Tema</span>
+                    <span className="font-mono text-[13px] text-[var(--text-muted)]">Tema</span>
                     <ThemeSwitcher />
                   </div>
                   <button
@@ -745,13 +774,16 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
               )}
             </div>
           ) : (
-            <Link
-              href={loginHref}
-              rel="nofollow"
-              className="inline-flex items-center min-h-[44px] px-3 text-[15px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap"
-            >
-              {isEnglish ? 'Sign in' : 'Acceder'}
-            </Link>
+            <div className="flex items-center gap-1.5">
+              <ThemeSwitcher compact={true} />
+              <Link
+                href={loginHref}
+                rel="nofollow"
+                className="inline-flex items-center min-h-[44px] px-3 text-[15px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap"
+              >
+                {isEnglish ? 'Sign in' : 'Acceder'}
+              </Link>
+            </div>
           )}
 
           <Link
@@ -843,6 +875,23 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
                 e.preventDefault();
                 setMegaOpen(false);
                 megaTriggerRef.current?.focus();
+                return;
+              }
+              const items = Array.from(megaPanelRef.current?.querySelectorAll<HTMLAnchorElement>('a[href]') || []);
+              if (items.length === 0) return;
+              const idx = items.indexOf(document.activeElement as HTMLAnchorElement);
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                items[(idx + 1) % items.length]?.focus();
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                items[(idx - 1 + items.length) % items.length]?.focus();
+              } else if (e.key === 'Home') {
+                e.preventDefault();
+                items[0]?.focus();
+              } else if (e.key === 'End') {
+                e.preventDefault();
+                items[items.length - 1]?.focus();
               }
             }}
             onBlur={(e) => {
@@ -863,8 +912,13 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
                       <li key={item.href}>
                         <Link
                           href={item.href}
+                          aria-current={pathname === item.href ? 'page' : undefined}
                           onClick={() => setMegaOpen(false)}
-                          className="block py-1.5 text-[14px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] transition-colors"
+                          className={`block py-1.5 text-[14px] font-medium transition-colors ${
+                            pathname === item.href
+                              ? 'text-[var(--accent-primary)]'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--accent-primary)]'
+                          }`}
                         >
                           {item.label}
                         </Link>
@@ -925,20 +979,28 @@ export default function Header({ defaultLang = 'es' }: { defaultLang?: Supported
               )}
               <nav aria-label={isEnglish ? 'Mobile navigation' : 'Navegación móvil'}>
                 <ul className="divide-y divide-[var(--border-subtle)]">
-                  {navLinks.map((link) => (
-                    <li key={link.href}>
-                      <Link
-                        href={link.href}
-                        onClick={() => setIsOpen(false)}
-                        className="flex items-center justify-between min-h-[56px] px-2 -mx-2 rounded-[var(--r-sm)] focus-visible:outline-offset-[-2px] text-[16px] font-medium text-[var(--text-primary)]"
-                      >
-                        <span>{link.label}</span>
-                        <span className="font-mono text-[13px] text-[var(--text-muted)]" aria-hidden="true">
-                          →
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
+                  {navLinks.map((link) => {
+                    const active = isActiveLink(link.match);
+                    return (
+                      <li key={link.href}>
+                        <Link
+                          href={link.href}
+                          aria-current={active ? 'page' : undefined}
+                          onClick={() => setIsOpen(false)}
+                          className={`flex items-center justify-between min-h-[56px] px-2 -mx-2 rounded-[var(--r-sm)] focus-visible:outline-offset-[-2px] text-[16px] font-medium ${
+                            active
+                              ? 'border-l-2 border-[var(--accent-primary)] pl-3 text-[var(--accent-primary)]'
+                              : 'text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <span>{link.label}</span>
+                          <span className="font-mono text-[13px] text-[var(--text-muted)]" aria-hidden="true">
+                            →
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
                 </ul>
               </nav>
 

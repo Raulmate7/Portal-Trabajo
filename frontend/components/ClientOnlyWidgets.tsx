@@ -33,12 +33,29 @@ export default function ClientOnlyWidgets({
 }: ClientOnlyWidgetsProps) {
   const pathname = usePathname() || '';
   const effectiveIsAdminPath = isAdminPath || pathname.startsWith('/admin');
+  const isOfflinePath = pathname.startsWith('/offline');
+  const isFocusedFlow =
+    effectiveIsAdminPath ||
+    isOfflinePath ||
+    pathname.startsWith('/login') ||
+    pathname.startsWith('/registro') ||
+    pathname.startsWith('/recuperar-password') ||
+    pathname.startsWith('/publicar-oferta');
+
+  const adsenseSlot = (process.env.NEXT_PUBLIC_ADSENSE_SLOT_MOBILE_ANCHOR || '3344556677').trim();
+  const hasRealStickyAdInventory = Boolean(
+    (adsenseClientId || process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || '').trim() &&
+    adsenseSlot &&
+    adsenseSlot !== '3344556677'
+  );
+
   const [mountExitIntent, setMountExitIntent] = useState(false);
   const [mountInAppNotif, setMountInAppNotif] = useState(false);
   const [mountWelcomeToast, setMountWelcomeToast] = useState(false);
+  const [mountStickyMobileAd, setMountStickyMobileAd] = useState(false);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || effectiveIsAdminPath || isOfflinePath) return;
 
     let idleId: number | null = null;
     let timerId: ReturnType<typeof setTimeout> | null = null;
@@ -56,8 +73,9 @@ export default function ClientOnlyWidgets({
       }
     }
 
-    // M04-017: Pre-chequeo ligero tras idle antes de descargar chunks condicionales
+    // M04-017 / R3-M04-011: Pre-chequeo ligero tras idle antes de descargar chunks condicionales
     const scheduleConditional = () => {
+      if (isFocusedFlow) return;
       try {
         const supportsFinePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
         if (supportsFinePointer && localStorage.getItem('exit_popup_already_shown') !== 'true') {
@@ -68,6 +86,9 @@ export default function ClientOnlyWidgets({
         }
         if (localStorage.getItem('has_visited_before') !== 'true') {
           setMountWelcomeToast(true);
+        }
+        if (hasRealStickyAdInventory && window.matchMedia('(max-width: 767px)').matches) {
+          setMountStickyMobileAd(true);
         }
       } catch {}
     };
@@ -85,25 +106,25 @@ export default function ClientOnlyWidgets({
       }
       if (timerId !== null) clearTimeout(timerId);
     };
-  }, []);
+  }, [effectiveIsAdminPath, isOfflinePath, isFocusedFlow, hasRealStickyAdInventory]);
 
   return (
-    <>
+    <div id="portal-global-overlays">
       <ThirdPartyScriptsLoader
         adsenseId={adsenseClientId}
         onesignalId={onesignalAppId}
         gaId={gaMeasurementId}
-        isAdminPath={effectiveIsAdminPath}
+        isAdminPath={effectiveIsAdminPath || isOfflinePath}
       />
-      <SiteMetricsTracker />
+      {!effectiveIsAdminPath && !isOfflinePath && <SiteMetricsTracker />}
       <CookieBanner />
-      {mountExitIntent && <ExitIntentPopup />}
-      <StickyMobileAd />
-      <CompareFloatingPill />
-      <SaveJobToastHost />
-      {mountInAppNotif && <InAppNotification />}
-      {mountWelcomeToast && <WelcomeToast />}
+      {!isFocusedFlow && mountExitIntent && <ExitIntentPopup />}
+      {!isFocusedFlow && mountStickyMobileAd && hasRealStickyAdInventory && <StickyMobileAd />}
+      {!isFocusedFlow && <CompareFloatingPill />}
+      {!effectiveIsAdminPath && !isOfflinePath && <SaveJobToastHost />}
+      {!isFocusedFlow && mountInAppNotif && <InAppNotification />}
+      {!isFocusedFlow && mountWelcomeToast && <WelcomeToast />}
       {process.env.NODE_ENV === 'development' && <DevBreakUiToggle />}
-    </>
+    </div>
   );
 }

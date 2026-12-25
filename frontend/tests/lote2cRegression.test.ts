@@ -87,7 +87,7 @@ test('M04-013: THEME_INITIALIZER_SCRIPT toggles dark class and meta[name=theme-c
   };
 
   assert.deepEqual(runThemeScript('dark', false), { isDark: true, themeColor: '#0a0d14' });
-  assert.deepEqual(runThemeScript('light', true), { isDark: false, themeColor: '#ffffff' });
+  assert.deepEqual(runThemeScript('light', true), { isDark: false, themeColor: '#eef0f3' });
   assert.deepEqual(runThemeScript(null, true), { isDark: true, themeColor: '#0a0d14' });
 });
 

@@ -40,23 +40,18 @@ export const THEME_INITIALIZER_SCRIPT = `
     try { savedTheme = localStorage.getItem('theme'); } catch(e) {}
     var mq = window.matchMedia('(prefers-color-scheme: dark)');
     function updateThemeMeta(isDark) {
+      var color = isDark ? '#0a0d14' : '#eef0f3';
       var apply = function() {
-        var color = isDark ? '#0a0d14' : '#ffffff';
         var metas = document.querySelectorAll('meta[name="theme-color"]');
         for (var i = 0; i < metas.length; i++) {
           metas[i].setAttribute('content', color);
         }
       };
-      if (typeof window.addEventListener === 'function' && document.readyState !== 'complete') {
-        window.addEventListener('load', function() {
-          if (typeof window.setTimeout === 'function') {
-            window.setTimeout(apply, 0);
-          } else {
-            apply();
-          }
-        }, { once: true });
-      } else {
+      var existing = document.querySelectorAll('meta[name="theme-color"]');
+      if (existing.length > 0) {
         apply();
+      } else if (typeof document.addEventListener === 'function' && document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', apply, { once: true });
       }
     }
     function applyTheme(isDark) {

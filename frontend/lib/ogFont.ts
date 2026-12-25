@@ -2,14 +2,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 let cachedFontBuffer: ArrayBuffer | null = null;
+let warnedMissing = false;
 
 /**
- * Carga una única vez la fuente TTF local incluida con Next.js (@vercel/og) para Satori,
- * evitando dependencias de fuentes del sistema Linux en producción (M06-014).
+ * Carga una única vez la fuente TTF local para Satori.
+ * R3-M04-030: Prioriza assets propios (`frontend/assets/fonts/Geist-Medium.ttf`)
+ * con fallback controlado y aviso único si no está empaquetada.
  */
 export function getOgFontData(): ArrayBuffer | null {
   if (cachedFontBuffer) return cachedFontBuffer;
   const candidates = [
+    path.join(process.cwd(), 'assets/fonts/Geist-Medium.ttf'),
+    path.join(process.cwd(), 'frontend/assets/fonts/Geist-Medium.ttf'),
     path.join(process.cwd(), 'node_modules/next/dist/compiled/@vercel/og/noto-sans-v27-latin-regular.ttf'),
     path.join(process.cwd(), 'frontend/node_modules/next/dist/compiled/@vercel/og/noto-sans-v27-latin-regular.ttf'),
   ];
@@ -21,8 +25,12 @@ export function getOgFontData(): ArrayBuffer | null {
         return cachedFontBuffer;
       }
     } catch {
-      // Fallback limpio a fuente estándar de Satori si no existe el asset local
+      // Continuar con el siguiente candidato
     }
+  }
+  if (!warnedMissing) {
+    warnedMissing = true;
+    console.warn('[ogFont] No local TTF font found for Satori; using built-in default.');
   }
   return null;
 }

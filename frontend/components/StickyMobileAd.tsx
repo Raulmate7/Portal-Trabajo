@@ -114,7 +114,7 @@ export default function StickyMobileAd() {
   if (!hasRealInventory || !isVisible) return null;
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-50 bg-[var(--bg-surface)]/95 backdrop-blur-md border-t border-[var(--border-subtle)] shadow-[0_-4px_10px_rgba(0,0,0,0.05)] md:hidden py-2 px-4 transition-all duration-300 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+    <div className="fixed bottom-0 left-0 right-0 z-50 bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] shadow-[var(--shadow-overlay)] md:hidden py-2 px-4 transition-all duration-300 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       <div className="max-w-md mx-auto relative flex flex-col items-center">
         {/* Botón de cierre superior derecho (>= 44x44px táctil) */}
         <button

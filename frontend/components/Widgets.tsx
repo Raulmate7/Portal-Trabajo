@@ -30,7 +30,7 @@ export function JobOfTheDayWidget({ job, lang = 'es' }: { job: Job | null; lang?
   const displayTitle = isEnglish ? job.title : (job.title_es || job.title);
 
   return (
-    <div className="relative overflow-hidden ui-card ui-card-interactive rounded-xl border-[var(--border-featured)] p-5 group">
+    <div className="relative overflow-hidden ui-card ui-card-interactive rounded-[var(--r-lg)] border-[var(--border-featured)] p-5 group">
       <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-[var(--status-amber)]" />
 
       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-amber-tint)] border border-[var(--border-featured)] text-[var(--status-amber)] font-mono text-[13px] font-medium mb-3">
@@ -59,13 +59,13 @@ export function JobOfTheDayWidget({ job, lang = 'es' }: { job: Job | null; lang?
       <div className="mt-4 flex flex-col gap-2">
         <Link
           href={dedicatedUrl}
-          className="btn-primary min-h-[44px] flex items-center justify-center w-full text-center text-[13px] font-medium"
+          className="btn-primary btn-sm flex items-center justify-center w-full text-center"
         >
           {isEnglish ? 'View & Share' : 'Ver y Compartir'}
         </Link>
         <Link
           href={detailUrl}
-          className="btn-secondary min-h-[44px] flex items-center justify-center w-full text-center text-[13px] font-medium"
+          className="btn-secondary btn-sm flex items-center justify-center w-full text-center"
         >
           {isEnglish ? 'Apply directly →' : 'Postularme →'}
         </Link>
@@ -81,7 +81,7 @@ export function TrendingTechWidget({ trends, lang = 'es' }: { trends: Trend[]; l
   const queryParam = isEnglish ? '?lang=en' : '';
 
   return (
-    <div className="ui-card rounded-xl p-5">
+    <div className="ui-card rounded-[var(--r-lg)] p-5">
       <h3 className="font-mono text-[13px] font-medium tracking-[-0.02em] text-[var(--text-muted)] mb-3.5">
         {isEnglish ? 'Trending categories' : 'Categorías en tendencia'}
       </h3>
@@ -133,7 +133,7 @@ export function ReferralWidget({ lang = 'es' }: { lang?: string }) {
 
       <Link
         href={`/referidos${queryParam}`}
-        className="btn-primary min-h-[44px] flex items-center justify-center w-full text-center text-[13px] font-medium"
+        className="btn-primary btn-sm flex items-center justify-center w-full text-center"
       >
         {isEnglish ? 'Get my Referral Link →' : 'Obtener mi Enlace →'}
       </Link>

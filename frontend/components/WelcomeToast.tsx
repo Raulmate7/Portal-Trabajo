@@ -34,12 +34,20 @@ export default function WelcomeToast() {
       }
     };
 
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === 'has_visited_before' && event.newValue === 'true') {
+        setShow(false);
+      }
+    };
+
     window.addEventListener('cookie_banner_visibility', onBannerVisibility);
     window.addEventListener('cookie_consent_updated', tryShow);
+    window.addEventListener('storage', onStorage);
     return () => {
       clearTimeout(timer);
       window.removeEventListener('cookie_banner_visibility', onBannerVisibility);
       window.removeEventListener('cookie_consent_updated', tryShow);
+      window.removeEventListener('storage', onStorage);
     };
   }, []);
 
@@ -61,21 +69,29 @@ export default function WelcomeToast() {
 
   return (
     <div
-      className="fixed z-[85] max-w-sm w-[calc(100%-32px)] bg-[var(--bg-surface)] border border-[var(--border-strong)] border-l-[3px] border-l-[var(--accent-primary)] rounded-[var(--r-lg)] p-5 shadow-[var(--shadow-overlay)]"
+      className="fixed z-[85] max-w-sm w-[calc(100%-32px)] bg-[var(--bg-surface)] border border-[var(--border-control)] border-l-[3px] border-l-[var(--accent-primary)] rounded-[var(--r-lg)] p-5 shadow-[var(--shadow-overlay)]"
       style={{
         left: 'max(1rem, var(--safe-left, 0px))',
         bottom: 'calc(1.5rem + var(--safe-bottom, 0px) + var(--bottom-sticky-offset, 0px))',
       }}
       role="region"
       aria-labelledby="welcome-toast-title"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          handleClose();
+        }
+      }}
     >
       <button
         type="button"
         onClick={handleClose}
-        className="absolute top-2 right-2 w-11 h-11 flex items-center justify-center rounded-[var(--r-md)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] font-mono text-[14px] cursor-pointer"
+        className="absolute top-2 right-2 w-11 h-11 flex items-center justify-center rounded-[var(--r-md)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
         aria-label="Cerrar bienvenida"
       >
-        ✕
+        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
       </button>
 
       <div className="mb-4 pr-8">

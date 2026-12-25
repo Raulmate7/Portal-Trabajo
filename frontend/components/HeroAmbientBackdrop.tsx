@@ -134,19 +134,30 @@ export default function HeroAmbientBackdrop({
       observer = new IntersectionObserver(
         (entries) => {
           const entry = entries[0];
-          inViewRef.current = Boolean(entry?.isIntersecting);
+          const visible = Boolean(entry?.isIntersecting);
+          inViewRef.current = visible;
+          if (!visible && activeRef.current) {
+            if (endTimerRef.current) {
+              clearTimeout(endTimerRef.current);
+              endTimerRef.current = null;
+            }
+            activeRef.current = false;
+            lastEndedAtRef.current = Date.now();
+            setIsActive(false);
+          }
         },
         { threshold: 0.1 }
       );
       observer.observe(rootRef.current);
     }
 
-    // Disparador al enfocar el buscador rápido del Hero
-    const inputEl = triggerInputId ? document.getElementById(triggerInputId) : null;
-    const handleSearchFocus = () => {
-      triggerCycle('focus');
+    // Disparador delegado para funcionar incluso si el input se monta más tarde
+    const handleFocusIn = (e: FocusEvent) => {
+      if (triggerInputId && (e.target as HTMLElement | null)?.id === triggerInputId) {
+        triggerCycle('focus');
+      }
     };
-    inputEl?.addEventListener('focus', handleSearchFocus, { passive: true });
+    document.addEventListener('focusin', handleFocusIn, { passive: true });
 
     // Reanudar ciclo espaciado al volver a la pestaña
     const handleVisibilityChange = () => {
@@ -161,18 +172,42 @@ export default function HeroAmbientBackdrop({
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    // Primer pulso sutil tras montar (sin bloquear renderizado inicial ni LCP)
-    if (!reducedMotionRef.current) {
-      startTimerRef.current = setTimeout(() => {
-        startTimerRef.current = null;
-        triggerCycle('initial');
-      }, initialDelayMs);
+    // Respetar saveData y dispositivos de baja memoria (<=2GB)
+    const nav = navigator as Navigator & { connection?: { saveData?: boolean }; deviceMemory?: number };
+    const isConstrainedDevice = Boolean(nav.connection?.saveData) || (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 2);
+
+    let idleCallbackHandle: number | null = null;
+    if (!reducedMotionRef.current && !isConstrainedDevice) {
+      const startInitial = () => {
+        if (typeof window.requestIdleCallback === 'function') {
+          idleCallbackHandle = window.requestIdleCallback(
+            () => {
+              idleCallbackHandle = null;
+              triggerCycle('initial');
+            },
+            { timeout: 2500 }
+          );
+        } else {
+          startTimerRef.current = setTimeout(() => {
+            startTimerRef.current = null;
+            triggerCycle('initial');
+          }, Math.max(initialDelayMs, 2500));
+        }
+      };
+      if (document.readyState === 'complete') {
+        startInitial();
+      } else {
+        window.addEventListener('load', startInitial, { once: true });
+      }
     }
 
     return () => {
       clearAllTimers();
+      if (idleCallbackHandle !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleCallbackHandle);
+      }
       observer?.disconnect();
-      inputEl?.removeEventListener('focus', handleSearchFocus);
+      document.removeEventListener('focusin', handleFocusIn);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (typeof mediaQuery.removeEventListener === 'function') {
         mediaQuery.removeEventListener('change', handleMotionChange);

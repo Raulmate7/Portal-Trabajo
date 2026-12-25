@@ -44,6 +44,14 @@ export default function ExitIntentPopup() {
 
     const handleMouseLeave = (e: MouseEvent) => {
       if (!isEligible) return;
+      // R3-M04-013: No apilar ni quemar localStorage sobre CookieBanner, menú móvil u otro modal
+      if (
+        document.documentElement.dataset.cookieBannerOpen === '1' ||
+        document.documentElement.dataset.mobileMenuOpen === 'true' ||
+        Boolean(document.querySelector('[role="dialog"]'))
+      ) {
+        return;
+      }
 
       // El usuario mueve el cursor hacia arriba fuera de la ventana del navegador
       if (e.clientY <= 0) {
@@ -137,7 +145,7 @@ export default function ExitIntentPopup() {
       labelledBy="exit-intent-modal-title"
       overlayClassName="fixed inset-0 flex items-center justify-center z-[100] bg-[#0b0c0e]/70 p-4 modal-backdrop-enter"
     >
-      <div className="bg-[var(--bg-surface)] rounded-[var(--r-lg)] shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-y-contain p-6 sm:p-8 relative border border-[var(--border-subtle)] modal-panel-enter">
+      <div className="bg-[var(--bg-surface)] rounded-[var(--r-lg)] shadow-[var(--shadow-overlay)] max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-y-contain p-6 sm:p-8 relative border border-[var(--border-subtle)] modal-panel-enter">
         
         {/* Botón Cerrar */}
         <button
@@ -150,9 +158,9 @@ export default function ExitIntentPopup() {
 
         {success ? (
           <div className="text-center py-6 space-y-3">
-            <h3 id="exit-intent-modal-title" className="text-2xl font-medium text-[var(--text-primary)]">
+            <h2 id="exit-intent-modal-title" className="text-2xl font-medium text-[var(--text-primary)]">
               Suscripción completada
-            </h3>
+            </h2>
             <p className="text-[14px] text-[var(--text-secondary)]">
               Recibirás las mejores ofertas y tendencias IT directamente en tu bandeja de entrada.
             </p>
@@ -160,8 +168,8 @@ export default function ExitIntentPopup() {
         ) : (
           <>
             <div className="flex items-center gap-3 mb-4 pr-8">
-              <span className="font-mono text-[13px] font-medium uppercase tracking-wider text-[var(--accent-primary)] bg-[var(--accent-tint)] px-3 py-1 rounded-[var(--r-sm)] border border-[var(--border-subtle)]">
-                Alerta de Empleo IT
+              <span className="font-mono text-[13px] font-medium text-[var(--accent-primary)] bg-[var(--accent-tint)] px-3 py-1 rounded-[var(--r-sm)] border border-[var(--border-subtle)]">
+                Alerta de empleo IT
               </span>
             </div>
 
@@ -179,6 +187,9 @@ export default function ExitIntentPopup() {
               <input
                 id="exit-intent-email"
                 type="email"
+                autoComplete="email"
+                inputMode="email"
+                spellCheck={false}
                 placeholder="tu@email.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -195,7 +206,7 @@ export default function ExitIntentPopup() {
                   checked={privacyAccepted}
                   onChange={(e) => setPrivacyAccepted(e.target.checked)}
                   required
-                  className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)] shrink-0"
+                  className="mt-1 h-4 w-4 rounded border-[var(--border-control)] accent-[var(--accent-primary)] shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)] focus-visible:outline-offset-2"
                 />
                 <span>
                   He leído y acepto la{' '}
@@ -216,13 +227,13 @@ export default function ExitIntentPopup() {
               </div>
 
               {error && (
-                <p id="exit-intent-error" className="text-[13px] text-[var(--status-danger)] font-medium">{error}</p>
+                <p id="exit-intent-error" role="alert" className="text-[13px] text-[var(--status-danger)] font-medium">{error}</p>
               )}
 
               <button
                 type="submit"
                 disabled={loading}
-                className="btn-primary w-full min-h-[44px] text-[14px] cursor-pointer disabled:opacity-50"
+                className="btn-primary w-full cursor-pointer disabled:opacity-50"
               >
                 {loading ? 'Suscribiendo...' : 'Suscribirme gratis'}
               </button>
@@ -231,7 +242,7 @@ export default function ExitIntentPopup() {
               <button
                 type="button"
                 onClick={handleClose}
-                className="btn-secondary w-full min-h-[44px] text-[14px] cursor-pointer text-center"
+                className="btn-secondary w-full cursor-pointer text-center"
               >
                 No, gracias — continuar navegando
               </button>

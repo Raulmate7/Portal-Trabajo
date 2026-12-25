@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import Footer from "@/components/Footer";
-import { BASE_URL, safeJsonLdString, type SupportedDocumentLocale } from "@/lib/constants";
+import { BASE_URL } from "@/lib/constants";
 import Header from "@/components/Header";
 import { Suspense } from "react";
 import ClientOnlyWidgets from "@/components/ClientOnlyWidgets";
@@ -31,7 +31,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: light)", color: "#eef0f3" },
     { media: "(prefers-color-scheme: dark)", color: "#0a0d14" },
   ],
 };
@@ -39,6 +39,11 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   manifest: "/manifest.json",
   metadataBase: new URL(BASE_URL),
+  appleWebApp: {
+    capable: true,
+    title: "Trabajo IT",
+    statusBarStyle: "default",
+  },
   title: {
     default: "Portal Trabajo IT | Ofertas de Empleo Tech en España",
     template: "%s | Portal Trabajo IT",
@@ -148,12 +153,14 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: THEME_INITIALIZER_SCRIPT }}
         />
       </head>
-      <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased min-h-dvh flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-[var(--accent-tint)] selection:text-[var(--accent-primary)]`}>
+      <body className="font-sans antialiased min-h-dvh flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-[var(--accent-tint)] selection:text-[var(--accent-primary)]">
         <Suspense fallback={<div className="fixed top-0 inset-x-0 z-40 h-[var(--nav-total)] pt-[var(--safe-top)] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]" />}>
           <Header defaultLang="es" />
         </Suspense>
         <div id="top" tabIndex={-1} className="flex-grow pt-[var(--nav-total)] outline-none">
-          {children}
+          <div id="main-content" tabIndex={-1} className="outline-none">
+            {children}
+          </div>
         </div>
         <Footer />
         <ClientOnlyWidgets

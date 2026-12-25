@@ -40,10 +40,14 @@ export default function DevBreakUiToggle() {
   const toggleDarkMode = () => {
     const html = document.documentElement;
     const nextDark = !html.classList.contains('dark');
+    const mode = nextDark ? 'dark' : 'light';
     html.classList.toggle('dark', nextDark);
     try {
-      localStorage.setItem('theme_preference', nextDark ? 'dark' : 'light');
+      localStorage.setItem('theme', mode);
     } catch {}
+    const color = nextDark ? '#0a0d14' : '#eef0f3';
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', color));
+    window.dispatchEvent(new CustomEvent('portal_theme_changed', { detail: mode }));
   };
 
   return (

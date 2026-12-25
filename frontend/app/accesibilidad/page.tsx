@@ -19,8 +19,8 @@ export default function AccesibilidadPage() {
   ];
 
   return (
-    <main className="min-h-screen bg-[var(--bg-canvas)] py-10 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-4xl mx-auto">
+    <main className="min-h-screen bg-[var(--bg-canvas)] py-10">
+      <div className="wrap max-w-4xl">
         <Breadcrumbs items={breadcrumbItems} />
 
         <div className="ledger-card p-6 sm:p-10 space-y-6 text-[var(--text-secondary)] text-[15px] leading-[1.7] mt-4">
@@ -32,7 +32,7 @@ export default function AccesibilidadPage() {
               En cumplimiento de la Ley 11/2023, de 8 de mayo, la Directiva (UE) 2019/882 (Acta Europea de Accesibilidad) y las Pautas de Accesibilidad para el Contenido Web (WCAG 2.2 Nivel AA).
             </p>
             <p className="font-mono text-[13px] text-[var(--accent-primary)] font-medium mt-1.5">
-              Última revisión y actualización técnica: Diciembre de 2026.
+              Última revisión y actualización técnica: <time dateTime="2026-12">diciembre de 2026</time>.
             </p>
           </header>
 
@@ -85,6 +85,12 @@ export default function AccesibilidadPage() {
               <li>
                 <strong>Documentos PDF archivísticos generados con anterioridad</strong> a la entrada en vigor de los requerimientos técnicos de la Ley 11/2023.
               </li>
+              <li>
+                <strong>Atributo <code>lang</code> inicial en subrutas multilingües (WCAG 3.1.1):</strong> En las rutas <code>/en/*</code>, <code>/ca/*</code> y <code>/eu/*</code>, el idioma del documento se actualiza tras la hidratación en cliente mientras se planifica la migración a grupos de rutas SSR dedicados.
+              </li>
+              <li>
+                <strong>Revisión continua de contraste no textual (WCAG 1.4.11):</strong> Se mantiene en auditoría el contraste de bordes de controles en componentes heredados de terceros.
+              </li>
             </ul>
           </section>
 
@@ -93,7 +99,7 @@ export default function AccesibilidadPage() {
             <p>
               Si encuentras cualquier dificultad o barrera de acceso en nuestro sitio web, detectas un incumplimiento de accesibilidad o deseas solicitar información en un formato alternativo, puedes comunicarte directamente con nuestro equipo técnico y de cumplimiento:
             </p>
-            <div className="p-4 bg-[var(--bg-canvas)] border border-[var(--border-featured)] rounded-lg space-y-1.5 text-[14px]">
+            <div className="p-4 bg-[var(--bg-canvas)] border border-[var(--border-strong)] border-l-[3px] border-l-[var(--accent-primary)] rounded-[var(--r-lg)] space-y-1.5 text-[14px]">
               <p><strong>Canal de Accesibilidad:</strong> Correo electrónico a <a href={`mailto:${legalEmail}?subject=Incidencia%20de%20Accesibilidad%20Web`} className="text-[var(--accent-primary)] font-medium underline">{legalEmail}</a></p>
               <p><strong>Asunto recomendado:</strong> &quot;Incidencia de Accesibilidad Web — [Breve descripción]&quot;</p>
               <p><strong>Plazo de respuesta:</strong> Nos comprometemos a responder y evaluar cualquier sugerencia o incidencia en un plazo inferior a <strong>5 días laborables</strong>.</p>

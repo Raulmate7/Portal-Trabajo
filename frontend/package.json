@@ -9,6 +9,7 @@
     "start": "next start -H 127.0.0.1 -p 3000",
     "lint": "eslint",
     "test": "node scripts/run-tests.mjs",
+    "check:design": "node scripts/check-design-tokens.mjs",
     "test:coverage": "COVERAGE=1 node scripts/run-tests.mjs",
     "test:e2e": "playwright test",
     "test:2fa": "node scripts/run-tests.mjs admin2fa",

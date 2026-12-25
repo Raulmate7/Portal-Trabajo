@@ -11,27 +11,44 @@ export default function ReadingProgressBar() {
   const trackRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    let maxScroll = Math.max(1, document.body.scrollHeight - window.innerHeight);
+    const getTargetEl = () =>
+      document.querySelector<HTMLElement>('article') ||
+      document.querySelector<HTMLElement>('main') ||
+      document.body;
+
+    let targetTop = 0;
+    let maxScroll = 1;
+    let lastAriaStep = -1;
     let rafId: number | null = null;
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
     const recalcBounds = () => {
-      maxScroll = Math.max(1, document.body.scrollHeight - window.innerHeight);
+      const el = getTargetEl();
+      const rect = el.getBoundingClientRect();
+      targetTop = Math.max(0, rect.top + window.scrollY);
+      maxScroll = Math.max(1, el.scrollHeight - window.innerHeight);
     };
 
-    const paint = () => {
+    const paint = (forceAria = false) => {
       rafId = null;
-      const ratio = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+      const ratio = Math.min(1, Math.max(0, (window.scrollY - targetTop) / maxScroll));
       if (barRef.current) {
         barRef.current.style.transform = `scaleX(${ratio})`;
       }
-      if (trackRef.current) {
-        trackRef.current.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+      const pct = Math.round(ratio * 100);
+      const stepped = Math.round(pct / 5) * 5;
+      if (trackRef.current && (forceAria || stepped !== lastAriaStep)) {
+        lastAriaStep = forceAria ? pct : stepped;
+        trackRef.current.setAttribute('aria-valuenow', String(lastAriaStep));
       }
     };
 
     const onScroll = () => {
-      if (rafId !== null) return;
-      rafId = window.requestAnimationFrame(paint);
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(() => paint(false));
+      }
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => paint(true), 150);
     };
 
     const ro =
@@ -41,17 +58,19 @@ export default function ReadingProgressBar() {
             onScroll();
           })
         : null;
-    if (ro) ro.observe(document.body);
+    if (ro) ro.observe(getTargetEl());
 
+    recalcBounds();
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', recalcBounds, { passive: true });
-    paint();
+    paint(true);
 
     return () => {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', recalcBounds);
       if (ro) ro.disconnect();
       if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (settleTimer) clearTimeout(settleTimer);
     };
   }, []);
 
@@ -67,7 +86,7 @@ export default function ReadingProgressBar() {
     >
       <div
         ref={barRef}
-        className="h-full w-full bg-[var(--accent-primary)] origin-left transition-transform duration-100 ease-out motion-reduce:transition-none"
+        className="h-full w-full bg-[var(--accent-primary)] origin-left"
         style={{ transform: 'scaleX(0)' }}
       />
     </div>

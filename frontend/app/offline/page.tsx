@@ -16,9 +16,7 @@ interface CachedJob {
 
 export default function OfflinePage() {
   const [savedJobs, setSavedJobs] = useState<CachedJob[]>([]);
-  const [isOnline, setIsOnline] = useState<boolean>(
-    typeof navigator !== 'undefined' ? navigator.onLine : false
-  );
+  const [isOnline, setIsOnline] = useState<boolean>(false);
 
   useEffect(() => {
     try {
@@ -86,12 +84,24 @@ export default function OfflinePage() {
               Reintentar conexión
             </button>
           )}
-          <Link
-            href="/ofertas-guardadas"
-            className="btn-secondary min-h-[44px] text-[15px] no-underline"
-          >
-            Ver ofertas guardadas local ({savedJobs.length})
-          </Link>
+          {isOnline ? (
+            <Link
+              href="/ofertas-guardadas"
+              className="btn-secondary min-h-[44px] text-[15px] no-underline"
+            >
+              Ver ofertas guardadas ({savedJobs.length})
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                document.getElementById('offline-saved-jobs')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="btn-secondary min-h-[44px] text-[15px]"
+            >
+              Ver copia local ({savedJobs.length})
+            </button>
+          )}
         </div>
 
         {!isOnline && (
@@ -101,7 +111,7 @@ export default function OfflinePage() {
         )}
 
         {savedJobs.length > 0 && (
-          <section className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
+          <section id="offline-saved-jobs" className="pt-4 border-t border-[var(--border-subtle)] space-y-3 scroll-mt-24">
             <h2 className="text-[13px] font-mono font-medium text-[var(--text-muted)]">
               Últimas ofertas guardadas localmente
             </h2>
@@ -113,8 +123,8 @@ export default function OfflinePage() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="font-medium text-[15px] text-[var(--text-primary)]">
-                      {isOnline && job.slug ? (
-                        <Link href={`/job/${job.slug}`} className="hover:text-[var(--accent-primary)] hover:underline">
+                      {isOnline && (job.slug || job.id) ? (
+                        <Link href={`/job/${job.slug || job.id}`} className="hover:text-[var(--accent-primary)] hover:underline">
                           {job.title || 'Oferta IT guardada'}
                         </Link>
                       ) : (

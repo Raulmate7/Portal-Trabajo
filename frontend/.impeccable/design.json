@@ -80,7 +80,7 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Single filled cobalt action button per screen (44px min height, weight 500).",
+      "description": "Single filled cobalt action button per screen (44px min height, weight 500; dark mode #0a0d14 on #5ab9fc).",
       "html": "<button class=\"btn-primary\" type=\"button\">Explorar vacantes →</button>",
       "css": ".btn-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 24px; border-radius: var(--r-btn, 6px); background: var(--p-action, #1f2de6); color: var(--p-action-ink, #ffffff); border: 1px solid transparent; font-family: var(--font-geist-sans, system-ui, sans-serif); font-size: 16px; font-weight: 500; cursor: pointer; transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease; } .btn-primary:hover { background: var(--accent-hover, #1722b8); } .btn-primary:active { transform: scale(0.97); } .btn-primary:focus-visible { outline: 2px solid var(--p-action, #1f2de6); outline-offset: 2px; }"
     },
@@ -112,9 +112,9 @@
       "name": "Theme Switcher",
       "kind": "control",
       "refersTo": "header-controls",
-      "description": "44px accessible theme toggle (Claro / Oscuro / Sistema) with inverse band variant in Footer.",
-      "html": "<div role=\"group\" aria-label=\"Tema visual\"><button type=\"button\" class=\"min-h-[44px] px-3\">Claro</button><button type=\"button\" class=\"min-h-[44px] px-3\">Oscuro</button></div>",
-      "css": "Uses ThemeSwitcher.tsx tokens (--bg-subtle, --text-primary, --border-subtle)."
+      "description": "44px accessible 3-state theme toggle (Auto / Claro / Oscuro) with inverse band variant in Footer.",
+      "html": "<div role=\"group\" aria-label=\"Selector de tema de color\"><button type=\"button\" class=\"min-h-[44px] min-w-[44px] px-2.5\">Auto</button><button type=\"button\" class=\"min-h-[44px] min-w-[44px] px-2.5\">Claro</button><button type=\"button\" class=\"min-h-[44px] min-w-[44px] px-2.5\">Oscuro</button></div>",
+      "css": "Uses ThemeSwitcher.tsx tokens (--bg-canvas, --p-inv-surface, --p-inv-border, --p-inv-accent, --p-inv-accent-ink)."
     },
     {
       "name": "Accessible Modal",

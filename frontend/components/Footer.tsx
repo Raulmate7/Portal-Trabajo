@@ -223,10 +223,10 @@ export default async function Footer() {
             <h3 className="font-mono text-[13px] font-medium text-[var(--p-inv-ink)] mb-4">
               Sectores y Stacks
             </h3>
-            <ul className="space-y-1 sm:space-y-2 text-[14px]">
+            <ul className="space-y-0.5 lg:space-y-2 text-[14px]">
               {categories.map((link) => (
                 <li key={link.href}>
-                  <Link href={link.href} className="inline-flex items-center min-h-[40px] sm:min-h-[32px] py-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
+                  <Link href={link.href} className="inline-flex items-center min-h-[44px] lg:min-h-[32px] [@media(pointer:coarse)]:min-h-[44px] py-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
                     {link.label}
                   </Link>
                 </li>
@@ -239,10 +239,10 @@ export default async function Footer() {
             <h3 className="font-mono text-[13px] font-medium text-[var(--p-inv-ink)] mb-4">
               Búsquedas frecuentes
             </h3>
-            <ul className="space-y-1 sm:space-y-2 text-[14px]">
+            <ul className="space-y-0.5 lg:space-y-2 text-[14px]">
               {programmaticLinks.map((link) => (
                 <li key={link.href}>
-                  <Link href={link.href} className="inline-flex items-center min-h-[40px] sm:min-h-[32px] py-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
+                  <Link href={link.href} className="inline-flex items-center min-h-[44px] lg:min-h-[32px] [@media(pointer:coarse)]:min-h-[44px] py-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
                     {link.label}
                   </Link>
                 </li>
@@ -255,17 +255,17 @@ export default async function Footer() {
             <h3 className="font-mono text-[13px] font-medium text-[var(--p-inv-ink)] mb-4">
               Herramientas y Legal
             </h3>
-            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 sm:gap-y-2 text-[14px]">
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 lg:gap-y-2 text-[14px]">
               {toolsAndResources.map((link) => (
                 <li key={link.href}>
-                  <Link href={link.href} className="inline-flex items-center min-h-[40px] sm:min-h-[32px] py-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
+                  <Link href={link.href} className="inline-flex items-center min-h-[44px] lg:min-h-[32px] [@media(pointer:coarse)]:min-h-[44px] py-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
                     {link.label}
                   </Link>
                 </li>
               ))}
               {legal.map((link) => (
                 <li key={link.href}>
-                  <Link href={link.href} className="inline-flex items-center min-h-[40px] sm:min-h-[32px] py-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
+                  <Link href={link.href} className="inline-flex items-center min-h-[44px] lg:min-h-[32px] [@media(pointer:coarse)]:min-h-[44px] py-1 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] transition-colors">
                     {link.label}
                   </Link>
                 </li>

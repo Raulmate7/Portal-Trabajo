@@ -11,6 +11,7 @@ const nextConfig: NextConfig = {
   compress: true,
   // Vector 32: Deshabilitar cabecera informativa de tecnología para prevenir fingerprinting
   poweredByHeader: false,
+  reactStrictMode: true,
   experimental: {
     serverActions: {
       allowedOrigins:
@@ -25,14 +26,8 @@ const nextConfig: NextConfig = {
   images: {
     formats: ['image/avif', 'image/webp'],
     minimumCacheTTL: 604800,
-    imageSizes: [32, 40, 56, 96, 128, 256],
-    deviceSizes: [320, 640, 768, 1024, 1280, 1440],
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: 'logo.clearbit.com',
-      },
-    ],
+    imageSizes: [32, 40, 48, 56, 64, 96, 128, 256],
+    deviceSizes: [320, 640, 768, 1024, 1280, 1440, 1920],
   },
   async headers() {
     return [
@@ -83,7 +78,7 @@ const nextConfig: NextConfig = {
       },
       // Caché optimizada para assets estáticos en / (servidos desde frontend/public/)
       {
-        source: '/:asset(icon-.*\\.png|apple-touch-icon\\.png|logo\\.png|og-image\\.png)',
+        source: '/:asset(icon-.*\\.png|apple-touch-icon\\.png|logo\\.png|og-image\\.png|icon\\.svg|favicon\\.ico)',
         headers: [
           {
             key: 'Cache-Control',
@@ -107,6 +102,10 @@ const nextConfig: NextConfig = {
             key: 'Cache-Control',
             value: 'public, max-age=0, must-revalidate',
           },
+          {
+            key: 'X-Robots-Tag',
+            value: 'noindex, nofollow',
+          },
         ],
       },
       {
@@ -115,6 +114,10 @@ const nextConfig: NextConfig = {
           {
             key: 'Cache-Control',
             value: 'public, max-age=0, must-revalidate',
+          },
+          {
+            key: 'X-Robots-Tag',
+            value: 'noindex, nofollow',
           },
         ],
       },

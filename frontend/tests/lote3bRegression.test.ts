@@ -44,7 +44,7 @@ test('M04-028/029/030/038/043/045/046: layout viewport, preload, Header / y un s
 
   const headerSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'components/Header.tsx'), 'utf8');
   assert.match(headerSrc, /e\.key === '\/'/);
-  assert.match(headerSrc, /viewportSlot === 'desktop'/);
+  assert.match(headerSrc, /viewportSlot === 'desktop-xl'/);
   assert.match(headerSrc, /viewportSlot === 'tablet'/);
   assert.match(headerSrc, /viewportSlot === 'mobile'/);
 

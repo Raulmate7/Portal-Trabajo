@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { usePathname } from 'next/navigation';
+import { readValidConsent } from '@/lib/consent';
 
 interface Props {
   adsenseId?: string;
@@ -17,36 +19,26 @@ declare global {
   }
 }
 
-function readValidConsent() {
-  try {
-    const saved = localStorage.getItem('cookies_consent');
-    if (!saved) return { analytics: false, advertising: false, notifications: false };
-    const parsed = JSON.parse(saved);
-    const maxAgeMs = 365 * 24 * 60 * 60 * 1000;
-    if (
-      !parsed ||
-      typeof parsed !== 'object' ||
-      typeof parsed.updatedAt !== 'number' ||
-      parsed.updatedAt <= 0 ||
-      Date.now() - parsed.updatedAt > maxAgeMs
-    ) {
-      return { analytics: false, advertising: false, notifications: false };
-    }
-    return {
-      analytics: parsed.analytics === true,
-      advertising: parsed.advertising === true,
-      notifications: parsed.notifications === true,
-    };
-  } catch {
-    return { analytics: false, advertising: false, notifications: false };
-  }
-}
+const EXCLUDED_ADSENSE_PREFIXES = [
+  '/admin',
+  '/publicar-oferta',
+  '/precios',
+  '/publicidad',
+  '/login',
+  '/registro',
+  '/offline',
+  '/empresa-dashboard',
+  '/mi-perfil',
+  '/recuperar-password',
+  '/darse-de-baja',
+];
 
-function isSensitiveAnalyticsRoute(): boolean {
-  const path = window.location.pathname || '/';
+function isSensitiveAnalyticsRoute(currentPath?: string): boolean {
+  const path = currentPath || window.location.pathname || '/';
   const search = window.location.search || '';
   if (
     path.startsWith('/admin') ||
+    path.startsWith('/offline') ||
     path.startsWith('/mi-perfil') ||
     path.startsWith('/empresa-dashboard') ||
     path.startsWith('/recuperar-password') ||
@@ -60,8 +52,9 @@ function isSensitiveAnalyticsRoute(): boolean {
 }
 
 /**
- * M04-008: Carga diferida en cliente (fuera de <head>) de GA4, AdSense y OneSignal
- * solo tras consentimiento RGPD y en primera interacción o requestIdleCallback.
+ * M04-008 / R3-M04-006: Carga diferida en cliente (fuera de <head>) de GA4, AdSense y OneSignal
+ * solo tras consentimiento RGPD y en primera interacción o requestIdleCallback,
+ * re-evaluando exclusiones en cada navegación SPA.
  */
 export default function ThirdPartyScriptsLoader({
   adsenseId,
@@ -69,12 +62,11 @@ export default function ThirdPartyScriptsLoader({
   gaId,
   isAdminPath = false,
 }: Props) {
+  const pathname = usePathname() || '/';
+  const loadedRef = useRef({ ga: false, adsense: false, onesignal: false });
+
   useEffect(() => {
     if (isAdminPath || typeof window === 'undefined') return;
-
-    let adsenseLoaded = false;
-    let onesignalLoaded = false;
-    let gaLoaded = false;
 
     const dataLayer = (window.dataLayer = window.dataLayer || []);
     const gtag = (...args: any[]) => {
@@ -82,11 +74,11 @@ export default function ThirdPartyScriptsLoader({
     };
     window.gtag = window.gtag || gtag;
 
-    const loadGA = () => {
-      if (gaLoaded || !gaId || isSensitiveAnalyticsRoute()) return;
-      gaLoaded = true;
-      const cleanPath = window.location.pathname || '/';
-      const cleanLocation = window.location.origin + cleanPath;
+    const loadGA = (): boolean => {
+      if (loadedRef.current.ga) return true;
+      if (!gaId || isSensitiveAnalyticsRoute(pathname)) return false;
+      loadedRef.current.ga = true;
+      const cleanLocation = window.location.origin + pathname;
       const gas = document.createElement('script');
       gas.async = true;
       gas.src = `https://www.googletagmanager.com/gtag/js?id=${gaId}`;
@@ -96,26 +88,28 @@ export default function ThirdPartyScriptsLoader({
       window.gtag?.('config', gaId, {
         anonymize_ip: true,
         page_location: cleanLocation,
-        page_path: cleanPath,
+        page_path: pathname,
       });
+      return true;
     };
 
-    const loadAdSense = () => {
-      if (adsenseLoaded || !adsenseId || window.location.pathname.startsWith('/admin')) return;
-      const excludedPaths = ['/publicar-oferta', '/precios', '/publicidad'];
-      if (excludedPaths.some((p) => window.location.pathname.startsWith(p))) return;
+    const loadAdSense = (): boolean => {
+      if (loadedRef.current.adsense) return true;
+      if (!adsenseId || EXCLUDED_ADSENSE_PREFIXES.some((p) => pathname.startsWith(p))) return false;
 
-      adsenseLoaded = true;
+      loadedRef.current.adsense = true;
       const ads = document.createElement('script');
       ads.async = true;
       ads.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${adsenseId}`;
       ads.crossOrigin = 'anonymous';
       document.head.appendChild(ads);
+      return true;
     };
 
-    const loadOneSignal = () => {
-      if (onesignalLoaded || !onesignalId || window.location.pathname.startsWith('/admin')) return;
-      onesignalLoaded = true;
+    const loadOneSignal = (): boolean => {
+      if (loadedRef.current.onesignal) return true;
+      if (!onesignalId || pathname.startsWith('/admin') || pathname.startsWith('/offline')) return false;
+      loadedRef.current.onesignal = true;
       const os = document.createElement('script');
       os.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
       os.defer = true;
@@ -132,47 +126,53 @@ export default function ThirdPartyScriptsLoader({
         });
       };
       document.head.appendChild(os);
+      return true;
     };
 
-    window.loadOneSignal = loadOneSignal;
+    window.loadOneSignal = () => {
+      loadOneSignal();
+    };
 
     const consent = readValidConsent();
-    if (consent.analytics) {
-      loadGA();
-    }
-
     let idleHandle: number | null = null;
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleIdle = (cb: () => void) => {
+
+    const scheduleIdle = (cb: () => void, timeoutMs = 4500) => {
       if (typeof window.requestIdleCallback === 'function') {
-        idleHandle = window.requestIdleCallback(cb, { timeout: 4500 });
+        idleHandle = window.requestIdleCallback(cb, { timeout: timeoutMs });
       } else {
-        fallbackTimer = setTimeout(cb, 3500);
+        fallbackTimer = setTimeout(cb, Math.min(timeoutMs, 2500));
       }
     };
 
-    const triggerInteractive = () => {
+    const removeListeners = () => {
       window.removeEventListener('scroll', triggerInteractive);
       window.removeEventListener('pointerdown', triggerInteractive);
       window.removeEventListener('keydown', triggerInteractive);
-      if (consent.advertising) loadAdSense();
-      if (
+    };
+
+    const triggerInteractive = () => {
+      const injectedGa = consent.analytics ? loadGA() : true;
+      const injectedAds = consent.advertising ? loadAdSense() : true;
+      const wantsPush =
         consent.notifications &&
         'Notification' in window &&
-        Notification.permission === 'granted'
-      ) {
-        loadOneSignal();
+        Notification.permission === 'granted';
+      const injectedOs = wantsPush ? loadOneSignal() : true;
+      if (injectedGa && injectedAds && injectedOs) {
+        removeListeners();
       }
     };
 
     if (
+      consent.analytics ||
       consent.advertising ||
       (consent.notifications && 'Notification' in window && Notification.permission === 'granted')
     ) {
       window.addEventListener('scroll', triggerInteractive, { passive: true });
       window.addEventListener('pointerdown', triggerInteractive, { passive: true });
       window.addEventListener('keydown', triggerInteractive, { passive: true });
-      scheduleIdle(triggerInteractive);
+      scheduleIdle(triggerInteractive, 2500);
     }
 
     const onConsentUpdate = (event: Event) => {
@@ -192,16 +192,14 @@ export default function ThirdPartyScriptsLoader({
     window.addEventListener('cookie_consent_updated', onConsentUpdate);
 
     return () => {
-      window.removeEventListener('scroll', triggerInteractive);
-      window.removeEventListener('pointerdown', triggerInteractive);
-      window.removeEventListener('keydown', triggerInteractive);
+      removeListeners();
       window.removeEventListener('cookie_consent_updated', onConsentUpdate);
       if (idleHandle !== null && typeof window.cancelIdleCallback === 'function') {
         window.cancelIdleCallback(idleHandle);
       }
       if (fallbackTimer !== null) clearTimeout(fallbackTimer);
     };
-  }, [adsenseId, onesignalId, gaId, isAdminPath]);
+  }, [adsenseId, onesignalId, gaId, isAdminPath, pathname]);
 
   return null;
 }
