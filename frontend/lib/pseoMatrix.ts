@@ -58,6 +58,25 @@ function buildPseoTermCondition(term: string, params: any[]): string {
 const JUNIOR_MODE_SQL = ` AND (LOWER(title) REGEXP '(^|[^a-z0-9])(junior|jr\\\\.?|trainee|beca|becario|pr[áa]cticas)([^a-z0-9]|$)' OR LOWER(COALESCE(description_snippet, '')) LIKE '%sin experiencia%' OR seniority_level = 'junior')`;
 const FREELANCE_MODE_SQL = ` AND (LOWER(title) REGEXP '(^|[^a-z0-9])(freelance|contractor|aut[óo]nomo)([^a-z0-9]|$)' OR LOWER(COALESCE(description_snippet, '')) REGEXP '(^|[^a-z0-9])(freelance|contractor|aut[óo]nomo)([^a-z0-9]|$)')`;
 
+export type PseoMatrixMode = 'junior' | 'freelance' | 'remote_companies' | 'salary_guide';
+
+const PSEO_MODE_CLAUSES: Record<PseoMatrixMode, string> = {
+  junior: JUNIOR_MODE_SQL,
+  freelance: FREELANCE_MODE_SQL,
+  remote_companies: ` AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%worldwide%')`,
+  salary_guide: '',
+};
+
+export function buildPseoWhere(
+  role: PseoRoleInfo,
+  mode: PseoMatrixMode
+): { where: string; params: any[] } {
+  const params: any[] = [];
+  const termConds = role.searchTerms.map((term) => buildPseoTermCondition(term, params));
+  const where = `is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected')) AND (${termConds.join(' OR ')})${PSEO_MODE_CLAUSES[mode]}`;
+  return { where, params };
+}
+
 export interface MatrixQueryResult {
   role: PseoRoleInfo;
   slug: string;
@@ -74,7 +93,7 @@ export interface MatrixQueryResult {
 
 export async function countPseoMatrix(
   slug: string,
-  mode: 'junior' | 'freelance'
+  mode: 'junior' | 'freelance' | 'remote_companies'
 ): Promise<number> {
   const cleanSlug = slug.toLowerCase().trim();
   const role = PSEO_ROLES[cleanSlug];
@@ -83,10 +102,8 @@ export async function countPseoMatrix(
   let client: any = null;
   try {
     client = await pool.connect();
-    const params: any[] = [];
-    const termConds = role.searchTerms.map((term) => buildPseoTermCondition(term, params));
-    const modeClause = mode === 'junior' ? JUNIOR_MODE_SQL : FREELANCE_MODE_SQL;
-    const sql = `SELECT COUNT(*) AS cnt FROM jobs WHERE is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected')) AND (${termConds.join(' OR ')})${modeClause}`;
+    const { where, params } = buildPseoWhere(role, mode);
+    const sql = `SELECT COUNT(*) AS cnt FROM jobs WHERE ${where}`;
     const res = await client.query(sql, params);
     return Number(res.rows?.[0]?.cnt || 0);
   } catch {
@@ -98,7 +115,7 @@ export async function countPseoMatrix(
 
 export async function queryPseoMatrix(
   slug: string,
-  mode: 'junior' | 'freelance' | 'remote_companies' | 'salary_guide'
+  mode: PseoMatrixMode
 ): Promise<MatrixQueryResult | null> {
   const cleanSlug = slug.toLowerCase().trim();
   const role = PSEO_ROLES[cleanSlug];
@@ -107,15 +124,7 @@ export async function queryPseoMatrix(
   let client: any = null;
   try {
     client = await pool.connect();
-    const params: any[] = [];
-    const termConds = role.searchTerms.map((term) => buildPseoTermCondition(term, params));
-    const modeClauses: Record<'junior' | 'freelance' | 'remote_companies' | 'salary_guide', string> = {
-      junior: JUNIOR_MODE_SQL,
-      freelance: FREELANCE_MODE_SQL,
-      remote_companies: ` AND (location ILIKE '%remoto%' OR location ILIKE '%remote%' OR location ILIKE '%teletrabajo%' OR location ILIKE '%worldwide%')`,
-      salary_guide: '',
-    };
-    const where = `is_active = TRUE AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected')) AND (${termConds.join(' OR ')})${modeClauses[mode]}`;
+    const { where, params } = buildPseoWhere(role, mode);
 
     const jobsSql = `SELECT id, title, title_es, company, location, salary, salary_min, salary_max, salary_currency, category, created_at, url_source, is_featured
          FROM jobs

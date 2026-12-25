@@ -46,15 +46,21 @@ export async function GET() {
     const rawFreelanceCandidates = (freelanceRes.rows || [])
       .map((r: any) => String(r.tech_slug || '').toLowerCase())
       .filter((s: string) => Boolean(s && PSEO_ROLES[s]));
-    const [juniorCounts, freelanceCounts] = await Promise.all([
+    const rows = sectorRes.rows || [];
+    const rawRemoteCandidates = rows
+      .filter((r: any) => !r.city_slug && Number(r.active_count || 0) >= 5)
+      .map((r: any) => String(r.slug || '').toLowerCase().trim())
+      .filter((s: string) => Boolean(s && PSEO_ROLES[s]));
+    const [juniorCounts, freelanceCounts, remoteCounts] = await Promise.all([
       Promise.all(rawJuniorCandidates.map(async (s: string) => [s, await countPseoMatrix(s, 'junior')] as const)),
       Promise.all(rawFreelanceCandidates.map(async (s: string) => [s, await countPseoMatrix(s, 'freelance')] as const)),
+      Promise.all(rawRemoteCandidates.map(async (s: string) => [s, await countPseoMatrix(s, 'remote_companies')] as const)),
     ]);
     const juniorEligible = new Set<string>(juniorCounts.filter(([, cnt]) => cnt >= 5).map(([s]) => s));
     const freelanceEligible = new Set<string>(freelanceCounts.filter(([, cnt]) => cnt >= 5).map(([s]) => s));
+    const remoteEligible = new Set<string>(remoteCounts.filter(([, cnt]) => cnt >= 5).map(([s]) => s));
     const salaryEligible = new Set<string>((salaryRes.rows || []).map((r: any) => String(r.tech_slug || '').toLowerCase()));
 
-    const rows = sectorRes.rows || [];
     const entries: SitemapUrlEntry[] = [];
     const seen = new Set<string>();
 
@@ -138,7 +144,7 @@ export async function GET() {
             });
           }
         }
-        if (Math.ceil((activeCount * Number(r.remote_pct || 0)) / 100) >= 5) {
+        if (remoteEligible.has(slug)) {
           const remUrl = `${BASE_URL}/empresas-remotas/${slug}`;
           if (!seen.has(remUrl)) {
             seen.add(remUrl);
