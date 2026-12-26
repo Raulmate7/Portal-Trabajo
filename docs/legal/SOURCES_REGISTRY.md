@@ -12,10 +12,10 @@
 |---|---|---|---|
 | `remotive` | Remotive Public API | API pública con atribución | 280 chars |
 | `remoteok` | Remote OK JSON Feed | Feed público con atribución nominal (`Remote OK`, enlace *follow*, sin logo) y filtro estricto España | 280 chars |
-| `himalayas` | Himalayas Remote Jobs API | API pública con atribución nominal, `applicationLink` intacto y exclusión de feeds / `JobPosting` / Indexing API (Cláusula 113 `(a)-(f)` API Terms — verificada `2026-12-17`) | 280 chars |
-| `workingnomads` | Working Nomads Public API | API pública con atribución | 280 chars |
-| `wwr` | We Work Remotely RSS | RSS público con atribución | 280 chars |
-| `pythonorg` | Python.org Jobs RSS | RSS comunitario abierto | 280 chars |
+| `himalayas` | Himalayas Remote Jobs API | API pública con atribución nominal, `applicationLink` intacto y exclusión de feeds / `JobPosting` / Indexing API (Cláusula 113 `(a)-(f)` API Terms — verificada `2026-12-26`) | 280 chars |
+| `workingnomads` | Working Nomads Public API | **Inactiva** (`enabled: false` en `sources_terms.json`) — ingesta retirada | 280 chars |
+| `wwr` | We Work Remotely RSS | RSS público con atribución (verificada `2026-12-26`; contador dinámico de ofertas en pie de página) | 280 chars |
+| `pythonorg` | Python.org Jobs RSS | RSS comunitario abierto (PSF Legal Statements verificada `2026-12-26`) | 280 chars |
 | `jobfluent` | JobFluent | Metadatos factuales con atribución | 280 chars |
 | `tecnoempleo` | Tecnoempleo | Metadatos factuales con atribución | 240 chars |
 | `infoempleo` | Infoempleo | Metadatos factuales con atribución | 240 chars |

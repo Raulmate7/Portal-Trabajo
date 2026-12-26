@@ -166,6 +166,26 @@ class TestErrorSentinel(unittest.TestCase):
             self.assertNotIn("Con errores", json.dumps(meta))
             self.assertEqual(meta["total_error_lines"], 9)
 
+    def test_app_logs_since_seconds_filters_old_lines(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        tz = ZoneInfo("Europe/Madrid")
+        now = datetime(2026, 12, 26, 2, 0, 0, tzinfo=tz)
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "portal-web.log"
+            log_path.write_text(
+                "2026-12-25 10:00:00 Traceback (most recent call last): old boom\n"
+                "2026-12-26 01:30:00 Traceback (most recent call last): fresh boom\n",
+                encoding="utf-8",
+            )
+            findings, meta = check_app_logs(
+                [log_path], state={"logs": {}}, tail_only=True, since_seconds=3600, now=now
+            )
+            self.assertEqual(meta["total_error_lines"], 1)
+            self.assertEqual(len(findings), 1)
+            self.assertIn("fresh boom", json.dumps(findings))
+
     def test_nginx_error_and_5xx_rate(self):
         with tempfile.TemporaryDirectory() as tmp:
             err_log = Path(tmp) / "error.log"

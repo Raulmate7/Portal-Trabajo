@@ -4,7 +4,8 @@ import html as html_escape
 import urllib.parse
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
-from logic.classifier import build_keyword_sql_filter, location_matches_preference, match_keywords_boundary
+from logic.classifier import build_keyword_sql_filter, match_keywords_boundary
+from send_instant_featured_alerts import location_matches_preference
 from logic.subscriber_filters import ACTIVE_MODERATED_JOB_SQL, matches_min_salary_pref, parse_subscriber_keywords
 from logic.slug import get_job_slug
 from logic.privacy import mask_email

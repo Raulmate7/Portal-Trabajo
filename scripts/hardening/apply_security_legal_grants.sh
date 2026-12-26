@@ -40,6 +40,8 @@ GRANT SELECT (used_at, created_at, expires_at), DELETE ON portal_empleo.user_ema
 GRANT SELECT, DELETE ON portal_empleo.revoked_admin_sessions TO ${acct};
 GRANT SELECT, DELETE ON portal_empleo.revoked_magic_tokens TO ${acct};
 GRANT SELECT (expires_at, revoked, created_at), DELETE ON portal_empleo.admin_trusted_devices TO ${acct};
+GRANT SELECT (status, created_at) ON portal_empleo.premium_leads TO ${acct};
+GRANT SELECT (last_downloaded_at) ON portal_empleo.report_downloads TO ${acct};
 SQL
   done
 fi

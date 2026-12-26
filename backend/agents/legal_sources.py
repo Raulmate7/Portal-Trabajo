@@ -197,7 +197,8 @@ class LegalSourcesAgent(SecLegalAgent):
         for src_key, meta in terms_cfg.items():
             if not isinstance(meta, dict):
                 continue
-            src_enabled = bool(meta.get("enabled", True))
+            policy = meta.get("policy") if isinstance(meta.get("policy"), dict) else {}
+            src_enabled = bool(meta.get("enabled", True)) and bool(policy.get("enabled", True))
             scrape_url = str(meta.get("scrape_url") or "").strip()
             terms_url = meta.get("terms_url")
 

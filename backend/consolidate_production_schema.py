@@ -795,13 +795,27 @@ def _run_migration_steps(execute):
             details_json JSON NULL,
             requires_human_review BOOLEAN NOT NULL DEFAULT FALSE,
             review_status ENUM('not_needed', 'pending', 'approved', 'rejected') NOT NULL DEFAULT 'not_needed',
-            telegram_delivery ENUM('not_needed', 'queued_window', 'sent_immediate', 'sent_digest') NOT NULL DEFAULT 'not_needed',
+            telegram_delivery ENUM('not_needed', 'queued_window', 'immediate', 'sent_immediate', 'sent_digest') NOT NULL DEFAULT 'not_needed',
             telegram_sent_at TIMESTAMP NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             INDEX idx_events_delivery (telegram_delivery, severity, created_at),
             INDEX idx_events_review (requires_human_review, review_status, created_at DESC)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
+
+    # Ampliación aditiva e idempotente de ENUM agent_events.telegram_delivery para alertas críticas 'immediate'
+    try:
+        tg_enum_rows = execute(
+            "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'agent_events' AND COLUMN_NAME = 'telegram_delivery'"
+        )
+        tg_col_type = str(tg_enum_rows[0][0] or "") if tg_enum_rows and tg_enum_rows[0] else ""
+        if tg_col_type and "'immediate'" not in tg_col_type:
+            execute(
+                "ALTER TABLE agent_events MODIFY COLUMN telegram_delivery ENUM('not_needed', 'queued_window', 'immediate', 'sent_immediate', 'sent_digest') NOT NULL DEFAULT 'not_needed'"
+            )
+            print("  + ENUM agent_events.telegram_delivery ampliado con 'immediate'.")
+    except Exception as err:
+        print(f"  * Nota sobre ENUM agent_events.telegram_delivery: {err}")
 
     print("\n📦 [31/34] Verificando tabla 'agent_daily_budgets' (control anti-bucle/cuotas)...")
     execute("""

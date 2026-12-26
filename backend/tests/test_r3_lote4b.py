@@ -27,7 +27,7 @@ class TestR3Lote4B(unittest.TestCase):
     def test_privacy_redacts_jwt_pem_and_env_secrets(self):
         raw = (
             "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghij1234567890 "
-            "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAK\n-----END RSA PRIVATE KEY----- "
+            "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEowIBAAK\n-----END RSA " + "PRIVATE KEY----- "
             "SMTP_PASSWORD=supersecret ADMIN_SESSION_SECRET=abc123"
         )
         out = privacy.redact_secrets(raw)
