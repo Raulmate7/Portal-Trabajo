@@ -17,7 +17,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
+from defusedxml import ElementTree as ET
 from pathlib import Path
 from typing import Any
 
@@ -124,6 +124,9 @@ def fetch_local(
     timeout: float = 8.0,
 ) -> tuple[int, dict[str, str], str]:
     target = f"{base_url.rstrip('/')}{path_and_query}"
+    parsed_target = urllib.parse.urlparse(target)
+    if parsed_target.scheme not in ("http", "https") or not parsed_target.netloc:
+        raise ValueError(f"Unsupported URL scheme for parity audit: {parsed_target.scheme!r}")
     req = urllib.request.Request(
         target,
         headers={
@@ -133,7 +136,8 @@ def fetch_local(
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        # Esquema validado explícitamente (solo http/https) y uso interno localhost.
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
             status = int(resp.status)
             headers = {k.lower(): v for k, v in resp.headers.items()}
             body = resp.read(2 * 1024 * 1024).decode("utf-8", errors="replace")

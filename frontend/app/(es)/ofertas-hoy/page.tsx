@@ -47,6 +47,7 @@ const getJobsOfToday = unstable_cache(
         { includeModeration: false, includeItScope: false }
       );
       const baseWhere = `${ACTIVE_MODERATED_JOB_SQL} AND ${RELEVANT_IT_SCOPE_SQL} AND created_at >= NOW() - INTERVAL 1 DAY${whereSql}`;
+      // sql-safe: baseWhere combina constantes SQL internas y placeholders $n en params
       const countRes = await client.query(`SELECT COUNT(*) AS cnt FROM jobs WHERE ${baseWhere}`, params);
       const totalCount = Number(countRes.rows?.[0]?.cnt || 0);
       const offset = (page - 1) * PAGE_SIZE;

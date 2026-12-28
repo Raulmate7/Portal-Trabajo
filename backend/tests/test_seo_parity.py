@@ -71,3 +71,17 @@ def test_check_feed_tos_compliance():
     assert parity.check_feed_tos_compliance("<rss><channel><item><link>https://portalempleoit.com/job/1</link></item></channel></rss>") == []
     violations = parity.check_feed_tos_compliance("<rss><channel><item>https://remotive.com/remote-jobs/1</item></channel></rss>")
     assert violations == ["remotive.com"]
+
+
+def test_parse_sitemap_xml_blocks_xxe_and_fetch_local_rejects_bad_scheme():
+    import pytest
+    from defusedxml.common import EntitiesForbidden
+
+    xxe = """<?xml version="1.0"?>
+    <!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+    <urlset><url><loc>&xxe;</loc></url></urlset>"""
+    with pytest.raises(EntitiesForbidden):
+        parity.parse_sitemap_xml(xxe)
+
+    with pytest.raises(ValueError, match="Unsupported URL scheme"):
+        parity.fetch_local("file:///etc", "portalempleoit.com", "/passwd")

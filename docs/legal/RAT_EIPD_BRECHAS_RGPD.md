@@ -11,6 +11,7 @@
 | **Facturación B2B/B2C, Patrocinios Display y Packs de Créditos** | Publicación de vacantes patrocinadas, `newsletter_sponsors`, `display_sponsors` (79 €/mes), `recruiter_credits` e informes | Art. 6.1.b (contrato) y Art. 6.1.c (obligación fiscal) | Empresas anunciantes y compradores | Email corporativo, datos Stripe/PayPal (sin PAN), NIF/razón social fiscal, metadatos de oferta | 4–6 años (LGT / Código de Comercio para registros contables) |
 | **Moderación de Reseñas y Notice-and-Takedown** | Prevención de fraude, abuso y retirada ilícita (DSA / LSSI-CE) | Art. 6.1.c (obligación legal) y Art. 6.1.f (interés legítimo) | Denunciantes y revisores | Motivo de denuncia, `ip_hash`, estado de resolución | 12 meses tras resolución (`cleanup_retention.py`) |
 | **Lista de Supresión RGPD (`email_suppression_list`)** | Garantizar el bloqueo efectivo tras baja u oposición | Art. 6.1.c (cumplimiento Art. 17/21 RGPD) | Ex-suscriptores / opositores | Hash SHA-256 del correo electrónico | 3 años / 1095 días (plazo de prescripción LOPDGDD, `cleanup_retention.py`) |
+| **Atención a Requerimientos Legales / Autoridades** | Cumplimiento de requerimientos válidos de autoridades laborales (p. ej. Inspección de Trabajo / SEPE), fiscales o judiciales | Art. 6.1.c (obligación legal) | Interesados afectados por el requerimiento | Datos estrictamente exigidos en el oficio | Bloqueados durante el plazo legal de prescripción |
 
 ## 2. Evaluación de Impacto en Protección de Datos (EIPD — Art. 35 RGPD)
 

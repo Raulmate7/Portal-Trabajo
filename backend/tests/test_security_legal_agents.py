@@ -524,6 +524,22 @@ class TestSecurityLegalAgents(unittest.TestCase):
             html_targets = [f.target for f in findings if f.check_id == "nextjs_dangerously_set_html"]
             self.assertEqual(html_targets, ["frontend/app/layout.tsx:2"])
 
+            (fe / "lib" / "sql_sample.ts").write_text(
+                "pool.query(`SELECT * FROM users WHERE id = ${userId}`);\n"
+                "// sql-safe:\n"
+                "pool.query(`SELECT * FROM users WHERE id = ${raw}`);\n"
+                "// sql-safe: ph solo contiene placeholders $1..$n generados\n"
+                "pool.query(`UPDATE t SET x = 1 WHERE id IN (${ph})`, ids);\n"
+                "pool.query(`SELECT COUNT(*) FROM jobs WHERE ${baseWhere}`, params); // sql-safe: constantes internas\n",
+                encoding="utf-8",
+            )
+            sql_findings = scan_nextjs_rules(fe)
+            sql_targets = [f.target for f in sql_findings if f.check_id == "nextjs_sql_interpolation"]
+            self.assertEqual(
+                sql_targets,
+                ["frontend/lib/sql_sample.ts:1", "frontend/lib/sql_sample.ts:3"],
+            )
+
     def test_threatwatch_git_diff_ignores_test_files_and_keeps_prod_file_target(self):
         from agents.sec_threatwatch import SecThreatwatchAgent
 

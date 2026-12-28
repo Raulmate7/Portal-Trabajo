@@ -225,6 +225,7 @@ export async function createAndPersistUserSession(params: {
         .filter(Boolean);
       if (toRevoke.length > 0) {
         const ph = toRevoke.map((_: string, i: number) => `$${i + 1}`).join(',');
+        // sql-safe: ph contiene únicamente placeholders $1..$n generados y valores en toRevoke
         await pool.query(`UPDATE user_sessions SET revoked = TRUE WHERE jti IN (${ph})`, toRevoke);
       }
     }

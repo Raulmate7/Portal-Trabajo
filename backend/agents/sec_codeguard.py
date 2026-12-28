@@ -122,6 +122,7 @@ def scan_nextjs_rules(frontend_dir: Path, public_env_allowlist: list[str] | None
 
     findings: list[Finding] = []
     sql_interp_re = re.compile(r"\.query\(\s*`[^`]*\$\{")
+    sql_safe_comment_re = re.compile(r"//\s*sql-safe:\s*\S")
     eval_re = re.compile(r"(?:(?<![.\w$])eval\s*\(|\b(?:window|globalThis|self)\.eval\s*\(|\bnew\s+Function\s*\()")
     pub_env_re = re.compile(r"\b(NEXT_PUBLIC_[A-Z0-9_]*(?:SECRET|PRIVATE|TOKEN|PASSWORD)[A-Z0-9_]*)\b")
 
@@ -174,8 +175,11 @@ def scan_nextjs_rules(frontend_dir: Path, public_env_allowlist: list[str] | None
                         )
                     )
 
-            # (c) SQL template interpolation
-            if sql_interp_re.search(line):
+            # (c) SQL template interpolation (omitir solo con anotación explícita `// sql-safe: <motivo>`)
+            prev_line = lines[idx - 2] if idx >= 2 else ""
+            if sql_interp_re.search(line) and not (
+                sql_safe_comment_re.search(line) or sql_safe_comment_re.search(prev_line)
+            ):
                 findings.append(
                     Finding(
                         check_id="nextjs_sql_interpolation",

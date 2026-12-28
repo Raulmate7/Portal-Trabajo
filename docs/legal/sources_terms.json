@@ -14,7 +14,7 @@
   "remoteok": {
     "name": "Remote OK JSON Feed",
     "scrape_url": "https://remoteok.com/api",
-    "terms_url": "https://remoteok.com/terms",
+    "terms_url": "https://remoteok.com/legal",
     "policy": {
       "allow_jobposting_schema": true,
       "allow_third_party_feeds": true,
@@ -111,7 +111,7 @@
   "infoempleo": {
     "name": "Infoempleo",
     "scrape_url": "https://www.infoempleo.com",
-    "terms_url": "https://www.infoempleo.com/aviso-legal/",
+    "terms_url": "https://www.infoempleo.com/avisolegal/",
     "policy": {
       "allow_jobposting_schema": true,
       "allow_third_party_feeds": true,

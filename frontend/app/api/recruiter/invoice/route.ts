@@ -91,11 +91,13 @@ export async function GET(request: NextRequest) {
         invoiceId = invList?.data?.[0]?.id || null;
       }
       if (invoiceId && matchedTable !== 'display_sponsors') {
+        const updateInvoiceSql = {
+          sponsored_jobs: 'UPDATE sponsored_jobs SET stripe_invoice_id = $1 WHERE stripe_session_id = $2',
+          recruiter_credits: 'UPDATE recruiter_credits SET stripe_invoice_id = $1 WHERE stripe_session_id = $2',
+          newsletter_sponsors: 'UPDATE newsletter_sponsors SET stripe_invoice_id = $1 WHERE stripe_session_id = $2',
+        } as const;
         await client
-          .query(`UPDATE ${matchedTable} SET stripe_invoice_id = $1 WHERE stripe_session_id = $2`, [
-            invoiceId,
-            sessionId,
-          ])
+          .query(updateInvoiceSql[matchedTable], [invoiceId, sessionId])
           .catch(() => {});
       }
     }

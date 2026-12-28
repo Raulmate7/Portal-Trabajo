@@ -95,7 +95,7 @@ export default function PrivacyPage() {
               <li><strong>Comunicaciones por Correo:</strong> Servidores SMTP y servicio transaccional (Resend Inc., bajo Cláusulas Contractuales Tipo de la UE) con políticas SPF, DKIM y DMARC activas.</li>
             </ul>
             <p className="mt-2 text-[13px] text-[var(--text-muted)]">
-              No vendemos, cedemos ni transferimos datos personales a terceros comerciales ni a redes de compraventa de datos.
+              No vendemos, cedemos ni transferimos datos personales a terceros comerciales ni a redes de compraventa de datos. Únicamente podrán comunicarse datos a autoridades públicas, fiscales, judiciales o laborales competentes (incluida la Inspección de Trabajo y los servicios públicos de empleo) cuando exista un requerimiento válido amparado en obligación legal (Art. 6.1.c RGPD).
             </p>
           </section>
 

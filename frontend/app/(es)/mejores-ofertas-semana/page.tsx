@@ -51,17 +51,19 @@ const getBestJobsOfTheWeek = unstable_cache(
       const maxEurExpr = `COALESCE(salary_max_eur, CASE UPPER(COALESCE(salary_currency, 'EUR')) WHEN 'USD' THEN ROUND(salary_max * ${FX_TO_EUR.USD}) WHEN 'GBP' THEN ROUND(salary_max * ${FX_TO_EUR.GBP}) WHEN 'CHF' THEN ROUND(salary_max * ${FX_TO_EUR.CHF}) WHEN 'CAD' THEN ROUND(salary_max * ${FX_TO_EUR.CAD}) ELSE salary_max END)`;
       const offset = (page - 1) * PAGE_SIZE;
 
-      const queryWindow = async (days: number) => {
+      const queryWindow = async (days: 7 | 14) => {
+        const intervalSql = days === 14 ? 'INTERVAL 14 DAY' : 'INTERVAL 7 DAY';
         const baseWhere = `
           ${ACTIVE_MODERATED_JOB_SQL}
           AND ${RELEVANT_IT_SCOPE_SQL}
-          AND created_at >= NOW() - INTERVAL ${days} DAY
+          AND created_at >= NOW() - ${intervalSql}
           AND COALESCE(${maxEurExpr}, ${minEurExpr}, 0) <= 180000
           AND (
             is_featured = TRUE
             OR ${minEurExpr} >= 45000
             OR (${maxEurExpr} >= 50000 AND ${minEurExpr} >= 35000)
           )${whereSql}`;
+        // sql-safe: baseWhere combina constantes SQL internas, intervalo literal y placeholders $n en params
         const countRes = await client.query(`SELECT COUNT(*) AS cnt FROM jobs WHERE ${baseWhere}`, params);
         const total = Number(countRes.rows?.[0]?.cnt || 0);
         const sql = `
