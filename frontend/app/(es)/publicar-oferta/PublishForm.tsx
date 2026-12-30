@@ -886,13 +886,13 @@ export default function PublishForm() {
               </div>
             </div>
 
-            {/* Aviso de Transparencia Retributiva y No Discriminación */}
+            {/* Aviso de Transparencia Retributiva y No Discriminación (RDL 39/2026) */}
             <div className="p-4 bg-[var(--accent-tint)] border border-[var(--border-subtle)] rounded-[var(--r-md)] text-[13px] text-[var(--text-secondary)] leading-relaxed space-y-1">
               <div className="font-medium text-[var(--accent-primary)]">
-                Transparencia Retributiva e Igualdad (Directiva UE 2023/970 y Ley 15/2022)
+                Transparencia Retributiva e Igualdad (Real Decreto-ley 39/2026, Directiva UE 2023/970 y Ley 15/2022)
               </div>
-              <p>
-                Se recomienda encarecidamente publicar el rango retributivo previsto. Conforme al Art. 5 de la Directiva (UE) 2023/970, los candidatos tienen derecho a conocer la retribución inicial antes de la entrevista y <strong className="text-[var(--text-primary)] font-medium">queda terminantemente prohibido preguntar al solicitante su historial salarial previo</strong>. Asimismo, la descripción de la vacante debe formularse con criterios objetivos y neutros sin discriminación directa o indirecta por razón de sexo, edad, origen o salud (Ley 15/2022).
+              <p className="m-0">
+                Desde el <strong className="text-[var(--text-primary)] font-medium">19 de noviembre de 2026 (RDL 39/2026)</strong>, las ofertas en España deben informar sobre la <strong className="text-[var(--text-primary)] font-medium">retribución inicial</strong> y el <strong className="text-[var(--text-primary)] font-medium">convenio colectivo aplicable</strong> (indícalo en la descripción), emplear títulos y anuncios neutros respecto al género y accesibles, y <strong className="text-[var(--text-primary)] font-medium">no preguntar por el historial salarial previo</strong>. Este aviso es informativo y no sustituye asesoramiento legal.
               </p>
             </div>
             <div>

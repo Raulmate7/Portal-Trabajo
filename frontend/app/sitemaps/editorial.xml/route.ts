@@ -26,6 +26,10 @@ const STATIC_EDITORIAL_PATHS = [
   '/alertas-mercado',
   '/test-nivel',
   '/mapa-empleo',
+  '/observatorio-transparencia-salarial',
+  '/metodologia',
+  '/calculadora-sueldo-neto',
+  '/comparador-nomina-freelance',
   '/sobre-nosotros',
   '/faq',
   '/publicar-oferta',
@@ -56,7 +60,7 @@ const DYNAMIC_VERTICAL_CHECKS: Array<{ key: string; path: string }> = [
   { key: 'ingles', path: '/trabajos/ingles-requerido' },
 ];
 
-const SITEMAP_EDITORIAL_CACHE_KEY = 'sitemap:v2:editorial';
+const SITEMAP_EDITORIAL_CACHE_KEY = 'sitemap:v3:editorial';
 
 export async function GET() {
   const cached = await cacheGetJson<{ xml: string }>(SITEMAP_EDITORIAL_CACHE_KEY).catch(() => null);

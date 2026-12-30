@@ -251,11 +251,6 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
-        source: '/calculadora-sueldo-neto',
-        destination: '/salarios',
-        permanent: true,
-      },
-      {
         source: '/preferencias',
         destination: '/mi-perfil',
         permanent: true,

@@ -539,13 +539,14 @@ export default function SearchFilters() {
             onClick={() => setWithSalary(!withSalary)}
             type="button"
             aria-pressed={withSalary}
+            title={isEnglish ? 'Filter jobs with published salary (RDL 39/2026)' : 'Solo ofertas con salario publicado (RDL 39/2026)'}
             className={`ui-btn-press inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-[var(--r-sm)] border font-mono text-[13px] font-medium transition-colors duration-150 cursor-pointer ${
               withSalary
                 ? "bg-[var(--status-emerald-tint)] border-[var(--status-emerald)] text-[var(--status-emerald)]"
                 : "bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]"
             }`}
           >
-            Con sueldo
+            {isEnglish ? 'With salary' : 'Con salario (RDL 39/2026)'}
           </button>
           {isPending && (
             <span className="text-[13px] font-mono text-[var(--text-muted)] ml-1" aria-live="polite">
@@ -623,7 +624,7 @@ export default function SearchFilters() {
             : { '24h': 'Últimas 24h', week: 'Última semana', month: 'Último mes' };
           activeFilterChips.push({ key: 'date', label: dateLabels[dateRange] || dateRange, onClear: () => setDateRange('') });
         }
-        if (withSalary) activeFilterChips.push({ key: 'wsal', label: isEnglish ? 'With published salary' : 'Con salario publicado', onClear: () => setWithSalary(false) });
+        if (withSalary) activeFilterChips.push({ key: 'wsal', label: isEnglish ? 'With published salary (RDL 39/2026)' : 'Con salario publicado (RDL 39/2026)', onClear: () => setWithSalary(false) });
         if (sort === 'salary') activeFilterChips.push({ key: 'sort', label: isEnglish ? 'Sort: Highest salary' : 'Orden: Mayor salario', onClear: () => setSort('recent') });
 
         if (activeFilterChips.length === 0) return null;

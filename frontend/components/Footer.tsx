@@ -117,6 +117,10 @@ export default async function Footer() {
 
   const toolsAndResources = [
     { label: 'Calculadora de Salarios', href: '/salarios' },
+    { label: 'Bruto a Neto 2026', href: '/calculadora-sueldo-neto' },
+    { label: 'Nómina vs Freelance', href: '/comparador-nomina-freelance' },
+    { label: 'Observatorio RDL 39/2026', href: '/observatorio-transparencia-salarial' },
+    { label: 'Metodología de Datos', href: '/metodologia' },
     { label: 'Salarios por Nivel', href: '/salarios/por-nivel' },
     { label: 'Salarios por Empresa', href: '/salarios/por-empresa' },
     { label: 'Comparador IT', href: '/comparar' },

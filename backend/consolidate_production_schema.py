@@ -139,6 +139,10 @@ def _run_migration_steps(execute):
         ('salary_eur_min', 'INT NULL'),
         ('salary_eur_max', 'INT NULL'),
         ('fx_rate_date', 'DATE NULL'),
+        ('has_initial_salary', 'BOOLEAN NULL'),
+        ('has_collective_agreement', 'BOOLEAN NULL'),
+        ('rdl_39_2026_compliant', 'BOOLEAN NULL'),
+        ('gender_neutral_check', 'BOOLEAN NULL'),
     ]
     for col, col_def in job_columns:
         try:
@@ -1414,6 +1418,7 @@ def _run_migration_steps(execute):
         ("jobs", "idx_jobs_salary_range", "CREATE INDEX idx_jobs_salary_range ON jobs (salary_min, salary_max)"),
         ("jobs", "idx_jobs_salary_eur", "CREATE INDEX idx_jobs_salary_eur ON jobs (is_active, salary_min_eur, salary_max_eur)"),
         ("jobs", "idx_jobs_geo_scope_active", "CREATE INDEX idx_jobs_geo_scope_active ON jobs (is_active, geo_scope, contract_type)"),
+        ("jobs", "idx_jobs_rdl_active", "CREATE INDEX idx_jobs_rdl_active ON jobs (is_active, has_initial_salary, has_collective_agreement)"),
         ("jobs", "idx_jobs_company_mode_created", "CREATE INDEX idx_jobs_company_mode_created ON jobs (company(120), work_mode, created_at DESC)"),
         ("jobs", "idx_jobs_norm_company_mode", "CREATE INDEX idx_jobs_norm_company_mode ON jobs (normalized_company, work_mode, is_active)"),
         ("jobs", "idx_jobs_source_key_active", "CREATE INDEX idx_jobs_source_key_active ON jobs (source_key, is_active, created_at DESC)"),
