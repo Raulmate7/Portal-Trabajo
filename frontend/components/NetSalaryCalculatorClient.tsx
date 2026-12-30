@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { trackConversionEvent } from '@/lib/analytics';
 import {
   calculateSpanishNetSalary,
   SPANISH_TAX_REGIONS,
@@ -18,6 +19,13 @@ export default function NetSalaryCalculatorClient() {
     () => calculateSpanishNetSalary({ grossAnnual, region, payments, childrenCount }),
     [grossAnnual, region, payments, childrenCount]
   );
+
+  const trackedRef = useRef(false);
+  useEffect(() => {
+    if (trackedRef.current) return;
+    trackedRef.current = true;
+    trackConversionEvent('calculator_used', { calculator: 'bruto_a_neto' });
+  }, []);
 
   const salaryFilterBand = Math.max(20000, Math.floor(grossAnnual / 10000) * 10000);
 

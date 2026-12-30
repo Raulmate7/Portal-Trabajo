@@ -696,6 +696,9 @@ def _run_migration_steps(execute):
     ensure_column("company_reviews", "is_hidden", "BOOLEAN NOT NULL DEFAULT FALSE")
     ensure_column("company_reviews", "content_hash", "CHAR(64) NULL")
     ensure_column("subscribers", "streak_reminder_enabled", "BOOLEAN NOT NULL DEFAULT FALSE")
+    for utm_col in ("utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"):
+        ensure_column("subscribers", utm_col, "VARCHAR(100) NULL")
+        ensure_column("sponsored_jobs", utm_col, "VARCHAR(100) NULL")
     ensure_column("premium_leads", "status", "VARCHAR(50) NOT NULL DEFAULT 'active'")
 
     print("\n📦 [26/27] Verificando tabla 'seo_category_metrics' (métricas pSEO precalculadas)...")

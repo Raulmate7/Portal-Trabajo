@@ -454,7 +454,7 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
         warn_count += 1
 
     try:
-        from agents.gsc_client import fetch_gsc_site_daily_trend
+        from agents.gsc_client import fetch_gsc_generative_ai_metrics, fetch_gsc_site_daily_trend
 
         trend = fetch_gsc_site_daily_trend(days=14)
         drop_msg = evaluate_gsc_impressions_drop(trend)
@@ -462,6 +462,12 @@ def monitor_gsc_and_indexation(*, notify_telegram: bool = True) -> dict[str, int
             print(f"   ⚠️  ALERTA: {drop_msg}")
             warnings_detail.append(drop_msg)
             warn_count += 1
+        gen_ai = fetch_gsc_generative_ai_metrics(days=28)
+        if gen_ai:
+            print(
+                f"   🤖 GSC generativeAi (28d): {gen_ai['total_clicks']} clics / "
+                f"{gen_ai['total_impressions']} imp ({gen_ai['total_ctr_pct']}% CTR)"
+            )
     except Exception as gsc_err:
         print(f"   ⚠️  [GSC Trend] omitido: {gsc_err}")
 

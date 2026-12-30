@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { trackConversionEvent } from '@/lib/analytics';
 import {
   calculateContractorVsEmployeeComparison,
   SPANISH_TAX_REGIONS,
@@ -32,6 +33,13 @@ export default function ContractorComparatorClient() {
   );
 
   const contractorWins = cmp.netDiffAnnualEur >= 0;
+
+  const trackedRef = useRef(false);
+  useEffect(() => {
+    if (trackedRef.current) return;
+    trackedRef.current = true;
+    trackConversionEvent('calculator_used', { calculator: 'nomina_vs_freelance' });
+  }, []);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

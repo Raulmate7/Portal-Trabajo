@@ -3,13 +3,16 @@
 import { Suspense, useEffect, useRef } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { trackPortalMetric } from '@/lib/analytics';
+import {
+  extractUtmFromSearchParams,
+  readFirstTouchUtm,
+  saveFirstTouchUtm,
+} from '@/lib/utmAttribution';
 
 function TrackerInner() {
   const pathname = usePathname() || '/';
   const searchParams = useSearchParams();
   const q = searchParams?.get('q')?.trim() || '';
-  const utmSourceUrl = searchParams?.get('utm_source')?.trim() || '';
-  const utmMediumUrl = searchParams?.get('utm_medium')?.trim() || '';
 
   const lastPageviewRef = useRef<string>('');
   const lastSearchRef = useRef<string>('');
@@ -23,24 +26,12 @@ function TrackerInner() {
     if (lastPageviewRef.current === viewKey) return;
     lastPageviewRef.current = viewKey;
 
-    // R3-M10-022: sessionStorage solo dentro de useEffect con atribución last-touch
-    let effectiveUtmSource = utmSourceUrl;
-    let effectiveUtmMedium = utmMediumUrl;
-    try {
-      if (utmSourceUrl || utmMediumUrl) {
-        sessionStorage.setItem(
-          'portal:utm',
-          JSON.stringify({ utmSource: utmSourceUrl, utmMedium: utmMediumUrl })
-        );
-      } else {
-        const savedUtm = sessionStorage.getItem('portal:utm');
-        if (savedUtm) {
-          const parsed = JSON.parse(savedUtm);
-          effectiveUtmSource = typeof parsed?.utmSource === 'string' ? parsed.utmSource : '';
-          effectiveUtmMedium = typeof parsed?.utmMedium === 'string' ? parsed.utmMedium : '';
-        }
-      }
-    } catch {}
+    // Fase 5: atribución first-touch en sessionStorage (utm_source, medium, campaign, content, term)
+    const incomingUtms = extractUtmFromSearchParams(searchParams);
+    const activeUtms =
+      Object.keys(incomingUtms).length > 0 ? saveFirstTouchUtm(incomingUtms) : readFirstTouchUtm();
+    const effectiveUtmSource = activeUtms.utm_source || '';
+    const effectiveUtmMedium = activeUtms.utm_medium || '';
 
     trackPortalMetric({
       eventType: 'pageview',
@@ -49,7 +40,7 @@ function TrackerInner() {
       utmSource: effectiveUtmSource,
       utmMedium: effectiveUtmMedium,
     });
-  }, [pathname, searchParams, utmSourceUrl, utmMediumUrl]);
+  }, [pathname, searchParams]);
 
   useEffect(() => {
     if (!q || pathname.startsWith('/admin')) return;

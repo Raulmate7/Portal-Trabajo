@@ -49,6 +49,39 @@ export interface PortalMetricPayload {
   utmMedium?: string;
 }
 
+export const CONVERSION_EVENT_MAP = {
+  outbound_apply_click: 'apply_click',
+  newsletter_signup_started: 'cta_click',
+  newsletter_signup_confirmed: 'cta_click',
+  telegram_cta_click: 'cta_click',
+  job_alert_created: 'cta_click',
+  calculator_used: 'cta_click',
+  rdl_filter_toggled: 'cta_click',
+  sponsor_page_view: 'pageview',
+  post_job_cta_click: 'cta_click',
+  post_job_submitted: 'checkout_start',
+} as const satisfies Record<string, NonNullable<PortalMetricPayload['eventType']>>;
+
+export type ConversionEventName = keyof typeof CONVERSION_EVENT_MAP;
+
+/**
+ * Registra eventos de conversión de ingresos y retención:
+ * - GA4 solo si hay consentimiento explícito AEPD / Consent Mode v2.
+ * - Telemetría propia 100% anónima y sin cookies con atribución UTM first-touch.
+ */
+export function trackConversionEvent(
+  eventName: ConversionEventName,
+  params: Record<string, string | number | boolean | undefined> = {}
+): void {
+  if (typeof window === 'undefined') return;
+  sendSafeGAEvent({ event: eventName, ...params });
+  trackPortalMetric({
+    eventType: CONVERSION_EVENT_MAP[eventName],
+    entitySlug: eventName,
+    ...(typeof params.path === 'string' ? { path: params.path } : {}),
+  });
+}
+
 /**
  * Envía telemetría propia 100 % anónima y sin cookies (/api/metrics/collect).
  */

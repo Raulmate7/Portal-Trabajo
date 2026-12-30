@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect, useRef, useTransition } from "react";
 import { stripSpanishAccents } from "@/lib/constants";
+import { trackConversionEvent } from "@/lib/analytics";
 import { TECH_TAXONOMY } from "@/lib/techTaxonomy";
 
 const TECH_OPTIONS = Array.from(
@@ -536,7 +537,11 @@ export default function SearchFilters() {
             Remoto
           </button>
           <button
-            onClick={() => setWithSalary(!withSalary)}
+            onClick={() => {
+              const next = !withSalary;
+              setWithSalary(next);
+              trackConversionEvent('rdl_filter_toggled', { enabled: next });
+            }}
             type="button"
             aria-pressed={withSalary}
             title={isEnglish ? 'Filter jobs with published salary (RDL 39/2026)' : 'Solo ofertas con salario publicado (RDL 39/2026)'}

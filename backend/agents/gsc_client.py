@@ -366,3 +366,80 @@ def fetch_gsc_editorial_metrics(days: int = 28) -> Optional[dict[str, GscPageMet
             )
 
     return metrics_by_slug
+
+
+def classify_gsc_template(path: str) -> str:
+    """Agrupa rutas de Search Console por plantilla principal."""
+    p = (path or "/").strip().lower()
+    if p.startswith("/job/"):
+        return "/job/"
+    if p.startswith("/trabajos/") or p.startswith("/trabajo-") or p == "/trabajo-remoto":
+        return "/trabajos/"
+    if p.startswith("/salarios") or p.startswith("/cuanto-gana"):
+        return "/salarios/"
+    if p.startswith("/empresas"):
+        return "/empresas/"
+    if p.startswith("/observatorio-transparencia-salarial"):
+        return "/observatorio/"
+    if p.startswith("/blog/") or p.startswith("/noticias/"):
+        return "/editorial/"
+    return "other"
+
+
+def fetch_gsc_template_metrics(days: int = 28, *, scope: str | None = None) -> Optional[dict[str, Any]]:
+    """Consulta métricas GSC agregadas por plantilla, soportando `scope='generativeAi'`.
+
+    Si la API rechaza `scope` (ej. propiedad aún sin habilitación), devuelve `None` sin lanzar.
+    """
+    end_dt = datetime.now(MADRID_TZ).date() - timedelta(days=2)
+    start_dt = end_dt - timedelta(days=max(1, days))
+    payload: dict[str, Any] = {
+        "startDate": start_dt.isoformat(),
+        "endDate": end_dt.isoformat(),
+        "dimensions": ["page"],
+    }
+    if scope:
+        payload["scope"] = scope
+
+    try:
+        rows = _query_gsc_with_fallback(payload, max_pages=2, row_limit=1000)
+    except Exception:
+        return None
+    if rows is None:
+        return None
+
+    templates: dict[str, dict[str, Any]] = {}
+    total_clicks = 0
+    total_impressions = 0
+    for row in rows:
+        keys = row.get("keys") or []
+        if not keys:
+            continue
+        parsed = urlparse(str(keys[0]))
+        tpl = classify_gsc_template(parsed.path or "/")
+        imp = int(round(float(row.get("impressions") or 0)))
+        clk = int(round(float(row.get("clicks") or 0)))
+        total_impressions += imp
+        total_clicks += clk
+        entry = templates.setdefault(tpl, {"pages": 0, "impressions": 0, "clicks": 0})
+        entry["pages"] += 1
+        entry["impressions"] += imp
+        entry["clicks"] += clk
+
+    for entry in templates.values():
+        entry["ctr_pct"] = round((entry["clicks"] / entry["impressions"]) * 100.0, 2) if entry["impressions"] else 0.0
+
+    return {
+        "scope": scope or "all",
+        "start_date": start_dt.isoformat(),
+        "end_date": end_dt.isoformat(),
+        "total_impressions": total_impressions,
+        "total_clicks": total_clicks,
+        "total_ctr_pct": round((total_clicks / total_impressions) * 100.0, 2) if total_impressions else 0.0,
+        "by_template": templates,
+    }
+
+
+def fetch_gsc_generative_ai_metrics(days: int = 28) -> Optional[dict[str, Any]]:
+    """Atajo para consultar visibilidad en funciones de IA generativa (`scope=generativeAi`)."""
+    return fetch_gsc_template_metrics(days=days, scope="generativeAi")
