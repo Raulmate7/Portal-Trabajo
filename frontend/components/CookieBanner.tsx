@@ -9,9 +9,11 @@ interface CookiePreferences {
   analytics: boolean;
   advertising: boolean;
   notifications: boolean;
+  policyVersion?: string;
   updatedAt?: number;
 }
 
+const COOKIE_POLICY_VERSION = 'v2026.12';
 const CONSENT_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000; // 12 meses (<= 24 meses Guía AEPD, LEG-027)
 
 const BANNER_COPY = {
@@ -369,7 +371,14 @@ export default function CookieBanner() {
   }, [show, showConfig]);
 
   const handleAcceptAll = () => {
-    const allConsents: CookiePreferences = { essential: true, analytics: true, advertising: true, notifications: true, updatedAt: Date.now() };
+    const allConsents: CookiePreferences = {
+      essential: true,
+      analytics: true,
+      advertising: true,
+      notifications: true,
+      policyVersion: COOKIE_POLICY_VERSION,
+      updatedAt: Date.now(),
+    };
     localStorage.setItem('cookies_consent', JSON.stringify(allConsents));
     setPreferences(allConsents);
     updateGtagConsent(true, true);
@@ -385,7 +394,14 @@ export default function CookieBanner() {
   };
 
   const handleRejectAll = () => {
-    const onlyEssential: CookiePreferences = { essential: true, analytics: false, advertising: false, notifications: false, updatedAt: Date.now() };
+    const onlyEssential: CookiePreferences = {
+      essential: true,
+      analytics: false,
+      advertising: false,
+      notifications: false,
+      policyVersion: COOKIE_POLICY_VERSION,
+      updatedAt: Date.now(),
+    };
     localStorage.setItem('cookies_consent', JSON.stringify(onlyEssential));
     purgeNonEssentialStorage({ analytics: false, advertising: false, notifications: false });
     revokeServerCookies();
@@ -402,6 +418,7 @@ export default function CookieBanner() {
       analytics: preferences.analytics,
       advertising: preferences.advertising,
       notifications: preferences.notifications,
+      policyVersion: COOKIE_POLICY_VERSION,
       updatedAt: Date.now(),
     };
     localStorage.setItem('cookies_consent', JSON.stringify(customConsents));
@@ -454,9 +471,16 @@ export default function CookieBanner() {
               <button
                 type="button"
                 onClick={handleRejectAll}
-                className="min-h-[44px] px-5 rounded-[var(--r-btn)] bg-[var(--p-inv-surface)] hover:bg-white/10 text-[var(--p-inv-ink)] border border-white/20 text-[14px] font-medium text-center cursor-pointer"
+                className="flex-1 sm:flex-none min-h-[44px] px-5 rounded-[var(--r-btn)] bg-[var(--p-inv-surface)] hover:bg-white/15 text-[var(--p-inv-ink)] border border-white/30 text-[14px] font-medium text-center whitespace-nowrap cursor-pointer"
               >
                 {copy.reject}
+              </button>
+              <button
+                type="button"
+                onClick={handleAcceptAll}
+                className="flex-1 sm:flex-none min-h-[44px] px-5 rounded-[var(--r-btn)] bg-[var(--p-inv-surface)] hover:bg-white/15 text-[var(--p-inv-ink)] border border-white/30 text-[14px] font-medium text-center whitespace-nowrap cursor-pointer"
+              >
+                {copy.accept}
               </button>
               <button
                 type="button"
@@ -464,13 +488,6 @@ export default function CookieBanner() {
                 className="min-h-[44px] px-4 rounded-[var(--r-btn)] bg-transparent hover:bg-white/10 text-[var(--p-inv-muted)] hover:text-[var(--p-inv-ink)] border border-white/15 text-[14px] font-medium text-center cursor-pointer"
               >
                 {copy.configure}
-              </button>
-              <button
-                type="button"
-                onClick={handleAcceptAll}
-                className="btn-primary !text-[14px] whitespace-nowrap"
-              >
-                {copy.accept}
               </button>
             </div>
           </div>
@@ -570,9 +587,16 @@ export default function CookieBanner() {
               <button
                 type="button"
                 onClick={handleRejectAll}
-                className="min-h-[44px] px-4 rounded-[var(--r-btn)] bg-[var(--p-inv-surface)] hover:bg-white/10 text-[var(--p-inv-ink)] border border-white/20 text-[14px] font-medium cursor-pointer"
+                className="min-h-[44px] px-5 rounded-[var(--r-btn)] bg-[var(--p-inv-surface)] hover:bg-white/15 text-[var(--p-inv-ink)] border border-white/30 text-[14px] font-medium cursor-pointer"
               >
                 {copy.rejectAll}
+              </button>
+              <button
+                type="button"
+                onClick={handleAcceptAll}
+                className="min-h-[44px] px-5 rounded-[var(--r-btn)] bg-[var(--p-inv-surface)] hover:bg-white/15 text-[var(--p-inv-ink)] border border-white/30 text-[14px] font-medium cursor-pointer"
+              >
+                {copy.acceptAll}
               </button>
               <button
                 type="button"
@@ -580,13 +604,6 @@ export default function CookieBanner() {
                 className="min-h-[44px] px-4 rounded-[var(--r-btn)] bg-white/15 hover:bg-white/25 text-[var(--p-inv-ink)] text-[14px] font-medium cursor-pointer"
               >
                 {copy.saveCustom}
-              </button>
-              <button
-                type="button"
-                onClick={handleAcceptAll}
-                className="btn-primary !text-[14px]"
-              >
-                {copy.acceptAll}
               </button>
             </div>
           </div>
