@@ -3,8 +3,9 @@ import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import SalaryReportView from '@/components/SalaryReportView';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
-import { TECH_DETAILS, DISPLAY_CITIES, getTechSalaryTitleFilter } from '@/lib/salarios';
+import { TECH_DETAILS, DISPLAY_CITIES, getTechSalaryTitleFilter, SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
 import { computeSalaryStatsSummary } from '@/lib/salary';
+import { MIN_SALARIES_FOR_INDEX } from '@/lib/seoThresholds';
 
 export const revalidate = 3600; // Cache 1 hora
 
@@ -58,12 +59,13 @@ async function getSalaryStatsForTechAndCity(techSlug: string, citySlug: string) 
     const params: string[] = [...titleFilter.params];
 
     if (citySlug === 'remoto') {
-      sql += ` AND (work_mode = 'remote' OR location ILIKE $${paramIdx} OR location ILIKE $${paramIdx + 1} OR location ILIKE $${paramIdx + 2} OR location ILIKE $${paramIdx + 3})`;
-      params.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
+      sql += ` AND (work_mode = 'remote' OR location ILIKE $${paramIdx} OR location ILIKE $${paramIdx + 1} OR location ILIKE $${paramIdx + 2})`;
+      params.push('%remoto%', '%remote%', '%teletrabajo%');
     } else {
       sql += ` AND location ILIKE $${paramIdx}`;
       params.push(`%${citySlug}%`);
     }
+    sql += SPAIN_NATIONAL_SALARY_FILTER;
 
     const result = await client.query(sql, params);
     return computeSalaryStatsSummary(result.rows, { minEur: 15000, maxEur: 180000 });
@@ -84,12 +86,13 @@ async function getRecentJobs(techSlug: string, techLabel: string, citySlug: stri
     const params: string[] = [...titleFilter.params];
 
     if (citySlug === 'remoto') {
-      sql += ` AND (work_mode = 'remote' OR location ILIKE $${paramIdx} OR location ILIKE $${paramIdx + 1} OR location ILIKE $${paramIdx + 2} OR location ILIKE $${paramIdx + 3})`;
-      params.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
+      sql += ` AND (work_mode = 'remote' OR location ILIKE $${paramIdx} OR location ILIKE $${paramIdx + 1} OR location ILIKE $${paramIdx + 2})`;
+      params.push('%remoto%', '%remote%', '%teletrabajo%');
     } else {
       sql += ` AND location ILIKE $${paramIdx}`;
       params.push(`%${citySlug}%`);
     }
+    sql += SPAIN_NATIONAL_SALARY_FILTER;
 
     sql += " ORDER BY created_at DESC LIMIT 3";
 
@@ -117,15 +120,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const stats = await getSalaryStatsForTechAndCity(techSlug, citySlug);
   const year = new Date().getFullYear();
-  const locText = citySlug === 'remoto' ? 'en Remoto' : `en ${cityInfo.label}`;
-  const hasStats = Boolean(stats && stats.average && stats.count > 0);
+  const locText = citySlug === 'remoto' ? 'en Remoto (España/UE)' : `en ${cityInfo.label}`;
+  const hasStats = Boolean(stats && stats.median && stats.count >= MIN_SALARIES_FOR_INDEX);
 
-  const title = hasStats && stats?.average
-    ? `Sueldo ${techInfo.label} ${locText} [${year}]: Media de ${stats.average.toLocaleString('es-ES')}€/año`
+  const title = hasStats && stats?.median
+    ? `Sueldo ${techInfo.label} ${locText} [${year}]: ${stats.median.toLocaleString('es-ES')}€ (P50)`
     : `Sueldo de Programador ${techInfo.label} ${locText} [${year}]`;
 
-  const description = hasStats && stats?.average
-    ? `¿Cuánto cobra un ${techInfo.label} ${locText}? Media real: ${stats.average.toLocaleString('es-ES')}€/año. Junior (P25): ${formatEur(stats.p25)} · Senior (P75): ${formatEur(stats.p75)}. Basado en ${stats.count} ofertas.`
+  const description = hasStats && stats?.median
+    ? `¿Cuánto cobra un ${techInfo.label} ${locText}? Mediana real: ${stats.median.toLocaleString('es-ES')}€/año (P25 ${formatEur(stats.p25)} · P75 ${formatEur(stats.p75)}) en ${stats.count} ofertas.`
     : `¿Cuánto gana un desarrollador ${techInfo.label} ${locText}? Desglose de salarios brutos, percentiles Junior/Senior y vacantes activas.`;
 
   const ogImageUrl = `${BASE_URL}/salarios/${techSlug}/${citySlug}/opengraph-image`;
@@ -204,7 +207,7 @@ export default async function SalarioTechCityPage({ params }: Props) {
     { label: cityInfo.label }
   ];
 
-  const hasSample = Boolean(stats && stats.count >= 3 && stats.average !== null);
+  const hasSample = Boolean(stats && stats.count >= MIN_SALARIES_FOR_INDEX && stats.average !== null);
   const avg = hasSample && stats ? stats.average : null;
   const med = hasSample && stats ? stats.median : null;
   const minVal = hasSample && stats ? stats.min : null;
@@ -213,13 +216,9 @@ export default async function SalarioTechCityPage({ params }: Props) {
   const p75Val = hasSample && stats ? stats.p75 : null;
   const totalCount = stats?.count ?? 0;
 
-  const dynamicMarketText = `El entorno laboral para profesionales de ${techInfo.label} ${locText} destaca por ser un sector de ${citySlug === 'remoto'
-    ? 'máxima flexibilidad y alta competencia, atrayendo a empresas que compiten a nivel nacional.'
-    : `fuerte dinamismo en la provincia de ${cityInfo.label}, siendo una de las especialidades más demandadas por consultoras e integradoras de sistemas locales.`
-    } ${hasSample && avg !== null
-      ? `La retribución media verificada de ${formatEur(avg)} brutos anuales refleja la solidez de este perfil sobre ${totalCount} ofertas activas.`
-      : `Actualmente registramos ${totalCount} oferta${totalCount === 1 ? '' : 's'} activa${totalCount === 1 ? '' : 's'} con salario publicado ${locText} (mínimo 3 requeridas para calcular estadísticas).`
-    }`;
+  const dynamicMarketText = hasSample && med !== null
+    ? `Sobre n=${totalCount} ofertas activas depuradas ${locText}, la mediana salarial para ${techInfo.label} se sitúa en ${formatEur(med)} brutos anuales (rango P25–P75: ${formatEur(p25Val)}–${formatEur(p75Val)}).`
+    : `Actualmente registramos ${totalCount} oferta${totalCount === 1 ? '' : 's'} activa${totalCount === 1 ? '' : 's'} con salario publicado ${locText} (mínimo ${MIN_SALARIES_FOR_INDEX} requeridas para mostrar percentiles estadísticos).`;
 
   const faqJsonLd = {
     '@context': 'https://schema.org',
@@ -232,7 +231,7 @@ export default async function SalarioTechCityPage({ params }: Props) {
           '@type': 'Answer',
           text: hasSample && avg !== null
             ? `El sueldo medio de un programador ${techInfo.label} ${locText} es de ${formatEur(avg)} brutos anuales, según ${totalCount} ofertas activas verificadas.`
-            : `Actualmente no hay muestra suficiente (${totalCount} ofertas activas con salario público; mínimo 3) para calcular una media verificada ${locText}.`
+            : `Actualmente no hay muestra suficiente (n=${totalCount}; mínimo ${MIN_SALARIES_FOR_INDEX}) para calcular una media verificada ${locText}.`
         }
       },
       {
@@ -242,7 +241,7 @@ export default async function SalarioTechCityPage({ params }: Props) {
           '@type': 'Answer',
           text: hasSample && p25Val !== null
             ? `Un desarrollador ${techInfo.label} Junior (con menos de 2 años de experiencia) ${locText} gana un promedio de ${formatEur(p25Val)} brutos anuales.`
-            : `El percentil 25% estará disponible cuando se alcancen al menos 3 ofertas activas con salario declarado ${locText}.`
+            : `El percentil 25% estará disponible cuando se alcancen al menos ${MIN_SALARIES_FOR_INDEX} ofertas activas con salario declarado ${locText}.`
         }
       },
       {
@@ -252,7 +251,7 @@ export default async function SalarioTechCityPage({ params }: Props) {
           '@type': 'Answer',
           text: hasSample && p75Val !== null && maxVal !== null
             ? `Para perfiles Senior con experiencia contrastada de más de 5 años, los salarios de ${techInfo.label} ${locText} rondan de media los ${formatEur(p75Val)} brutos anuales, pudiendo ascender hasta los ${formatEur(maxVal)} en empresas líderes.`
-            : `La banda Senior estará disponible cuando haya al menos 3 ofertas activas con salario declarado ${locText}.`
+            : `La banda Senior estará disponible cuando haya al menos ${MIN_SALARIES_FOR_INDEX} ofertas activas con salario declarado ${locText}.`
         }
       }
     ]
@@ -307,8 +306,8 @@ export default async function SalarioTechCityPage({ params }: Props) {
         totalCount={totalCount}
         sampleNote={
           hasSample
-            ? `Calculado sobre ${totalCount} ofertas de empleo activas`
-            : `Muestra insuficiente (${totalCount} ofertas activas con sueldo; mínimo 3 requeridas)`
+            ? `Calculado sobre n=${totalCount} ofertas activas en España/UE`
+            : `Datos insuficientes (n=${totalCount}; mínimo ${MIN_SALARIES_FOR_INDEX} requeridas)`
         }
         techLabel={techInfo.label}
         techSlug={techSlug}

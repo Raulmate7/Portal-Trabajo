@@ -16,6 +16,7 @@ import {
   EXCLUDED_COMPANY_CATEGORIES,
   MIN_JOBS_FOR_INDEX_CATEGORY,
   MIN_JOBS_FOR_INDEX_COMPANY,
+  MIN_SALARIES_FOR_INDEX,
   pluralizeEs,
 } from "@/lib/seoThresholds";
 import { escapeLikePattern } from "@/lib/sqlUtils";
@@ -318,40 +319,26 @@ function detectCompanyTechStack(jobs: Job[]): string[] {
     .slice(0, 4);
 }
 
-function generateCompanyEditorial(companyName: string, stats: any, techStack: string[], isEnglish: boolean): string {
+function generateCompanyFactSummary(
+  companyName: string,
+  totalJobs: number,
+  stats: ReturnType<typeof calculateCompanyStats>,
+  techStack: string[],
+  isEnglish: boolean
+): string {
+  const hasSalarySample = stats.countWithSalary >= MIN_SALARIES_FOR_INDEX && stats.medianSalary !== null;
   if (isEnglish) {
-    const remoteText = stats.remoteRatio > 50
-      ? 'a strong focus on remote work (telecommuting)'
-      : (stats.remoteRatio > 15
-        ? 'a hybrid or flexible model that combines on-site and remote work'
-        : 'a preference for on-site or office-based positions in most of their offers');
-
-    const salaryText = stats.averageSalary
-      ? `the estimated average salary for their positions is around ${stats.averageSalary.toLocaleString('es-ES')}€ gross per year, representing competitive compensation for the sector`
-      : 'we currently do not have sufficient salary reference data for this company in our local database';
-
-    const techText = techStack.length > 0
-      ? `usually search for professionals with mastery of technologies like ${techStack.join(', ')}`
-      : 'offers opportunities across different technologies and engineering areas';
-
-    return `Working at ${companyName} represents a solid choice in today's tech market. According to vacancies analyzed recently on our platform, the organization stands out for ${remoteText}. In terms of compensation, ${salaryText}. Their recruitment processes ${techText}. This information is analyzed and updated regularly to reflect the reality of the company's hiring.`;
+    const salPart = hasSalarySample && stats.medianSalary
+      ? `median ${stats.medianSalary.toLocaleString('es-ES')}€/yr (n=${stats.countWithSalary}${stats.p25 && stats.p75 ? `, P25–P75 ${Math.round(stats.p25 / 1000)}k–${Math.round(stats.p75 / 1000)}k€` : ''})`
+      : `insufficient salary sample (n=${stats.countWithSalary}, min ${MIN_SALARIES_FOR_INDEX})`;
+    const techPart = techStack.length > 0 ? ` Detected stack: ${techStack.join(', ')}.` : '';
+    return `${companyName}: ${totalJobs} active ${totalJobs === 1 ? 'job' : 'jobs'}, ${stats.remoteRatio}% remote, ${stats.transparencyPct}% salary transparency, ${salPart}.${techPart}`;
   }
-
-  const remoteText = stats.remoteRatio > 50
-    ? 'un fuerte enfoque en el trabajo en remoto (teletrabajo)'
-    : (stats.remoteRatio > 15
-      ? 'un modelo híbrido o flexible que combina presencialidad y teletrabajo'
-      : 'preferencia por puestos de trabajo presenciales o de oficina en la mayoría de sus ofertas');
-
-  const salaryText = stats.averageSalary
-    ? `el salario medio estimado de sus posiciones se sitúa en los ${stats.averageSalary.toLocaleString('es-ES')}€ brutos anuales, lo que representa una retribución competitiva para el sector`
-    : 'actualmente no contamos con datos salariales de referencia suficientes para esta empresa en nuestra base de datos local';
-
-  const techText = techStack.length > 0
-    ? `suelen buscar profesionales con dominio de tecnologías como ${techStack.join(', ')}`
-    : 'ofrece oportunidades transversales en distintas tecnologías y áreas de ingeniería';
-
-  return `Trabajar en ${companyName} representa una opción sólida en el mercado tecnológico actual. Según las vacantes analizadas recientemente en nuestra plataforma, la organización destaca por ${remoteText}. En términos de compensación, ${salaryText}. Sus procesos de contratación e ingeniería ${techText}. Esta información se analiza y actualiza regularmente para reflejar la realidad del reclutamiento de la compañía.`;
+  const salPart = hasSalarySample && stats.medianSalary
+    ? `mediana ${stats.medianSalary.toLocaleString('es-ES')}€/año (n=${stats.countWithSalary}${stats.p25 && stats.p75 ? `, P25–P75 ${Math.round(stats.p25 / 1000)}k–${Math.round(stats.p75 / 1000)}k€` : ''})`
+    : `muestra salarial insuficiente (n=${stats.countWithSalary}, mín. ${MIN_SALARIES_FOR_INDEX})`;
+  const techPart = techStack.length > 0 ? ` Stack detectado: ${techStack.join(', ')}.` : '';
+  return `${companyName}: ${pluralizeEs(totalJobs, 'vacante activa', 'vacantes activas')}, ${stats.remoteRatio}% remoto, ${stats.transparencyPct}% con salario publicado, ${salPart}.${techPart}`;
 }
 
 export async function generateMetadata({ params, searchParams }: { params: Promise<{ slug: string }>, searchParams: Promise<{ [key: string]: string | string[] | undefined }> }): Promise<Metadata> {
@@ -533,7 +520,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   const companyName = meta.canonicalName || allJobs[0].company;
   const stats = calculateCompanyStats(allJobs);
   const techStack = detectCompanyTechStack(allJobs);
-  const editorialText = generateCompanyEditorial(companyName, stats, techStack, isEnglish);
+  const editorialText = generateCompanyFactSummary(companyName, allJobs.length, stats, techStack, isEnglish);
 
   const uniqueCities = Array.from(
     new Set(
@@ -786,11 +773,15 @@ export default async function CompanyPage({ params, searchParams }: Props) {
         </div>
 
         <div className="bg-[var(--bg-canvas)] p-5 rounded-[var(--r-md)] border border-[var(--border-subtle)] flex flex-col justify-center items-center text-center">
-          <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0 mb-1">{isEnglish ? 'Estimated avg salary' : 'Salario medio estimado'}</h3>
+          <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] m-0 mb-1">{isEnglish ? 'Median salary (P50)' : 'Mediana salarial (P50)'}</h3>
           <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--status-emerald)] m-0">
-            {stats.averageSalary ? `${stats.averageSalary.toLocaleString('es-ES')}€` : 'N/D'}
+            {stats.countWithSalary >= MIN_SALARIES_FOR_INDEX && stats.medianSalary ? `${stats.medianSalary.toLocaleString('es-ES')}€` : 'N/D'}
           </p>
-          <span className="text-[13px] text-[var(--text-muted)] mt-1">{isEnglish ? 'Offers with visible salary' : 'Ofertas con sueldo visible'}</span>
+          <span className="text-[13px] text-[var(--text-muted)] mt-1">
+            {stats.countWithSalary >= MIN_SALARIES_FOR_INDEX
+              ? `n=${stats.countWithSalary} ${isEnglish ? 'offers with salary' : 'ofertas c/sueldo'}`
+              : (isEnglish ? `Insufficient data (n=${stats.countWithSalary})` : `Datos insuf. (n=${stats.countWithSalary})`)}
+          </span>
         </div>
 
         <div className="bg-[var(--bg-canvas)] p-5 rounded-[var(--r-md)] border border-[var(--border-subtle)] flex flex-col justify-center items-center text-center">
@@ -802,19 +793,19 @@ export default async function CompanyPage({ params, searchParams }: Props) {
         </div>
       </div>
 
-      {stats.averageSalary && (
+      {stats.countWithSalary >= MIN_SALARIES_FOR_INDEX && stats.medianSalary && (
         <div className="ledger-card p-5 mb-8">
           <SalaryPercentileBar
-            p25={stats.p25 || 28000}
-            p50={stats.medianSalary || 38000}
-            p75={stats.p75 || 52000}
+            p25={stats.p25 || stats.medianSalary}
+            p50={stats.medianSalary}
+            p75={stats.p75 || stats.medianSalary}
             min={18000}
             max={90000}
-            jobSalary={stats.averageSalary}
+            jobSalary={stats.medianSalary}
             label={
               isEnglish
-                ? `${companyName} salary range vs Spain IT market`
-                : `Banda salarial de ${companyName} frente al mercado IT en España`
+                ? `${companyName} salary range vs Spain IT market (n=${stats.countWithSalary})`
+                : `Banda salarial de ${companyName} frente al mercado IT en España (n=${stats.countWithSalary})`
             }
             isEnglish={isEnglish}
           />

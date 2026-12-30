@@ -45,6 +45,12 @@ class TestBuildSeoMetricsClock(unittest.TestCase):
             "senior",
             None,
             None,
+            "tecnoempleo",
+            "full_time",
+            "spain_eu_remote",
+            50000,
+            60000,
+            "2026-12-30",
         )
 
         executed: list[tuple[str, object]] = []

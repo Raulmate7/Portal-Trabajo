@@ -2,20 +2,21 @@ import pool from '@/lib/db';
 import { extractAnnualSalaryEur } from '@/lib/salary';
 import { execLocalRedisCommands } from '@/lib/rate-limit';
 import { TECH_DETAILS, getTechSalaryTitleFilter } from '@/lib/salarios';
-import { CCAA_CODES, CcaaStat, isSpainNationalSalaryRow, mapLocationToCcaa } from '@/lib/ccaaPure';
+import { CCAA_CODES, CcaaStat, classifyCcaaSegment, isSpainNationalSalaryRow, mapLocationToCcaa } from '@/lib/ccaaPure';
+import { MIN_SALARIES_FOR_INDEX } from '@/lib/seoThresholds';
 import { resolveTechTaxonomy } from '@/lib/techTaxonomy';
 
 export type { CcaaStat };
-export { mapLocationToCcaa };
+export { mapLocationToCcaa, classifyCcaaSegment };
 
-const ALL_CCAAS = Object.keys(CCAA_CODES).filter((c) => c !== 'Otros');
+const ALL_CCAAS = Object.keys(CCAA_CODES).filter((c) => c !== 'Otros' && c !== 'Remoto');
 
 export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaStat[]> {
   const rawSlug = (techSlug || '').trim().toLowerCase();
   const tax = rawSlug ? resolveTechTaxonomy(rawSlug) : null;
   const canonical = tax?.salariesSlug || tax?.canonicalSlug || rawSlug;
   const validTech = canonical && TECH_DETAILS[canonical] ? canonical : '';
-  const cacheKey = `stats:ccaa:v4:${validTech || 'all'}`;
+  const cacheKey = `stats:ccaa:v5:${validTech || 'all'}`;
   const redisUrl = process.env.REDIS_URL;
 
   if (redisUrl) {
@@ -36,7 +37,7 @@ export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaS
 
     const res = await client.query(
       `
-      SELECT location, work_mode, salary, salary_min, salary_max, salary_currency
+      SELECT location, work_mode, salary, salary_min, salary_max, salary_currency, contract_type, source_key
       FROM jobs
       WHERE is_active = TRUE
         AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai','flagged_ai','manual_rejected'))
@@ -49,17 +50,17 @@ export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaS
 
     const ccaaData: Record<
       string,
-      { count: number; remoteCount: number; salaries: number[]; nationalSalaries: number[] }
+      { count: number; remoteCount: number; nationalSalaries: number[]; globalSalaries: number[] }
     > = {};
 
     for (const c of ALL_CCAAS) {
-      ccaaData[c] = { count: 0, remoteCount: 0, salaries: [], nationalSalaries: [] };
+      ccaaData[c] = { count: 0, remoteCount: 0, nationalSalaries: [], globalSalaries: [] };
     }
-    ccaaData['Otros'] = { count: 0, remoteCount: 0, salaries: [], nationalSalaries: [] };
+    ccaaData['Otros'] = { count: 0, remoteCount: 0, nationalSalaries: [], globalSalaries: [] };
 
     for (const row of res.rows || []) {
       const loc = String(row.location || '');
-      const ccaa = mapLocationToCcaa(loc);
+      const ccaa = classifyCcaaSegment(row);
       const bucket = ccaaData[ccaa] || ccaaData['Otros'];
       bucket.count++;
 
@@ -67,7 +68,8 @@ export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaS
       const wm = String(row.work_mode || '').toLowerCase();
       if (
         wm === 'remote' ||
-        ccaa === 'Remoto' ||
+        ccaa === 'Remoto (España / UE)' ||
+        ccaa === 'Remoto Global' ||
         locLower.includes('remoto') ||
         locLower.includes('teletrabajo') ||
         locLower.includes('remote')
@@ -75,11 +77,15 @@ export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaS
         bucket.remoteCount++;
       }
 
-      const eur = extractAnnualSalaryEur(row, { minEur: 12000, maxEur: 180000 });
+      if (String(row.contract_type || 'full_time').toLowerCase() === 'internship') {
+        continue;
+      }
+
+      const eur = extractAnnualSalaryEur(row, { minEur: 12000, maxEur: ccaa === 'Remoto Global' ? 300000 : 180000 });
       if (eur !== null) {
-        bucket.salaries.push(eur);
-        // R3-M05-011: Filtrar filas nacionales España (sin divisas ni hubs extranjeros) para mediana robusta
-        if (isSpainNationalSalaryRow(row) && eur >= 15000 && eur <= 140000) {
+        if (ccaa === 'Remoto Global') {
+          bucket.globalSalaries.push(eur);
+        } else if (isSpainNationalSalaryRow(row) && eur >= 15000 && eur <= 180000) {
           bucket.nationalSalaries.push(eur);
         }
       }
@@ -87,14 +93,16 @@ export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaS
 
     const stats: CcaaStat[] = Object.keys(ccaaData).map((name) => {
       const s = ccaaData[name];
-      const avg =
-        s.salaries.length > 0
-          ? Math.round(s.salaries.reduce((a, b) => a + b, 0) / s.salaries.length)
-          : null;
-      const medPool = s.nationalSalaries.length > 0 ? s.nationalSalaries : s.salaries;
-      const sortedMed = [...medPool].sort((a, b) => a - b);
-      const medianSalary =
-        sortedMed.length > 0 ? sortedMed[Math.floor(sortedMed.length / 2)] : null;
+      const poolSalaries = name === 'Remoto Global' ? s.globalSalaries : s.nationalSalaries;
+      const sampleCount = poolSalaries.length;
+      const hasEnoughSample = sampleCount >= MIN_SALARIES_FOR_INDEX;
+      const avg = hasEnoughSample
+        ? Math.round(poolSalaries.reduce((a, b) => a + b, 0) / sampleCount)
+        : null;
+      const sortedMed = [...poolSalaries].sort((a, b) => a - b);
+      const medianSalary = hasEnoughSample
+        ? sortedMed[Math.floor(sortedMed.length / 2)]
+        : null;
       const remotePct = s.count > 0 ? Math.round((s.remoteCount / s.count) * 100) : 0;
 
       return {
@@ -102,6 +110,7 @@ export async function getJobStatsByCcaa(techSlug?: string | null): Promise<CcaaS
         count: s.count,
         averageSalary: avg,
         medianSalary,
+        salarySampleCount: sampleCount,
         remotePct,
         code: CCAA_CODES[name] || 'OT',
       };

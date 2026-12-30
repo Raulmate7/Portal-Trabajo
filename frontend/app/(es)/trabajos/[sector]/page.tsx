@@ -13,8 +13,9 @@ import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { ACTIVE_MODERATED_JOB_SQL } from "@/lib/jobFiltersSql";
 import { getJobSlug } from "@/lib/slug";
 import StickyDesktopAd from "@/components/StickyDesktopAd";
-import { getIndexableSectorSlugsSet, getProgrammaticMarketInsights } from "@/lib/seoInsights";
+import { getIndexableSectorSlugsSet, getProgrammaticMarketInsights, type ProgrammaticMarketInsights } from "@/lib/seoInsights";
 import { extractAnnualSalaryEur } from "@/lib/salary";
+import { MIN_SALARIES_FOR_INDEX, pluralizeEs } from "@/lib/seoThresholds";
 import {
   buildSectorJobsWhereClause,
   CONTRACT_TYPES,
@@ -447,125 +448,112 @@ function calculateStats(jobs: any[]) {
   return {
     averageSalary,
     medianSalary,
+    salarySampleCount: count,
     totalCount: jobs.length,
   };
 }
 
-function getEditorialIntro(categoria: string, ciudad: string, totalCount: number, averageSalary: number | null, isEnglish: boolean, experiencia: string = '') {
-  const ciudadLabel = ciudad ? (ciudad.toLowerCase() === 'remoto' ? (isEnglish ? 'remotely (100% remote work)' : 'en modalidad 100% remota (teletrabajo)') : (isEnglish ? `in ${ciudad.charAt(0).toUpperCase() + ciudad.slice(1)} and surrounding areas` : `en la zona de ${ciudad.charAt(0).toUpperCase() + ciudad.slice(1)} y alrededores`)) : (isEnglish ? 'in Spain' : 'en España');
+function renderMarketLiveSnapshot(
+  categoria: string,
+  ciudad: string,
+  totalCount: number,
+  jobs: any[],
+  stats: { averageSalary: number | null; medianSalary: number | null; salarySampleCount: number },
+  insights: ProgrammaticMarketInsights | null,
+  isEnglish: boolean,
+  sectorPrefix: string
+) {
+  const sampleCount = insights?.salarySampleCount ?? stats.salarySampleCount;
+  const hasSalarySample = sampleCount >= MIN_SALARIES_FOR_INDEX;
+  const medSal = hasSalarySample ? (insights?.salaryMedian ?? stats.medianSalary) : null;
+  const p25 = hasSalarySample ? insights?.salaryP25 ?? null : null;
+  const p75 = hasSalarySample ? insights?.salaryP75 ?? null : null;
 
-  if (isEnglish) {
-    let p2Full = null;
-    let p3Full = null;
+  const jobsLen = jobs.length;
+  const remotePct = insights && insights.activeCount > 0
+    ? Math.round(insights.remotePct)
+    : jobsLen > 0
+      ? Math.round((jobs.filter((j: any) => /remoto|remote|teletrabajo/i.test(`${j.location || ''} ${j.work_mode || ''}`)).length / jobsLen) * 100)
+      : 0;
+  const hybridPct = insights && insights.activeCount > 0 ? Math.round(insights.hybridPct) : 0;
+  const onsitePct = insights && insights.activeCount > 0
+    ? Math.round(insights.onsitePct)
+    : Math.max(0, 100 - remotePct - hybridPct);
 
-    if (experiencia === 'junior' || experiencia === 'sin-experiencia') {
-      p2Full = (
-        <p key="p2" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
-          For Junior and entry-level professionals without prior experience in <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong>, the job market offers various entry-level opportunities focused on practical training and adopting development methodologies. Employers prioritize a proactive attitude, fast learning capabilities, and teamwork. Having a solid portfolio of personal projects on GitHub or completing specialized certifications can be the key differentiator to stand out.
-        </p>
-      );
-      p3Full = (
-        <p key="p3" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] m-0">
-          Additionally, we recommend exploring certified training programs (available below and in the sidebar) to speed up your job search. With dedication, your first step into the <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> ecosystem is within reach.
-        </p>
-      );
-    } else if (experiencia === 'senior') {
-      p2Full = (
-        <p key="p2" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
-          For Senior professionals in <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong>, demand is exceptionally high, and companies compete intensely to attract top talent. At this level, beyond writing code, organizations value expertise in System Design, clean and scalable software architecture, and team leadership. Salary packages reflect this high value, commanding the top ranges in the tech industry.
-        </p>
-      );
-      p3Full = (
-        <p key="p3" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] m-0">
-          To maximize your career potential, we encourage you to review our detailed salary reports and focus your interview preparation on advanced architecture and system design patterns.
-        </p>
-      );
-    } else {
-      p2Full = (
-        <p key="p2" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
-          <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> has become a cornerstone of modern software development, corporate IT systems, and digital product creation. Companies ranging from high-growth startups to Fortune 500 corporations and software factories are constantly seeking talented developers, engineers, and analysts to build, maintain, and scale applications in this ecosystem.{' '}
-          {averageSalary ? (
-            <>
-              Regarding compensation, the average annual salary for a <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> professional {ciudadLabel} is estimated at <strong className="text-[var(--text-primary)] font-medium">{averageSalary.toLocaleString('es-ES')}€ gross</strong>. This figure is dynamically updated based on the listings published on our portal that transparently declare their budget, providing you with a reliable market reference.
-            </>
+  const transparencyDenom = insights && insights.activeCount > 0 ? insights.activeCount : jobsLen;
+  const transparencyPct = transparencyDenom > 0
+    ? Math.min(100, Math.round((sampleCount / transparencyDenom) * 100))
+    : 0;
+
+  const topSkills = (insights?.relatedSkills || []).slice(0, 5);
+  const lastUpdated = insights?.lastJobCreatedAt
+    ? new Date(insights.lastJobCreatedAt).toLocaleDateString(isEnglish ? 'en-US' : 'es-ES', { day: 'numeric', month: 'short', year: 'numeric' })
+    : new Date().toLocaleDateString(isEnglish ? 'en-US' : 'es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+  const locText = ciudad
+    ? (ciudad.toLowerCase() === 'remoto' ? (isEnglish ? 'remote' : 'remoto') : ciudad.charAt(0).toUpperCase() + ciudad.slice(1))
+    : (isEnglish ? 'Spain' : 'España');
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-mono text-[12px] uppercase tracking-wider text-[var(--accent-primary)] font-medium">
+          {isEnglish ? `Live market snapshot · ${categoria} (${locText})` : `Radiografía en vivo · ${categoria} (${locText})`}
+        </span>
+        <span className="font-mono text-[12px] text-[var(--text-muted)]">
+          {isEnglish ? `Updated: ${lastUpdated}` : `Actualizado: ${lastUpdated}`}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[13px]">
+        <div className="p-3 rounded-[var(--r-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+          <span className="block text-[var(--text-muted)] font-mono text-[11px]">{isEnglish ? 'Active jobs' : 'Ofertas activas'}</span>
+          <strong className="font-mono tabular-nums text-[18px] text-[var(--text-primary)]">{totalCount.toLocaleString('es-ES')}</strong>
+        </div>
+        <div className="p-3 rounded-[var(--r-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+          <span className="block text-[var(--text-muted)] font-mono text-[11px]">{isEnglish ? 'Work mode' : 'Modalidad'}</span>
+          <strong className="font-mono tabular-nums text-[13px] text-[var(--text-primary)] block mt-0.5">
+            {remotePct}% {isEnglish ? 'rem' : 'rem.'} · {hybridPct}% {isEnglish ? 'hyb' : 'híb.'} · {onsitePct}% {isEnglish ? 'ons.' : 'pres.'}
+          </strong>
+        </div>
+        <div className="p-3 rounded-[var(--r-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+          <span className="block text-[var(--text-muted)] font-mono text-[11px]">{isEnglish ? 'Salary transparency' : 'Con salario'}</span>
+          <strong className="font-mono tabular-nums text-[18px] text-[var(--text-primary)]">{transparencyPct}%</strong>
+        </div>
+        <div className="p-3 rounded-[var(--r-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+          <span className="block text-[var(--text-muted)] font-mono text-[11px]">{isEnglish ? 'Median (P50)' : 'Mediana (P50)'}</span>
+          <strong className="font-mono tabular-nums text-[15px] text-[var(--status-emerald)]">
+            {hasSalarySample && medSal ? `${medSal.toLocaleString('es-ES')}€` : `n=${sampleCount}`}
+          </strong>
+          {hasSalarySample && p25 && p75 ? (
+            <span className="block font-mono text-[11px] text-[var(--text-muted)]">
+              P25–P75: {Math.round(p25 / 1000)}k–{Math.round(p75 / 1000)}k€
+            </span>
           ) : (
-            <>
-              Salary packages for this role are highly competitive. Although they depend heavily on seniority levels (Junior, Mid, Senior) and company funding, mastering <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> remains a high-value skill that commands excellent compensation rates in the modern job market.
-            </>
+            <span className="block font-mono text-[11px] text-[var(--text-muted)]">
+              {isEnglish ? `Min n=${MIN_SALARIES_FOR_INDEX}` : `Mín. n=${MIN_SALARIES_FOR_INDEX}`}
+            </span>
           )}
-        </p>
-      );
-      p3Full = (
-        <p key="p3" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] m-0">
-          Whether you prefer the freedom of working from home, a hybrid schedule, or an on-site position, our platform curates and updates listings every 6 hours from dozens of reliable industry sources. We encourage you to browse the job cards below, analyze active salaries, and submit your application to boost your technical career.
-        </p>
-      );
-    }
+        </div>
+      </div>
 
-    return [
-      <p key="p1" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
-        Looking for active job openings specialized in <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> {ciudadLabel}? You have arrived at the ideal destination. Currently, Portal Trabajo aggregates and indexes <strong className="text-[var(--text-primary)] font-medium">{totalCount} active job vacancies</strong> for this specific tech profile, ensuring you can access the latest hiring opportunities and avoid expired listings.
-      </p>,
-      p2Full,
-      p3Full
-    ];
-  }
-
-  // Español
-  let p2Full = null;
-  let p3Full = null;
-
-  if (experiencia === 'junior' || experiencia === 'sin-experiencia') {
-    p2Full = (
-      <p key="p2" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
-        Para los perfiles Junior y profesionales sin experiencia previa en <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong>, el mercado laboral {ciudadLabel} ofrece múltiples oportunidades de entrada enfocadas en la formación práctica y asimilación de buenas prácticas. Las empresas valoran de forma prioritaria la actitud proactiva, la capacidad de aprendizaje rápido y el trabajo en equipo. Tener un portfolio de proyectos personales en GitHub o haber completado cursos especializados puede ser el factor determinante para destacar frente a otros candidatos.
-      </p>
-    );
-    p3Full = (
-      <p key="p3" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] m-0">
-        Adicionalmente, te recomendamos explorar cursos certificados (disponibles abajo y en la barra lateral) para acelerar tu preparación. Con paciencia y dedicación, tu primera oportunidad en el ecosistema de <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> está a un paso.
-      </p>
-    );
-  } else if (experiencia === 'senior') {
-    p2Full = (
-      <p key="p2" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
-        Para los perfiles Senior en <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong>, la demanda es extremadamente alta y las empresas compiten activamente por captar el mejor talento. En este nivel, además de la destreza técnica de codificación, se valoran competencias de diseño de sistemas (System Design), arquitectura de software limpia y escalable y el liderazgo de equipos. Las horquillas salariales son de las más elevadas del sector tech.
-      </p>
-    );
-    p3Full = (
-      <p key="p3" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] m-0">
-        Si quieres optimizar tu negociación salarial, te recomendamos revisar el desglose detallado de percentiles en nuestro apartado de salarios y preparar tus entrevistas enfocándote en diseño de sistemas y patrones avanzados.
-      </p>
-    );
-  } else {
-    p2Full = (
-      <p key="p2" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
-        El dominio de <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> se ha convertido en un pilar fundamental para el desarrollo de software moderno, la infraestructura en la nube y el análisis de datos empresariales. Empresas de todos los sectores, desde startups tecnológicas en plena expansión hasta grandes corporaciones del IBEX 35 y consultoras internacionales, demandan de forma constante profesionales cualificados en esta disciplina.{' '}
-        {averageSalary ? (
-          <>
-            En cuanto a la retribución económica, el salario medio anual estimado para profesionales de <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> {ciudadLabel} se sitúa en torno a los <strong className="text-[var(--text-primary)] font-medium">{averageSalary.toLocaleString('es-ES')}€ brutos anuales</strong>. Esta cifra se calcula de forma dinámica basándonos en las vacantes activas de nuestro portal que especifican rango salarial, ofreciéndote una referencia real del mercado.
-          </>
-        ) : (
-          <>
-            Las bandas salariales para esta especialidad varían sensiblemente según el nivel de experiencia (junior, mid o senior) y el tamaño de la empresa contratante. No obstante, las habilidades relacionadas con <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> sigue estando entre las mejor pagadas dentro del convenio de consultoría e ingeniería de software de nuestro país.
-          </>
-        )}
-      </p>
-    );
-    p3Full = (
-      <p key="p3" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] m-0">
-        Tanto si buscas la flexibilidad del teletrabajo desde casa, un modelo de asistencia híbrida o un puesto presencial de oficina tradicional, nuestra plataforma actualiza y depura sus ofertas cada 6 horas para ofrecerte la máxima frescura en el contenido. Te invitamos a explorar las opciones detalladas abajo, contrastar salarios medios y postularte hoy mismo para impulsar tu trayectoria en el sector tecnológico.
-      </p>
-    );
-  }
-
-  return [
-    <p key="p1" className="text-[var(--text-secondary)] leading-relaxed text-[14px] md:text-[15px] mb-4">
-      ¿Estás buscando ofertas de empleo activas especializadas en <strong className="text-[var(--text-primary)] font-medium">{categoria}</strong> {ciudadLabel}? Has llegado al lugar indicado. Actualmente, Portal Trabajo recopila e indexa un total de <strong className="text-[var(--text-primary)] font-medium">{totalCount} vacantes de trabajo activas</strong> para este perfil tecnológico en particular, facilitando tu búsqueda de empleo y ahorrándote tiempo al evitar listados obsoletos o duplicados.
-    </p>,
-    p2Full,
-    p3Full
-  ];
+      {topSkills.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <span className="font-mono text-[12px] text-[var(--text-muted)]">
+            {isEnglish ? 'Top co-occurring skills:' : 'Tecnologías más frecuentes:'}
+          </span>
+          {topSkills.map((sk) => (
+            <Link
+              key={sk.slug}
+              href={`${sectorPrefix}/${sk.slug}`}
+              className="px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-mono text-[12px] text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] transition-colors"
+            >
+              {sk.skill} ({sk.pct}%)
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default async function SectorPage({
@@ -611,9 +599,10 @@ export default async function SectorPage({
     permanentRedirect(`/trabajo-${cleanCityKey}`);
   }
 
-  const [jobs, totalCount] = await Promise.all([
+  const [jobs, totalCount, marketInsights] = await Promise.all([
     getJobs(tec, ciudad, dbCategory, experiencia, modalidad, contrato, validPage, salaryMin, salaryMax),
-    getJobsCount(tec, ciudad, dbCategory, experiencia, modalidad, contrato, salaryMin, salaryMax)
+    getJobsCount(tec, ciudad, dbCategory, experiencia, modalidad, contrato, salaryMin, salaryMax),
+    getProgrammaticMarketInsights(sectorSlug),
   ]);
   const displayJobs = jobs;
 
@@ -800,13 +789,13 @@ export default async function SectorPage({
         ? `Yes, currently we have ${totalCount > 0 ? totalCount : 'multiple'} active job offers for ${tituloMostrado} on our portal. We update our database every 6 hours.`
         : `Sí, actualmente contamos con ${totalCount > 0 ? `${totalCount} ` : ''}ofertas de trabajo activas de ${tituloMostrado} en nuestro portal. Actualizamos nuestro listado cada 6 horas.`
     },
-    stats.averageSalary ? {
+    stats.salarySampleCount >= MIN_SALARIES_FOR_INDEX && stats.medianSalary ? {
       question: isEnglish
-        ? `What is the average salary for a ${tituloMostrado} in Spain?`
-        : `¿Cuál es el salario medio de un profesional de ${tituloMostrado} en España?`,
+        ? `What is the median salary for a ${tituloMostrado} in Spain?`
+        : `¿Cuál es la mediana salarial de un profesional de ${tituloMostrado} en España?`,
       answer: isEnglish
-        ? `The estimated average salary for a ${tituloMostrado} in Spain is approximately ${stats.averageSalary.toLocaleString('es-ES')}€ gross per year, calculated from active offers that specify salary.`
-        : `El salario medio estimado para un perfil de ${tituloMostrado} en España se sitúa en torno a los ${stats.averageSalary.toLocaleString('es-ES')}€ brutos anuales, según las ofertas que publican retribución.`
+        ? `The median salary for a ${tituloMostrado} in Spain is approximately ${stats.medianSalary.toLocaleString('es-ES')}€ gross per year (n=${stats.salarySampleCount}), calculated from active offers that specify salary.`
+        : `La mediana salarial para un perfil de ${tituloMostrado} en España se sitúa en torno a los ${stats.medianSalary.toLocaleString('es-ES')}€ brutos anuales (n=${stats.salarySampleCount}), según las ofertas que publican retribución.`
     } : null,
     {
       question: isEnglish
@@ -875,26 +864,39 @@ export default async function SectorPage({
               </span>
               <span aria-hidden="true">·</span>
               <span className="tabular-nums text-[var(--text-primary)] font-medium">
-                {isEnglish ? `${totalCount} active offers` : `${totalCount} ofertas activas`}
+                {isEnglish ? `${totalCount} active ${totalCount === 1 ? 'offer' : 'offers'}` : pluralizeEs(totalCount, 'oferta activa', 'ofertas activas')}
               </span>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             <div className="lg:col-span-8 ledger-card bg-[var(--bg-canvas)] p-5 md:p-6 flex flex-col justify-center text-[15px] text-[var(--text-secondary)] leading-relaxed">
-              {getEditorialIntro(categoriaBonita, ciudad, totalCount, stats.averageSalary, isEnglish, experiencia)}
+              {renderMarketLiveSnapshot(categoriaBonita, ciudad, totalCount, jobs, stats, marketInsights, isEnglish, sectorPrefix)}
             </div>
             <div className="lg:col-span-4 ledger-card bg-[var(--bg-canvas)] p-5 md:p-6 flex flex-col justify-between gap-3">
               <div>
                 <span className="font-mono text-[13px] text-[var(--text-muted)] block">
                   {isEnglish ? 'Category stats' : 'Estadísticas de la categoría'}
                 </span>
-                <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--status-emerald)] mt-1 mb-0 leading-none">
-                  {stats.averageSalary ? `${stats.averageSalary.toLocaleString('es-ES')}€` : 'N/D'}
-                </p>
-                <span className="block text-[13px] text-[var(--text-secondary)] mt-1.5">
-                  {isEnglish ? 'Estimated average annual salary' : 'Salario medio anual estimado'}
-                </span>
+                {stats.salarySampleCount >= MIN_SALARIES_FOR_INDEX && (stats.medianSalary || stats.averageSalary) ? (
+                  <>
+                    <p className="font-mono tabular-nums text-[28px] font-medium text-[var(--status-emerald)] mt-1 mb-0 leading-none">
+                      {(stats.medianSalary || stats.averageSalary)?.toLocaleString('es-ES')}€
+                    </p>
+                    <span className="block text-[13px] text-[var(--text-secondary)] mt-1.5">
+                      {isEnglish ? `Median annual salary (n=${stats.salarySampleCount})` : `Mediana salarial anual (n=${stats.salarySampleCount})`}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-mono tabular-nums text-[18px] font-medium text-[var(--text-muted)] mt-2 mb-0 leading-tight">
+                      {isEnglish ? `Insufficient data (n=${stats.salarySampleCount})` : `Datos insuficientes (n=${stats.salarySampleCount})`}
+                    </p>
+                    <span className="block text-[12px] text-[var(--text-muted)] mt-1">
+                      {isEnglish ? `Minimum n=${MIN_SALARIES_FOR_INDEX} salaries required` : `Mínimo n=${MIN_SALARIES_FOR_INDEX} salarios publicados`}
+                    </span>
+                  </>
+                )}
               </div>
 
               <div className="flex flex-col gap-1.5 pt-3 border-t border-[var(--border-subtle)] text-[13px] font-medium">

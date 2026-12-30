@@ -5,6 +5,7 @@ import SalaryReportView from '@/components/SalaryReportView';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
 import { TECH_DETAILS, getTechSalaryTitleFilter, SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
 import { computeSalaryStatsSummary } from '@/lib/salary';
+import { MIN_SALARIES_FOR_INDEX } from '@/lib/seoThresholds';
 
 export const revalidate = 3600; // Cache de 1 hora (ISR)
 
@@ -100,14 +101,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const stats = await getSalaryStatsForTech(techSlug);
   const year = new Date().getFullYear();
-  const hasStats = Boolean(stats && stats.average && stats.count > 0);
+  const hasStats = Boolean(stats && stats.median && stats.count >= MIN_SALARIES_FOR_INDEX);
 
-  const title = hasStats && stats?.average
-    ? `Sueldo ${techInfo.label} España ${year}: ${stats.average.toLocaleString('es-ES')}€`
+  const title = hasStats && stats?.median
+    ? `Sueldo ${techInfo.label} España ${year}: ${stats.median.toLocaleString('es-ES')}€ (P50)`
     : `Sueldo ${techInfo.label} en España [${year}]`;
 
-  const description = hasStats && stats?.average
-    ? `¿Cuánto cobra un dev ${techInfo.label} en España? Media real: ${stats.average.toLocaleString('es-ES')}€/año (P25 ${formatEur(stats.p25)} · P75 ${formatEur(stats.p75)}) en ${stats.count} ofertas verificadas.`
+  const description = hasStats && stats?.median
+    ? `¿Cuánto cobra un dev ${techInfo.label} en España? Mediana real: ${stats.median.toLocaleString('es-ES')}€/año (P25 ${formatEur(stats.p25)} · P75 ${formatEur(stats.p75)}) en ${stats.count} ofertas verificadas.`
     : `¿Cuánto gana un desarrollador ${techInfo.label} en España? Consulta rangos salariales Junior/Senior y vacantes activas.`;
 
   const ogImageUrl = `${BASE_URL}/salarios/${techSlug}/opengraph-image`;
@@ -173,7 +174,7 @@ export default async function SalarioTechPage({ params }: Props) {
     { label: techInfo.label }
   ];
 
-  const hasSample = Boolean(stats && stats.count >= 3 && stats.average !== null);
+  const hasSample = Boolean(stats && stats.count >= MIN_SALARIES_FOR_INDEX && stats.average !== null);
   const avg = hasSample && stats ? stats.average : null;
   const med = hasSample && stats ? stats.median : null;
   const minVal = hasSample && stats ? stats.min : null;
@@ -182,9 +183,9 @@ export default async function SalarioTechPage({ params }: Props) {
   const p75Val = hasSample && stats ? stats.p75 : null;
   const totalCount = stats?.count ?? 0;
 
-  const dynamicMarketText = hasSample && avg !== null
-    ? `El desarrollo de software con especialización en ${techInfo.label} se mantiene como uno de los perfiles más buscados y estables en todo el territorio nacional. Con una retribución media verificada de ${formatEur(avg)} brutos anuales sobre ${totalCount} vacantes activas, la demanda se extiende a través de múltiples sectores y geografías.`
-    : `El desarrollo de software con especialización en ${techInfo.label} forma parte de los perfiles demandados en el mercado IT español. Actualmente contamos con ${totalCount} oferta${totalCount === 1 ? '' : 's'} activa${totalCount === 1 ? '' : 's'} con salario publicado (se requieren al menos 3 para mostrar percentiles estadísticos fiables).`;
+  const dynamicMarketText = hasSample && med !== null
+    ? `Sobre ${totalCount} ofertas activas depuradas en España (incluyendo remoto elegible desde España/UE), la mediana salarial de ${techInfo.label} se sitúa en ${formatEur(med)} brutos anuales (rango P25–P75: ${formatEur(p25Val)}–${formatEur(p75Val)}).`
+    : `Actualmente registramos ${totalCount} oferta${totalCount === 1 ? '' : 's'} activa${totalCount === 1 ? '' : 's'} con salario publicado en España para ${techInfo.label}. Se requieren al menos ${MIN_SALARIES_FOR_INDEX} muestras depuradas para publicar percentiles estadísticos.`;
 
   const faqJsonLd = {
     '@context': 'https://schema.org',
@@ -196,8 +197,8 @@ export default async function SalarioTechPage({ params }: Props) {
         acceptedAnswer: {
           '@type': 'Answer',
           text: hasSample && avg !== null
-            ? `El sueldo medio de un programador ${techInfo.label} en España es de ${formatEur(avg)} brutos anuales, basado en ${totalCount} ofertas reales activas con salarios publicados recopiladas en nuestro portal.`
-            : `Actualmente no hay muestra suficiente (${totalCount} ofertas activas con salario público; mínimo 3) para calcular una media verificada de ${techInfo.label} en España.`
+            ? `El sueldo medio de un programador ${techInfo.label} en España es de ${formatEur(avg)} brutos anuales (mediana ${formatEur(med)}), basado en ${totalCount} ofertas reales activas con salarios publicados.`
+            : `Actualmente no hay muestra suficiente (${totalCount} ofertas activas con salario público; mínimo ${MIN_SALARIES_FOR_INDEX}) para calcular una media verificada de ${techInfo.label} en España.`
         }
       },
       {
@@ -207,7 +208,7 @@ export default async function SalarioTechPage({ params }: Props) {
           '@type': 'Answer',
           text: hasSample && p25Val !== null
             ? `Un desarrollador ${techInfo.label} Junior (con menos de 2 años de experiencia) suele ganar en torno al percentil 25%, es decir, unos ${formatEur(p25Val)} brutos al año en España.`
-            : `La banda Junior (percentil 25%) se calcula automáticamente en cuanto existan al menos 3 ofertas activas con salario publicado para ${techInfo.label}.`
+            : `La banda Junior (percentil 25%) se calcula automáticamente en cuanto existan al menos ${MIN_SALARIES_FOR_INDEX} ofertas activas con salario publicado para ${techInfo.label}.`
         }
       },
       {
@@ -217,7 +218,7 @@ export default async function SalarioTechPage({ params }: Props) {
           '@type': 'Answer',
           text: hasSample && p75Val !== null && maxVal !== null
             ? `Para perfiles Senior con más de 5 años de experiencia, los salarios de ${techInfo.label} suelen situarse a partir del percentil 75%, rondando los ${formatEur(p75Val)} brutos anuales, pudiendo superar los ${formatEur(maxVal)} en empresas que ofrecen trabajo remoto.`
-            : `La referencia Senior (percentil 75%) se publica cuando la muestra alcanza al menos 3 ofertas activas con retribución declarada.`
+            : `La referencia Senior (percentil 75%) se publica cuando la muestra alcanza al menos ${MIN_SALARIES_FOR_INDEX} ofertas activas con retribución declarada.`
         }
       }
     ]
@@ -273,8 +274,8 @@ export default async function SalarioTechPage({ params }: Props) {
         totalCount={totalCount}
         sampleNote={
           hasSample
-            ? `Calculado sobre ${totalCount} ofertas activas con salario publicado`
-            : `Muestra insuficiente (${totalCount} ofertas activas con sueldo; mínimo 3 requeridas para calcular estadísticas)`
+            ? `Calculado sobre n=${totalCount} ofertas activas en España/UE`
+            : `Datos insuficientes (n=${totalCount}; mínimo ${MIN_SALARIES_FOR_INDEX} requeridas para calcular estadísticas)`
         }
         techLabel={techInfo.label}
         techSlug={techSlug}
@@ -291,7 +292,7 @@ export default async function SalarioTechPage({ params }: Props) {
                 <strong className="font-medium text-[var(--text-primary)]">{formatEur(avg)}</strong> brutos al año. Este valor varía en función de los años de experiencia y la ubicación.
               </>
             ) : (
-              `Actualmente no hay suficientes ofertas activas con salario declarado (${totalCount}; mínimo 3) para mostrar una media verificada.`
+              `Actualmente no hay suficientes ofertas activas con salario declarado (n=${totalCount}; mínimo ${MIN_SALARIES_FOR_INDEX}) para mostrar una media verificada.`
             ),
           },
           {
@@ -302,7 +303,7 @@ export default async function SalarioTechPage({ params }: Props) {
                 <strong className="font-medium text-[var(--text-primary)]">{formatEur(p25Val)}</strong> brutos anuales.
               </>
             ) : (
-              `El percentil 25% estará disponible en cuanto existan al menos 3 ofertas activas con salario publicado para ${techInfo.label}.`
+              `El percentil 25% estará disponible en cuanto existan al menos ${MIN_SALARIES_FOR_INDEX} ofertas activas con salario publicado para ${techInfo.label}.`
             ),
           },
           {
@@ -314,7 +315,7 @@ export default async function SalarioTechPage({ params }: Props) {
                 <strong className="font-medium text-[var(--text-primary)]">{formatEur(maxVal)}</strong> en vacantes multinacionales o 100% remotas.
               </>
             ) : (
-              `El percentil 75% estará disponible en cuanto la muestra alcance al menos 3 ofertas activas con salario publicado.`
+              `El percentil 75% estará disponible en cuanto la muestra alcance al menos ${MIN_SALARIES_FOR_INDEX} ofertas activas con salario publicado.`
             ),
           },
         ]}

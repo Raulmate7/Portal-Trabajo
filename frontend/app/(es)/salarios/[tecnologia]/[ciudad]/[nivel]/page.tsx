@@ -5,8 +5,9 @@ import Link from 'next/link';
 import SalaryReportView from '@/components/SalaryReportView';
 import StickyDesktopAd from '@/components/StickyDesktopAd';
 import { BASE_URL, safeJsonLdString } from '@/lib/constants';
-import { TECH_DETAILS, DISPLAY_CITIES, DISPLAY_LEVELS, getIndexableSalaryPathsSet, getTechSalaryTitleFilter } from '@/lib/salarios';
+import { TECH_DETAILS, DISPLAY_CITIES, DISPLAY_LEVELS, getIndexableSalaryPathsSet, getTechSalaryTitleFilter, SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
 import { computeSalaryStatsSummary } from '@/lib/salary';
+import { MIN_SALARIES_FOR_INDEX } from '@/lib/seoThresholds';
 
 export const revalidate = 3600; // Cache 1 hora
 
@@ -35,14 +36,15 @@ async function getSalaryStatsForTechCityAndLevel(techSlug: string, citySlug: str
     let paramIndex = titleFilter.nextParamIndex;
 
     if (citySlug === 'remoto') {
-      sql += ` AND (work_mode = 'remote' OR location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3})`;
-      params.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
-      paramIndex += 4;
+      sql += ` AND (work_mode = 'remote' OR location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2})`;
+      params.push('%remoto%', '%remote%', '%teletrabajo%');
+      paramIndex += 3;
     } else {
       sql += ` AND location ILIKE $${paramIndex}`;
       params.push(`%${citySlug}%`);
       paramIndex++;
     }
+    sql += SPAIN_NATIONAL_SALARY_FILTER;
 
     const levelConditions = levelInfo.keywords.map(() => {
       const cond = `(title ILIKE $${paramIndex} OR description_snippet ILIKE $${paramIndex})`;
@@ -76,14 +78,15 @@ async function getRecentJobs(techSlug: string, techLabel: string, citySlug: stri
     let paramIndex = titleFilter.nextParamIndex;
 
     if (citySlug === 'remoto') {
-      sql += ` AND (work_mode = 'remote' OR location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2} OR location ILIKE $${paramIndex + 3})`;
-      params.push('%remoto%', '%remote%', '%worldwide%', '%teletrabajo%');
-      paramIndex += 4;
+      sql += ` AND (work_mode = 'remote' OR location ILIKE $${paramIndex} OR location ILIKE $${paramIndex + 1} OR location ILIKE $${paramIndex + 2})`;
+      params.push('%remoto%', '%remote%', '%teletrabajo%');
+      paramIndex += 3;
     } else {
       sql += ` AND location ILIKE $${paramIndex}`;
       params.push(`%${citySlug}%`);
       paramIndex++;
     }
+    sql += SPAIN_NATIONAL_SALARY_FILTER;
 
     const levelConditions = levelInfo.keywords.map(() => {
       const cond = `(title ILIKE $${paramIndex} OR description_snippet ILIKE $${paramIndex})`;
@@ -218,7 +221,7 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
     { label: levelInfo.label }
   ];
 
-  const hasSample = Boolean(stats && stats.count >= 3 && stats.average !== null);
+  const hasSample = Boolean(stats && stats.count >= MIN_SALARIES_FOR_INDEX && stats.average !== null);
   const avg = hasSample && stats ? stats.average : null;
   const med = hasSample && stats ? stats.median : null;
   const minVal = hasSample && stats ? stats.min : null;
@@ -248,7 +251,7 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
           '@type': 'Answer',
           text: hasSample && avg !== null
             ? `El salario medio de un programador ${techInfo.label} ${levelInfo.label} ${locText} es de ${formatEur(avg)} brutos anuales, según ${totalCount} ofertas activas con salario publicado.`
-            : `Actualmente no hay muestra suficiente (${totalCount} ofertas activas con salario publicado; mínimo 3 requeridas) para calcular una media verificada de ${techInfo.label} ${levelInfo.label} ${locText}.`
+            : `Actualmente no hay muestra suficiente (n=${totalCount}; mínimo ${MIN_SALARIES_FOR_INDEX} requeridas) para calcular una media verificada de ${techInfo.label} ${levelInfo.label} ${locText}.`
         }
       },
       {
@@ -258,7 +261,7 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
           '@type': 'Answer',
           text: hasSample && minVal !== null && maxVal !== null
             ? `El rango salarial verificado va desde ${formatEur(minVal)} hasta los ${formatEur(maxVal)} brutos al año.`
-            : `Los percentiles mínimo y máximo se publican automáticamente en cuanto la muestra alcance al menos 3 ofertas activas con sueldo declarado.`
+            : `Los percentiles mínimo y máximo se publican automáticamente en cuanto la muestra alcance al menos ${MIN_SALARIES_FOR_INDEX} ofertas activas con sueldo declarado.`
         }
       },
       {
@@ -353,8 +356,8 @@ export default async function SalarioTechCityLevelPage({ params }: Props) {
         totalCount={totalCount}
         sampleNote={
           hasSample
-            ? `Calculado sobre ${totalCount} ofertas activas de nivel ${levelInfo.label.toLowerCase()}`
-            : `Muestra insuficiente (${totalCount} ofertas activas con sueldo; mínimo 3 requeridas)`
+            ? `Calculado sobre n=${totalCount} ofertas activas de nivel ${levelInfo.label.toLowerCase()} en España/UE`
+            : `Datos insuficientes (n=${totalCount}; mínimo ${MIN_SALARIES_FOR_INDEX} requeridas)`
         }
         techLabel={techInfo.label}
         techSlug={techSlug}

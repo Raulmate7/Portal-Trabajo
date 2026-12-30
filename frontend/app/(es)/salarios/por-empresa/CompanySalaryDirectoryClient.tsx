@@ -56,7 +56,7 @@ export default function CompanySalaryDirectoryClient({
               Ranking de retribución y transparencia salarial por empresa
             </h2>
             <p className="text-[14px] text-[var(--text-secondary)] mt-1 mb-0">
-              Mediana P50, banda P25–P75 y % de vacantes que publican salario real en España.
+              Mediana P50, banda P25–P75 y % de vacantes que publican salario en España (solo empresas con muestra <span className="font-mono">n≥5</span>). <Link href="/metodologia" className="text-[var(--accent-primary)] hover:underline">Ver metodología</Link>.
             </p>
           </div>
           <span className="font-mono text-[12px] text-[var(--text-muted)]">
@@ -128,12 +128,7 @@ export default function CompanySalaryDirectoryClient({
                   </div>
                 </td>
                 <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[13px] text-[var(--text-secondary)]">
-                  <span>{company.jobCount} ({company.countWithSalary} c/sueldo)</span>
-                  {company.countWithSalary === 2 && (
-                    <span className="block text-[11px] text-[var(--status-amber)]">
-                      Muestra baja (n=2)
-                    </span>
-                  )}
+                  <span>{company.jobCount} (n={company.countWithSalary})</span>
                 </td>
                 <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[13px]">
                   <span className="px-2 py-0.5 rounded-[var(--r-sm)] bg-[var(--status-emerald-tint)] text-[var(--status-emerald)]">

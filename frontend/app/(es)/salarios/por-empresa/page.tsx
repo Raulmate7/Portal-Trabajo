@@ -8,6 +8,7 @@ import { slugify } from '@/lib/slug';
 import { computeSalaryStatsSummary, type SalaryInput } from '@/lib/salary';
 import { execLocalRedisCommands } from '@/lib/rate-limit';
 import { SPAIN_NATIONAL_SALARY_FILTER } from '@/lib/salarios';
+import { MIN_SALARIES_FOR_INDEX } from '@/lib/seoThresholds';
 
 export const revalidate = 3600; // Cache 1 hora
 
@@ -40,7 +41,7 @@ export const metadata: Metadata = {
 
 async function getCompanySalaries(): Promise<CompanySalaryRow[]> {
   const redisUrl = process.env.REDIS_URL;
-  const cacheKey = 'salarios:por_empresa:v1';
+  const cacheKey = 'salarios:por_empresa:v2';
   if (redisUrl) {
     try {
       const [cachedRaw] = await execLocalRedisCommands(redisUrl, [['GET', cacheKey]]);
@@ -115,14 +116,8 @@ async function getCompanySalaries(): Promise<CompanySalaryRow[]> {
           categories: Array.from(c.categories).slice(0, 4),
         };
       })
-      .filter((c) => c.countWithSalary >= 2)
-      // R3-M05-022: Priorizar empresas con muestra estadística fiable (n >= 3) sobre outliers n=2
-      .sort((a, b) => {
-        const aReliable = a.countWithSalary >= 3 ? 1 : 0;
-        const bReliable = b.countWithSalary >= 3 ? 1 : 0;
-        if (aReliable !== bReliable) return bReliable - aReliable;
-        return (b.medianSalary || 0) - (a.medianSalary || 0) || b.transparencyPct - a.transparencyPct;
-      })
+      .filter((c) => c.countWithSalary >= MIN_SALARIES_FOR_INDEX)
+      .sort((a, b) => (b.medianSalary || 0) - (a.medianSalary || 0) || b.transparencyPct - a.transparencyPct)
       .slice(0, 30);
 
     if (redisUrl) {

@@ -135,6 +135,10 @@ def _run_migration_steps(execute):
         ('google_indexed_at', 'TIMESTAMP NULL'),
         ('indexnow_sent_at', 'TIMESTAMP NULL'),
         ('alt_sources_json', 'JSON NULL'),
+        ('geo_scope', 'VARCHAR(32) NULL'),
+        ('salary_eur_min', 'INT NULL'),
+        ('salary_eur_max', 'INT NULL'),
+        ('fx_rate_date', 'DATE NULL'),
     ]
     for col, col_def in job_columns:
         try:
@@ -719,6 +723,7 @@ def _run_migration_steps(execute):
             INDEX idx_seo_lastmod (last_job_created_at DESC)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     """)
+    ensure_column("seo_category_metrics", "geo_scope", "VARCHAR(32) NOT NULL DEFAULT 'spain_all'")
 
     print("\n📦 [27/34] Verificando tabla 'expired_jobs_tombstones' (HTTP 410 / 301)...")
     execute("""
@@ -1408,6 +1413,7 @@ def _run_migration_steps(execute):
         ("jobs", "idx_jobs_url_source", "CREATE INDEX idx_jobs_url_source ON jobs (url_source(255))"),
         ("jobs", "idx_jobs_salary_range", "CREATE INDEX idx_jobs_salary_range ON jobs (salary_min, salary_max)"),
         ("jobs", "idx_jobs_salary_eur", "CREATE INDEX idx_jobs_salary_eur ON jobs (is_active, salary_min_eur, salary_max_eur)"),
+        ("jobs", "idx_jobs_geo_scope_active", "CREATE INDEX idx_jobs_geo_scope_active ON jobs (is_active, geo_scope, contract_type)"),
         ("jobs", "idx_jobs_company_mode_created", "CREATE INDEX idx_jobs_company_mode_created ON jobs (company(120), work_mode, created_at DESC)"),
         ("jobs", "idx_jobs_norm_company_mode", "CREATE INDEX idx_jobs_norm_company_mode ON jobs (normalized_company, work_mode, is_active)"),
         ("jobs", "idx_jobs_source_key_active", "CREATE INDEX idx_jobs_source_key_active ON jobs (source_key, is_active, created_at DESC)"),

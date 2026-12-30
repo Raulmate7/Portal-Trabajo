@@ -3,13 +3,14 @@ import Link from 'next/link';
 import AdBanner from '@/components/AdBanner';
 import SalariosCalculator from '@/components/SalariosCalculator';
 import Breadcrumbs from '@/components/Breadcrumbs';
-import { calculateSalaryStats, getIndexableSalaryPathsSet, getPrecomputedTechSalaryMap, TECH_DETAILS } from '@/lib/salarios';
+import { calculateSalaryStats, getIndexableSalaryPathsSet, getPrecomputedTechSalaryMap, type SalaryGeoScope, TECH_DETAILS } from '@/lib/salarios';
 import { getServerEcbRates } from '@/lib/fxServer';
+import { MIN_SALARIES_FOR_INDEX } from '@/lib/seoThresholds';
 import { Metadata } from 'next';
 import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 
-const getCachedSalaryStats = cache((t: string, l: string, e: string) =>
-  calculateSalaryStats(t, l, e)
+const getCachedSalaryStats = cache((t: string, l: string, e: string, s: SalaryGeoScope = 'spain_all') =>
+  calculateSalaryStats(t, l, e, s)
 );
 
 type Props = {
@@ -31,14 +32,15 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const ogImageUrl = hasFilter ? `${BASE_URL}/api/og/salarios?${ogQs.toString()}` : `${BASE_URL}/salarios/opengraph-image`;
 
   const year = new Date().getFullYear();
-  const baseStats = !hasFilter ? await getCachedSalaryStats('', '', '') : null;
-  const avgK = baseStats?.average ? `${Math.round(baseStats.average / 1000)}k€` : null;
+  const baseStats = !hasFilter ? await getCachedSalaryStats('', '', '', 'spain_all') : null;
+  const hasBaseSample = Boolean(baseStats && baseStats.count >= MIN_SALARIES_FOR_INDEX && baseStats.median);
+  const medK = hasBaseSample && baseStats?.median ? `${Math.round(baseStats.median / 1000)}k€` : null;
   const sampleCnt = baseStats?.count || 0;
-  const title = avgK
-    ? `Salarios IT España [${year}]: Media ${avgK} · Calculadora`
+  const title = medK
+    ? `Salarios IT España [${year}]: Mediana ${medK} · Calculadora`
     : `Calculadora de Salarios IT en España [${year}]`;
-  const description = baseStats && baseStats.average && sampleCnt > 0
-    ? `¿Cuánto gana un programador en España (${year})? Media real: ${baseStats.average.toLocaleString('es-ES')}€/año (P25 ${Math.round((baseStats.p25 || 0) / 1000)}k–P75 ${Math.round((baseStats.p75 || 0) / 1000)}k€) en ${sampleCnt} ofertas verificadas.`
+  const description = hasBaseSample && baseStats?.median && sampleCnt >= MIN_SALARIES_FOR_INDEX
+    ? `¿Cuánto gana un programador en España (${year})? Mediana real: ${baseStats.median.toLocaleString('es-ES')}€/año (P25 ${Math.round((baseStats.p25 || 0) / 1000)}k–P75 ${Math.round((baseStats.p75 || 0) / 1000)}k€) en ${sampleCnt} ofertas verificadas.`
     : `Descubre cuánto cobra un desarrollador en España (${year}). Salarios reales de React, Python, Java, Node.js, AWS y DevOps por ciudad y senioridad.`;
 
   return {
@@ -69,11 +71,11 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   };
 }
 
-const formatTableEur = (val: number | null | undefined, fallback: number, count?: number) => {
-  if (val && (!count || count >= 3)) {
-    return `${val.toLocaleString('es-ES')}€`;
-  }
-  return `${(val || fallback).toLocaleString('es-ES')}€*`;
+const SEGMENT_LABELS: Record<SalaryGeoScope, string> = {
+  spain_all: 'España (Presencial/Híbrido + Remoto ES/UE)',
+  spain_onsite_hybrid: 'España (Presencial/Híbrido)',
+  spain_eu_remote: 'Remoto España / UE',
+  global_remote: 'Remoto Global (USD/EUR)',
 };
 
 export default async function SalariosPage({ searchParams }: Props) {
@@ -81,10 +83,15 @@ export default async function SalariosPage({ searchParams }: Props) {
   const tech = typeof resolvedSearchParams.tech === 'string' ? resolvedSearchParams.tech : '';
   const location = typeof resolvedSearchParams.location === 'string' ? resolvedSearchParams.location : '';
   const experience = typeof resolvedSearchParams.experience === 'string' ? resolvedSearchParams.experience : '';
+  const rawScope = typeof resolvedSearchParams.segmento === 'string' ? resolvedSearchParams.segmento : 'spain_all';
+  const geoScope: SalaryGeoScope =
+    rawScope === 'spain_onsite_hybrid' || rawScope === 'spain_eu_remote' || rawScope === 'global_remote'
+      ? rawScope
+      : 'spain_all';
 
   // Pre-calcular estadísticas, rutas indexables y tasas FX BCE cacheadas en Redis en el servidor
   const [initialData, fxRates, indexableSalaryPaths] = await Promise.all([
-    getCachedSalaryStats(tech, location, experience),
+    getCachedSalaryStats(tech, location, experience, geoScope),
     getServerEcbRates(),
     getIndexableSalaryPathsSet(),
   ]);
@@ -95,9 +102,9 @@ export default async function SalariosPage({ searchParams }: Props) {
     experience
   };
 
-  // M05-004: Leer la tabla comparativa desde seo_category_metrics en 1 sola query y caer a calculateSalaryStats solo para ausentes
+  // M05-004 + Fase 3: Leer la tabla comparativa desde seo_category_metrics cuando sea spain_all y caer a calculateSalaryStats filtrado
   const TABLE_TECHS = ['react', 'node', 'python', 'java', 'typescript', 'docker', 'php', 'sql'] as const;
-  const cachedMetricsMap = await getPrecomputedTechSalaryMap([...TABLE_TECHS]);
+  const cachedMetricsMap = geoScope === 'spain_all' ? await getPrecomputedTechSalaryMap([...TABLE_TECHS]) : {};
   const [
     reactStats,
     nodeStats,
@@ -109,9 +116,10 @@ export default async function SalariosPage({ searchParams }: Props) {
     sqlStats
   ] = await Promise.all(
     TABLE_TECHS.map((slug) =>
-      cachedMetricsMap[slug] ? Promise.resolve(cachedMetricsMap[slug]) : calculateSalaryStats(slug, '', '')
+      cachedMetricsMap[slug] ? Promise.resolve(cachedMetricsMap[slug]) : calculateSalaryStats(slug, '', '', geoScope)
     )
   );
+  const lastUpdatedLabel = new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
 
   const breadcrumbItems = [
     { label: 'Inicio', href: '/' },
@@ -223,13 +231,39 @@ export default async function SalariosPage({ searchParams }: Props) {
 
           {/* Tabla de Salarios Medios por Tecnología */}
           <section className="ledger-card p-6 md:p-8 space-y-5">
-            <div>
-              <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
-                Salarios de referencia por stack tecnológico (España)
-              </h2>
-              <p className="text-[14px] text-[var(--text-secondary)] mt-1.5 mb-0">
-                Tabla comparativa actualizada con datos de contratación: salario medio bruto anual y percentiles Junior (P25) y Senior (P75).
-              </p>
+            <div className="space-y-3">
+              <div>
+                <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
+                  Salarios de referencia por stack tecnológico
+                </h2>
+                <p className="text-[14px] text-[var(--text-secondary)] mt-1.5 mb-0">
+                  Segmento activo: <strong className="font-medium text-[var(--text-primary)]">{SEGMENT_LABELS[geoScope]}</strong> · Actualizado: {lastUpdatedLabel}. Solo se muestran cifras con muestra mínima <span className="font-mono">n≥{MIN_SALARIES_FOR_INDEX}</span>.
+                </p>
+              </div>
+              <nav aria-label="Filtrar segmento geográfico salarial" className="flex flex-wrap gap-2">
+                {(['spain_all', 'spain_onsite_hybrid', 'spain_eu_remote', 'global_remote'] as SalaryGeoScope[]).map((seg) => {
+                  const active = geoScope === seg;
+                  const shortLabels: Record<SalaryGeoScope, string> = {
+                    spain_all: 'España (todo)',
+                    spain_onsite_hybrid: 'España Presencial/Híbrido',
+                    spain_eu_remote: 'Remoto España / UE',
+                    global_remote: 'Remoto Global',
+                  };
+                  return (
+                    <Link
+                      key={seg}
+                      href={seg === 'spain_all' ? '/salarios' : `/salarios?segmento=${seg}`}
+                      className={`px-3 py-1.5 rounded-[var(--r-sm)] text-[13px] font-medium border transition-colors ${
+                        active
+                          ? 'bg-[var(--accent-primary)] text-[var(--p-action-ink)] border-transparent'
+                          : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]'
+                      }`}
+                    >
+                      {shortLabels[seg]}
+                    </Link>
+                  );
+                })}
+              </nav>
             </div>
 
             <div className="overflow-x-auto">
@@ -237,32 +271,39 @@ export default async function SalariosPage({ searchParams }: Props) {
                 <thead>
                   <tr className="border-b border-[var(--border-strong)] bg-[var(--bg-subtle)] font-mono text-[13px] text-[var(--text-secondary)]">
                     <th className="py-3 px-4 font-medium">Tecnología</th>
-                    <th className="py-3 px-4 font-medium text-right">Junior (P25)</th>
-                    <th className="py-3 px-4 font-medium text-right">Salario medio</th>
-                    <th className="py-3 px-4 font-medium text-right">Senior (P75)</th>
+                    <th className="py-3 px-4 font-medium text-right">Mediana (P50)</th>
+                    <th className="py-3 px-4 font-medium text-right">Rango P25–P75</th>
+                    <th className="py-3 px-4 font-medium text-right">Muestra (n=)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--text-primary)]">
                   {[
-                    { label: 'React / Frontend', stats: reactStats, fallback: { p25: 25000, avg: 38000, p75: 55000 } },
-                    { label: 'Node.js / Backend', stats: nodeStats, fallback: { p25: 28000, avg: 42000, p75: 60000 } },
-                    { label: 'Python / Data', stats: pythonStats, fallback: { p25: 28000, avg: 43000, p75: 62000 } },
-                    { label: 'Java Enterprise', stats: javaStats, fallback: { p25: 26000, avg: 40000, p75: 58000 } },
-                    { label: 'TypeScript', stats: typescriptStats, fallback: { p25: 28000, avg: 42000, p75: 60000 } },
-                    { label: 'Docker / DevOps', stats: devopsStats, fallback: { p25: 35000, avg: 48000, p75: 70000 } },
-                    { label: 'PHP / Laravel', stats: phpStats, fallback: { p25: 22000, avg: 34000, p75: 48000 } },
-                    { label: 'SQL / Bases de Datos', stats: sqlStats, fallback: { p25: 24000, avg: 36000, p75: 50000 } },
+                    { label: 'React / Frontend', stats: reactStats },
+                    { label: 'Node.js / Backend', stats: nodeStats },
+                    { label: 'Python / Data', stats: pythonStats },
+                    { label: 'Java Enterprise', stats: javaStats },
+                    { label: 'TypeScript', stats: typescriptStats },
+                    { label: 'Docker / DevOps', stats: devopsStats },
+                    { label: 'PHP / Laravel', stats: phpStats },
+                    { label: 'SQL / Bases de Datos', stats: sqlStats },
                   ].map((row, index) => {
-                    const avg = row.stats?.average;
-                    const p25 = row.stats?.p25;
-                    const p75 = row.stats?.p75;
                     const count = row.stats?.count ?? 0;
+                    const hasSample = count >= MIN_SALARIES_FOR_INDEX && row.stats?.median !== null && row.stats?.median !== undefined;
+                    const med = hasSample ? row.stats?.median : null;
+                    const p25 = hasSample ? row.stats?.p25 : null;
+                    const p75 = hasSample ? row.stats?.p75 : null;
                     return (
                       <tr key={index} className="hover:bg-[var(--bg-canvas)] transition-colors">
                         <td className="py-3.5 px-4 font-medium text-[var(--text-primary)]">{row.label}</td>
-                        <td className="py-3.5 px-4 font-mono tabular-nums text-right text-[var(--text-secondary)]">{formatTableEur(p25, row.fallback.p25, count)}</td>
-                        <td className="py-3.5 px-4 font-mono tabular-nums text-right font-medium text-[var(--status-emerald)]">{formatTableEur(avg, row.fallback.avg, count)}</td>
-                        <td className="py-3.5 px-4 font-mono tabular-nums text-right font-medium text-[var(--text-primary)]">{formatTableEur(p75, row.fallback.p75, count)}</td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-right font-medium text-[var(--status-emerald)]">
+                          {hasSample && med ? `${med.toLocaleString('es-ES')}€` : <span className="text-[var(--text-muted)] font-normal">Datos insuficientes (n={count})</span>}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-right text-[var(--text-secondary)]">
+                          {hasSample && p25 && p75 ? `${p25.toLocaleString('es-ES')}€ – ${p75.toLocaleString('es-ES')}€` : '—'}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono tabular-nums text-right text-[var(--text-secondary)]">
+                          n={count}
+                        </td>
                       </tr>
                     );
                   })}
@@ -272,10 +313,10 @@ export default async function SalariosPage({ searchParams }: Props) {
 
             <div className="p-4 bg-[var(--bg-canvas)] rounded-[var(--r-md)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-secondary)] leading-relaxed space-y-2">
               <p className="m-0">
-                * <strong className="font-medium text-[var(--text-primary)]">Junior (P25)</strong> representa el 25% inferior de la muestra, <strong className="font-medium text-[var(--text-primary)]">Salario medio</strong> el promedio ponderado y <strong className="font-medium text-[var(--text-primary)]">Senior (P75)</strong> el 75% superior.
+                Mostramos exclusivamente <strong className="font-medium text-[var(--text-primary)]">mediana (P50)</strong> y <strong className="font-medium text-[var(--text-primary)]">rango intercuartílico P25–P75</strong> cuando la muestra alcanza al menos {MIN_SALARIES_FOR_INDEX} ofertas activas depuradas. Sin cifras estimadas ni valores inventados. Consulta la <Link href="/metodologia" className="text-[var(--accent-primary)] font-medium hover:underline">metodología de datos</Link>.
               </p>
               <p className="border-t border-[var(--border-subtle)] pt-2 m-0 text-[var(--text-muted)]">
-                <strong className="font-medium text-[var(--text-secondary)]">Transparencia Retributiva (Directiva UE 2023/970 y Ley 15/2022):</strong> Métricas estadísticas agregadas del mercado IT en España con finalidad estrictamente orientativa.
+                <strong className="font-medium text-[var(--text-secondary)]">Transparencia Retributiva (Directiva UE 2023/970, Ley 15/2022 y RDL 39/2026):</strong> Métricas estadísticas agregadas del mercado IT con finalidad orientativa. Se excluyen prácticas y ofertas remotas globales de los segmentos nacionales de España.
               </p>
             </div>
           </section>

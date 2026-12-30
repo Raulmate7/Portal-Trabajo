@@ -3,6 +3,7 @@ export interface CcaaStat {
   count: number;
   averageSalary: number | null;
   medianSalary: number | null;
+  salarySampleCount: number;
   remotePct: number;
   code: string;
   colorClass?: string;
@@ -41,6 +42,8 @@ export const CCAA_CODES: Record<string, string> = {
   Melilla: 'ML',
   'Nacional / Multi-sede': 'ES',
   Remoto: 'RM',
+  'Remoto (España / UE)': 'RE',
+  'Remoto Global': 'RG',
   Otros: 'OT',
 };
 
@@ -53,21 +56,74 @@ const NON_SPAIN_SALARY_PATTERNS = [
   'germany',
   'canada',
   'worldwide',
+  'remoto (mundial',
+  'remoto (internacional',
+  'americas',
+  'latam',
+  'latin america',
+  'apac',
+  'north america',
   'san francisco',
   'new york',
 ];
 
+const GLOBAL_REMOTE_SOURCES = new Set([
+  'remotive',
+  'remoteok',
+  'himalayas',
+  'workingnomads',
+  'wwr',
+  'pythonorg',
+]);
+
 /**
- * R3-M05-011: Predicado puro equivalente a SPAIN_NATIONAL_SALARY_FILTER para filtrar medianas regionales.
+ * R3-M05-011 + Fase 3: Predicado puro equivalente a SPAIN_NATIONAL_SALARY_FILTER para filtrar medias y medianas regionales.
  */
 export function isSpainNationalSalaryRow(row: {
   salary_currency?: string | null;
+  salary?: string | null;
   location?: string | null;
+  contract_type?: string | null;
+  geo_scope?: string | null;
 }): boolean {
+  if (String(row.geo_scope || '').toLowerCase() === 'global_remote') return false;
+  if (String(row.contract_type || 'full_time').toLowerCase() === 'internship') return false;
   const curr = String(row.salary_currency || '').trim().toUpperCase();
   if (curr && curr !== 'EUR' && curr !== '€') return false;
+  if (!curr) {
+    const salTxt = String(row.salary || '').toLowerCase();
+    if (salTxt.includes('$') || salTxt.includes('usd') || salTxt.includes('£') || salTxt.includes('gbp')) {
+      return false;
+    }
+  }
   const loc = String(row.location || '').toLowerCase();
   return !NON_SPAIN_SALARY_PATTERNS.some((p) => loc.includes(p));
+}
+
+/**
+ * Fase 3: Separa explícitamente 'Remoto (España / UE)' de 'Remoto Global' en /mapa-empleo.
+ */
+export function classifyCcaaSegment(row: {
+  location?: string | null;
+  geo_scope?: string | null;
+  source_key?: string | null;
+  work_mode?: string | null;
+}): string {
+  const base = mapLocationToCcaa(String(row.location || ''));
+  if (base !== 'Remoto') return base;
+  const geo = String(row.geo_scope || '').toLowerCase();
+  if (geo === 'global_remote') return 'Remoto Global';
+  if (geo === 'spain_eu_remote') return 'Remoto (España / UE)';
+  const locLower = String(row.location || '').toLowerCase();
+  const srcLower = String(row.source_key || '').toLowerCase();
+  if (
+    NON_SPAIN_SALARY_PATTERNS.some((p) => locLower.includes(p)) ||
+    locLower.includes('global') ||
+    (GLOBAL_REMOTE_SOURCES.has(srcLower) && !locLower.includes('españa') && !locLower.includes('espana') && !locLower.includes('spain'))
+  ) {
+    return 'Remoto Global';
+  }
+  return 'Remoto (España / UE)';
 }
 
 export function mapLocationToCcaa(location: string): string {

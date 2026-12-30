@@ -15,15 +15,38 @@ from logic.classifier import (
     CITY_PATTERNS,
     COMPILED_TECHS,
     TECH_PATTERNS,
+    classify_geo_scope,
     extract_skills,
     infer_seniority,
     normalize_city,
 )
+from logic.salary_parser import FX_RATE_DATE, FX_TO_EUR, parse_salary_eur_detailed
 from logic.slug import slugify
 
 load_dotenv()
 
-FX_TO_EUR = {"EUR": 1.0, "USD": 0.92, "GBP": 1.17}
+SALARY_METRICS_MIN_EUR = 15000
+SALARY_METRICS_MAX_EUR = 180000
+SALARY_ELIGIBLE_GEO_SCOPES = frozenset({"spain_onsite_hybrid", "spain_eu_remote"})
+
+
+def is_salary_metric_eligible(
+    *,
+    is_active: bool,
+    geo_scope: str | None,
+    contract_type: str | None,
+    annual_eur: int | None,
+) -> bool:
+    """Elegibilidad estricta para estadísticas salariales públicas (España / Remoto España-UE)."""
+    if not is_active:
+        return False
+    if (geo_scope or "") not in SALARY_ELIGIBLE_GEO_SCOPES:
+        return False
+    if (contract_type or "full_time") == "internship":
+        return False
+    if annual_eur is None:
+        return False
+    return SALARY_METRICS_MIN_EUR <= annual_eur <= SALARY_METRICS_MAX_EUR
 
 
 def detect_techs(title: str, category: str | None, snippet: str | None) -> list[str]:
@@ -118,6 +141,7 @@ def build_metrics():
     # Buckets por clave de segmento (procesados por páginas para acotar RAM, M09-010)
     buckets = defaultdict(lambda: {
         "route_type": "jobs_sector",
+        "geo_scope": "spain_all",
         "tech_slug": None,
         "city_slug": None,
         "seniority_slug": None,
@@ -142,7 +166,8 @@ def build_metrics():
             cur.execute("""
                 SELECT id, title, company, location, category, salary, salary_min, salary_max,
                        salary_currency, work_mode, is_active, created_at, LEFT(description_snippet, 400),
-                       normalized_city, seniority_level, company_slug, skills_json
+                       normalized_city, seniority_level, company_slug, skills_json,
+                       source_key, contract_type, geo_scope, salary_eur_min, salary_eur_max, fx_rate_date
                 FROM jobs
                 WHERE (created_at >= %s OR is_active = TRUE)
                   AND (moderation_status IS NULL OR moderation_status NOT IN ('flagged_ai', 'manual_rejected', 'pending_ai'))
@@ -154,7 +179,8 @@ def build_metrics():
             cur.execute("""
                 SELECT id, title, company, location, category, salary, salary_min, salary_max,
                        salary_currency, work_mode, is_active, created_at, LEFT(description_snippet, 400),
-                       normalized_city, seniority_level, company_slug, skills_json
+                       normalized_city, seniority_level, company_slug, skills_json,
+                       source_key, contract_type, geo_scope, salary_eur_min, salary_eur_max, fx_rate_date
                 FROM jobs
                 WHERE (created_at >= %s OR is_active = TRUE)
                   AND (moderation_status IS NULL OR moderation_status NOT IN ('flagged_ai', 'manual_rejected', 'pending_ai'))
@@ -170,13 +196,20 @@ def build_metrics():
         for row in batch_rows:
             (job_id, title, company, location, category, salary_str, s_min, s_max,
              s_curr, raw_mode, is_active, created_at, snippet, norm_city, sen_level,
-             raw_company_slug, raw_skills_json) = row
+             raw_company_slug, raw_skills_json, source_key, contract_type,
+             raw_geo_scope, raw_sal_eur_min, raw_sal_eur_max, raw_fx_date) = row
 
             techs = detect_techs(title, category, snippet)
             city = norm_city or detect_city(location)
             seniority = sen_level or detect_seniority(title, snippet)
             mode = detect_work_mode(title, location, snippet, raw_mode)
+            geo_scope = raw_geo_scope or classify_geo_scope(location, work_mode=mode, source_key=source_key, description=snippet or "")
             annual_eur = extract_annual_eur(s_min, s_max, s_curr, salary_str)
+            eur_detail = parse_salary_eur_detailed(salary_str or "") if (raw_sal_eur_min is None and raw_sal_eur_max is None and salary_str) else None
+            sal_eur_min = raw_sal_eur_min if raw_sal_eur_min is not None else (eur_detail["min_eur"] if eur_detail else None)
+            sal_eur_max = raw_sal_eur_max if raw_sal_eur_max is not None else (eur_detail["max_eur"] if eur_detail else None)
+            fx_date = raw_fx_date or (FX_RATE_DATE if (sal_eur_min is not None or sal_eur_max is not None) else None)
+
             is_freelance = bool(_FREELANCE_RE.search(f"{title or ''} {snippet or ''}"))
             comp_slug = slugify(company)[:255] if company and company != "Desconocida" else None
 
@@ -191,23 +224,40 @@ def build_metrics():
             missing_techs = [t for t in techs if t not in existing_skills]
             needs_skills_update = (not raw_skills_json and bool(techs)) or bool(missing_techs)
             needs_company_slug = bool(comp_slug and not (raw_company_slug or "").strip())
+            needs_geo_or_sal = (
+                raw_geo_scope is None
+                or (raw_sal_eur_min is None and sal_eur_min is not None)
+                or (raw_sal_eur_max is None and sal_eur_max is not None)
+                or (raw_fx_date is None and fx_date is not None)
+            )
 
-            if (norm_city is None and city) or sen_level is None or needs_company_slug or needs_skills_update:
+            if (norm_city is None and city) or sen_level is None or needs_company_slug or needs_skills_update or needs_geo_or_sal:
                 merged_skills = list(dict.fromkeys([t.lower() for t in techs] + existing_skills))[:12]
                 backfill_updates.append((
                     city,
                     seniority,
                     comp_slug,
                     json.dumps(merged_skills, ensure_ascii=False) if needs_skills_update else None,
+                    geo_scope,
+                    sal_eur_min,
+                    sal_eur_max,
+                    fx_date,
                     job_id,
                 ))
 
             is_act = bool(is_active)
             is_72h = bool(is_act and created_at and created_at >= cutoff_72h)
+            sal_eligible = is_salary_metric_eligible(
+                is_active=is_act,
+                geo_scope=geo_scope,
+                contract_type=contract_type,
+                annual_eur=annual_eur,
+            )
 
-            def add_to_bucket(key: str, rtype: str, t_slug: str | None, c_slug: str | None, s_slug: str | None):
+            def add_to_bucket(key: str, rtype: str, t_slug: str | None, c_slug: str | None, s_slug: str | None, b_geo: str = "spain_all"):
                 b = buckets[key]
                 b["route_type"] = rtype
+                b["geo_scope"] = b_geo
                 b["tech_slug"] = t_slug
                 b["city_slug"] = c_slug
                 b["seniority_slug"] = s_slug
@@ -219,14 +269,14 @@ def build_metrics():
                         b["last_job_created_at"] = created_at
                     if company and company != "Desconocida":
                         b["companies"][company]["count"] += 1
-                        if annual_eur:
+                        if sal_eligible and annual_eur:
                             b["companies"][company]["salaries"].append(annual_eur)
                     for sk in techs:
                         if sk != t_slug:
                             b["co_skills"][sk] += 1
                 if is_72h:
                     b["new_72h_count"] += 1
-                if annual_eur:
+                if sal_eligible and annual_eur:
                     b["salaries"].append(annual_eur)
 
             if city:
@@ -237,7 +287,8 @@ def build_metrics():
 
             for tech in techs:
                 add_to_bucket(tech, "jobs_sector", tech, None, None)
-                add_to_bucket(f"salarios:{tech}", "salary", tech, None, None)
+                if sal_eligible:
+                    add_to_bucket(f"salarios:{tech}", "salary", tech, None, None, "spain_es_eu")
                 if seniority == "junior":
                     add_to_bucket(f"junior:{tech}", "junior_tech", tech, None, "junior")
                 if is_freelance:
@@ -245,8 +296,9 @@ def build_metrics():
                 if city:
                     sector_key = f"{tech}-remoto" if city == "remoto" else f"{tech}-en-{city}"
                     add_to_bucket(sector_key, "jobs_sector", tech, city, None)
-                    add_to_bucket(f"salarios:{tech}:{city}", "salary", tech, city, None)
-                    add_to_bucket(f"salarios:{tech}:{city}:{seniority}", "salary", tech, city, seniority)
+                    if sal_eligible:
+                        add_to_bucket(f"salarios:{tech}:{city}", "salary", tech, city, None, "spain_es_eu")
+                        add_to_bucket(f"salarios:{tech}:{city}:{seniority}", "salary", tech, city, seniority, "spain_es_eu")
 
         if len(batch_rows) < batch_size:
             break
@@ -256,7 +308,17 @@ def build_metrics():
         for i in range(0, len(backfill_updates), 500):
             chunk = backfill_updates[i : i + 500]
             cur.executemany(
-                "UPDATE jobs SET normalized_city = COALESCE(normalized_city, %s), seniority_level = COALESCE(seniority_level, %s), company_slug = COALESCE(NULLIF(company_slug, ''), %s), skills_json = COALESCE(%s, skills_json), updated_at = updated_at WHERE id = %s",
+                """UPDATE jobs
+                   SET normalized_city = COALESCE(normalized_city, %s),
+                       seniority_level = COALESCE(seniority_level, %s),
+                       company_slug = COALESCE(NULLIF(company_slug, ''), %s),
+                       skills_json = COALESCE(%s, skills_json),
+                       geo_scope = COALESCE(geo_scope, %s),
+                       salary_eur_min = COALESCE(salary_eur_min, %s),
+                       salary_eur_max = COALESCE(salary_eur_max, %s),
+                       fx_rate_date = COALESCE(fx_rate_date, %s),
+                       updated_at = updated_at
+                   WHERE id = %s""",
                 chunk,
             )
             conn.commit()
@@ -309,6 +371,7 @@ def build_metrics():
         upsert_rows.append((
             safe_slug,
             b["route_type"],
+            b.get("geo_scope", "spain_all"),
             b["tech_slug"],
             b["city_slug"],
             b["seniority_slug"],
@@ -333,14 +396,14 @@ def build_metrics():
     if upsert_rows:
         cur.executemany("""
             INSERT INTO seo_category_metrics (
-                slug, route_type, tech_slug, city_slug, seniority_slug,
+                slug, route_type, geo_scope, tech_slug, city_slug, seniority_slug,
                 active_count, new_72h_count, historical_180d_count,
                 salary_sample_count, salary_avg, salary_median, salary_p25, salary_p75,
                 salary_min_observed, salary_max_observed,
                 remote_pct, hybrid_pct, onsite_pct,
                 top_companies_json, related_skills_json, last_job_created_at
             ) VALUES (
-                %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s,
                 %s, %s, %s,
                 %s, %s, %s, %s, %s,
                 %s, %s,
@@ -349,6 +412,7 @@ def build_metrics():
             )
             ON DUPLICATE KEY UPDATE
                 route_type = VALUES(route_type),
+                geo_scope = VALUES(geo_scope),
                 tech_slug = VALUES(tech_slug),
                 city_slug = VALUES(city_slug),
                 seniority_slug = VALUES(seniority_slug),

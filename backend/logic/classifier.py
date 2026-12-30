@@ -454,6 +454,63 @@ def normalize_city(location: str | None) -> str | None:
     return None
 
 
+_GLOBAL_REMOTE_MARKERS_RE = re.compile(
+    r"\b(?:mundial|internacional|worldwide|anywhere|global|latam|latin\s+america|americas|north\s+america|apac|united\s+states|usa|u\.s\.a\.?|canada)\b",
+    re.IGNORECASE,
+)
+_EU_REMOTE_MARKERS_RE = re.compile(
+    r"\b(?:europe|europa|eu\b|ue\b|emea|eea|spain|españa|espana)\b",
+    re.IGNORECASE,
+)
+_REMOTE_LOC_RE = re.compile(r"\b(?:remoto|teletrabajo|remote|worldwide|anywhere|full\s*remote)\b", re.IGNORECASE)
+_INTL_SOURCES = frozenset({"remotive", "remoteok", "himalayas", "workingnomads", "wwr", "pythonorg"})
+
+
+def classify_geo_scope(
+    location: str | None,
+    work_mode: str | None = None,
+    source_key: str | None = None,
+    description: str = "",
+) -> str:
+    """Clasifica en 3 segmentos para evitar contaminar medias salariales de España.
+
+    Retorna: 'spain_onsite_hybrid' | 'spain_eu_remote' | 'global_remote'.
+    """
+    loc = (location or "").strip()
+    src = (source_key or "").strip().lower()
+    is_intl_src = src in _INTL_SOURCES
+    mode = (work_mode or "").strip().lower()
+
+    has_spain_city = any(rx.search(loc) for slug, rx in CITY_PATTERNS if slug != "remoto")
+    has_spain_word = bool(_SPAIN_EXPLICIT_RE.search(loc)) or has_spain_city
+    has_global_marker = bool(_GLOBAL_REMOTE_MARKERS_RE.search(loc))
+    has_eu_marker = bool(_EU_REMOTE_MARKERS_RE.search(loc))
+    is_remote = mode == "remote" or bool(_REMOTE_LOC_RE.search(loc))
+
+    if has_global_marker and not (has_spain_city and "mundial" not in loc.lower() and "worldwide" not in loc.lower() and "anywhere" not in loc.lower()):
+        return "global_remote"
+
+    if is_remote:
+        # Listas multi-país largas típicas de Himalayas ("Anguilla, Antigua, ..., Spain") no son remoto España exclusivo
+        comma_parts = [p.strip() for p in loc.split(",") if p.strip()]
+        if len(comma_parts) >= 4:
+            return "global_remote"
+        if has_spain_word or has_eu_marker:
+            return "spain_eu_remote"
+        if is_intl_src:
+            desc_head = (description or "")[:400]
+            if _GLOBAL_REMOTE_MARKERS_RE.search(desc_head) and not _SPAIN_EXPLICIT_RE.search(desc_head):
+                return "global_remote"
+            return "global_remote"
+        return "spain_eu_remote"
+
+    if has_spain_word or (not is_intl_src and not has_global_marker):
+        return "spain_onsite_hybrid"
+    if has_eu_marker:
+        return "spain_eu_remote"
+    return "global_remote"
+
+
 def infer_seniority(title: str, description: str = "") -> str:
     """Infiere seniority ('junior' | 'mid' | 'senior' | 'lead') priorizando siempre el título (R3-M07-005)."""
     title_s = (title or "").strip()

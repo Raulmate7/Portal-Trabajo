@@ -11,6 +11,7 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 from logic.classifier import (
+    classify_geo_scope,
     classify_job,
     extract_skills,
     infer_contract_type,
@@ -21,7 +22,7 @@ from logic.classifier import (
 )
 from logic.dedup import compute_dedup_hash, compute_dedup_hash_loose, normalize_company, token_jaccard_similarity
 from logic.job_identity import canonicalize_job_url, extract_language_and_visa, infer_work_mode, new_job_id
-from logic.salary_parser import extract_salary_from_text, parse_salary
+from logic.salary_parser import extract_salary_from_text, parse_salary, parse_salary_eur_detailed
 from logic.slug import slugify
 from logic.sources_registry import is_international_source, resolve_source_key
 from logic.ssrf import is_safe_public_url
@@ -397,6 +398,13 @@ def build_prepared_job_record(
             s_min, s_max, s_curr = s_min_ext, s_max_ext, s_curr_ext
             salary_raw = f"{raw_ext} (estimado)"
 
+    eur_detail = parse_salary_eur_detailed(salary_raw) if (s_min is not None or s_max is not None) else {
+        "min_eur": None,
+        "max_eur": None,
+        "fx_rate_date": None,
+    }
+    geo_scope = classify_geo_scope(location, work_mode=work_mode, source_key=source_key, description=desc_snippet)
+
     return {
         "id": new_job_id(),
         "title": title,
@@ -413,6 +421,10 @@ def build_prepared_job_record(
         "salary_min": s_min,
         "salary_max": s_max,
         "salary_currency": s_curr,
+        "salary_eur_min": eur_detail["min_eur"],
+        "salary_eur_max": eur_detail["max_eur"],
+        "fx_rate_date": eur_detail["fx_rate_date"],
+        "geo_scope": geo_scope,
         "dedup_hash": dedup_hash,
         "work_mode": work_mode,
         "skills_json": skills_json,
@@ -436,13 +448,14 @@ def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None
             INSERT INTO jobs (
                 id, title, company, company_slug, normalized_company, location, salary, description_snippet,
                 url_source, created_at, sector_id, category, title_es, description_snippet_es,
-                salary_min, salary_max, salary_currency, dedup_hash, work_mode,
+                salary_min, salary_max, salary_currency, salary_eur_min, salary_eur_max, fx_rate_date, geo_scope,
+                dedup_hash, work_mode,
                 skills_json, seniority_level, contract_type, normalized_city, english_level, visa_sponsorship, source_key, last_seen_at, is_active
             )
             VALUES (
                 %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                 (SELECT id FROM sectors WHERE slug = %s LIMIT 1),
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), TRUE
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), TRUE
             )
             """,
             (
@@ -463,6 +476,10 @@ def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None
                 record["salary_min"],
                 record["salary_max"],
                 record["salary_currency"],
+                record.get("salary_eur_min"),
+                record.get("salary_eur_max"),
+                record.get("fx_rate_date"),
+                record.get("geo_scope"),
                 record["dedup_hash"],
                 record["work_mode"],
                 record["skills_json"],
@@ -481,10 +498,11 @@ def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None
         INSERT INTO jobs (
             id, title, company, company_slug, normalized_company, location, salary, description_snippet,
             url_source, sector_id, category, title_es, description_snippet_es,
-            salary_min, salary_max, salary_currency, dedup_hash, work_mode,
+            salary_min, salary_max, salary_currency, salary_eur_min, salary_eur_max, fx_rate_date, geo_scope,
+            dedup_hash, work_mode,
             skills_json, seniority_level, contract_type, normalized_city, english_level, visa_sponsorship, source_key, last_seen_at, is_active
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), TRUE)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), TRUE)
         """,
         (
             record["id"],
@@ -503,6 +521,10 @@ def insert_job_record(cursor, record: dict[str, Any], *, sector_id=None) -> None
             record["salary_min"],
             record["salary_max"],
             record["salary_currency"],
+            record.get("salary_eur_min"),
+            record.get("salary_eur_max"),
+            record.get("fx_rate_date"),
+            record.get("geo_scope"),
             record["dedup_hash"],
             record["work_mode"],
             record["skills_json"],

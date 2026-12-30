@@ -1,5 +1,7 @@
 import re
 
+FX_RATE_DATE = '2026-12-30'
+
 FX_TO_EUR = {
     'EUR': 1.0,
     'USD': 0.92,
@@ -10,6 +12,9 @@ FX_TO_EUR = {
     'PLN': 0.23,
     'SEK': 0.088,
 }
+
+ANNUAL_EUR_MIN_BOUND = 12000
+ANNUAL_EUR_MAX_BOUND = 300000
 
 
 def _normalize_numeric_tokens(raw: str) -> list:
@@ -36,12 +41,14 @@ def parse_salary(salary_str: str):
 
     try:
         clean_str = salary_str.lower()
+        # Quitar menciones a número de pagas ("en 14 pagas", "12 pagas") antes de extraer importes numéricos
+        clean_for_nums = re.sub(r'\b(?:en\s+)?(?:12|14|15|16)\s*(?:pagas|pagos|mensualidades)\b', '', clean_str, flags=re.IGNORECASE)
 
         # Propagar sufijo 'k' cuando solo aparece en el extremo superior ("50 - 70k" -> "50k - 70k", sin tocar "45.000 - 60k")
         expanded_for_ranges = re.sub(
             r'\b(\d{1,3}(?:[.,]\d{1,2}(?!\d))?)\s*(-|–|—|\ba\b|\bto\b)\s*(\d{1,3}(?:[.,]\d{1,2}(?!\d))?\s*k\b)',
             r'\1k \2 \3',
-            clean_str,
+            clean_for_nums,
             flags=re.IGNORECASE,
         )
 
@@ -134,11 +141,53 @@ def parse_salary(salary_str: str):
 
 def parse_salary_eur(salary_str: str):
     """Devuelve (salary_min_eur, salary_max_eur, source_currency) normalizados a EUR anuales (FUNC-010)."""
+    detail = parse_salary_eur_detailed(salary_str)
+    return detail['min_eur'], detail['max_eur'], detail['currency']
+
+
+def parse_salary_eur_detailed(salary_str: str) -> dict:
+    """Normaliza salarios a EUR anuales respetando 12 vs 14 pagas y cotas [12.000, 300.000] €/año."""
     val_min, val_max, currency = parse_salary(salary_str)
+    raw_lower = (salary_str or '').lower()
     rate = FX_TO_EUR.get(currency, 1.0)
+
+    is_hourly = any(x in raw_lower for x in ['/h', 'por hora', 'per hour', 'hourly', '/hora'])
+    is_daily = (not is_hourly) and any(
+        x in raw_lower for x in ['/día', '/dia', '/day', 'daily', 'por día', 'por dia', 'al día', 'al dia']
+    )
+    is_weekly = (not is_hourly) and (not is_daily) and any(
+        x in raw_lower for x in ['/week', 'per week', 'weekly', 'semanal', '/semana', 'a week']
+    )
+    is_monthly = (not is_hourly) and (not is_daily) and (not is_weekly) and (
+        any(x in raw_lower for x in ['mes', 'mensual', 'month', 'monthly', '/m'])
+    )
+    has_14_pagas = bool(re.search(r'\b14\s*(?:pagas|pagos|x|mensualidades)\b', raw_lower))
+    pagas = 14 if (is_monthly and has_14_pagas) else (12 if is_monthly else None)
+
+    if pagas == 14:
+        if val_min is not None:
+            val_min = int(round(val_min * (14.0 / 12.0)))
+        if val_max is not None:
+            val_max = int(round(val_max * (14.0 / 12.0)))
+
     min_eur = int(round(val_min * rate)) if val_min is not None else None
     max_eur = int(round(val_max * rate)) if val_max is not None else None
-    return min_eur, max_eur, currency
+
+    if min_eur is not None and not (ANNUAL_EUR_MIN_BOUND <= min_eur <= ANNUAL_EUR_MAX_BOUND):
+        min_eur = None
+    if max_eur is not None and not (ANNUAL_EUR_MIN_BOUND <= max_eur <= ANNUAL_EUR_MAX_BOUND):
+        max_eur = None
+
+    period = 'hour' if is_hourly else ('day' if is_daily else ('week' if is_weekly else ('month' if is_monthly else 'year')))
+    return {
+        'min_eur': min_eur,
+        'max_eur': max_eur,
+        'currency': currency,
+        'fx_rate': rate,
+        'fx_rate_date': FX_RATE_DATE if (min_eur is not None or max_eur is not None) else None,
+        'period': period,
+        'pagas': pagas,
+    }
 
 def extract_salary_from_text(text: str):
     """

@@ -20,7 +20,7 @@ test('Lote 4 SEO España: metadatos dinámicos con datos reales en landings tran
   assert.match(trabRem, /stats\.avgSalary/);
 
   const salarios = fs.readFileSync(path.join(FE_DIR, 'app/(es)/salarios/page.tsx'), 'utf8');
-  assert.match(salarios, /(?:calculateSalaryStats|getCachedSalaryStats)\('', '', ''\)/);
+  assert.match(salarios, /(?:calculateSalaryStats|getCachedSalaryStats)\('', '', ''(?:, 'spain_all')?\)/);
   assert.match(salarios, /Salarios IT España/);
 
   const porNivel = fs.readFileSync(path.join(FE_DIR, 'app/(es)/salarios/por-nivel/page.tsx'), 'utf8');

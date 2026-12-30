@@ -7,6 +7,7 @@ import { BASE_URL , safeJsonLdString } from '@/lib/constants';
 import { slugify } from '@/lib/slug';
 import { getJobStatsByCcaa } from '@/lib/ccaaStats';
 import { pickCcaaColorClass } from '@/lib/ccaaPure';
+import { MIN_SALARIES_FOR_INDEX } from '@/lib/seoThresholds';
 import SpainEmploymentMap from '@/components/SpainEmploymentMap';
 
 export const revalidate = 86400; // Cache de 24h (ISR)
@@ -95,7 +96,8 @@ export default async function MapaEmpleoPage() {
               Mapa de empleo IT y salarios en España
             </h1>
             <p className="text-[16px] text-[var(--text-secondary)] leading-relaxed m-0">
-              Distribución de vacantes activas y retribuciones medias por comunidad autónoma.
+              Distribución de vacantes activas y medianas salariales por comunidad autónoma, separando <strong className="font-medium text-[var(--text-primary)]">Remoto (España / UE)</strong> de <strong className="font-medium text-[var(--text-primary)]">Remoto Global</strong>. Solo se muestran cifras salariales con muestra <span className="font-mono">n≥{MIN_SALARIES_FOR_INDEX}</span>.{' '}
+              <Link href="/metodologia" className="text-[var(--accent-primary)] hover:underline font-medium">Ver metodología</Link>.
             </p>
           </div>
         </div>
@@ -134,9 +136,13 @@ export default async function MapaEmpleoPage() {
                       <span className="font-mono tabular-nums text-[24px] font-medium block leading-none">{s.count}</span>
                       <span className="text-[13px] opacity-80">{s.count === 1 ? 'Oferta' : 'Ofertas activas'}</span>
                     </div>
-                    {s.averageSalary && (
+                    {s.medianSalary && s.salarySampleCount >= MIN_SALARIES_FOR_INDEX ? (
                       <span className="font-mono tabular-nums text-[13px] font-medium pt-1.5 border-t border-current/15 block">
-                        {s.averageSalary.toLocaleString('es-ES')}€ {isEnglish ? 'avg' : 'medio'}
+                        {s.medianSalary.toLocaleString('es-ES')}€ {isEnglish ? 'med' : 'P50'} (n={s.salarySampleCount})
+                      </span>
+                    ) : (
+                      <span className="font-mono text-[12px] opacity-75 pt-1.5 border-t border-current/15 block">
+                        Datos insuf. (n={s.salarySampleCount ?? 0})
                       </span>
                     )}
                   </div>
@@ -160,26 +166,32 @@ export default async function MapaEmpleoPage() {
                     <tr className="bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-mono text-[13px] border-b border-[var(--border-strong)]">
                       <th className="p-4 pl-6 font-medium">Comunidad Autónoma</th>
                       <th className="p-4 font-medium text-right">Vacantes activas</th>
-                      <th className="p-4 font-medium text-right">Salario medio</th>
                       <th className="p-4 font-medium text-right">Mediana P50</th>
+                      <th className="p-4 font-medium text-right">Media</th>
+                      <th className="p-4 font-medium text-right">Muestra (n=)</th>
                       <th className="p-4 pr-6 font-medium text-right">Explorar</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {stats.map((s) => (
+                    {stats.map((s) => {
+                      const hasSal = s.salarySampleCount >= MIN_SALARIES_FOR_INDEX;
+                      return (
                       <tr key={s.name} className="hover:bg-[var(--bg-canvas)] transition-colors">
                         <td className="p-4 font-medium text-[var(--text-primary)] pl-6">{s.name}</td>
                         <td className="p-4 font-mono tabular-nums text-right text-[var(--text-secondary)]">{s.count.toLocaleString('es-ES')}</td>
                         <td className="p-4 font-mono tabular-nums text-right font-medium text-[var(--status-emerald)]">
-                          {s.averageSalary ? `${s.averageSalary.toLocaleString('es-ES')}€` : 'N/D'}
+                          {hasSal && s.medianSalary ? `${s.medianSalary.toLocaleString('es-ES')}€` : <span className="text-[var(--text-muted)] font-normal">Datos insuf.</span>}
                         </td>
                         <td className="p-4 font-mono tabular-nums text-right text-[var(--text-secondary)]">
-                          {s.medianSalary ? `${s.medianSalary.toLocaleString('es-ES')}€` : 'N/D'}
+                          {hasSal && s.averageSalary ? `${s.averageSalary.toLocaleString('es-ES')}€` : '—'}
+                        </td>
+                        <td className="p-4 font-mono tabular-nums text-right text-[var(--text-muted)]">
+                          n={s.salarySampleCount ?? 0}
                         </td>
                         <td className="p-4 pr-6 text-right">
                           <Link
                             href={
-                              s.name === 'Remoto'
+                              s.name === 'Remoto' || s.name === 'Remoto (España / UE)' || s.name === 'Remoto Global'
                                 ? '/trabajo-remoto'
                                 : s.name === 'Nacional / Multi-sede' || s.name === 'Otros'
                                   ? '/ofertas'
@@ -193,7 +205,8 @@ export default async function MapaEmpleoPage() {
                           </Link>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

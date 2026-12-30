@@ -6,10 +6,21 @@ import { cacheGetJson, cacheSetJson } from './redis';
 import { resolveTechTaxonomy } from './techTaxonomy';
 
 /**
- * M05-007: Filtro geográfico compartido de mercado nacional español (excluye divisas y hubs US/UK/CH/DE).
+ * M05-007 + Fase 3: Filtro geográfico compartido de mercado nacional español
+ * (excluye divisas extranjeras, prácticas y hubs/remotos globales sin mezclar USD con España).
  */
 export const SPAIN_NATIONAL_SALARY_FILTER = `
   AND (salary_currency IS NULL OR TRIM(salary_currency) = '' OR UPPER(salary_currency) IN ('EUR', '€'))
+  AND NOT (
+    (salary_currency IS NULL OR TRIM(salary_currency) = '')
+    AND (
+      COALESCE(salary, '') ILIKE '%$%'
+      OR COALESCE(salary, '') ILIKE '%USD%'
+      OR COALESCE(salary, '') ILIKE '%£%'
+      OR COALESCE(salary, '') ILIKE '%GBP%'
+    )
+  )
+  AND COALESCE(contract_type, 'full_time') != 'internship'
   AND COALESCE(location, '') NOT ILIKE '%United States%'
   AND COALESCE(location, '') NOT ILIKE '%USA%'
   AND COALESCE(location, '') NOT ILIKE '%United Kingdom%'
@@ -18,9 +29,31 @@ export const SPAIN_NATIONAL_SALARY_FILTER = `
   AND COALESCE(location, '') NOT ILIKE '%Germany%'
   AND COALESCE(location, '') NOT ILIKE '%Canada%'
   AND COALESCE(location, '') NOT ILIKE '%Worldwide%'
+  AND COALESCE(location, '') NOT ILIKE '%Remoto (Mundial%'
+  AND COALESCE(location, '') NOT ILIKE '%Remoto (Internacional%'
+  AND COALESCE(location, '') NOT ILIKE '%Americas%'
+  AND COALESCE(location, '') NOT ILIKE '%LATAM%'
+  AND COALESCE(location, '') NOT ILIKE '%Latin America%'
+  AND COALESCE(location, '') NOT ILIKE '%APAC%'
+  AND COALESCE(location, '') NOT ILIKE '%North America%'
   AND COALESCE(location, '') NOT ILIKE '%San Francisco%'
   AND COALESCE(location, '') NOT ILIKE '%New York%'
 `;
+
+export type SalaryGeoScope = 'spain_all' | 'spain_onsite_hybrid' | 'spain_eu_remote' | 'global_remote';
+
+export const GLOBAL_REMOTE_LOCATION_SQL = `(
+  COALESCE(location, '') ILIKE '%Worldwide%'
+  OR COALESCE(location, '') ILIKE '%Remoto (Mundial%'
+  OR COALESCE(location, '') ILIKE '%Remoto (Internacional%'
+  OR COALESCE(location, '') ILIKE '%Americas%'
+  OR COALESCE(location, '') ILIKE '%LATAM%'
+  OR COALESCE(location, '') ILIKE '%Latin America%'
+  OR COALESCE(location, '') ILIKE '%APAC%'
+  OR COALESCE(location, '') ILIKE '%United States%'
+  OR COALESCE(location, '') ILIKE '%USA%'
+  OR LOWER(COALESCE(source_key, '')) IN ('remotive', 'remoteok', 'himalayas', 'workingnomads', 'wwr', 'pythonorg')
+)`;
 
 export interface TechDetail {
   label: string;
@@ -186,22 +219,33 @@ export function isRemoteJobRow(row: {
 export function canonicalizeSalaryQuery(
   tech: string,
   location: string,
-  experience: string
-): { cleanTech: string; cleanLocation: string; cleanExperience: string; cacheKey: string } {
+  experience: string,
+  geoScope: SalaryGeoScope = 'spain_all'
+): { cleanTech: string; cleanLocation: string; cleanExperience: string; cleanScope: SalaryGeoScope; cacheKey: string } {
   const rawTech = (tech || '').toLowerCase().trim();
   const tax = resolveTechTaxonomy(rawTech);
   const cleanTech = tax?.salariesSlug || tax?.canonicalSlug || rawTech;
   const cleanLocation = (location || '').toLowerCase().trim();
   const cleanExperience = (experience || '').toLowerCase().trim();
-  const cacheKey = `salarios:stats:v1:${cleanTech}:${cleanLocation}:${cleanExperience}`;
-  return { cleanTech, cleanLocation, cleanExperience, cacheKey };
+  const cleanScope: SalaryGeoScope =
+    geoScope === 'spain_onsite_hybrid' || geoScope === 'spain_eu_remote' || geoScope === 'global_remote'
+      ? geoScope
+      : 'spain_all';
+  const cacheKey = `salarios:stats:v2:${cleanTech}:${cleanLocation}:${cleanExperience}:${cleanScope}`;
+  return { cleanTech, cleanLocation, cleanExperience, cleanScope, cacheKey };
 }
 
-export async function calculateSalaryStats(tech: string, location: string, experience: string): Promise<SalaryData> {
-  const { cleanTech, cleanLocation, cleanExperience, cacheKey } = canonicalizeSalaryQuery(
+export async function calculateSalaryStats(
+  tech: string,
+  location: string,
+  experience: string,
+  geoScope: SalaryGeoScope = 'spain_all'
+): Promise<SalaryData> {
+  const { cleanTech, cleanLocation, cleanExperience, cleanScope, cacheKey } = canonicalizeSalaryQuery(
     tech,
     location,
-    experience
+    experience,
+    geoScope
   );
 
   const redisUrl = process.env.REDIS_URL;
@@ -238,8 +282,18 @@ export async function calculateSalaryStats(tech: string, location: string, exper
       paramIndex = titleFilter.nextParamIndex;
     }
 
-    if (cleanLocation === 'remoto') {
+    if (cleanScope === 'global_remote') {
+      sql += ` AND ${GLOBAL_REMOTE_LOCATION_SQL}`;
+      sql += ` AND COALESCE(contract_type, 'full_time') != 'internship'`;
+    } else if (cleanScope === 'spain_eu_remote') {
       sql += ` AND ${REMOTE_JOB_MATCH_SQL}`;
+      sql += SPAIN_NATIONAL_SALARY_FILTER;
+    } else if (cleanScope === 'spain_onsite_hybrid') {
+      sql += ` AND NOT ${REMOTE_JOB_MATCH_SQL}`;
+      sql += SPAIN_NATIONAL_SALARY_FILTER;
+    } else if (cleanLocation === 'remoto') {
+      sql += ` AND ${REMOTE_JOB_MATCH_SQL}`;
+      sql += SPAIN_NATIONAL_SALARY_FILTER;
     } else if (cleanLocation) {
       sql += ` AND location ILIKE $${paramIndex} ESCAPE '\\\\'`;
       params.push(`%${escapeLikePattern(cleanLocation)}%`);
@@ -277,7 +331,7 @@ export async function calculateSalaryStats(tech: string, location: string, exper
     const salaries: number[] = [];
 
     for (const row of rows) {
-      const val = extractAnnualSalaryEur(row, { minEur: 15000, maxEur: 150000 });
+      const val = extractAnnualSalaryEur(row, { minEur: 15000, maxEur: cleanScope === 'global_remote' ? 300000 : 180000 });
       if (val !== null) {
         salaries.push(val);
       }
