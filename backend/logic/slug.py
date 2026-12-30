@@ -55,7 +55,7 @@ def _compact_location_for_slug(location) -> str:
     low = re.sub(r'[\u0300-\u036f]', '', low)
     if not low:
         return ''
-    if re.search(r'remoto|remote|teletrabajo|worldwide', low):
+    if re.search(r'remoto|remote|teletrabajo|worldwide|anywhere|work\s*from\s*home|telecommute', low):
         for city in _SLUG_SPANISH_CITIES:
             if re.search(rf'\b{city}\b', low):
                 return f"remoto-{city}"

@@ -116,21 +116,40 @@ def main() -> int:
         if resp.status_code == 200:
             all_errors.extend(validate_html_page(listing_path, resp.text, expect_jobposting=False))
 
-    # 2. Muestrear ofertas activas desde /api/jobs
-    jobs_resp = requests.get(f"{base}/api/jobs?limit={max(1, min(args.sample, 50))}", timeout=15)
+    # 2. Muestrear ofertas activas desde /api/jobs usando su slug canónico y excluyendo fuentes sin JobPosting por ToS
+    import os
+
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from logic.slug import get_job_slug
+
+    restricted_sources = {"himalayas", "remotive", "workingnomads"}
+    jobs_resp = requests.get(f"{base}/api/jobs?limit={max(20, min(args.sample * 3, 100))}", timeout=15)
     jobs_resp.raise_for_status()
     payload = jobs_resp.json()
     jobs = payload.get("jobs", payload) if isinstance(payload, dict) else payload
     checked = 0
-    for job in (jobs or [])[: args.sample]:
+    for job in jobs or []:
+        if checked >= args.sample:
+            break
         jid = job.get("id")
         if not jid:
             continue
-        r = requests.get(f"{base}/job/{jid}", timeout=15, allow_redirects=True)
+        src = str(job.get("source_key") or "").strip().lower()
+        url_src = str(job.get("url_source") or "").lower()
+        if src in restricted_sources or any(dom in url_src for dom in ("himalayas.app", "remotive.com", "workingnomads.com")):
+            continue
+        canonical_slug = get_job_slug(
+            jid,
+            job.get("title") or "",
+            job.get("location") or "",
+            job.get("company") or "",
+            title_es=job.get("title_es"),
+        )
+        r = requests.get(f"{base}/job/{canonical_slug}", timeout=15, allow_redirects=True)
         if r.status_code != 200:
             continue
         checked += 1
-        all_errors.extend(validate_html_page(f"/job/{jid}", r.text, expect_jobposting=True))
+        all_errors.extend(validate_html_page(f"/job/{canonical_slug}", r.text, expect_jobposting=True))
 
     print(f"🔎 Ofertas validadas: {checked} | Errores detectados: {len(all_errors)}")
     for err in all_errors:

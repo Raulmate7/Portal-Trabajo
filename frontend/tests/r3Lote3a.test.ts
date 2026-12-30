@@ -90,10 +90,10 @@ const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
   assert.match(notFoundCtaSrc, /Search \$\{context\.query\} jobs/);
 }
 
-// R3-M01-029 & R3-M01-030: loading.tsx presentes e id="search-q" único
+// R3-M01-029 & R3-M01-030: sin loading.tsx streaming en (es)/ o (es)/job/ (rompía HTTP 308/404) e id="search-q" único
 {
-  assert.ok(fs.existsSync(path.join(root, 'app/(es)/loading.tsx')));
-  assert.ok(fs.existsSync(path.join(root, 'app/(es)/job/loading.tsx')));
+  assert.equal(fs.existsSync(path.join(root, 'app/(es)/loading.tsx')), false);
+  assert.equal(fs.existsSync(path.join(root, 'app/(es)/job/loading.tsx')), false);
   const searchSrc = read('components/Search.tsx');
   assert.doesNotMatch(searchSrc, /id="search-q"/);
   assert.match(searchSrc, /id="catalog-search-q"/);

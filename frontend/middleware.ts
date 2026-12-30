@@ -485,6 +485,13 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL(`${pathname}${qs ? `?${qs}` : ''}`, base), 301);
   }
 
+  // GSC Root Fix: Redirigir /empresas/[slug]/otros -> /empresas/[slug] con 301 HTTP real en Edge
+  const empOtrosMatch = pathname.match(/^\/empresas\/([^/]+)\/otros\/?$/i);
+  if (empOtrosMatch && (request.method === 'GET' || request.method === 'HEAD')) {
+    const base = getPublicBaseUrl(request);
+    return NextResponse.redirect(new URL(`/empresas/${empOtrosMatch[1].toLowerCase()}`, base), 301);
+  }
+
   // SEO-057: Consolidar rutas con versión /en/ real (?lang=en -> /en/...) con 301
   if (request.nextUrl.searchParams.get('lang') === 'en') {
     const cleanParams = new URLSearchParams(request.nextUrl.searchParams);

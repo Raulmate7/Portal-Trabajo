@@ -47,7 +47,7 @@ export function compactLocationForSlug(location?: string | null): string {
     .toLowerCase()
     .trim();
   if (!low) return '';
-  if (/remoto|remote|teletrabajo|worldwide/.test(low)) {
+  if (/remoto|remote|teletrabajo|worldwide|anywhere|work\s*from\s*home|telecommute/.test(low)) {
     const matchedCity = SLUG_SPANISH_CITIES.find((c) => new RegExp(`\\b${c}\\b`).test(low));
     if (matchedCity) return `remoto-${matchedCity}`;
     if (/\b(?:espana|spain)\b/.test(low)) return 'remoto-espana';
@@ -55,6 +55,46 @@ export function compactLocationForSlug(location?: string | null): string {
   }
   const firstSegment = location.split(/[,(/]/)[0]?.trim() || '';
   return truncateSlugPrefix(slugify(firstSegment), 25);
+}
+
+const REMOTE_TITLE_RE = /remoto|remote|teletrabajo|worldwide|anywhere|work\s*from\s*home|telecommute/i;
+const GENERIC_REMOTE_CITY_RE = /^(?:remoto|remote|teletrabajo|worldwide|anywhere|global|international|internacional|mundial)(?:\s+in\s+the\s+world)?$/i;
+
+export function formatJobLocationForTitle(
+  location?: string | null,
+  workMode?: string | null,
+  titleText?: string | null,
+  isEnglish: boolean = false
+): { isRemote: boolean; modality: string; cleanCity: string; locationPhrase: string } {
+  const rawLoc = decodeHtmlEntities(location || '').trim();
+  const modeLower = String(workMode || '').trim().toLowerCase();
+  const hay = `${rawLoc} ${titleText || ''}`.toLowerCase();
+  const isRemote = modeLower === 'remote' || REMOTE_TITLE_RE.test(hay);
+  const isHybrid = !isRemote && (modeLower === 'hybrid' || /h[ií]brido|hybrid/.test(hay));
+  const modality = isEnglish
+    ? (isRemote ? 'Remote' : isHybrid ? 'Hybrid' : 'On-site')
+    : (isRemote ? 'Remoto' : isHybrid ? 'Híbrido' : 'Presencial');
+
+  // Limpiar listas multi-país y paréntesis cerrados o sin cerrar ("Remoto (Anguilla, Antigua...)" -> "Remoto")
+  const baseSegment = rawLoc
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\([^)]*$/, '')
+    .split(',')[0]
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const isGenericRemote = !baseSegment || GENERIC_REMOTE_CITY_RE.test(baseSegment);
+  const defaultCountry = isEnglish ? 'Spain' : 'España';
+  const cleanCity = isGenericRemote
+    ? (isRemote ? (isEnglish ? 'Remote' : 'Remoto') : defaultCountry)
+    : baseSegment.slice(0, 32).trim();
+
+  const prep = isEnglish ? 'in' : 'en';
+  const locationPhrase = isRemote && isGenericRemote
+    ? modality
+    : `${modality} ${prep} ${cleanCity}`;
+
+  return { isRemote, modality, cleanCity, locationPhrase };
 }
 
 export function getJobSlug(job: {

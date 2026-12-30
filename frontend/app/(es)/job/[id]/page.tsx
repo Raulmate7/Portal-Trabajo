@@ -16,7 +16,7 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 import { BASE_URL, CITIES, safeJsonLdString } from '@/lib/constants';
 import { getSafeRedirectUrl } from '@/lib/urlSafety';
 import { getIndexableSectorSlugsSet } from '@/lib/seoInsights';
-import { getJobSlug, getNumericId, slugify } from '@/lib/slug';
+import { formatJobLocationForTitle, getJobSlug, getNumericId, slugify } from '@/lib/slug';
 import { normalizeJobEntities } from '@/lib/htmlEntities';
 import SaveJobButton from '@/components/SaveJobButton';
 import ReactionButton from '@/components/ReactionButton';
@@ -209,12 +209,12 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     // Primeras 48h tras expirar mantiene index=true para que Googlebot procese validThrough pasado + URL_DELETED; luego noindex, follow
     const allowIndex = !isExpired || hoursSinceExpired <= 48;
 
-    const locLower = `${job.location || ''} ${displayTitle || ''}`.toLowerCase();
-    const isRemote = /remoto|remote|teletrabajo|worldwide/.test(locLower);
-    const isHybrid = !isRemote && /h[ií]brido|hybrid/.test(locLower);
-    const modality = isEnglish
-      ? (isRemote ? 'Remote' : isHybrid ? 'Hybrid' : 'On-site')
-      : (isRemote ? 'Remoto' : isHybrid ? 'Híbrido' : 'Presencial');
+    const { modality, cleanCity, locationPhrase } = formatJobLocationForTitle(
+      job.location,
+      job.work_mode,
+      displayTitle,
+      isEnglish
+    );
 
     const rawMin = job.salary_min ? Math.round(Number(job.salary_min)) : null;
     const rawMax = job.salary_max ? Math.round(Number(job.salary_max)) : null;
@@ -241,18 +241,18 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     const mes = now.toLocaleDateString(isEnglish ? 'en-US' : 'es-ES', { month: 'long' });
     const mesCap = mes.charAt(0).toUpperCase() + mes.slice(1);
     const anio = now.getFullYear();
-    const cleanCity = (job.location || (isEnglish ? 'Spain' : 'España')).split(',')[0].trim();
     const snippetClean = (displayDesc || '').replace(/\s+/g, ' ').trim().substring(0, 95);
+    const salaryLocSuffix = cleanCity.toLowerCase() === modality.toLowerCase() ? '' : ` | ${cleanCity}`;
 
     const titulo = isExpired
       ? (isEnglish ? `[Closed] ${displayTitle} in ${cleanCity}` : `[Cerrada] ${displayTitle} en ${cleanCity}`)
       : salaryShort
         ? (isEnglish
-          ? `${displayTitle} at ${job.company} (${salaryShort} · ${modality}) | ${cleanCity}`
-          : `${displayTitle} en ${job.company} (${salaryShort} · ${modality}) | ${cleanCity}`)
+          ? `${displayTitle} at ${job.company} (${salaryShort} · ${modality})${salaryLocSuffix}`
+          : `${displayTitle} en ${job.company} (${salaryShort} · ${modality})${salaryLocSuffix}`)
         : (isEnglish
-          ? `${displayTitle} at ${job.company} · ${modality} in ${cleanCity} [${mesCap} ${anio}]`
-          : `${displayTitle} en ${job.company} · ${modality} en ${cleanCity} [${mesCap} ${anio}]`);
+          ? `${displayTitle} at ${job.company} · ${locationPhrase} [${mesCap} ${anio}]`
+          : `${displayTitle} en ${job.company} · ${locationPhrase} [${mesCap} ${anio}]`);
 
     const desc = isExpired
       ? (isEnglish
