@@ -294,7 +294,7 @@ Instrucciones de formato e interlinking para maximizar el SEO y AdSense (E-E-A-T
 5. Integra de forma natural y orgánica AL MENOS 3 enlaces internos específicos y contextualmente relevantes a rutas del portal:
    - [/trabajos/[tecnologia]](/trabajos/[tecnologia]) (ej: `/trabajos/python`, `/trabajos/react`)
    - [/salarios](/salarios)
-   - [/salarios?tech=[tecnologia]&nivel=[jr/sr]](/salarios?tech=[tecnologia]&nivel=[jr/sr])
+   - [/salarios/[tecnologia]](/salarios/[tecnologia]) (ej: `/salarios/python`, `/salarios/react`)
    - [/trabajos/informatica-tecnologia](/trabajos/informatica-tecnologia)
 6. No utilices rodeos vacíos ni introducciones del estilo 'En este artículo vamos a hablar...'. Ve al grano.
 """

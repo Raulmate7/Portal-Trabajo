@@ -119,6 +119,7 @@ export default async function FreelanceRolePage({ params }: Props) {
                 <div className="pt-2 flex justify-center">
                   <Link
                     href={`/?q=${encodeURIComponent(`${data.role.label} freelance`)}`}
+                    rel="nofollow"
                     className="btn-secondary min-h-[44px] inline-flex items-center px-5 text-[14px]"
                   >
                     Ver los {data.totalCount} proyectos freelance de {data.role.label} →

@@ -32,16 +32,14 @@ export default function NotFoundContextualCta() {
   if (!context) return null;
 
   const baseHref = context.techSlug
-    ? `/trabajos/${encodeURIComponent(context.techSlug)}`
+    ? `${context.isEnglish ? '/en' : ''}/trabajos/${encodeURIComponent(context.techSlug)}`
     : `/?q=${encodeURIComponent(context.query)}`;
-  const href = context.isEnglish
-    ? `${baseHref}${baseHref.includes('?') ? '&' : '?'}lang=en`
-    : baseHref;
 
   return (
     <div className="pt-2">
       <Link
-        href={href}
+        href={baseHref}
+        rel={context.techSlug ? undefined : 'nofollow'}
         className="btn-primary min-h-[44px] px-5 inline-flex items-center justify-center gap-2 text-[14px] font-medium"
       >
         <span>{context.isEnglish ? `Search ${context.query} jobs` : `Buscar ofertas de ${context.query}`}</span>

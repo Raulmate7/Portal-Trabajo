@@ -311,6 +311,7 @@ export default async function ConvertirseEnPage({ params }: Props) {
                     ? `/trabajos/${data.techKey.toLowerCase()}`
                     : `/?q=${encodeURIComponent(data.techKey)}`
                 }
+                rel={KNOWN_SECTOR_SLUGS.has(data.techKey.toLowerCase()) ? undefined : 'nofollow'}
                 className="link-arrow text-[13px] font-medium block text-center mt-2"
               >
                 Ver todas las ofertas &rarr;

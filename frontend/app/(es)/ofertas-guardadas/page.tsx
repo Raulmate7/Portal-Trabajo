@@ -360,6 +360,7 @@ export default function OfertasGuardadasPage() {
             </div>
             <Link
               href={loginSyncHref}
+              rel="nofollow"
               className="btn-primary inline-flex items-center justify-center min-h-[44px] px-5 text-[14px] shrink-0"
             >
               Sincronizar con mi cuenta

@@ -202,9 +202,13 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
     const displayTitle = isEnglish ? job.title : (job.title_es || job.title);
     const displayDesc = isEnglish ? job.description_snippet : (job.description_snippet_es || job.description_snippet);
-    const isOld = (Date.now() - new Date(job.created_at).getTime()) > 45 * 24 * 60 * 60 * 1000;
+    const createdAtMs = new Date(job.created_at).getTime();
+    const expiryByAgeMs = createdAtMs + 45 * 24 * 60 * 60 * 1000;
+    const isOld = (Date.now() - createdAtMs) > 45 * 24 * 60 * 60 * 1000;
     const isExpired = !job.is_active || isOld;
-    const expiredAnchorMs = job.updated_at ? new Date(job.updated_at).getTime() : Date.now();
+    const updatedMs = job.updated_at ? new Date(job.updated_at).getTime() : Date.now();
+    // Anclar la ventana de 48h al menor entre updated_at y created_at+45d para que limpiezas de BD no re-indexen ofertas caducadas
+    const expiredAnchorMs = Math.min(updatedMs, expiryByAgeMs);
     const hoursSinceExpired = isExpired ? (Date.now() - expiredAnchorMs) / (1000 * 60 * 60) : 0;
     // Primeras 48h tras expirar mantiene index=true para que Googlebot procese validThrough pasado + URL_DELETED; luego noindex, follow
     const allowIndex = !isExpired || hoursSinceExpired <= 48;
@@ -524,11 +528,14 @@ export default async function JobPage({ params, searchParams }: Props) {
     notFound();
   }
 
-  const ageMs = Date.now() - new Date(job.created_at).getTime();
+  const createdAtMs = new Date(job.created_at).getTime();
+  const expiryByAgeMs = createdAtMs + 45 * 24 * 60 * 60 * 1000;
+  const ageMs = Date.now() - createdAtMs;
   const ageDays = ageMs / (1000 * 60 * 60 * 24);
   const isOld = ageDays >= 45;
   const isExpired = !job.is_active || isOld;
-  const expiredAnchorMs = job.updated_at ? new Date(job.updated_at).getTime() : Date.now();
+  const updatedMs = job.updated_at ? new Date(job.updated_at).getTime() : Date.now();
+  const expiredAnchorMs = Math.min(updatedMs, expiryByAgeMs);
   const hoursSinceExpired = isExpired ? (Date.now() - expiredAnchorMs) / (1000 * 60 * 60) : 0;
   const shouldEmitJobPostingJsonLd = shouldEmitJobPostingSchema(job, { isExpired, hoursSinceExpired });
 

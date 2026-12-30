@@ -46,8 +46,6 @@ const DISALLOW_FACET_PARAMS = [
   '/*?*ubicacion=',
   '/*?scope=',
   '/*?*scope=',
-  '/*?lang=',
-  '/*?*lang=',
   '/*?utm_',
   '/*?*utm_',
   '/*?fbclid=',

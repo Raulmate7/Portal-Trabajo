@@ -207,6 +207,7 @@ function LoginContent() {
               </label>
               <Link
                 href={forgotHref}
+                rel="nofollow"
                 className="text-[13px] font-medium text-[var(--accent-primary)] hover:underline"
               >
                 {isEnglish ? 'Forgot password?' : '¿Olvidaste tu contraseña?'}
@@ -271,6 +272,7 @@ function LoginContent() {
             {isEnglish ? "Don't have an account yet? " : '¿Todavía no tienes cuenta? '}
             <Link
               href={registerHref}
+              rel="nofollow"
               className="font-medium text-[var(--accent-primary)] hover:underline"
             >
               {isEnglish ? 'Create one free' : 'Regístrate gratis'}

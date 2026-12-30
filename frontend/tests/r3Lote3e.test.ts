@@ -150,10 +150,10 @@ test('R3-M06 contract checks for sitemaps, robots, markdown, ca/eu and middlewar
   assert.equal(sitemapIndex.includes('latestOlderJobDate'), true);
   assert.equal(sitemapIndex.includes('latestTodayJobDate'), true);
 
-  // R3-M06-011
+  // R3-M06-011 (actualizado GSC: NO bloquear ?lang= en robots.txt para que Googlebot vea el HTTP 301 de middleware.ts y desindexe)
   const robotsTs = read('app/robots.ts');
   assert.equal(robotsTs.includes("'/afiliados-empresa'"), true);
-  assert.equal(robotsTs.includes("'/*?lang='"), true);
+  assert.equal(robotsTs.includes("'/*?lang='"), false);
   assert.equal(robotsTs.includes("'/feed.xml'"), false);
 
   const affiliatesLayout = read('app/(es)/afiliados-empresa/layout.tsx');

@@ -86,6 +86,7 @@ export default function InlineSalaryBenchmark({
 
         <Link
           href={calcHref}
+          rel="nofollow"
           className="link-arrow text-[13px] font-medium text-[var(--accent-primary)] shrink-0"
         >
           Calcular neto IRPF →

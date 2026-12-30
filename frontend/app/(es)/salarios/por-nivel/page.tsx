@@ -305,7 +305,7 @@ export default async function SalariosPorNivelPage() {
                 <Link href={lvl.href} className="link-arrow text-[14px] text-[var(--accent-primary)]">
                   {lvl.cta}
                 </Link>
-                <Link href={lvl.calcHref} className="font-mono text-[12px] text-[var(--text-muted)] hover:text-[var(--accent-primary)]">
+                <Link href={lvl.calcHref} rel="nofollow" className="font-mono text-[12px] text-[var(--text-muted)] hover:text-[var(--accent-primary)]">
                   Calcular en calculadora →
                 </Link>
               </div>

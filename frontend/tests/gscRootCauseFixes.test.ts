@@ -46,3 +46,27 @@ test('GSC Root Fix: compactLocationForSlug and formatJobLocationForTitle prevent
   assert.equal(madrid.isRemote, false);
   assert.equal(madrid.locationPhrase, 'Presencial en Madrid');
 });
+
+test('GSC Root Fix: robots.ts lets Googlebot see ?lang=en 301 redirects', () => {
+  const robots = fs.readFileSync(path.join(ROOT, 'app/robots.ts'), 'utf8');
+  assert.equal(robots.includes("'/*?lang='"), false);
+  assert.equal(robots.includes("'/*?*lang='"), false);
+});
+
+test('GSC Root Fix: expiredAnchorMs capped at created_at + 45d and filtered links carry rel=nofollow', () => {
+  const jobPage = fs.readFileSync(path.join(ROOT, 'app/(es)/job/[id]/page.tsx'), 'utf8');
+  assert.ok(jobPage.includes('Math.min(updatedMs, expiryByAgeMs)'));
+
+  for (const rel of [
+    'components/SalaryReportView.tsx',
+    'app/(es)/salarios/por-nivel/page.tsx',
+    'components/InlineSalaryBenchmark.tsx',
+    'app/(es)/trabajo-freelance-it/[rol]/page.tsx',
+    'app/(es)/ofertas-guardadas/page.tsx',
+    'app/(es)/login/LoginClient.tsx',
+    'app/(es)/registro/RegisterClient.tsx',
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.ok(src.includes('rel="nofollow"'), `${rel} debe mantener rel="nofollow" en enlaces filtrados/auth`);
+  }
+});

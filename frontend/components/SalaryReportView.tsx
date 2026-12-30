@@ -238,7 +238,7 @@ export default function SalaryReportView({
                 {calculatorDesc}
               </p>
             </div>
-            <Link href={calculatorHref} className="btn-primary w-full text-[14px]">
+            <Link href={calculatorHref} rel="nofollow" className="btn-primary w-full text-[14px]">
               {calculatorCtaLabel}
             </Link>
           </div>

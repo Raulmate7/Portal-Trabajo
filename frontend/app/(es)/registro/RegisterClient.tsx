@@ -215,7 +215,7 @@ function RegisterContent() {
             </div>
 
             <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[13px]">
-              <Link href={buildAuthHref('/recuperar-password', { lang, next: nextParam })} className="text-[var(--accent-primary)] hover:underline font-medium">
+              <Link href={buildAuthHref('/recuperar-password', { lang, next: nextParam })} rel="nofollow" className="text-[var(--accent-primary)] hover:underline font-medium">
                 {isEnglish ? 'Already had an account? Recover password' : '¿Ya tenías cuenta? Recuperar contraseña'}
               </Link>
               <button
