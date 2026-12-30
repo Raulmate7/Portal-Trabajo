@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
 import { sendSafeGAEvent as sendGAEvent, trackPortalMetric } from '@/lib/analytics';
+import { getMonetizationFlags, isDisplayAdsAllowedOnPath } from '@/lib/monetizationFlags';
 import {
   getCourseraUrl,
   getDomestikaUrl,
@@ -226,8 +227,11 @@ export default function AdBanner({
   }, []);
 
   // Detección de Slots placeholders y bloqueo previo de cookies de terceros
+  const pathnameForGate = usePathname() || '';
+  const monetizationFlags = getMonetizationFlags();
+  const displayAllowedHere = monetizationFlags.displayAdsEnabled && isDisplayAdsAllowedOnPath(pathnameForGate);
   const isDummySlot = adSlot === '9876543210' || adSlot === '1122334455' || adSlot === '1234567890' || adSlot === '2233445566' || adSlot === '3344556677';
-  const shouldTryAdsense = !!adsenseClientId && !isDummySlot && hasAdConsent;
+  const shouldTryAdsense = !!adsenseClientId && !isDummySlot && hasAdConsent && displayAllowedHere;
 
   const [refreshKey, setRefreshKey] = useState(0);
   const [adError, setAdError] = useState(!shouldTryAdsense);
