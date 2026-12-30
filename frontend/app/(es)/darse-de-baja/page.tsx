@@ -196,7 +196,7 @@ function UnsubscribeContent() {
 
             <div className="flex flex-col gap-3">
               <Link
-                href={isEnglish ? '/?lang=en' : '/'}
+                href={isEnglish ? '/en' : '/'}
                 className="btn-primary w-full min-h-[44px] flex items-center justify-center text-[14px]"
               >
                 {isEnglish ? 'Go to job board' : 'Ir al Buscador General'}
@@ -240,7 +240,7 @@ function UnsubscribeContent() {
               </button>
 
               <Link
-                href={isEnglish ? '/?lang=en' : '/'}
+                href={isEnglish ? '/en' : '/'}
                 className="btn-secondary w-full min-h-[44px] flex items-center justify-center text-[13px]"
               >
                 {isEnglish ? 'No, keep my subscription' : 'No, mantener mi suscripción'}

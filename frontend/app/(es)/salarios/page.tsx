@@ -253,6 +253,7 @@ export default async function SalariosPage({ searchParams }: Props) {
                     <Link
                       key={seg}
                       href={seg === 'spain_all' ? '/salarios' : `/salarios?segmento=${seg}`}
+                      rel={seg === 'spain_all' ? undefined : 'nofollow'}
                       className={`px-3 py-1.5 rounded-[var(--r-sm)] text-[13px] font-medium border transition-colors ${
                         active
                           ? 'bg-[var(--accent-primary)] text-[var(--p-action-ink)] border-transparent'

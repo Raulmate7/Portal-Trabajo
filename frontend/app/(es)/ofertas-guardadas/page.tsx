@@ -304,7 +304,7 @@ export default function OfertasGuardadasPage() {
   }, [savedJobs, searchFilter, hideExpired, onlyWithSalary, onlyRemote, sortBy]);
 
   const breadcrumbItems = [
-    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/?lang=en' : '/' },
+    { label: isEnglish ? 'Home' : 'Inicio', href: isEnglish ? '/en' : '/' },
     { label: isEnglish ? 'Saved Jobs' : 'Ofertas Guardadas' },
   ];
 
@@ -485,7 +485,7 @@ export default function OfertasGuardadasPage() {
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
-                          href={`/job/${slug}${isEnglish ? '?lang=en' : ''}`}
+                          href={`/job/${slug}`}
                           className="font-medium text-base text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors"
                         >
                           {title}
@@ -518,13 +518,14 @@ export default function OfertasGuardadasPage() {
                       {job.isExpired ? (
                         <>
                           <Link
-                            href={`/?q=${encodeURIComponent(cleanSimilarRoleKeywords(title))}${isEnglish ? '&lang=en' : ''}`}
+                            href={`/?q=${encodeURIComponent(cleanSimilarRoleKeywords(title))}`}
+                            rel="nofollow"
                             className="btn-primary min-h-[44px] inline-flex items-center justify-center px-4 text-[13px] font-medium"
                           >
                             {isEnglish ? 'Find similar →' : 'Buscar similares →'}
                           </Link>
                           <Link
-                            href={`/job/${slug}${isEnglish ? '?lang=en' : ''}`}
+                            href={`/job/${slug}`}
                             className="btn-secondary min-h-[44px] inline-flex items-center justify-center px-4 text-[13px] font-medium"
                           >
                             {isEnglish ? 'View details' : 'Ver detalle'}
@@ -532,7 +533,7 @@ export default function OfertasGuardadasPage() {
                         </>
                       ) : (
                         <Link
-                          href={`/job/${slug}${isEnglish ? '?lang=en' : ''}`}
+                          href={`/job/${slug}`}
                           className="btn-primary min-h-[44px] inline-flex items-center justify-center px-4 text-[13px] font-medium"
                         >
                           {isEnglish ? 'View offer' : 'Ver oferta'}

@@ -76,7 +76,7 @@ export default function ProfileSavedJobs({
         <div className="space-y-2.5">
           {savedJobs.map((j) => {
             const slug = getJobSlug({ id: j.id, title: j.title, company: j.company });
-            const similarHref = `/?q=${encodeURIComponent(cleanSimilarRoleKeywords(j.title))}${isEnglish ? '&lang=en' : ''}`;
+            const similarHref = `/?q=${encodeURIComponent(cleanSimilarRoleKeywords(j.title))}`;
             return (
               <div
                 key={String(j.id)}
@@ -85,7 +85,7 @@ export default function ProfileSavedJobs({
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
-                      href={`/job/${slug}${queryParam}`}
+                      href={`/job/${slug}`}
                       className="font-semibold text-sm text-[var(--text-primary)] hover:text-[var(--accent-primary)] truncate transition-colors"
                     >
                       {j.title}
@@ -206,12 +206,13 @@ export default function ProfileSavedJobs({
                     <>
                       <Link
                         href={similarHref}
+                        rel="nofollow"
                         className="ui-btn-press min-h-[44px] inline-flex items-center px-4 py-2 rounded-md bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-medium transition-colors"
                       >
                         {isEnglish ? 'Find similar →' : 'Buscar similares →'}
                       </Link>
                       <Link
-                        href={`/job/${slug}${queryParam}`}
+                        href={`/job/${slug}`}
                         className="btn-secondary min-h-[44px] inline-flex items-center px-3.5 py-2 text-[13px] font-medium"
                       >
                         {isEnglish ? 'View details' : 'Ver detalle'}
@@ -219,7 +220,7 @@ export default function ProfileSavedJobs({
                     </>
                   ) : (
                     <Link
-                      href={`/job/${slug}${queryParam}`}
+                      href={`/job/${slug}`}
                       className="ui-btn-press min-h-[44px] inline-flex items-center px-4 py-2 rounded-md bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-medium transition-colors"
                     >
                       {isEnglish ? 'View' : 'Ver'}
