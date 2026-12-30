@@ -9,6 +9,7 @@ import { createDoubleOptInToken } from '@/lib/doiToken';
 import { sendTransactionalEmail } from '@/lib/emailSender';
 import { resolveReferrerEmailFromCookie, syncReferrerRewards } from '@/lib/referral';
 import { normalizeTechKeywordsPayload } from '@/lib/techOptions';
+import { sanitizeUtmValue } from '@/lib/utmAttribution';
 
 export const dynamic = 'force-dynamic';
 
@@ -88,7 +89,7 @@ export async function POST(request: NextRequest) {
         }
       } catch {}
 
-      const requireDoubleOptIn = process.env.DOUBLE_OPT_IN_REQUIRED === 'true';
+      const requireDoubleOptIn = process.env.DOUBLE_OPT_IN_REQUIRED !== 'false';
       if (
         suppressionReason &&
         !canOverrideEmailSuppression(suppressionReason, { doubleOptInConfirmed: false }) &&
@@ -151,7 +152,17 @@ export async function POST(request: NextRequest) {
 
       // RGPD Art. 7.1: Trazabilidad del consentimiento y Double Opt-In con token expirado (48h)
       const consentIpHash = hashClientIp(clientIp);
-      const consentPolicyVersion = 'v2026.11';
+      const consentPolicyVersion = 'v2026.12';
+      const consentTextSnapshot = String(
+        body.consent_text_snapshot || 'Acepto recibir alertas semanales de empleo IT conforme a la Política de Privacidad.'
+      ).trim().slice(0, 500);
+      const modalityPref = String(body.modality_pref || '').trim().toLowerCase().slice(0, 32) || null;
+      const levelPref = String(body.level_pref || '').trim().toLowerCase().slice(0, 32) || null;
+      const utmSource = sanitizeUtmValue(body.utm_source) || null;
+      const utmMedium = sanitizeUtmValue(body.utm_medium) || null;
+      const utmCampaign = sanitizeUtmValue(body.utm_campaign) || null;
+      const utmContent = sanitizeUtmValue(body.utm_content) || null;
+      const utmTerm = sanitizeUtmValue(body.utm_term) || null;
       const optInToken = requireDoubleOptIn ? createDoubleOptInToken(email) : null;
       const initialActive = !requireDoubleOptIn;
       const initialStatus = requireDoubleOptIn ? 'pending_confirmation' : 'active';
@@ -219,6 +230,23 @@ export async function POST(request: NextRequest) {
         if (initialActive && referredBy) {
           await syncReferrerRewards(client, referredBy, email);
         }
+
+        // Fase 6: guardar snapshot de consentimiento, preferencias y UTMs si las columnas ya están migradas
+        try {
+          await client.query(
+            `UPDATE subscribers
+             SET consent_text_snapshot = COALESCE($2, consent_text_snapshot),
+                 modality_pref = COALESCE($3, modality_pref),
+                 level_pref = COALESCE($4, level_pref),
+                 utm_source = COALESCE(utm_source, $5),
+                 utm_medium = COALESCE(utm_medium, $6),
+                 utm_campaign = COALESCE(utm_campaign, $7),
+                 utm_content = COALESCE(utm_content, $8),
+                 utm_term = COALESCE(utm_term, $9)
+             WHERE email = $1`,
+            [email, consentTextSnapshot, modalityPref, levelPref, utmSource, utmMedium, utmCampaign, utmContent, utmTerm]
+          );
+        } catch {}
 
         try {
           await client.query(

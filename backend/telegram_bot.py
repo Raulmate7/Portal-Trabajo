@@ -1,4 +1,5 @@
 import os
+import re
 import time
 import html
 import requests
@@ -64,8 +65,55 @@ def _mark_jobs_telegram_posted(job_ids: list[str]) -> None:
         pass
 
 
-def send_telegram_message(token, channel_id, text_content, reply_markup=None):
-    """Envía un mensaje de texto con formato HTML a un canal de Telegram."""
+_TG_PLACEHOLDER_SALARIES = frozenset({"", "consultar", "sin especificar", "no especificado", "ver en oferta", "a convenir", "n/a"})
+_TG_SPAIN_EU_RE = re.compile(r"\b(españa|espana|spain|madrid|barcelona|valencia|sevilla|m[aá]laga|bilbao|zaragoza|europa|europe|eu|ue|emea)\b", re.IGNORECASE)
+_TG_JUNIOR_RE = re.compile(r"\b(junior|jr\.?|trainee|becario|pr[aá]cticas|entry[\s-]level)\b", re.IGNORECASE)
+
+
+def filter_and_prioritize_telegram_jobs(jobs: list[tuple], *, max_items: int = 10) -> list[tuple]:
+    """Reglas anti-ruido: deduplica (empresa+título), prioriza salario visible y elegibilidad España/UE."""
+    seen: set[tuple[str, str]] = set()
+    scored: list[tuple[int, int, tuple]] = []
+    for idx, job in enumerate(jobs):
+        _job_id, title, company, location, salary, _category = job[:6]
+        title_norm = re.sub(r"\s+", " ", str(title or "").strip().lower())
+        comp_norm = re.sub(r"\s+", " ", str(company or "").strip().lower())
+        dedup_key = (comp_norm, title_norm)
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+
+        sal_str = str(salary or "").strip().lower()
+        has_salary = sal_str not in _TG_PLACEHOLDER_SALARIES and bool(re.search(r"\d", sal_str))
+        is_es_eu = bool(_TG_SPAIN_EU_RE.search(str(location or "")))
+        score = (2 if has_salary else 0) + (1 if is_es_eu else 0)
+        scored.append((score, -idx, job))
+
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [item[2] for item in scored[:max(1, max_items)]]
+
+
+def resolve_telegram_topic_thread_id(category: str | None, title: str | None = "") -> int | None:
+    """Devuelve message_thread_id si se configuran Forum Topics públicos en Telegram."""
+    if _TG_JUNIOR_RE.search(str(title or "")):
+        raw = os.getenv("TELEGRAM_TOPIC_JUNIOR")
+        if raw and raw.strip().isdigit():
+            return int(raw.strip())
+    mapping = {
+        "Backend": "TELEGRAM_TOPIC_BACKEND",
+        "Frontend": "TELEGRAM_TOPIC_FRONTEND",
+        "Data & AI": "TELEGRAM_TOPIC_DATA_AI",
+        "Cloud & DevOps": "TELEGRAM_TOPIC_DEVOPS_CLOUD",
+    }
+    env_key = mapping.get(str(category or "").strip())
+    if not env_key:
+        return None
+    val = os.getenv(env_key)
+    return int(val.strip()) if val and val.strip().isdigit() else None
+
+
+def send_telegram_message(token, channel_id, text_content, reply_markup=None, message_thread_id=None):
+    """Envía un mensaje de texto con formato HTML a un canal o topic de Telegram."""
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     headers = {"Content-Type": "application/json"}
     
@@ -75,6 +123,8 @@ def send_telegram_message(token, channel_id, text_content, reply_markup=None):
         "parse_mode": "HTML",
         "disable_web_page_preview": True
     }
+    if message_thread_id is not None:
+        payload["message_thread_id"] = int(message_thread_id)
     
     if reply_markup:
         payload["reply_markup"] = reply_markup
@@ -136,6 +186,8 @@ def send_to_telegram():
         return
 
     print(f"🚀 Encontradas {len(jobs)} ofertas nuevas. Iniciando difusión...")
+    jobs = filter_and_prioritize_telegram_jobs(jobs, max_items=10)
+    print(f"🎯 Seleccionadas {len(jobs)} ofertas prioritarias (anti-ruido, máx. 10).")
 
     # 4. Agrupar ofertas por categoría y por modalidad remota
     jobs_by_category = defaultdict(list)
@@ -243,9 +295,10 @@ def send_to_telegram():
             ]
         }
         cat_chunks = chunk_telegram_html(cat_header, cat_lines, footer=cat_footer, max_chars=3800)
+        topic_id = resolve_telegram_topic_thread_id(cat_name)
         for idx, chunk in enumerate(cat_chunks):
             markup = reply_markup_cat if idx == len(cat_chunks) - 1 else None
-            if send_telegram_message(TOKEN, channel_id, chunk, markup):
+            if send_telegram_message(TOKEN, channel_id, chunk, markup, message_thread_id=topic_id):
                 posted_any = True
 
     # 7. Enviar al canal segmentado de Remoto

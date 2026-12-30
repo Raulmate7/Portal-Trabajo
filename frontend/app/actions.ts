@@ -339,7 +339,7 @@ export async function subscribeUser(formData: FormData) {
 
     // 2. LEG-002 & LEG-003 & SEC-2026-039: Trazabilidad RGPD + Double Opt-In con token expirado (48h)
     const jsonVal = JSON.stringify({ keywords: techKeywords.split(',').map((s: string) => s.trim()).filter(Boolean), operator });
-    const requireDoubleOptIn = process.env.DOUBLE_OPT_IN_REQUIRED === 'true';
+    const requireDoubleOptIn = process.env.DOUBLE_OPT_IN_REQUIRED !== 'false';
     const optInToken = requireDoubleOptIn ? createDoubleOptInToken(email) : null;
     const initialActive = !requireDoubleOptIn;
     const initialStatus = requireDoubleOptIn ? 'pending_confirmation' : 'active';

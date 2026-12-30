@@ -699,6 +699,9 @@ def _run_migration_steps(execute):
     for utm_col in ("utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"):
         ensure_column("subscribers", utm_col, "VARCHAR(100) NULL")
         ensure_column("sponsored_jobs", utm_col, "VARCHAR(100) NULL")
+    ensure_column("subscribers", "consent_text_snapshot", "VARCHAR(500) NULL")
+    ensure_column("subscribers", "modality_pref", "VARCHAR(32) NULL")
+    ensure_column("subscribers", "level_pref", "VARCHAR(32) NULL")
     ensure_column("premium_leads", "status", "VARCHAR(50) NOT NULL DEFAULT 'active'")
 
     print("\n📦 [26/27] Verificando tabla 'seo_category_metrics' (métricas pSEO precalculadas)...")
