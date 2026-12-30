@@ -20,12 +20,41 @@ export function slugify(text: string): string {
     .replace(/-+$/, '');            // Quita guión final
 }
 
-function truncateSlugPrefix(slug: string, maxLen: number = 120): string {
+const SLUG_SPANISH_CITIES = [
+  'madrid',
+  'barcelona',
+  'valencia',
+  'sevilla',
+  'malaga',
+  'bilbao',
+  'zaragoza',
+];
+
+function truncateSlugPrefix(slug: string, maxLen: number = 70): string {
   if (slug.length <= maxLen) return slug;
   const slice = slug.slice(0, maxLen);
   const lastDash = slice.lastIndexOf('-');
   const trimmed = (lastDash > 0 ? slice.slice(0, lastDash) : slice).replace(/-+$/, '');
   return trimmed || slice.replace(/-+$/, '');
+}
+
+export function compactLocationForSlug(location?: string | null): string {
+  if (!location) return '';
+  const low = decodeHtmlEntities(location)
+    .toString()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  if (!low) return '';
+  if (/remoto|remote|teletrabajo|worldwide/.test(low)) {
+    const matchedCity = SLUG_SPANISH_CITIES.find((c) => new RegExp(`\\b${c}\\b`).test(low));
+    if (matchedCity) return `remoto-${matchedCity}`;
+    if (/\b(?:espana|spain)\b/.test(low)) return 'remoto-espana';
+    return 'remoto';
+  }
+  const firstSegment = location.split(/[,(/]/)[0]?.trim() || '';
+  return truncateSlugPrefix(slugify(firstSegment), 25);
 }
 
 export function getJobSlug(job: {
@@ -35,11 +64,14 @@ export function getJobSlug(job: {
   company?: string | null;
   location?: string | null;
 }): string {
-  const titlePart = slugify(job.title_es || job.title || '');
-  const locationPart = job.location ? slugify(job.location) : '';
-  const companyPart = job.company && job.company !== 'Desconocida' ? slugify(job.company) : '';
-  
-  const slugParts = truncateSlugPrefix([titlePart, locationPart, companyPart].filter(Boolean).join('-'), 120);
+  const titlePart = truncateSlugPrefix(slugify(job.title_es || job.title || ''), 40);
+  const locationPart = compactLocationForSlug(job.location);
+  const companyPart =
+    job.company && job.company !== 'Desconocida'
+      ? truncateSlugPrefix(slugify(job.company), 20)
+      : '';
+
+  const slugParts = truncateSlugPrefix([titlePart, locationPart, companyPart].filter(Boolean).join('-'), 70);
   return slugParts ? `${slugParts}-${job.id}` : String(job.id);
 }
 

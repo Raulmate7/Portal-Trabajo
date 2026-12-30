@@ -1,11 +1,6 @@
 import pool from '@/lib/db';
 import { cacheGetJson, cacheSetJson } from '@/lib/redis';
 import { getBlogPosts } from '@/lib/blog';
-import { GLOSSARY_TERMS } from '@/lib/glosario';
-import { PROFESSIONS } from '@/lib/convertirse';
-import { CERTIFICATIONS } from '@/lib/certificaciones';
-import { INTERVIEW_TECHS } from '@/lib/entrevistas';
-import { ALL_COMPARE_SLUGS } from '@/lib/comparar';
 import { BASE_URL, buildUrlSetXml, SitemapUrlEntry, STRUCTURAL_FALLBACK_DATE, xmlResponse } from '@/lib/sitemaps';
 import { getNewsletterEditions } from '@/lib/newsletter-archive';
 import { ACTIVE_MODERATED_JOB_SQL, FEED_ELIGIBLE_JOB_SQL } from '@/lib/jobFiltersSql';
@@ -13,6 +8,7 @@ import { getEditorialPath } from '@/lib/blog-helpers';
 
 export const revalidate = 14400; // 4h
 
+// Fase 1 SEO: Podar plantillas finas de 0% CTR (glosario, entrevistas, comparar, convertirse-en, certificaciones, recursos/<tech>)
 const STATIC_EDITORIAL_PATHS = [
   '/empresas',
   '/empresas-remotas',
@@ -21,27 +17,7 @@ const STATIC_EDITORIAL_PATHS = [
   '/informe-mercado-it',
   '/noticias',
   '/blog',
-  '/glosario',
-  '/entrevistas',
-  '/comparar',
-  '/convertirse-en',
-  '/certificaciones',
   '/recursos',
-  '/recursos/plantillas-cv',
-  '/recursos/guia-entrevistas',
-  '/recursos/guia-salarios-it',
-  '/recursos/portfolio',
-  '/recursos/react',
-  '/recursos/python',
-  '/recursos/java',
-  '/recursos/node',
-  '/recursos/aws',
-  '/recursos/docker',
-  '/recursos/devops',
-  '/recursos/typescript',
-  '/recursos/frontend',
-  '/recursos/backend',
-  '/recursos/data',
   '/orientacion-profesional',
   '/mejores-ofertas-semana',
   '/ofertas-hoy',
@@ -80,89 +56,71 @@ const DYNAMIC_VERTICAL_CHECKS: Array<{ key: string; path: string }> = [
   { key: 'ingles', path: '/trabajos/ingles-requerido' },
 ];
 
-const SITEMAP_EDITORIAL_CACHE_KEY = 'sitemap:v1:editorial';
-const ALL_COMPARATIVAS = ALL_COMPARE_SLUGS;
+const SITEMAP_EDITORIAL_CACHE_KEY = 'sitemap:v2:editorial';
 
 export async function GET() {
   const cached = await cacheGetJson<{ xml: string }>(SITEMAP_EDITORIAL_CACHE_KEY).catch(() => null);
   if (cached?.xml) {
     return xmlResponse(cached.xml, 14400);
   }
-  const newsletterEditions = await getNewsletterEditions().catch(() => []);
-  const entries: SitemapUrlEntry[] = [
-    {
-      url: BASE_URL,
-      lastModified: new Date(),
-      changeFrequency: 'daily',
-      priority: 1.0,
-      alternates: {
-        'es-ES': BASE_URL,
-        'en': `${BASE_URL}/en`,
-        'x-default': BASE_URL,
-      },
-    },
-    ...STATIC_EDITORIAL_PATHS.map((p) => ({
-      url: `${BASE_URL}${p}`,
-      lastModified: STRUCTURAL_FALLBACK_DATE,
-      changeFrequency: 'weekly' as const,
-      priority: 0.8,
-    })),
-    ...GLOSSARY_TERMS.map((term) => ({
-      url: `${BASE_URL}/glosario/${term.slug}`,
-      lastModified: STRUCTURAL_FALLBACK_DATE,
-      changeFrequency: 'monthly' as const,
-      priority: 0.65,
-    })),
-    ...INTERVIEW_TECHS.map((t) => ({
-      url: `${BASE_URL}/entrevistas/${t.slug}`,
-      lastModified: STRUCTURAL_FALLBACK_DATE,
-      changeFrequency: 'monthly' as const,
-      priority: 0.75,
-    })),
-    ...ALL_COMPARATIVAS.map((slug) => ({
-      url: `${BASE_URL}/comparar/${slug}`,
-      lastModified: STRUCTURAL_FALLBACK_DATE,
-      changeFrequency: 'monthly' as const,
-      priority: 0.75,
-    })),
-    ...Object.keys(PROFESSIONS).map((prof) => ({
-      url: `${BASE_URL}/convertirse-en/${prof}`,
-      lastModified: STRUCTURAL_FALLBACK_DATE,
-      changeFrequency: 'monthly' as const,
-      priority: 0.75,
-    })),
-    ...Object.keys(CERTIFICATIONS).map((slug) => ({
-      url: `${BASE_URL}/certificaciones/${slug}`,
-      lastModified: STRUCTURAL_FALLBACK_DATE,
-      changeFrequency: 'monthly' as const,
-      priority: 0.7,
-    })),
-    ...newsletterEditions.map((ed) => ({
-      url: `${BASE_URL}/newsletter/archivo/${ed.slug}`,
-      lastModified: ed.date ? new Date(ed.date) : STRUCTURAL_FALLBACK_DATE,
-      changeFrequency: 'monthly' as const,
-      priority: 0.65,
-    })),
-  ];
 
-  const seen = new Set(entries.map((e) => e.url));
-  const posts = await getBlogPosts();
-  for (const post of posts) {
-    const postUrl = `${BASE_URL}${getEditorialPath(post)}`;
-    if (!seen.has(postUrl)) {
-      seen.add(postUrl);
-      entries.push({
-        url: postUrl,
-        lastModified: post.date ? new Date(post.date) : STRUCTURAL_FALLBACK_DATE,
-        changeFrequency: 'monthly',
-        priority: 0.7,
-      });
-    }
-  }
-
-  // Incluir landings remotas por país y 5 verticales dinámicos en consultas agregadas
   const client = await pool.connect();
+  let homeLastMod: Date = STRUCTURAL_FALLBACK_DATE;
   try {
+    const latestJobRes = await client.query(
+      `SELECT MAX(COALESCE(updated_at, created_at)) AS latest_mod
+       FROM jobs
+       WHERE ${ACTIVE_MODERATED_JOB_SQL}`
+    ).catch(() => ({ rows: [] as any[] }));
+    const rawMod = latestJobRes.rows?.[0]?.latest_mod;
+    if (rawMod) {
+      const parsed = new Date(rawMod);
+      if (!Number.isNaN(parsed.getTime())) homeLastMod = parsed;
+    }
+
+    const newsletterEditions = await getNewsletterEditions().catch(() => []);
+    const entries: SitemapUrlEntry[] = [
+      {
+        url: BASE_URL,
+        lastModified: homeLastMod,
+        changeFrequency: 'daily',
+        priority: 1.0,
+        alternates: {
+          'es-ES': BASE_URL,
+          'en': `${BASE_URL}/en`,
+          'x-default': BASE_URL,
+        },
+      },
+      ...STATIC_EDITORIAL_PATHS.map((p) => ({
+        url: `${BASE_URL}${p}`,
+        lastModified: STRUCTURAL_FALLBACK_DATE,
+        changeFrequency: 'weekly' as const,
+        priority: 0.8,
+      })),
+      ...newsletterEditions.map((ed) => ({
+        url: `${BASE_URL}/newsletter/archivo/${ed.slug}`,
+        lastModified: ed.date ? new Date(ed.date) : STRUCTURAL_FALLBACK_DATE,
+        changeFrequency: 'monthly' as const,
+        priority: 0.65,
+      })),
+    ];
+
+    const seen = new Set(entries.map((e) => e.url));
+    const posts = await getBlogPosts();
+    for (const post of posts) {
+      const postUrl = `${BASE_URL}${getEditorialPath(post)}`;
+      if (!seen.has(postUrl)) {
+        seen.add(postUrl);
+        entries.push({
+          url: postUrl,
+          lastModified: post.date ? new Date(post.date) : STRUCTURAL_FALLBACK_DATE,
+          changeFrequency: 'monthly',
+          priority: 0.7,
+        });
+      }
+    }
+
+    // Incluir landings remotas por país y 5 verticales dinámicos en consultas agregadas
     const sumCols = REMOTE_COUNTRY_CHECKS.map(
       (c, i) => `SUM(CASE WHEN LOWER(location) REGEXP $${i + 1} THEN 1 ELSE 0 END) AS ${c.key}`
     ).join(', ');
@@ -193,7 +151,7 @@ export async function GET() {
           seen.add(url);
           entries.push({
             url,
-            lastModified: STRUCTURAL_FALLBACK_DATE,
+            lastModified: homeLastMod,
             changeFrequency: 'weekly',
             priority: 0.8,
           });
@@ -208,7 +166,7 @@ export async function GET() {
           seen.add(url);
           entries.push({
             url,
-            lastModified: STRUCTURAL_FALLBACK_DATE,
+            lastModified: homeLastMod,
             changeFrequency: 'weekly',
             priority: 0.8,
           });
@@ -225,7 +183,7 @@ export async function GET() {
          AND (bp.slug LIKE 'tendencias-%' OR bp.post_type = 'news' OR bp.author = 'Sistema de Tendencias IT')
        ORDER BY bp.date DESC
        LIMIT 500`
-    );
+    ).catch(() => ({ rows: [] as any[] }));
     for (const row of newsRes.rows || []) {
       const url = `${BASE_URL}${getEditorialPath(row)}`;
       if (!seen.has(url)) {
@@ -238,13 +196,11 @@ export async function GET() {
         });
       }
     }
-  } catch {
-    // fallback silencioso
+
+    const xml = buildUrlSetXml(entries);
+    await cacheSetJson(SITEMAP_EDITORIAL_CACHE_KEY, { xml }, 14400).catch(() => {});
+    return xmlResponse(xml, 14400);
   } finally {
     client.release();
   }
-
-  const xml = buildUrlSetXml(entries);
-  await cacheSetJson(SITEMAP_EDITORIAL_CACHE_KEY, { xml }, 14400).catch(() => {});
-  return xmlResponse(xml, 14400);
 }

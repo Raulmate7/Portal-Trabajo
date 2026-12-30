@@ -89,6 +89,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: `${cert.title} [2026] | Temario, Precio y Sueldo`,
     description: cert.description,
+    robots: {
+      index: false,
+      follow: true,
+    },
     alternates: {
       canonical: `${BASE_URL}/certificaciones/${slug}`,
     },

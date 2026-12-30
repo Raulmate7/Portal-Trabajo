@@ -12,6 +12,12 @@ import ShareButton from "@/components/ShareButton";
 import { BASE_URL, safeJsonLdString } from "@/lib/constants";
 import { getJobSlug, slugify } from "@/lib/slug";
 import { extractAnnualSalaryEur } from "@/lib/salary";
+import {
+  EXCLUDED_COMPANY_CATEGORIES,
+  MIN_JOBS_FOR_INDEX_CATEGORY,
+  MIN_JOBS_FOR_INDEX_COMPANY,
+  pluralizeEs,
+} from "@/lib/seoThresholds";
 import { escapeLikePattern } from "@/lib/sqlUtils";
 import { isRemoteJobRow } from "@/lib/salarios";
 import CompanyReviewForm from "@/components/CompanyReviewForm";
@@ -391,8 +397,8 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   const ratingValue = realReviewsCount > 0 ? (realReviewsSum / realReviewsCount).toFixed(1) : null;
 
   let titleSeo = isEnglish
-    ? `Reviews and Jobs at ${companyName} (${totalJobs} openings)`
-    : `Opiniones y Empleo en ${companyName} (${totalJobs} ofertas)`;
+    ? `Reviews and Jobs at ${companyName} (${totalJobs} ${totalJobs === 1 ? 'opening' : 'openings'})`
+    : `Opiniones y Empleo en ${companyName} (${pluralizeEs(totalJobs, 'oferta', 'ofertas')})`;
   if (isPaged) {
     titleSeo += isEnglish ? ` - Page ${page}` : ` - Página ${page}`;
   }
@@ -443,8 +449,8 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
     },
   };
 
-  // No indexar paginación, filtros ni fichas efímeras de 1 sola oferta sin reseñas
-  if (isPaged || hasFilter || (totalJobs < 2 && realReviewsCount === 0)) {
+  // No indexar paginación, filtros ni fichas efímeras por debajo del umbral sin reseñas
+  if (isPaged || hasFilter || (totalJobs < MIN_JOBS_FOR_INDEX_COMPANY && realReviewsCount === 0)) {
     metadata.robots = { index: false, follow: true };
   }
 
@@ -888,24 +894,28 @@ export default async function CompanyPage({ params, searchParams }: Props) {
               </div>
             )}
 
-            {Object.keys(categoryCounts).length > 0 && (
+            {Object.entries(categoryCounts).some(
+              ([catSlug, count]) => !EXCLUDED_COMPANY_CATEGORIES.has(catSlug) && count >= MIN_JOBS_FOR_INDEX_CATEGORY
+            ) && (
               <div className="border-t border-[var(--border-subtle)] pt-4 mt-4">
                 <h3 className="font-mono text-[13px] font-medium text-[var(--text-muted)] mb-2.5 mt-0">
                   {isEnglish ? 'Browse jobs by department:' : 'Filtrar ofertas por departamento:'}
                 </h3>
                 <div className="flex flex-wrap gap-2">
-                  {Object.entries(categoryCounts).map(([catSlug, count]) => {
-                    const label = isEnglish ? categoryNamesEn[catSlug] : categoryNamesEs[catSlug];
-                    return (
-                      <Link
-                        key={catSlug}
-                        href={`/empresas/${slug}/${catSlug}${queryParam}`}
-                        className="text-[13px] bg-[var(--accent-tint)] hover:bg-[var(--accent-primary)] hover:text-[var(--p-action-ink)] text-[var(--accent-primary)] font-medium px-3 py-1.5 rounded-[var(--r-sm)] border border-[var(--border-accent)] transition-colors"
-                      >
-                        {label} ({count})
-                      </Link>
-                    );
-                  })}
+                  {Object.entries(categoryCounts)
+                    .filter(([catSlug, count]) => !EXCLUDED_COMPANY_CATEGORIES.has(catSlug) && count >= MIN_JOBS_FOR_INDEX_CATEGORY)
+                    .map(([catSlug, count]) => {
+                      const label = isEnglish ? categoryNamesEn[catSlug] : categoryNamesEs[catSlug];
+                      return (
+                        <Link
+                          key={catSlug}
+                          href={`/empresas/${slug}/${catSlug}${queryParam}`}
+                          className="text-[13px] bg-[var(--accent-tint)] hover:bg-[var(--accent-primary)] hover:text-[var(--p-action-ink)] text-[var(--accent-primary)] font-medium px-3 py-1.5 rounded-[var(--r-sm)] border border-[var(--border-accent)] transition-colors"
+                        >
+                          {label} ({count})
+                        </Link>
+                      );
+                    })}
                 </div>
               </div>
             )}

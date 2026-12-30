@@ -1,4 +1,5 @@
 import { TECH_TAXONOMY } from './techTaxonomy';
+import { stripSourcePrefix } from './seoThresholds';
 
 interface AutoLinkKeyword {
   name: string;
@@ -60,9 +61,10 @@ export function escapeHtml(raw: string): string {
  * (case-sensitive para 'Go', evitando Java en JavaScript) y estructura encabezados, <ul> y <ol>.
  */
 export function autoLinkDescription(desc: string | null | undefined, _isEnglish: boolean): string {
-  if (!desc) return '';
+  const cleanedDesc = stripSourcePrefix(desc);
+  if (!cleanedDesc) return '';
 
-  let escaped = escapeHtml(desc);
+  let escaped = escapeHtml(cleanedDesc);
   const queryParam = '';
   const placed: Array<{ placeholder: string; html: string }> = [];
 

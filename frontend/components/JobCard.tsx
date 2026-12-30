@@ -12,6 +12,7 @@ import SaveJobButton from './SaveJobButton';
 import CompareJobButton from './CompareJobButton';
 import CompanyLogo from './CompanyLogo';
 import { readLocalAppliedJobIds, readLocalRecentlyViewedIds } from '@/lib/savedJobsStorage';
+import { stripSourcePrefix } from '@/lib/seoThresholds';
 import type { JobSummary } from '@/types/job';
 
 interface JobCardProps {
@@ -205,9 +206,10 @@ export default function JobCard({ job, lang, prefetch, variant = 'default' }: Jo
   };
 
   const { text: displaySalary, isKnown: hasKnownSalary } = formatSalaryEur(job, { isEnglish });
-  const displaySnippet = isEnglish
+  const rawDisplaySnippet = isEnglish
     ? (job.description_snippet || job.description_snippet_es || null)
     : (job.description_snippet_es || job.description_snippet || null);
+  const displaySnippet = stripSourcePrefix(rawDisplaySnippet) || null;
 
   const detectedTechs = extractJobTechs(job);
   const salaryTech = detectedTechs.find((t) => SALARY_TECH_SLUGS.has(t.query))?.query || null;

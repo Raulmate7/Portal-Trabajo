@@ -59,7 +59,7 @@ def get_remotive_jobs():
                         "title": title,
                         "company": company,
                         "location": location,
-                        "salary": item.get("salary", "Ver en oferta") or "Ver en oferta",
+                        "salary": item.get("salary", "Consultar") or "Consultar",
                         "description_snippet": description_snippet,
                         "url_source": url_source,
                         "english_level": eng_level,

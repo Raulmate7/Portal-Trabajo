@@ -23,7 +23,7 @@ test('GSC Guard: /contacto?motivo=retirada-dsa tiene rel=nofollow y noindex con 
 
   const contacto = readFe('app/(es)/contacto/page.tsx');
   assert.match(contacto, /export async function generateMetadata/);
-  assert.match(contacto, /index:\s*false,\s*follow:\s*true/);
+  assert.match(contacto, /index:\s*false,\s*follow:\s*false/);
   assert.match(contacto, /canonical:\s*`\$\{BASE_URL\}\/contacto`/);
 });
 

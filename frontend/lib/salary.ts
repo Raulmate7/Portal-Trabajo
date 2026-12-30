@@ -85,6 +85,19 @@ function detectCurrencyMultiplier(raw: string): { multiplier: number; converted:
   return { multiplier: 1.0, converted: false };
 }
 
+export const NON_SALARY_PLACEHOLDERS = new Set([
+  'consultar',
+  'negotiable',
+  'ver salario',
+  'ver en oferta',
+  'sin especificar',
+  'no especificado',
+  'a convenir',
+  'n/a',
+  'competitivo',
+  'competitive',
+]);
+
 /**
  * Extrae una única estimación salarial anual en EUR a partir de columnas estructuradas o texto libre (CAT-003 / M05-011).
  * Soporta k/mil, 14 pagas, diario (*220), mensual (*12), horario (*1760) y conversión USD/GBP/CHF/CAD -> EUR.
@@ -117,7 +130,7 @@ export function extractAnnualSalaryEur(
     }
   } else {
     const raw = (job.salary || '').trim();
-    if (!raw) return null;
+    if (!raw || NON_SALARY_PLACEHOLDERS.has(raw.toLowerCase())) return null;
     const lower = raw.toLowerCase();
     const { multiplier: fxRate } = detectCurrencyMultiplier(raw);
 
@@ -262,7 +275,7 @@ export function formatSalaryEur(
   }
 
   const raw = (job.salary || '').trim();
-  if (!raw || ['consultar', 'negotiable', 'ver salario', 'sin especificar'].includes(raw.toLowerCase())) {
+  if (!raw || NON_SALARY_PLACEHOLDERS.has(raw.toLowerCase())) {
     return { text: fallback, isKnown: false };
   }
 

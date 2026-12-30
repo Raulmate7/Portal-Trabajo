@@ -94,7 +94,7 @@ def get_pythonorg_jobs():
                     'title': job_title,
                     'company': company,
                     'location': location,
-                    'salary': 'Ver en oferta',
+                    'salary': 'Consultar',
                     'description_snippet': description_snippet,
                     'url_source': url_source,
                     'english_level': eng_level,

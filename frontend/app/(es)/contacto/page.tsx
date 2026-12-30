@@ -22,7 +22,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     alternates: {
       canonical: `${BASE_URL}/contacto`,
     },
-    ...(hasParams ? { robots: { index: false, follow: true } } : {}),
+    ...(hasParams ? { robots: { index: false, follow: false } } : {}),
   };
 }
 

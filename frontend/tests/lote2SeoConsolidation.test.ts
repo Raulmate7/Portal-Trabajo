@@ -34,8 +34,8 @@ test('Lote 2 SEO: sitemaps sin 308 (/empleadores), sin noindex (/comparar-oferta
   assert.doesNotMatch(intlSrc, /\/ca\/trabajo-barcelona|\/eu\/trabajo-bilbao/);
   assert.doesNotMatch(editorialSrc, /'\/comparar-ofertas'/);
   assert.doesNotMatch(editorialSrc, /'\/salarios\/por-nivel'|'\/salarios\/por-empresa'/);
-  assert.match(companiesSrc, /info\.totalCount >= 2/);
-  assert.match(companyPageSrc, /totalJobs < 2 && realReviewsCount === 0/);
+  assert.match(companiesSrc, /info\.totalCount >= MIN_JOBS_FOR_INDEX_COMPANY/);
+  assert.match(companyPageSrc, /totalJobs < MIN_JOBS_FOR_INDEX_COMPANY && realReviewsCount === 0/);
 });
 
 test('Lote 2 SEO: JobCard, FeaturedJobCard, ApplyButton y comparar no filtran crawl budget a robots.txt', () => {

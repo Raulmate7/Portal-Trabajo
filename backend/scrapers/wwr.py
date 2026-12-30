@@ -92,7 +92,7 @@ def get_wwr_jobs():
                         'title': job_title,
                         'company': company,
                         'location': loc_display,
-                        'salary': 'Ver en oferta',
+                        'salary': 'Consultar',
                         'description_snippet': description_snippet,
                         'url_source': url_source,  # clave unificada
                         'english_level': eng_level,

@@ -229,7 +229,10 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     } else if (rawMin && rawMin > 0) {
       salaryShort = `${formatK(rawMin)}${curSymbol}`;
       salaryFull = `${rawMin.toLocaleString('es-ES')}${curSymbol}/año`;
-    } else if (job.salary && !/consultar|no especificado|a convenir|n\/a/i.test(String(job.salary))) {
+    } else if (
+      job.salary &&
+      !/consultar|no especificado|sin especificar|ver en oferta|ver salario|a convenir|negotiable|competitiv|n\/a/i.test(String(job.salary))
+    ) {
       salaryShort = String(job.salary).trim().slice(0, 22);
       salaryFull = String(job.salary).trim();
     }
@@ -533,11 +536,9 @@ export default async function JobPage({ params, searchParams }: Props) {
   const lang = resolvedSearchParams?.lang === 'en' ? 'en' : 'es';
   const isEnglish = lang === 'en';
 
-  // Redirección permanente solo cuando la URL carece de slug descriptivo (/job/<id>);
-  // si ya trae un slug antiguo (p.ej. antes de traducir title_es o normalizar .net), servimos 200 con canonical.
-  if (!isExpired && idParam === numericId && idParam !== correctSlug) {
-    const queryStr = isEnglish ? '?lang=en' : '';
-    permanentRedirect(`/job/${correctSlug}${queryStr}`);
+  // Consolidar cualquier slug antiguo indexado (p.ej. listas largas de países) hacia el slug canónico corto (301)
+  if (!isExpired && idParam !== correctSlug) {
+    permanentRedirect(`/job/${correctSlug}`);
   }
 
   const detectedTec = detectTechnology(job.title, job.description_snippet || '', job.title_es);

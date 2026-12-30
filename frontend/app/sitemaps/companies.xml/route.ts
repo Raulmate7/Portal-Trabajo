@@ -2,6 +2,7 @@ import pool from '@/lib/db';
 import { slugify } from '@/lib/slug';
 import { BASE_URL, buildUrlSetXml, xmlResponse } from '@/lib/sitemaps';
 import { ACTIVE_MODERATED_JOB_SQL, EXCLUDED_ANONYMOUS_COMPANIES_SQL } from '@/lib/jobFiltersSql';
+import { MIN_JOBS_FOR_INDEX_CATEGORY, MIN_JOBS_FOR_INDEX_COMPANY } from '@/lib/seoThresholds';
 
 export const revalidate = 7200;
 
@@ -11,7 +12,6 @@ const CATEGORY_SLUG_MAP: Record<string, string> = {
   'Data & AI': 'data-ai',
   'Cloud & DevOps': 'cloud-devops',
   'Mobile': 'mobile',
-  'Otros': 'otros',
 };
 
 export async function GET() {
@@ -62,7 +62,7 @@ export async function GET() {
     }
 
     const entries = Array.from(companyCatMap.values())
-      .filter((info) => info.count >= 3)
+      .filter((info) => info.count >= MIN_JOBS_FOR_INDEX_CATEGORY)
       .sort((a, b) => b.count - a.count)
       .map((info) => ({
         url: `${BASE_URL}/empresas/${info.cSlug}/${info.catSlug}`,
@@ -72,7 +72,7 @@ export async function GET() {
       }));
 
     const companyEntries = Array.from(companyMap.entries())
-      .filter(([, info]) => info.totalCount >= 2)
+      .filter(([, info]) => info.totalCount >= MIN_JOBS_FOR_INDEX_COMPANY)
       .sort((a, b) => b[1].totalCount - a[1].totalCount)
       .map(([cSlug, info]) => ({
         url: `${BASE_URL}/empresas/${cSlug}`,

@@ -5,12 +5,17 @@ import AdBanner from "@/components/AdBanner";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import Link from "next/link";
 import { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
 import ShareButton from "@/components/ShareButton";
 import { BASE_URL , safeJsonLdString } from "@/lib/constants";
 import { slugify } from "@/lib/slug";
 import { extractAnnualSalaryEur } from "@/lib/salary";
+import {
+  EXCLUDED_COMPANY_CATEGORIES,
+  MIN_JOBS_FOR_INDEX_CATEGORY,
+  pluralizeEs,
+} from "@/lib/seoThresholds";
 import CompanyReviewForm from "@/components/CompanyReviewForm";
 import { getCompanyReviews } from "@/app/actions";
 
@@ -45,7 +50,6 @@ const categorySlugMap: Record<string, string> = {
   'data-ai': 'Data & AI',
   'cloud-devops': 'Cloud & DevOps',
   'mobile': 'Mobile',
-  'otros': 'Otros'
 };
 
 const categoryNamesEs: Record<string, string> = {
@@ -244,6 +248,14 @@ function calculateCategoryStats(jobs: Job[]) {
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { slug, categoria } = await params;
   const catKey = categoria.toLowerCase();
+  if (EXCLUDED_COMPANY_CATEGORIES.has(catKey)) {
+    const companyCanonical = `${BASE_URL}/empresas/${slug}`;
+    return {
+      title: 'Redirigiendo a empresa',
+      alternates: { canonical: companyCanonical },
+      robots: { index: false, follow: true },
+    };
+  }
   const dbCategory = categorySlugMap[catKey];
   const isTech = TECHNOLOGIES.includes(catKey);
   
@@ -271,28 +283,29 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     : (displayNameMapUsed[catKey] || catKey.charAt(0).toUpperCase() + catKey.slice(1));
 
   let titleSeo = isEnglish
-    ? `${categoryPretty} Jobs at ${companyName} (${totalJobs} openings)`
-    : `Empleo de ${categoryPretty} en ${companyName} (${totalJobs} ofertas)`;
+    ? `${categoryPretty} Jobs at ${companyName} (${totalJobs} ${totalJobs === 1 ? 'opening' : 'openings'})`
+    : `Empleo de ${categoryPretty} en ${companyName} (${pluralizeEs(totalJobs, 'oferta', 'ofertas')})`;
   if (isPaged) {
     titleSeo += isEnglish ? ` - Page ${page}` : ` - Página ${page}`;
   }
 
   const description = isEnglish
-    ? `Find active ${categoryPretty} vacancies at ${companyName}. Browse ${totalJobs} opportunities, check salary estimates and remote options for ${companyName} ${categoryPretty} team.${isPaged ? ` (Page ${page})` : ''}`
-    : `Encuentra ofertas activas de ${categoryPretty} en ${companyName}. Revisa ${totalJobs} vacantes de tecnología, estimaciones salariales y teletrabajo para ${companyName}.${isPaged ? ` (Página ${page})` : ''}`;
+    ? `Find active ${categoryPretty} vacancies at ${companyName}. Browse ${totalJobs} ${totalJobs === 1 ? 'opportunity' : 'opportunities'}, check salary estimates and remote options for ${companyName} ${categoryPretty} team.${isPaged ? ` (Page ${page})` : ''}`
+    : `Encuentra ofertas activas de ${categoryPretty} en ${companyName}. Revisa ${pluralizeEs(totalJobs, 'vacante', 'vacantes')} de tecnología, estimaciones salariales y teletrabajo para ${companyName}.${isPaged ? ` (Página ${page})` : ''}`;
 
   const canonicalUrl = `${BASE_URL}/empresas/${slug}/${categoria}`;
+  const isIndexable = !isPaged && totalJobs >= MIN_JOBS_FOR_INDEX_CATEGORY;
 
   return {
     title: isEnglish ? { absolute: `${titleSeo} | IT Job Portal` } : titleSeo,
     description: description,
     robots: {
-      index: totalJobs > 0,
+      index: isIndexable,
       follow: true,
     },
     alternates: {
       canonical: canonicalUrl,
-      ...(totalJobs > 0 ? {
+      ...(isIndexable ? {
         languages: {
           'es-ES': canonicalUrl,
           'x-default': canonicalUrl,
@@ -341,6 +354,9 @@ export async function generateStaticParams() {
 export default async function CompanyCategoryPage({ params, searchParams }: Props) {
   const { slug, categoria } = await params;
   const catKey = categoria.toLowerCase();
+  if (EXCLUDED_COMPANY_CATEGORIES.has(catKey)) {
+    permanentRedirect(`/empresas/${slug}`);
+  }
   const dbCategory = categorySlugMap[catKey];
   const isTech = TECHNOLOGIES.includes(catKey);
 

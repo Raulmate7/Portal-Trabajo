@@ -132,9 +132,9 @@ test('R3-M06 contract checks for sitemaps, robots, markdown, ca/eu and middlewar
   assert.equal(intlSitemap.includes('buildUrlSetXml'), true);
   assert.equal(intlSitemap.includes("'x-default'"), true);
 
-  // R3-M06-007
+  // R3-M06-007 (actualizado Fase 1 SEO: /recursos/<tech> podado del sitemap editorial)
   const editorialSitemap = read('app/sitemaps/editorial.xml/route.ts');
-  assert.equal(editorialSitemap.includes("'/recursos/devops'"), true);
+  assert.equal(editorialSitemap.includes("'/recursos/devops'"), false);
   assert.equal(editorialSitemap.includes('DYNAMIC_VERTICAL_CHECKS'), true);
   assert.equal(editorialSitemap.includes('getNewsletterEditions()'), true);
 

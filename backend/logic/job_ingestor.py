@@ -268,7 +268,18 @@ def build_prepared_job_record(
             visa_flag = ext_visa
 
     salary_raw = str(job.get("salary") or "Consultar").strip()
-    if not salary_raw or salary_raw.lower() in ("consultar", "sin especificar"):
+    if not salary_raw or salary_raw.lower() in (
+        "consultar",
+        "sin especificar",
+        "ver en oferta",
+        "ver salario",
+        "negotiable",
+        "a convenir",
+        "no especificado",
+        "n/a",
+        "competitive",
+        "competitivo",
+    ):
         salary_raw = "Consultar"
 
     s_min, s_max, s_curr = parse_salary(salary_raw)

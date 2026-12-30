@@ -472,6 +472,19 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL(`${pathname.toLowerCase()}${search}`, base), 301);
   }
 
+  // Fase 1 SEO: Eliminar ?lang=* en /job/* con 301 hacia la URL canónica limpia
+  if (
+    (request.method === 'GET' || request.method === 'HEAD') &&
+    pathname.startsWith('/job/') &&
+    request.nextUrl.searchParams.has('lang')
+  ) {
+    const cleanParams = new URLSearchParams(request.nextUrl.searchParams);
+    cleanParams.delete('lang');
+    const qs = cleanParams.toString();
+    const base = getPublicBaseUrl(request);
+    return NextResponse.redirect(new URL(`${pathname}${qs ? `?${qs}` : ''}`, base), 301);
+  }
+
   // SEO-057: Consolidar rutas con versión /en/ real (?lang=en -> /en/...) con 301
   if (request.nextUrl.searchParams.get('lang') === 'en') {
     const cleanParams = new URLSearchParams(request.nextUrl.searchParams);
@@ -664,6 +677,44 @@ export async function middleware(request: NextRequest) {
     pathname === '/offline'
   ) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  }
+
+  // Fase 1 SEO: Blindar desindexación HTTP de /contacto?... y parámetros de filtro/tracking
+  const hasAnySearchParam = request.nextUrl.searchParams.size > 0;
+  if (pathname === '/contacto' && hasAnySearchParam) {
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    response.headers.set('Link', `<${CANONICAL_PROD_BASE}/contacto>; rel="canonical"`);
+  } else if (
+    hasAnySearchParam &&
+    !pathname.startsWith('/api/') &&
+    !response.headers.has('X-Robots-Tag')
+  ) {
+    const hasStrictNofollowParam =
+      request.nextUrl.searchParams.has('motivo') ||
+      request.nextUrl.searchParams.has('job_id');
+    const FILTER_OR_TRACKING_PARAMS = [
+      'q',
+      'location',
+      'ubicacion',
+      'modality',
+      'min_salary',
+      'max_salary',
+      'experience',
+      'date_range',
+      'sort',
+      'order',
+      'with_salary',
+      'utm_source',
+      'utm_medium',
+      'utm_campaign',
+      'fbclid',
+      'gclid',
+    ];
+    if (hasStrictNofollowParam) {
+      response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    } else if (FILTER_OR_TRACKING_PARAMS.some((p) => request.nextUrl.searchParams.has(p))) {
+      response.headers.set('X-Robots-Tag', 'noindex, follow');
+    }
   }
 
   if (

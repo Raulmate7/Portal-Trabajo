@@ -36,6 +36,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: { absolute: title.length <= 48 ? `${title} | Portal Trabajo IT` : title },
     description,
+    robots: {
+      index: false,
+      follow: true,
+    },
     alternates: {
       canonical: `${BASE_URL}/entrevistas/${tech}`,
     },

@@ -27,7 +27,18 @@ def slugify(text):
     return text.strip('-')
 
 
-def _truncate_slug_prefix(slug: str, max_len: int = 120) -> str:
+_SLUG_SPANISH_CITIES = (
+    "madrid",
+    "barcelona",
+    "valencia",
+    "sevilla",
+    "malaga",
+    "bilbao",
+    "zaragoza",
+)
+
+
+def _truncate_slug_prefix(slug: str, max_len: int = 70) -> str:
     if len(slug) <= max_len:
         return slug
     cut = slug[:max_len]
@@ -36,14 +47,33 @@ def _truncate_slug_prefix(slug: str, max_len: int = 120) -> str:
     return cut.strip('-') or slug[:max_len].strip('-')
 
 
+def _compact_location_for_slug(location) -> str:
+    if not location:
+        return ''
+    low = _unescape_html_twice(str(location)).strip().lower()
+    low = unicodedata.normalize('NFD', low)
+    low = re.sub(r'[\u0300-\u036f]', '', low)
+    if not low:
+        return ''
+    if re.search(r'remoto|remote|teletrabajo|worldwide', low):
+        for city in _SLUG_SPANISH_CITIES:
+            if re.search(rf'\b{city}\b', low):
+                return f"remoto-{city}"
+        if re.search(r'\b(?:espana|spain)\b', low):
+            return 'remoto-espana'
+        return 'remoto'
+    first_segment = re.split(r'[,(/]', str(location), maxsplit=1)[0].strip()
+    return _truncate_slug_prefix(slugify(first_segment), 25)
+
+
 def get_job_slug(job_id, title, location=None, company=None, title_es=None):
     title_to_use = title_es or title
     parts = [
-        slugify(title_to_use),
-        slugify(location) if location else '',
-        slugify(company) if company and company != 'Desconocida' else ''
+        _truncate_slug_prefix(slugify(title_to_use), 40),
+        _compact_location_for_slug(location),
+        _truncate_slug_prefix(slugify(company), 20) if company and company != 'Desconocida' else '',
     ]
-    slug = _truncate_slug_prefix('-'.join([p for p in parts if p]), 120)
+    slug = _truncate_slug_prefix('-'.join([p for p in parts if p]), 70)
     return f"{slug}-{job_id}" if slug else str(job_id)
 
 

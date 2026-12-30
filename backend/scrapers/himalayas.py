@@ -1,3 +1,4 @@
+import re
 from logic.classifier import is_eligible_eu_location, is_it_job
 from logic.job_identity import extract_language_and_visa, is_recent_pubdate
 from logic.scraper_http import ScraperHttpClient
@@ -50,7 +51,17 @@ def get_himalayas_jobs():
                     
                     loc_list = item.get('locationRestrictions', [])
                     if loc_list:
-                        location = f"Remoto ({', '.join(loc_list)})"
+                        clean_locs = [str(x).strip() for x in loc_list if str(x).strip()]
+                        if len(clean_locs) <= 3:
+                            location = f"Remoto ({', '.join(clean_locs)})"
+                        else:
+                            loc_blob = " ".join(clean_locs).lower()
+                            if re.search(r"\b(?:spain|españa|espana|europe|europa|eu|emea)\b", loc_blob):
+                                location = "Remoto (España / UE)"
+                            elif re.search(r"\b(?:worldwide|global|anywhere)\b", loc_blob):
+                                location = "Remoto (Mundial)"
+                            else:
+                                location = "Remoto (Internacional)"
                     else:
                         location = "Remoto (Mundial)"
 
@@ -70,7 +81,7 @@ def get_himalayas_jobs():
                     elif max_sal:
                         salary = f"Hasta {int(max_sal)} {currency}{period_sfx}"
                     else:
-                        salary = "Ver en oferta"
+                        salary = "Consultar"
 
                     description_html = item.get('description', '') or item.get('excerpt', '')
                     categories_raw = " ".join(str(c).lower() for c in (item.get('categories') or []) if c)

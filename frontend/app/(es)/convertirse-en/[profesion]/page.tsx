@@ -107,6 +107,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: `Guía 2026: ${data.title} | Hoja de Ruta y Salarios`,
     description: data.description,
+    robots: {
+      index: false,
+      follow: true,
+    },
     alternates: {
       canonical: `${BASE_URL}/convertirse-en/${profesion}`,
     },
