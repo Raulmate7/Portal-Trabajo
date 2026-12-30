@@ -1,16 +1,30 @@
 import os
-import requests
-from dotenv import load_dotenv
+import re
 from datetime import datetime, timedelta
+from dotenv import load_dotenv
 from db_helper import get_db_connection
+from logic.google_indexing_queue import drain_indexing_queue, enqueue_indexing_url
 from logic.slug import get_job_slug, slugify
 
 load_dotenv()
 
-def index_new_jobs(indexnow_only: bool = False):
-    print("📣 Iniciando INDEXACIÓN INSTANTÁNEA (Google + IndexNow)...")
+_SPAIN_LOC_RE = re.compile(
+    r"espa[nñ]a|spain|madrid|barcelona|valencia|sevilla|m[aá]laga|bilbao|zaragoza|alicante|murcia|vigo|coru[nñ]a|granada|valladolid",
+    re.IGNORECASE,
+)
 
-    # 1. Verificar variables de entorno
+
+def _indexing_priority(location: str | None, salary_min: object, is_featured: object) -> int:
+    has_spain = bool(_SPAIN_LOC_RE.search(str(location or "")))
+    has_salary = salary_min is not None and float(salary_min or 0) > 0
+    if bool(is_featured) or (has_spain and has_salary):
+        return 2
+    return 3
+
+
+def index_new_jobs(indexnow_only: bool = False):
+    print("📣 Iniciando INDEXACIÓN INSTANTÁNEA (Google Cola Priorizada 200/día + IndexNow)...")
+
     cron_secret = os.getenv("CRON_SECRET")
     frontend_url = os.getenv("FRONTEND_URL", "https://portalempleoit.com").rstrip("/")
     internal_index_url = os.getenv("INTERNAL_INDEX_JOB_URL", "http://127.0.0.1:3000/api/index-job").strip()
@@ -19,7 +33,6 @@ def index_new_jobs(indexnow_only: bool = False):
         print("❌ Error: Falta la variable CRON_SECRET en el entorno.")
         return
 
-    # 2. Conectar a Base de Datos
     try:
         conn = get_db_connection()
         cur = conn.cursor()
@@ -27,12 +40,11 @@ def index_new_jobs(indexnow_only: bool = False):
         print(f"❌ Error conectando a BD: {e}")
         return
 
-    # 3. Buscar SOLO ofertas aún NO indexadas en las últimas 48h (evita re-enviar ya indexadas, M07-050)
     forty_eight_hours_ago = datetime.now() - timedelta(hours=48)
 
     try:
         cur.execute("""
-            SELECT id, title, title_es, location, company, category
+            SELECT id, title, title_es, location, company, category, salary_min, is_featured, source_key
             FROM jobs
             WHERE is_active = TRUE
               AND (moderation_status IS NULL OR moderation_status NOT IN ('pending_ai', 'flagged_ai', 'manual_rejected'))
@@ -41,7 +53,7 @@ def index_new_jobs(indexnow_only: bool = False):
               AND COALESCE(url_source, '') NOT LIKE '%%himalayas.app%%'
               AND COALESCE(description_snippet, '') NOT LIKE '[Fuente: Remotive]%%'
               AND COALESCE(url_source, '') NOT LIKE '%%remotive.com%%'
-              AND (source_key IS NULL OR source_key NOT IN ('himalayas', 'remotive'))
+              AND (source_key IS NULL OR source_key NOT IN ('himalayas', 'remotive', 'workingnomads'))
               AND google_indexed_at IS NULL
               AND created_at > %s
             ORDER BY is_featured DESC,
@@ -50,7 +62,7 @@ def index_new_jobs(indexnow_only: bool = False):
                      (salary_min IS NOT NULL AND UPPER(COALESCE(salary_currency, 'EUR')) = 'EUR') DESC,
                      (salary_min IS NOT NULL) DESC,
                      created_at DESC
-            LIMIT 180
+            LIMIT 250
         """, (forty_eight_hours_ago,))
         jobs = cur.fetchall()
     except Exception as e:
@@ -58,20 +70,6 @@ def index_new_jobs(indexnow_only: bool = False):
         conn.close()
         return
 
-    if not jobs:
-        print("💤 No hay ofertas pendientes de indexar en las últimas 48 horas.")
-        conn.close()
-        return
-
-    print(f"🚀 Encontradas {len(jobs)} ofertas para indexar.")
-
-    headers = {
-        "Authorization": f"Bearer {cron_secret}",
-        "Content-Type": "application/json"
-    }
-
-    success_count = 0
-    error_count = 0
     indexnow_urls = []
     seen_urls = set()
 
@@ -89,58 +87,32 @@ def index_new_jobs(indexnow_only: bool = False):
         "Otros": "informatica-tecnologia",
     }
 
-    # Pre-construir URLs para IndexNow (ofertas + hubs afectados + tendencias/news)
+    queued_google = 0
     for job in jobs:
-        job_id, title, title_es, location, company, category = job
-        _add_indexnow(f"{frontend_url}/job/{get_job_slug(job_id, title, location=location, company=company, title_es=title_es)}")
+        job_id, title, title_es, location, company, category, salary_min, is_featured, source_key = job
+        job_url = f"{frontend_url}/job/{get_job_slug(job_id, title, location=location, company=company, title_es=title_es)}"
+        _add_indexnow(job_url)
         if company:
             _add_indexnow(f"{frontend_url}/empresas/{slugify(company)}")
         if category:
             cat_slug = _CATEGORY_SLUG_MAP.get(category) or slugify(category)
             _add_indexnow(f"{frontend_url}/trabajos/{cat_slug}")
+        if not indexnow_only:
+            prio = _indexing_priority(location, salary_min, is_featured)
+            if enqueue_indexing_url(conn, job_url, "URL_UPDATED", priority=prio, job_id=str(job_id), source_key=source_key):
+                queued_google += 1
+
+    if queued_google:
+        conn.commit()
+        print(f"📥 Encoladas {queued_google} ofertas nuevas en google_indexing_queue.")
 
     _add_indexnow(f"{frontend_url}/tendencias")
     _add_indexnow(f"{frontend_url}/sitemap-news.xml")
 
-    if not indexnow_only:
-        for job in jobs:
-            job_id, title, title_es, location, company, _category = job
-            job_url = f"{frontend_url}/job/{get_job_slug(job_id, title, location=location, company=company, title_es=title_es)}"
-            payload = {
-                "url": job_url,
-                "type": "URL_UPDATED"
-            }
+    stats = {"sent": 0, "failed": 0, "remaining_start": 0, "stopped_quota": 0}
+    if not indexnow_only and cron_secret:
+        stats = drain_indexing_queue(conn, internal_index_url, cron_secret)
 
-            try:
-                response = requests.post(internal_index_url, json=payload, headers=headers, timeout=10)
-                if response.status_code == 200:
-                    success_count += 1
-                    print(f"✅ Google Indexada con éxito: {title} ({job_url})")
-
-                    try:
-                        cur.execute("""
-                            UPDATE jobs
-                            SET google_indexed_at = NOW()
-                            WHERE id = %s
-                        """, (job_id,))
-                        conn.commit()
-                    except Exception as db_err:
-                        print(f"⚠️ Error actualizando google_indexed_at para {job_id}: {db_err}")
-                elif response.status_code == 429 or (
-                    response.headers.get("content-type", "").startswith("application/json")
-                    and (response.json() or {}).get("skippedReason") == "quota_exhausted"
-                ):
-                    error_count += 1
-                    print("⛔ Google Indexing API agotó cuota (429 / quota_exhausted); deteniendo envíos a Google y continuando con IndexNow.")
-                    break
-                else:
-                    error_count += 1
-                    print(f"⚠️ Google Indexing falló para {job_url}: {response.status_code} - {response.text}")
-            except Exception as e:
-                error_count += 1
-                print(f"❌ Error de red indexando {job_url}: {e}")
-
-    # 4. Enviar a IndexNow (Bing/Yandex) en lote usando INDEXNOW_KEY de entorno (SEC-047)
     if indexnow_urls:
         print(f"\n🚀 Enviando {len(indexnow_urls)} URLs a IndexNow (Bing/Yandex)...")
         from logic.indexnow import submit_urls_to_indexnow
@@ -158,7 +130,10 @@ def index_new_jobs(indexnow_only: bool = False):
                     pass
 
     conn.close()
-    print(f"\n🎉 Google Indexing completado: {success_count} indexados, {error_count} fallidos.")
+    print(
+        f"\n🎉 Google Indexing completado: {stats['sent']} enviadas, "
+        f"{stats['failed']} fallidas (cuota inicial restante: {stats['remaining_start']})."
+    )
 
 
 if __name__ == "__main__":

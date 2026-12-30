@@ -805,62 +805,6 @@ export default async function JobPage({ params, searchParams }: Props) {
     { label: displayTitle },
   ];
 
-  const faqSalaryInfo = formatSalaryEur(job, { isEnglish });
-  const faqJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    'mainEntity': [
-      {
-        '@type': 'Question',
-        'name': isEnglish
-          ? `Are there vacancies for ${displayTitle} at ${hiringOrgName} currently?`
-          : `¿Hay vacantes de ${displayTitle} en ${hiringOrgName} actualmente?`,
-        'acceptedAnswer': {
-          '@type': 'Answer',
-          'text': isEnglish
-            ? `Yes, the job offer for ${displayTitle} at ${hiringOrgName} is available and active on our portal.`
-            : `Sí, la oferta para ${displayTitle} en ${hiringOrgName} está disponible y activa en nuestro portal.`
-        }
-      },
-      {
-        '@type': 'Question',
-        'name': isEnglish
-          ? `What is the salary for the position of ${displayTitle}?`
-          : `¿Cuál es el salario para el puesto de ${displayTitle}?`,
-        'acceptedAnswer': {
-          '@type': 'Answer',
-          'text': isEnglish
-            ? `The salary for this job offer is ${faqSalaryInfo.isKnown ? faqSalaryInfo.text : 'to be negotiated directly with the hiring company'}.`
-            : `El salario para esta oferta de empleo es de ${faqSalaryInfo.isKnown ? faqSalaryInfo.text : 'a consultar directamente con la empresa contratante'}.`
-        }
-      },
-      {
-        '@type': 'Question',
-        'name': isEnglish
-          ? `Where is the job located for ${displayTitle}?`
-          : `¿Dónde está ubicado el puesto de trabajo de ${displayTitle}?`,
-        'acceptedAnswer': {
-          '@type': 'Answer',
-          'text': isEnglish
-            ? `The job is located in ${job.location || 'remote (telecommuting)'}.`
-            : `El empleo está ubicado en ${job.location || 'remoto (teletrabajo)'}.`
-        }
-      },
-      {
-        '@type': 'Question',
-        'name': isEnglish
-          ? `How can I apply for this position at ${hiringOrgName}?`
-          : `¿Cómo puedo inscribirme a esta oferta en ${hiringOrgName}?`,
-        'acceptedAnswer': {
-          '@type': 'Answer',
-          'text': isEnglish
-            ? `Click on the 'Apply for Job' button to access the candidacy form and send your resume directly.`
-            : `Haz clic en el botón 'Solicitar Empleo' para acceder al proceso de candidaturas e inscribirte directamente.`
-        }
-      }
-    ]
-  };
-
   // VideoObject schema disabled due to lack of actual video ID in database (avoiding Google penalty for mock URLs)
   const videoJsonLd: any = null;
 
@@ -901,9 +845,6 @@ export default async function JobPage({ params, searchParams }: Props) {
       <RecentlyViewedTracker job={{ id: job.id, title: displayTitle, company: job.company, location: job.location, salary: job.salary }} />
       {shouldEmitJobPostingJsonLd && jsonLd && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(jsonLd) }} />
-      )}
-      {!isExpired && (
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(faqJsonLd) }} />
       )}
       {videoJsonLd && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLdString(videoJsonLd) }} />
@@ -1013,7 +954,7 @@ export default async function JobPage({ params, searchParams }: Props) {
             {/* Cabecera del Expediente */}
             <header className="ledger-card p-6 md:p-8 space-y-5">
               <div className="flex items-start gap-4">
-                <CompanyLogo company={job.company} size={16} />
+                <CompanyLogo company={job.company} size={16} priority />
                 <div className="min-w-0 flex-1 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     {hasTranslation && (
@@ -1302,6 +1243,44 @@ export default async function JobPage({ params, searchParams }: Props) {
                     </a>
                   </p>
                 )}
+                {(() => {
+                  let altSources: Array<{ source_key?: string; url_source?: string }> = [];
+                  if (Array.isArray(job.alt_sources_json)) {
+                    altSources = job.alt_sources_json;
+                  } else if (typeof job.alt_sources_json === 'string' && job.alt_sources_json.trim()) {
+                    try {
+                      const parsed = JSON.parse(job.alt_sources_json);
+                      if (Array.isArray(parsed)) altSources = parsed;
+                    } catch {}
+                  }
+                  const validAlts = altSources
+                    .map((s) => ({
+                      label: String(s?.source_key || 'fuente externa').trim(),
+                      href: getSafeRedirectUrl(String(s?.url_source || ''), '#'),
+                    }))
+                    .filter((s) => s.href !== '#')
+                    .slice(0, 5);
+                  if (validAlts.length === 0) return null;
+                  return (
+                    <p className="text-[13px] text-[var(--text-secondary)] m-0">
+                      {isEnglish ? 'Also listed on: ' : 'También publicada en: '}
+                      {validAlts.map((s, idx) => (
+                        <span key={`${s.href}-${idx}`}>
+                          {idx > 0 ? ' · ' : ''}
+                          <a
+                            href={s.href}
+                            target="_blank"
+                            rel="nofollow noopener noreferrer"
+                            referrerPolicy="no-referrer"
+                            className="text-[var(--accent-primary)] hover:underline font-medium"
+                          >
+                            {s.label}
+                          </a>
+                        </span>
+                      ))}
+                    </p>
+                  );
+                })()}
                 <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-3 text-[13px]">
                     <Link
@@ -1322,27 +1301,8 @@ export default async function JobPage({ params, searchParams }: Props) {
               <AdBanner variant="multiplex" />
             </article>
 
-            {/* Preguntas frecuentes (adaptadas cuando la vacante está cerrada) */}
-            {!isExpired ? (
-              <section className="ledger-card p-6 md:p-8 space-y-4">
-                <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
-                  {isEnglish ? 'Frequently asked questions' : 'Preguntas frecuentes sobre esta vacante'}
-                </h2>
-                <div className="space-y-3">
-                  {faqJsonLd.mainEntity.map((faq: any, idx: number) => (
-                    <div key={idx} className="p-4 rounded-[var(--r-md)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
-                      <h3 className="text-[15px] font-medium text-[var(--text-primary)] mb-1.5 flex items-start gap-2 m-0">
-                        <span className="font-mono text-[var(--accent-primary)]">Q.</span>
-                        <span>{faq.name}</span>
-                      </h3>
-                      <p className="text-[14px] text-[var(--text-secondary)] leading-relaxed pl-6 m-0">
-                        {faq.acceptedAnswer.text}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            ) : (
+            {/* Aviso de estado únicamente cuando la vacante está cerrada (sin FAQPage mecánico repetitivo) */}
+            {isExpired && (
               <section className="ledger-card p-6 md:p-8 space-y-3 border-[var(--border-strong)]">
                 <h2 className="text-[18px] font-medium tracking-[-0.02em] text-[var(--text-primary)] m-0">
                   {isEnglish ? 'Status of this vacancy' : 'Estado de esta vacante'}

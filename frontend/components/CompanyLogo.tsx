@@ -87,6 +87,7 @@ interface CompanyLogoProps {
   size?: number; // Tailwind class size (e.g. 10, 12, 16)
   domain?: string | null;
   logoUrl?: string | null;
+  priority?: boolean;
 }
 
 const SIZE_MAP: Record<number, { tailwind: string; px: number }> = {
@@ -119,6 +120,7 @@ export default function CompanyLogo({
   size = 12,
   domain,
   logoUrl: explicitLogoUrl,
+  priority = false,
 }: CompanyLogoProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const cleanCompany = company ? company.trim() : 'Empresa';
@@ -174,6 +176,7 @@ export default function CompanyLogo({
           alt={`Logo referencial de ${cleanCompany} (uso nominativo)`}
           fill
           unoptimized
+          priority={priority}
           sizes="(max-width: 768px) 40px, 48px"
           className="object-contain p-1.5"
           onError={() => setImgFailed(true)}

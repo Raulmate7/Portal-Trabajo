@@ -16,6 +16,7 @@ import httpx
 from agents.base import AgentContext, AgentRunResult, BaseAgentRunner
 from agents.db import build_agent_database_url, record_agent_event
 from agents.scout import trigger_internal_revalidate
+from logic.google_indexing_queue import enqueue_indexing_url
 from logic.privacy import DEFAULT_USER_AGENT
 from logic.slug import get_job_slug
 from logic.ssrf import async_safe_http_get, async_safe_http_head, is_safe_public_url
@@ -209,7 +210,7 @@ class FreshnessAgent(BaseAgentRunner):
             while True:
                 cur.execute(
                     """
-                    SELECT id, title, title_es, company, location
+                    SELECT id, title, title_es, company, location, source_key
                     FROM jobs
                     WHERE is_active = 1 AND created_at < %s
                     ORDER BY created_at ASC
@@ -233,10 +234,11 @@ class FreshnessAgent(BaseAgentRunner):
                     tuple(exp_ids),
                 )
                 expired_45d += len(exp_ids)
-                expired_urls.extend(
-                    f"{frontend_url}/job/{get_job_slug(r[0], r[1], location=r[4], company=r[3], title_es=r[2])}"
-                    for r in expired_rows
-                )
+                for r in expired_rows:
+                    job_url = f"{frontend_url}/job/{get_job_slug(r[0], r[1], location=r[4], company=r[3], title_es=r[2])}"
+                    expired_urls.append(job_url)
+                    src_key = r[5] if len(r) > 5 else None
+                    enqueue_indexing_url(conn, job_url, "URL_DELETED", priority=1, job_id=str(r[0]), source_key=src_key)
                 if len(expired_rows) < 500:
                     break
 
@@ -353,6 +355,24 @@ class FreshnessAgent(BaseAgentRunner):
                         tuple(dead_soft_ids),
                     )
                     deactivated_dead += cur.rowcount or 0
+                if deactivated_dead > 0 and (dead_http_ids or dead_soft_ids):
+                    dead_all = list(dict.fromkeys(dead_http_ids + dead_soft_ids))
+                    ph_d = ", ".join(["%s"] * len(dead_all))
+                    cur.execute(
+                        f"""
+                        SELECT id, title, title_es, company, location, source_key
+                        FROM jobs
+                        WHERE id IN ({ph_d}) AND is_active = 0 AND link_fail_count >= 2
+                        """,
+                        tuple(dead_all),
+                    )
+                    frontend_url_dead = os.getenv("FRONTEND_URL", "https://portalempleoit.com").rstrip("/")
+                    for dr in cur.fetchall() or []:
+                        if len(dr) < 5:
+                            continue
+                        dead_url = f"{frontend_url_dead}/job/{get_job_slug(dr[0], dr[1], location=dr[4], company=dr[3], title_es=dr[2])}"
+                        src_key = dr[5] if len(dr) > 5 else None
+                        enqueue_indexing_url(conn, dead_url, "URL_DELETED", priority=1, job_id=str(dr[0]), source_key=src_key)
 
         # 4. Tombstones (301/410) y purga por ciclo de vida (+30d / +40d guardadas) y borradores >48h
         context.touch_lock()

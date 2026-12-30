@@ -288,8 +288,9 @@ class TestFreshnessAgent(unittest.TestCase):
         cursor = FakeCursor(
             fetchone_queue=[],
             fetchall_queue=[
-                [("job-exp-1", "Old Dev", "Dev Viejo", "ACME", "Madrid")],  # >45d expired
+                [("job-exp-1", "Old Dev", "Dev Viejo", "ACME", "Madrid", "tecnoempleo")],  # >45d expired
                 [("job-dead", "https://example.com/1"), ("job-alive", "https://example.com/2")],  # URL check batch
+                [("job-dead", "Dead Dev", "Dev Muerto", "ACME", "Madrid", "tecnoempleo")],  # dead 2x 404 lookup
                 [("job-tomb-1", "Informática", "Madrid", 12, 2)],  # tombstones >30d
             ],
             rowcount_queue=[1, 1, 1, 1, 1, 1, 1, 1, 1],
@@ -301,6 +302,7 @@ class TestFreshnessAgent(unittest.TestCase):
         with patch("agents.freshness.build_agent_database_url", return_value="mysql://u:p@127.0.0.1/db"), \
              patch("agents.freshness.verify_urls_batch", return_value={"job-dead": "dead", "job-alive": "alive"}), \
              patch("agents.freshness.trigger_internal_revalidate", return_value=True), \
+             patch("agents.freshness.enqueue_indexing_url", return_value=True) as mock_enqueue, \
              patch("logic.indexnow.submit_urls_to_indexnow", return_value=None), \
              patch("cleanup_retention.run_retention_cleanup", return_value={"email_tracking": 2}):
             result = agent.execute(ctx)
@@ -310,6 +312,8 @@ class TestFreshnessAgent(unittest.TestCase):
         self.assertIn("SET link_fail_count = link_fail_count + 1", sql_blob)
         self.assertIn("archived_reason = 'dead_link_2x_404'", sql_blob)
         self.assertIn("INSERT IGNORE INTO expired_jobs_tombstones", sql_blob)
+        self.assertGreaterEqual(mock_enqueue.call_count, 2)
+        self.assertTrue(all(call.args[2] == "URL_DELETED" and call.kwargs.get("priority") == 1 for call in mock_enqueue.call_args_list))
 
 
 class TestMessengerAndWatchdogAndScout(unittest.TestCase):

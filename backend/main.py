@@ -101,6 +101,7 @@ def save_jobs(jobs, source_name):
                     normalized_comp=rec["normalized_company"] or "",
                     work_mode=rec["work_mode"],
                     touch_last_seen=True,
+                    merge_record=rec,
                 ):
                     continue
                 seen_batch_urls.add(rec["url_source"])

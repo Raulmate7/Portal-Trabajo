@@ -571,7 +571,7 @@ export default function AdBanner({
       sendGAEvent({ event: 'click_affiliate', value: `sponsor_${directSponsor.id}` });
     };
     return (
-      <div className="relative overflow-hidden ui-card ui-card-interactive rounded-xl border-[var(--border-accent)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="relative overflow-hidden min-h-[92px] ui-card ui-card-interactive rounded-xl border-[var(--border-accent)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--accent-primary)]" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 mb-1">
@@ -637,7 +637,7 @@ export default function AdBanner({
         );
       }
       return (
-        <div className="relative overflow-hidden ui-card ui-card-interactive rounded-xl border-[var(--border-featured)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="relative overflow-hidden ui-card ui-card-interactive rounded-xl border-[var(--border-featured)] p-4 sm:p-5 min-h-[92px] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 mb-1">
@@ -666,7 +666,7 @@ export default function AdBanner({
 
     if (variant === 'multiplex') {
       return (
-        <div className="w-full mt-8 ui-card rounded-xl p-5 sm:p-6">
+        <div className="w-full mt-8 min-h-[220px] ui-card rounded-xl p-5 sm:p-6">
           <span className="font-mono text-[13px] font-semibold text-[var(--text-muted)] uppercase tracking-widest mb-4 block text-center">
             Recursos Recomendados · Patrocinado
           </span>
@@ -780,7 +780,7 @@ export default function AdBanner({
       );
     }
     return (
-      <div className="relative overflow-hidden ui-card ui-card-interactive rounded-xl border-[var(--border-featured)] p-5">
+      <div className="relative overflow-hidden min-h-[250px] flex flex-col justify-between ui-card ui-card-interactive rounded-xl border-[var(--border-featured)] p-5">
         <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-[var(--status-amber)]" />
         <div className="flex items-center justify-between gap-2 mb-2.5">
           <span className="font-mono text-[13px] font-semibold text-[var(--status-amber)] uppercase tracking-wider">
@@ -883,7 +883,7 @@ export default function AdBanner({
           className={`w-full flex justify-center items-center overflow-hidden relative bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)] ${
             isLoading ? 'animate-pulse' : ''
           }`}
-          style={{ minHeight: '90px', maxWidth: '728px' }}
+          style={{ minHeight: '92px', maxWidth: '728px' }}
         >
           {isLoading && (
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-[var(--text-muted)]">
@@ -914,7 +914,7 @@ export default function AdBanner({
   // Renderizado del banner estándar de Google AdSense (inline / sidebar)
   if (raw) {
     const rawMinHStyle = variant === 'inline'
-      ? { minHeight: '90px' }
+      ? { minHeight: '92px' }
       : { minHeight: '250px' };
     return (
       <div
@@ -945,7 +945,7 @@ export default function AdBanner({
   }
 
   const wrapperMinHStyle = variant === 'inline'
-    ? { minHeight: '90px' }
+    ? { minHeight: '92px' }
     : { minHeight: '250px' };
 
   return (

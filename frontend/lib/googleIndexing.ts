@@ -8,11 +8,24 @@ export interface IndexingResponse {
   skippedReason?: string;
 }
 
+export interface IndexingMetadataResponse {
+  success: boolean;
+  metadata?: Record<string, unknown>;
+  message?: string;
+}
+
 let cachedAccessToken: { token: string; expiresAt: number } | null = null;
 const REDIS_OAUTH_KEY = 'indexing:google:oauth_token:v1';
-const REDIS_QUEUE_KEY = 'indexing:google:queue:v1';
-const DAILY_UPDATED_SOFT_LIMIT = 180;
 const DAILY_TOTAL_HARD_LIMIT = 200;
+
+export function getPacificDateString(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Los_Angeles',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
 
 export function isEligibleGoogleIndexingUrl(rawUrl: string): boolean {
   try {
@@ -26,6 +39,34 @@ export function isEligibleGoogleIndexingUrl(rawUrl: string): boolean {
     return parsed.pathname.startsWith('/job/');
   } catch {
     return false;
+  }
+}
+
+async function logGoogleIndexingEvent(entry: {
+  url: string;
+  action: 'URL_UPDATED' | 'URL_DELETED' | 'GET_METADATA';
+  httpStatus: number | null;
+  success: boolean;
+  responseExcerpt: string;
+}): Promise<void> {
+  if (!process.env.DATABASE_URL && !process.env.MYSQL_USER && !process.env.DB_PROXY_URL) return;
+  try {
+    const { default: pool } = await import('./db');
+    const pacificDate = getPacificDateString();
+    await pool.query(
+      `INSERT INTO google_indexing_log (pacific_date, url, action, http_status, success, response_excerpt)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [
+        pacificDate,
+        entry.url.slice(0, 768),
+        entry.action,
+        entry.httpStatus,
+        entry.success ? 1 : 0,
+        entry.responseExcerpt.slice(0, 500),
+      ]
+    );
+  } catch {
+    // Fail-open si la migración aditiva aún no se ha aplicado en BD
   }
 }
 
@@ -118,6 +159,39 @@ async function getGoogleIndexingAccessToken(credentialsJson: string): Promise<st
   return accessToken;
 }
 
+export async function getGoogleIndexingMetadata(url: string): Promise<IndexingMetadataResponse> {
+  if (!isEligibleGoogleIndexingUrl(url)) {
+    return { success: false, message: 'URL not eligible for Google Indexing metadata' };
+  }
+  const credentialsJson = process.env.GOOGLE_INDEXING_CREDENTIALS;
+  if (!credentialsJson) {
+    return { success: false, message: 'Credentials not configured in environment' };
+  }
+  try {
+    const accessToken = await getGoogleIndexingAccessToken(credentialsJson);
+    const metaUrl = `https://indexing.googleapis.com/v3/urlNotifications/metadata?url=${encodeURIComponent(url)}`;
+    const resp = await fetch(metaUrl, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    await logGoogleIndexingEvent({
+      url,
+      action: 'GET_METADATA',
+      httpStatus: resp.status,
+      success: resp.ok,
+      responseExcerpt: JSON.stringify(data),
+    });
+    if (!resp.ok) {
+      return { success: false, message: `Google Indexing metadata error (${resp.status})` };
+    }
+    return { success: true, metadata: data };
+  } catch (error: any) {
+    return { success: false, message: error?.message || 'Unknown metadata error' };
+  }
+}
+
 export async function requestGoogleIndexing(
   url: string,
   type: 'URL_UPDATED' | 'URL_DELETED' = 'URL_UPDATED'
@@ -139,8 +213,8 @@ export async function requestGoogleIndexing(
   const redisUrl = process.env.REDIS_URL;
   const urlHash = crypto.createHash('sha256').update(url).digest('hex').slice(0, 24);
   const dedupKey = `indexing:sent:${type}:${urlHash}`;
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const quotaKey = `indexing:quota:${todayStr}`;
+  const pacificDate = getPacificDateString();
+  const quotaKey = `indexing:quota:${pacificDate}`;
 
   let quotaReserved = false;
 
@@ -149,27 +223,30 @@ export async function requestGoogleIndexing(
       const [dedupSet, reservedQuotaRaw] = await execLocalRedisCommands(redisUrl, [
         ['SET', dedupKey, '1', 'EX', '21600', 'NX'],
         ['INCR', quotaKey],
-        ['EXPIRE', quotaKey, '90000'],
+        ['EXPIRE', quotaKey, '108000'],
       ]);
       if (dedupSet === null) {
-        // Liberar reserva de cuota si la URL estaba deduplicada
         await execLocalRedisCommands(redisUrl, [['DECR', quotaKey]]).catch(() => {});
         return { success: true, message: 'Deduplicated recent indexing request', skippedReason: 'deduplicated' };
       }
       quotaReserved = true;
       const reservedQuota = parseInt(String(reservedQuotaRaw || '0'), 10) || 0;
-      const maxAllowed = type === 'URL_DELETED' ? DAILY_TOTAL_HARD_LIMIT : DAILY_UPDATED_SOFT_LIMIT;
-      if (reservedQuota > maxAllowed) {
+      if (reservedQuota > DAILY_TOTAL_HARD_LIMIT) {
         await execLocalRedisCommands(redisUrl, [
           ['DECR', quotaKey],
           ['DEL', dedupKey],
-          ['RPUSH', REDIS_QUEUE_KEY, JSON.stringify({ url, type, queuedAt: new Date().toISOString() })],
-          ['LTRIM', REDIS_QUEUE_KEY, '-1000', '-1'],
         ]).catch(() => {});
         quotaReserved = false;
+        await logGoogleIndexingEvent({
+          url,
+          action: type,
+          httpStatus: 429,
+          success: false,
+          responseExcerpt: `quota_exhausted (${reservedQuota - 1}/${DAILY_TOTAL_HARD_LIMIT})`,
+        });
         return {
           success: false,
-          message: `Daily Google Indexing quota cap reached (${reservedQuota - 1}/${maxAllowed}); queued in Redis`,
+          message: `Daily Google Indexing quota cap reached (${reservedQuota - 1}/${DAILY_TOTAL_HARD_LIMIT})`,
           skippedReason: 'quota_exhausted',
         };
       }
@@ -189,9 +266,16 @@ export async function requestGoogleIndexing(
       signal: AbortSignal.timeout(8000),
     });
 
-    const publishData = await publishResponse.json();
+    const publishData = await publishResponse.json().catch(() => ({}));
+    await logGoogleIndexingEvent({
+      url,
+      action: type,
+      httpStatus: publishResponse.status,
+      success: publishResponse.ok,
+      responseExcerpt: JSON.stringify(publishData),
+    });
     if (!publishResponse.ok) {
-      throw new Error(`Google Indexing error: ${JSON.stringify(publishData)}`);
+      throw new Error(`Google Indexing error (${publishResponse.status}): ${JSON.stringify(publishData)}`);
     }
 
     console.log(`✅ Google Indexing API: Notificación enviada (${type}) para ${url}`);

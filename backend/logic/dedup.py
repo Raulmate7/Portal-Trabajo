@@ -101,6 +101,12 @@ def compute_dedup_hash(company: str, title: str, work_mode: str = '') -> str:
     return hashlib.sha256(canon.encode('utf-8')).hexdigest()
 
 
+def compute_dedup_hash_loose(company: str, title: str) -> str:
+    """Hash canónico independiente de work_mode para fusionar clones entre fuentes con modalidad distinta."""
+    canon = f"{normalize_company(company)}|{normalize_title_core(title)}"
+    return hashlib.sha256(canon.encode('utf-8')).hexdigest()
+
+
 def token_jaccard_similarity(a: str, b: str) -> float:
     ta = set(normalize_title_core(a).split())
     tb = set(normalize_title_core(b).split())

@@ -6,6 +6,7 @@ import concurrent.futures
 import html
 import json
 import time
+from datetime import datetime, timezone
 from typing import Any, Callable
 from urllib.parse import urlparse
 
@@ -18,7 +19,7 @@ from logic.classifier import (
     is_it_job,
     normalize_city,
 )
-from logic.dedup import compute_dedup_hash, normalize_company, token_jaccard_similarity
+from logic.dedup import compute_dedup_hash, compute_dedup_hash_loose, normalize_company, token_jaccard_similarity
 from logic.job_identity import canonicalize_job_url, extract_language_and_visa, infer_work_mode, new_job_id
 from logic.salary_parser import extract_salary_from_text, parse_salary
 from logic.slug import slugify
@@ -140,7 +141,81 @@ def touch_existing_job_last_seen(cursor, conn, url_source: str) -> None:
             pass
 
 
-def is_duplicate_or_fuzzy_in_db(
+def merge_duplicate_source(cursor, existing_id: Any, record: dict[str, Any]) -> bool:
+    """Fusiona una fuente alternativa en la oferta canónica y completa salario faltante si procede."""
+    new_url = canonicalize_job_url(str(record.get("url_source") or "").strip())
+    new_source = str(record.get("source_key") or "external").strip()[:40]
+    if not existing_id or not new_url:
+        return False
+    try:
+        cursor.execute(
+            "SELECT url_source, alt_sources_json, salary_min, salary_max FROM jobs WHERE id = %s LIMIT 1",
+            (existing_id,),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return False
+        primary_url, raw_alts, cur_smin, cur_smax = row[0], row[1], row[2], row[3]
+
+        alts: list[dict[str, str]] = []
+        if raw_alts:
+            try:
+                parsed = json.loads(raw_alts) if isinstance(raw_alts, str) else raw_alts
+                if isinstance(parsed, list):
+                    alts = [item for item in parsed if isinstance(item, dict)]
+            except Exception:
+                alts = []
+
+        known_urls = {canonicalize_job_url(str(primary_url or ""))}
+        for item in alts:
+            known_urls.add(canonicalize_job_url(str(item.get("url_source") or "")))
+
+        if new_url not in known_urls and len(alts) < 5:
+            alts.append(
+                {
+                    "source_key": new_source,
+                    "url_source": new_url,
+                    "seen_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                }
+            )
+
+        fill_salary = (
+            cur_smin is None
+            and cur_smax is None
+            and (record.get("salary_min") is not None or record.get("salary_max") is not None)
+        )
+        if fill_salary:
+            cursor.execute(
+                """
+                UPDATE jobs
+                SET alt_sources_json = %s,
+                    last_seen_at = NOW(),
+                    salary = %s,
+                    salary_min = %s,
+                    salary_max = %s,
+                    salary_currency = %s
+                WHERE id = %s
+                """,
+                (
+                    json.dumps(alts, ensure_ascii=False),
+                    record.get("salary") or "Consultar",
+                    record.get("salary_min"),
+                    record.get("salary_max"),
+                    record.get("salary_currency") or "EUR",
+                    existing_id,
+                ),
+            )
+        else:
+            cursor.execute(
+                "UPDATE jobs SET alt_sources_json = %s, last_seen_at = NOW() WHERE id = %s",
+                (json.dumps(alts, ensure_ascii=False), existing_id),
+            )
+        return True
+    except Exception:
+        return False
+
+
+def find_existing_duplicate_job_id(
     cursor,
     conn,
     *,
@@ -151,15 +226,17 @@ def is_duplicate_or_fuzzy_in_db(
     normalized_comp: str,
     work_mode: str | None,
     touch_last_seen: bool = False,
-) -> bool:
+) -> Any | None:
     clean_url = canonicalize_job_url(url_source)
     cursor.execute("SELECT id FROM jobs WHERE url_source = %s LIMIT 1", (clean_url,))
-    if cursor.fetchone():
+    row = cursor.fetchone()
+    if row:
         if touch_last_seen:
             touch_existing_job_last_seen(cursor, conn, clean_url)
-        return True
+        return row[0]
 
     if company != "Desconocida":
+        loose_hash = compute_dedup_hash_loose(company, title)
         try:
             cursor.execute(
                 """
@@ -180,41 +257,72 @@ def is_duplicate_or_fuzzy_in_db(
                 """,
                 (title, company),
             )
-        if cursor.fetchone():
-            return True
+        row = cursor.fetchone()
+        if row:
+            return row[0]
 
         try:
-            wm_val = work_mode or ""
             if normalized_comp:
                 cursor.execute(
                     """
-                    SELECT title FROM jobs
+                    SELECT id, title FROM jobs
                     WHERE (company = %s OR normalized_company = %s)
-                      AND (%s = '' OR COALESCE(work_mode, '') = '' OR work_mode = %s)
                       AND created_at > NOW() - INTERVAL 14 DAY
                     ORDER BY created_at DESC
                     LIMIT 40
                     """,
-                    (company, normalized_comp, wm_val, wm_val),
+                    (company, normalized_comp),
                 )
             else:
                 cursor.execute(
                     """
-                    SELECT title FROM jobs
+                    SELECT id, title FROM jobs
                     WHERE company = %s
-                      AND (%s = '' OR COALESCE(work_mode, '') = '' OR work_mode = %s)
                       AND created_at > NOW() - INTERVAL 14 DAY
                     ORDER BY created_at DESC
                     LIMIT 40
                     """,
-                    (company, wm_val, wm_val),
+                    (company,),
                 )
-            if any(token_jaccard_similarity(title, row[0]) >= 0.85 for row in cursor.fetchall()):
-                return True
+            for cand in cursor.fetchall():
+                cand_id, cand_title = (cand[0], cand[1]) if len(cand) >= 2 else (None, cand[0])
+                if compute_dedup_hash_loose(company, str(cand_title or "")) == loose_hash or token_jaccard_similarity(title, str(cand_title or "")) >= 0.85:
+                    return cand_id if cand_id is not None else True
         except Exception:
             conn.rollback()
 
-    return False
+    return None
+
+
+def is_duplicate_or_fuzzy_in_db(
+    cursor,
+    conn,
+    *,
+    url_source: str,
+    dedup_hash: str,
+    title: str,
+    company: str,
+    normalized_comp: str,
+    work_mode: str | None,
+    touch_last_seen: bool = False,
+    merge_record: dict[str, Any] | None = None,
+) -> bool:
+    existing_id = find_existing_duplicate_job_id(
+        cursor,
+        conn,
+        url_source=url_source,
+        dedup_hash=dedup_hash,
+        title=title,
+        company=company,
+        normalized_comp=normalized_comp,
+        work_mode=work_mode,
+        touch_last_seen=touch_last_seen,
+    )
+    if existing_id is None:
+        return False
+    if merge_record is not None and existing_id is not True:
+        merge_duplicate_source(cursor, existing_id, merge_record)
+    return True
 
 
 def build_prepared_job_record(

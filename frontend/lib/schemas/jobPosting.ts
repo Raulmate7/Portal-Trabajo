@@ -1,4 +1,5 @@
 import { BASE_URL } from '../constants';
+import { formatSalaryEur } from '../salary';
 import { getJobSlug, slugify } from '../slug';
 import { getJobSourcePolicy } from '../sourcePolicy';
 
@@ -174,7 +175,8 @@ export function buildJobPostingJsonLd(params: {
           ? 'remote'
           : 'onsite';
 
-  const isRemoteOnly = workMode === 'remote';
+  // Google Jobs exige coherencia 1:1 con el texto visible: TELECOMMUTE solo si el anuncio indica remoto
+  const isRemoteOnly = workMode === 'remote' && inferredRemote;
   const isHybrid = workMode === 'hybrid';
 
   const geoMatch = PROVINCIAL_GEO_MAP.find(g => g.regex.test(job.location || ''));
@@ -193,10 +195,11 @@ export function buildJobPostingJsonLd(params: {
   const datePosted = new Date(job.created_at);
 
   const hasItIndustrySignal = Boolean(tecLabel || (job.category && job.category !== 'Otros'));
+  const salaryDisplayInfo = formatSalaryEur(job, { isEnglish, includePeriod: true });
   const summaryParts = [
     hiringOrgName ? `Empresa: ${escapeHtml(hiringOrgName)}.` : '',
     job.location ? `Ubicación: ${escapeHtml(job.location)}.` : '',
-    job.salary && job.salary !== 'Consultar' ? `Salario: ${escapeHtml(job.salary)}.` : '',
+    salaryDisplayInfo.isKnown ? `Salario: ${escapeHtml(salaryDisplayInfo.text)}.` : '',
     employmentTypes.length > 0 ? `Tipo de contrato: ${employmentTypes.map(escapeHtml).join(', ')}.` : '',
   ]
     .filter(Boolean)

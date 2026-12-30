@@ -133,6 +133,7 @@ def guardar_en_bd(ofertas) -> int:
                 company=rec['company'],
                 normalized_comp=rec['normalized_company'] or '',
                 work_mode=rec['work_mode'],
+                merge_record=rec,
             ):
                 continue
 

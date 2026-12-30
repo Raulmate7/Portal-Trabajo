@@ -134,6 +134,7 @@ def _run_migration_steps(execute):
         ('last_instant_alert_sent_at', 'TIMESTAMP NULL'),
         ('google_indexed_at', 'TIMESTAMP NULL'),
         ('indexnow_sent_at', 'TIMESTAMP NULL'),
+        ('alt_sources_json', 'JSON NULL'),
     ]
     for col, col_def in job_columns:
         try:
@@ -1352,6 +1353,40 @@ def _run_migration_steps(execute):
             print("  + ENUM payments_ledger.product_line ampliado con 'display_sponsor'.")
     except Exception as err:
         print(f"  * Nota sobre ENUM payments_ledger.product_line: {err}")
+
+    print("\n📦 [45/46] Verificando tabla 'google_indexing_queue' (Fase 2: cola priorizada 200/día reset Pacífico)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS google_indexing_queue (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            job_id VARCHAR(64) NULL,
+            url VARCHAR(768) NOT NULL,
+            url_hash CHAR(64) NOT NULL,
+            action ENUM('URL_DELETED', 'URL_UPDATED') NOT NULL,
+            priority TINYINT NOT NULL DEFAULT 3,
+            status ENUM('pending', 'sent', 'failed', 'skipped') NOT NULL DEFAULT 'pending',
+            attempts TINYINT NOT NULL DEFAULT 0,
+            last_error VARCHAR(500) NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            processed_at TIMESTAMP NULL,
+            INDEX idx_giq_status_prio (status, priority, created_at),
+            INDEX idx_giq_hash_action (url_hash, action, status)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
+
+    print("\n📦 [46/46] Verificando tabla 'google_indexing_log' (Fase 2: auditoría y cuota diaria America/Los_Angeles)...")
+    execute("""
+        CREATE TABLE IF NOT EXISTS google_indexing_log (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            pacific_date DATE NOT NULL,
+            url VARCHAR(768) NOT NULL,
+            action ENUM('URL_DELETED', 'URL_UPDATED', 'GET_METADATA') NOT NULL,
+            http_status SMALLINT NULL,
+            success BOOLEAN NOT NULL DEFAULT FALSE,
+            response_excerpt VARCHAR(500) NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_gil_pacific_action (pacific_date, action, success)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    """)
 
     print("\n⚡ Optimizando índices de rendimiento (idempotente vía INFORMATION_SCHEMA, FUNC-036/037)...")
     indexes = [

@@ -172,6 +172,7 @@ class PostgresPipeline:
                 normalized_comp=rec["normalized_company"] or "",
                 work_mode=rec["work_mode"],
                 touch_last_seen=True,
+                merge_record=rec,
             ):
                 self._mark_url_seen(url_source)
                 log.info(f"🚫 Oferta duplicada/difusa omitida: {title} - {company}")
