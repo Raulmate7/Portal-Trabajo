@@ -177,7 +177,7 @@ export async function POST(request: NextRequest) {
       } catch {}
       try {
         await client.query(
-          "INSERT INTO consent_audit_log (email_hash, action, policy_version, created_at) VALUES ($1, 'double_opt_in_confirmed', 'v2026.11', NOW())",
+          "INSERT INTO consent_audit_log (email_hash, action, policy_version, created_at) VALUES ($1, 'double_opt_in_confirmed', 'v2026.12', NOW())",
           [emailHash]
         );
       } catch (auditErr) {

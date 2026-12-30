@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { trackConversionEvent } from '@/lib/analytics';
 import { readFirstTouchUtm } from '@/lib/utmAttribution';
+import TurnstileWidget from '@/components/TurnstileWidget';
 
 const CONSENT_TEXT_SNAPSHOT =
   'Acepto recibir cada lunes el resumen gratuito de ofertas IT con salario publicado conforme a la Política de Privacidad (DOI requerido).';
@@ -14,6 +15,8 @@ export default function AlertsLandingForm() {
   const [modalityPref, setModalityPref] = useState('remoto_es');
   const [levelPref, setLevelPref] = useState('todos');
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [message, setMessage] = useState('');
 
@@ -48,12 +51,14 @@ export default function AlertsLandingForm() {
           privacy_accepted: true,
           marketing_accepted: false,
           consent_text_snapshot: CONSENT_TEXT_SNAPSHOT,
+          turnstileToken,
           ...utms,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.success) {
         setStatus('error');
+        setTurnstileResetKey((k) => k + 1);
         setMessage(data?.error || 'No se pudo procesar tu solicitud. Inténtalo de nuevo.');
         return;
       }
@@ -174,6 +179,8 @@ export default function AlertsLandingForm() {
           {message}
         </p>
       )}
+
+      <TurnstileWidget onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} />
 
       <button
         type="submit"

@@ -227,9 +227,9 @@ export default function AdBanner({
   }, []);
 
   // Detección de Slots placeholders y bloqueo previo de cookies de terceros
-  const pathnameForGate = usePathname() || '';
+  const pathname = usePathname() || '';
   const monetizationFlags = getMonetizationFlags();
-  const displayAllowedHere = monetizationFlags.displayAdsEnabled && isDisplayAdsAllowedOnPath(pathnameForGate);
+  const displayAllowedHere = monetizationFlags.displayAdsEnabled && isDisplayAdsAllowedOnPath(pathname);
   const isDummySlot = adSlot === '9876543210' || adSlot === '1122334455' || adSlot === '1234567890' || adSlot === '2233445566' || adSlot === '3344556677';
   const shouldTryAdsense = !!adsenseClientId && !isDummySlot && hasAdConsent && displayAllowedHere;
 
@@ -485,8 +485,6 @@ export default function AdBanner({
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, [directSponsor, shouldTryAdsense, adError, refreshKey, trackViewability, enableRefresh]);
-
-  const pathname = usePathname() || '';
 
   // Seleccionar un anuncio de afiliados basado en la tecnología, experiencia o ruta
   const resolvedTech = (tech || pathname.split('/').pop() || '').toLowerCase();

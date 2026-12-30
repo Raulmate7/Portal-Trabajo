@@ -17,6 +17,11 @@ test('Phase 8: /alertas landing uses DOI, first-touch UTMs and no display ads', 
   assert.ok(form.includes('newsletter_signup_started'));
   assert.ok(form.includes('consent_text_snapshot'));
   assert.ok(form.includes('/api/subscribe'));
+  assert.ok(form.includes('TurnstileWidget'));
+  assert.ok(form.includes('turnstileToken'));
+
+  const confirm = fs.readFileSync(path.join(ROOT, 'app/api/subscribe/confirm/route.ts'), 'utf8');
+  assert.ok(confirm.includes("'v2026.12'"));
 });
 
 test('Phase 8: CookieBanner enforces strict AEPD button parity and policyVersion v2026.12', () => {
